@@ -9,6 +9,7 @@ import {
   Gem,
   ImagePlus,
   Languages,
+  LayoutGrid,
   Link2,
   Map as MapIcon,
   MapPin,
@@ -128,6 +129,9 @@ export function WorldBibleView({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'editor' | 'gallery'>('editor');
+  const [draggedEntryId, setDraggedEntryId] = useState<string | null>(null);
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const coverRef = useRef<HTMLInputElement>(null);
 
   const folderNames = useMemo(
@@ -524,6 +528,14 @@ export function WorldBibleView({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </IconButton>
+            <WbToolbarIconBtn
+              label={viewMode === 'gallery' ? 'Voltar ao editor' : 'Modo Galeria de verbetes'}
+              variant="secondary"
+              active={viewMode === 'gallery'}
+              onClick={() => setViewMode((m) => (m === 'gallery' ? 'editor' : 'gallery'))}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
           </div>
 
           {/* Organizar verbetes */}
@@ -619,6 +631,46 @@ export function WorldBibleView({
         </div>
 
         <div className={`flex-1 overflow-y-auto p-2 space-y-2.5 odira-scroll ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+          {draggedEntryId && folderNames.length > 0 && (
+            <div className="p-2 rounded-xl border border-dashed border-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)]/50 space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
+                Soltar em pasta
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {['__none__', ...folderNames].map((f) => {
+                  const isOver = dragOverFolder === f;
+                  return (
+                    <div
+                      key={f}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverFolder(f);
+                      }}
+                      onDragLeave={() => setDragOverFolder(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const target = entries.find((x) => x.id === draggedEntryId);
+                        if (target) {
+                          const nextFolder = f === '__none__' ? undefined : f;
+                          onSaveEntry({ ...target, folder: nextFolder, updatedAt: new Date().toISOString() });
+                          onNotify?.(nextFolder ? `Movido para "${nextFolder}".` : 'Removido da pasta.');
+                        }
+                        setDraggedEntryId(null);
+                        setDragOverFolder(null);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-medium border transition ${
+                        isOver
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] border-transparent'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--wb-border-hairline)]'
+                      }`}
+                    >
+                      {f === '__none__' ? 'Sem pasta' : f}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {organizedGroups.map((group) => (
             <div key={group.key} className="space-y-1">
               {organizeBy !== 'alfabetica' && (
@@ -635,8 +687,18 @@ export function WorldBibleView({
                   <button
                     key={entry.id}
                     type="button"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/plain', entry.id);
+                      setDraggedEntryId(entry.id);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedEntryId(null);
+                      setDragOverFolder(null);
+                    }}
                     onClick={() => {
                       selectId(entry.id);
+                      setViewMode('editor');
                       setMobileDrawerOpen(false);
                     }}
                     className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[36px] rounded-xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60 ${
@@ -711,7 +773,82 @@ export function WorldBibleView({
           </span>
         </div>
         <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 pb-24 odira-scroll">
-          {active && dossierMode ? (
+          {viewMode === 'gallery' ? (
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)]">
+                  Galeria da Bíblia ({filtered.length})
+                </h2>
+                <Button variant="secondary" size="xs" onClick={() => setViewMode('editor')}>
+                  Voltar ao editor
+                </Button>
+              </div>
+              {filtered.length === 0 ? (
+                <WbEmptyState
+                  icon={<BookOpen className="w-7 h-7" />}
+                  title="Nenhum verbete encontrado"
+                />
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {filtered.map((entry) => {
+                    const schema = getBibleCategorySchema(entry.category);
+                    const Icon = ICON_BY_NAME[schema.iconName];
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => {
+                          selectId(entry.id);
+                          setViewMode('editor');
+                        }}
+                        className="wb-gallery-card rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer group"
+                      >
+                        <div className="relative h-36 w-full bg-[var(--bg-app)] overflow-hidden">
+                          {entry.coverImage ? (
+                            <img
+                              src={entry.coverImage}
+                              alt={entry.title}
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                            />
+                          ) : (
+                            <div
+                              className="w-full h-full flex items-center justify-center"
+                              style={{
+                                background: `radial-gradient(circle at 30% 25%, ${schema.accent}28, transparent 70%)`,
+                              }}
+                            >
+                              <Icon className="w-8 h-8 opacity-75" style={{ color: schema.accent }} />
+                            </div>
+                          )}
+                          <span
+                            className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-md border border-white/10"
+                            style={{ backgroundColor: `${schema.accent}24`, color: schema.accent }}
+                          >
+                            {schema.shortLabel}
+                          </span>
+                        </div>
+                        <div className="p-3.5 space-y-1 flex-1">
+                          <div className="font-editorial text-base font-semibold text-[var(--text-primary)] truncate">
+                            {entry.title}
+                          </div>
+                          {entry.subtitle && (
+                            <div className="text-[11px] italic text-[var(--text-secondary)] truncate">
+                              {entry.subtitle}
+                            </div>
+                          )}
+                          {entry.summary && (
+                            <p className="text-xs text-[var(--text-secondary)] line-clamp-2 pt-0.5 leading-relaxed">
+                              {entry.summary}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : active && dossierMode ? (
             <BibleDossierView
               entry={active}
               bibleEntries={entries}

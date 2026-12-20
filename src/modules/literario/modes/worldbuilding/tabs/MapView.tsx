@@ -2275,95 +2275,113 @@ export function MapView({
                       isHovered ? 'z-30' : 'z-10'
                     }`}
                   >
-                    {/* Hover Popover Preview Card */}
+                    {/* Editorial Smart Pin Preview Card (edge-aware placement) */}
                     {isHovered && (
                       <div
                         role="tooltip"
-                        className="absolute bottom-full mb-2.5 w-64 rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)]/98 shadow-[var(--shadow-elevated)] p-3 text-left space-y-1.5 backdrop-blur-md"
+                        className={`absolute ${
+                          pin.y < 32 ? 'top-full mt-2.5' : 'bottom-full mb-2.5'
+                        } w-64 rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)]/98 shadow-[var(--shadow-elevated)] overflow-hidden text-left backdrop-blur-md`}
                         onMouseDown={(e) => e.stopPropagation()}
                       >
-                        {galleryThumb && (
-                          <img
-                            src={galleryThumb}
-                            alt={pin.label}
-                            className="w-full h-24 object-cover rounded-lg border border-[var(--wb-border-hairline)] mb-1"
-                          />
-                        )}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                              {pin.label}
-                            </div>
-                            <div className="text-[10px] text-[var(--text-secondary)] truncate">
-                              {pin.region || 'Região indefinida'} ·{' '}
+                        {(linkedBible?.coverImage || galleryThumb) && (
+                          <div className="relative h-24 w-full overflow-hidden">
+                            <img
+                              src={linkedBible?.coverImage || galleryThumb || ''}
+                              alt={pin.label}
+                              className="w-full h-full object-cover"
+                            />
+                            <div
+                              className="absolute inset-0 pointer-events-none"
+                              style={{ background: 'var(--wb-scrim)' }}
+                            />
+                            <span
+                              style={{ backgroundColor: bg }}
+                              className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-[0.08em] text-white shadow-sm"
+                            >
                               {PIN_CATEGORY_LABELS[pin.category]}
-                            </div>
-                          </div>
-                          <span
-                            style={{ backgroundColor: bg }}
-                            className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
-                          />
-                        </div>
-                        <p className="text-[11px] text-[var(--text-secondary)] line-clamp-3 leading-relaxed">
-                          {excerpt}
-                        </p>
-                        {pinTags.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {pinTags.slice(0, 4).map((tg) => (
-                              <span
-                                key={tg}
-                                className="px-1.5 py-0.5 rounded bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] text-[10px] font-mono"
-                              >
-                                #{tg}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {childMap && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveMapId(childMap.id);
-                              setSelectedPinId(null);
-                              setZoom(1);
-                              setPan({ x: 0, y: 0 });
-                            }}
-                            className="w-full mt-1 pt-1.5 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-emerald-500 dark:text-emerald-400 hover:underline cursor-pointer"
-                          >
-                            <span>Abrir submapa: {childMap.name}</span>
-                            <ArrowUpRight className="w-3 h-3 shrink-0" />
-                          </button>
-                        )}
-                        {(linkedLocation || linkedBible) && onOpenLocationOrBible && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (linkedLocation) onOpenLocationOrBible('location', linkedLocation.id);
-                              else if (linkedBible) onOpenLocationOrBible('bible', linkedBible.id);
-                            }}
-                            className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
-                          >
-                            <span>
-                              Abrir {linkedLocation ? `Local: ${linkedLocation.name}` : `Bíblia: ${linkedBible?.title}`}
                             </span>
-                            <BookOpen className="w-3 h-3 shrink-0" />
-                          </button>
+                          </div>
                         )}
-                        {linkedNote && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectNote(linkedNote.id);
-                            }}
-                            className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
-                          >
-                            <span>Abrir nota: {linkedNote.title}</span>
-                            <ArrowUpRight className="w-3 h-3 shrink-0" />
-                          </button>
-                        )}
+                        <div className="p-3 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-editorial text-sm font-semibold text-[var(--text-primary)] truncate">
+                                {pin.label}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                                {pin.region || 'Região indefinida'} ·{' '}
+                                {PIN_CATEGORY_LABELS[pin.category]}
+                              </div>
+                            </div>
+                            {!(linkedBible?.coverImage || galleryThumb) && (
+                              <span
+                                style={{ backgroundColor: bg }}
+                                className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
+                              />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[var(--text-secondary)] line-clamp-3 leading-relaxed">
+                            {linkedBible?.summary?.trim() || excerpt}
+                          </p>
+                          {pinTags.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {pinTags.slice(0, 4).map((tg) => (
+                                <span
+                                  key={tg}
+                                  className="px-1.5 py-0.5 rounded bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] text-[10px] font-mono"
+                                >
+                                  #{tg}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {childMap && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMapId(childMap.id);
+                                setSelectedPinId(null);
+                                setZoom(1);
+                                setPan({ x: 0, y: 0 });
+                              }}
+                              className="w-full mt-1 pt-1.5 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-emerald-500 dark:text-emerald-400 hover:underline cursor-pointer"
+                            >
+                              <span>Abrir submapa: {childMap.name}</span>
+                              <ArrowUpRight className="w-3 h-3 shrink-0" />
+                            </button>
+                          )}
+                          {(linkedLocation || linkedBible) && onOpenLocationOrBible && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (linkedLocation) onOpenLocationOrBible('location', linkedLocation.id);
+                                else if (linkedBible) onOpenLocationOrBible('bible', linkedBible.id);
+                              }}
+                              className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                            >
+                              <span>
+                                Abrir {linkedLocation ? `Local: ${linkedLocation.name}` : `Bíblia: ${linkedBible?.title}`}
+                              </span>
+                              <BookOpen className="w-3 h-3 shrink-0" />
+                            </button>
+                          )}
+                          {linkedNote && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectNote(linkedNote.id);
+                              }}
+                              className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                            >
+                              <span>Abrir nota: {linkedNote.title}</span>
+                              <ArrowUpRight className="w-3 h-3 shrink-0" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
 

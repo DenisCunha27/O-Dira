@@ -162,6 +162,9 @@ export function CharactersView({
     }
   }, [focusedCharacterId]);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'editor' | 'gallery'>('editor');
+  const [draggedCharId, setDraggedCharId] = useState<string | null>(null);
+  const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -628,6 +631,14 @@ export function CharactersView({
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </WbToolbarIconBtn>
+            <WbToolbarIconBtn
+              label={viewMode === 'gallery' ? 'Voltar à ficha' : 'Modo Vitrine do Elenco'}
+              active={viewMode === 'gallery'}
+              variant="secondary"
+              onClick={() => setViewMode((m) => (m === 'gallery' ? 'editor' : 'gallery'))}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
           </div>
           {filtersOpen && (
             <div className="space-y-2 pt-1">
@@ -675,6 +686,43 @@ export function CharactersView({
             sidebarCollapsed ? 'md:hidden' : ''
           }`}
         >
+          {draggedCharId && folderNames.length > 0 && (
+            <div className="p-2 mb-1.5 rounded-xl border border-dashed border-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)]/50 space-y-1.5">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
+                Soltar em pasta
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {['__none__', ...folderNames].map((f) => {
+                  const isOver = dragOverFolder === f;
+                  return (
+                    <div
+                      key={f}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverFolder(f);
+                      }}
+                      onDragLeave={() => setDragOverFolder(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const nextFolder = f === '__none__' ? undefined : f;
+                        onUpdateNote(draggedCharId, { folderId: nextFolder });
+                        onNotify(nextFolder ? `Personagem movido para "${nextFolder}".` : 'Personagem removido da pasta.');
+                        setDraggedCharId(null);
+                        setDragOverFolder(null);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-medium border transition ${
+                        isOver
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] border-transparent'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--wb-border-hairline)]'
+                      }`}
+                    >
+                      {f === '__none__' ? 'Sem pasta' : f}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {filtered.map((ch) => {
             const sel = active?.id === ch.id;
             const av =
@@ -687,8 +735,18 @@ export function CharactersView({
               <button
                 key={ch.id}
                 type="button"
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', ch.id);
+                  setDraggedCharId(ch.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedCharId(null);
+                  setDragOverFolder(null);
+                }}
                 onClick={() => {
                   setSelectedId(ch.id);
+                  setViewMode('editor');
                   setMobileDrawerOpen(false);
                 }}
                 onContextMenu={(e) => handleCharacterContextMenu(e, ch)}
@@ -780,6 +838,70 @@ export function CharactersView({
                 </Button>
               }
             />
+          </div>
+        ) : viewMode === 'gallery' ? (
+          <div className="flex-1 overflow-y-auto odira-scroll p-4 sm:p-6 pb-24">
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)]">
+                  Vitrine do Elenco ({filtered.length})
+                </h2>
+                <Button variant="secondary" size="xs" onClick={() => setViewMode('editor')}>
+                  Voltar à ficha
+                </Button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                {filtered.map((ch) => {
+                  const av =
+                    avatars.find((a) => ch.avatarId && a.id === ch.avatarId) ||
+                    avatars.find((a) => a.linkedNoteId === ch.id);
+                  const thumb = ch.customAvatarUrl || ch.coverImage || av?.previewDataUrl;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(ch.id);
+                        setViewMode('editor');
+                      }}
+                      className="wb-gallery-card rounded-2xl overflow-hidden text-left cursor-pointer group relative aspect-[3/4] flex flex-col justify-end"
+                    >
+                      <div className="absolute inset-0 bg-[var(--bg-app)] flex items-center justify-center">
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={ch.title}
+                            className="w-full h-full object-cover object-top group-hover:scale-[1.04] transition-transform duration-300"
+                          />
+                        ) : av ? (
+                          <AvatarSvg config={av.config} name={ch.title} className="w-full h-full" />
+                        ) : (
+                          <span className="font-editorial text-4xl font-semibold text-[var(--accent-primary)] opacity-50">
+                            {(ch.title || 'P').charAt(0).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="absolute inset-0" style={{ background: 'var(--wb-scrim)' }} />
+                      <div className="relative z-10 p-3 space-y-0.5">
+                        {ch.properties.papel && (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-[0.1em] bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)]">
+                            {ch.properties.papel}
+                          </span>
+                        )}
+                        <div className="font-editorial text-base font-semibold text-[var(--text-primary)] truncate">
+                          {ch.title}
+                        </div>
+                        {ch.summary && (
+                          <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
+                            {ch.summary}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         ) : dossierMode ? (
           <CharacterDossierView

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Activity, BookOpen, Clock, Compass, Languages, Map as MapIcon, Users } from 'lucide-react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Activity, BookOpen, Clock, Languages, Map as MapIcon, Users } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -27,6 +27,13 @@ import { CharactersView } from './tabs/CharactersView';
 import { DEFAULT_SETTINGS } from '../../../../core/data/settingsDefaults';
 import { WbToolbarIconBtn } from './WorldBuildingPrimitives';
 import { UniverseHealthDrawer } from './UniverseHealthDrawer';
+import {
+  loadUniverseIdentity,
+  saveUniverseIdentity,
+  UniverseCrestSvg,
+  UniverseIdentityModal,
+  type UniverseIdentityConfig,
+} from './UniverseIdentityModal';
 import type { WorldBuildingTargetKind } from './worldBuildingWave1Utils';
 
 interface WorldBuildingViewProps {
@@ -127,6 +134,25 @@ export function WorldBuildingView({
   const [internalFocusedCharacterId, setInternalFocusedCharacterId] = useState<string | null>(null);
   const [internalFocusedEventId, setInternalFocusedEventId] = useState<string | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const [universeIdentity, setUniverseIdentity] = useState<UniverseIdentityConfig>(() =>
+    loadUniverseIdentity(universe.id)
+  );
+  useEffect(() => {
+    setUniverseIdentity(loadUniverseIdentity(universe.id));
+  }, [universe.id]);
+  const handleUpdateIdentity = (next: UniverseIdentityConfig) => {
+    setUniverseIdentity(next);
+    saveUniverseIdentity(universe.id, next);
+  };
+  const studioAccentStyle: CSSProperties | undefined = universeIdentity.accentHex
+    ? ({
+        '--accent-primary': universeIdentity.accentHex,
+        '--wb-accent-soft': `color-mix(in srgb, ${universeIdentity.accentHex} 14%, transparent)`,
+        '--wb-accent-ring': `color-mix(in srgb, ${universeIdentity.accentHex} 38%, transparent)`,
+        '--wb-accent-glow': `color-mix(in srgb, ${universeIdentity.accentHex} 18%, transparent)`,
+      } as CSSProperties)
+    : undefined;
   const characterCount = notes.filter((n) => n.type === 'personagem').length;
 
   useEffect(() => {
@@ -160,7 +186,7 @@ export function WorldBuildingView({
   };
 
   return (
-    <div className="wb-studio flex flex-col h-full min-h-0 bg-transparent">
+    <div style={studioAccentStyle} className="wb-studio flex flex-col h-full min-h-0 bg-transparent">
       <nav
         aria-label="Seções do WorldBuilding"
         className="h-11 sm:h-12 px-3 sm:px-4 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 backdrop-blur-md flex items-center justify-between gap-3 shrink-0"
@@ -226,12 +252,21 @@ export function WorldBuildingView({
           >
             <Activity className="w-3.5 h-3.5" />
           </WbToolbarIconBtn>
-          <div className="hidden lg:flex items-center gap-2 text-[11px] text-[var(--text-secondary)] shrink-0 pl-2 border-l border-[var(--wb-border-hairline)]">
-            <Compass className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80 shrink-0" />
-            <span className="font-editorial text-xs font-medium text-[var(--text-primary)] max-w-[180px] truncate">
-              {universe.name}
-            </span>
-          </div>
+          <AccessibleTooltip content="Personalizar identidade do universo (brasão, capa e acento)" side="bottom">
+            <button
+              type="button"
+              onClick={() => setIdentityOpen(true)}
+              className="inline-flex items-center gap-2 h-8 px-2.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]/55 hover:border-[var(--wb-accent-ring)] transition cursor-pointer shrink-0"
+            >
+              <UniverseCrestSvg
+                crest={universeIdentity.crest}
+                className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0"
+              />
+              <span className="hidden lg:inline font-editorial text-xs font-medium text-[var(--text-primary)] max-w-[160px] truncate">
+                {universe.name}
+              </span>
+            </button>
+          </AccessibleTooltip>
         </div>
       </nav>
 
@@ -365,6 +400,13 @@ export function WorldBuildingView({
         events={events}
         maps={maps}
         onNavigateTarget={handleNavigateTarget}
+      />
+      <UniverseIdentityModal
+        open={identityOpen}
+        onClose={() => setIdentityOpen(false)}
+        universeName={universe.name}
+        identity={universeIdentity}
+        onChange={handleUpdateIdentity}
       />
     </div>
   );

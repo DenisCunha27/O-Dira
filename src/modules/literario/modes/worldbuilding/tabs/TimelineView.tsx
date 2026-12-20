@@ -100,6 +100,8 @@ export function TimelineView({
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [eraModalOpen, setEraModalOpen] = useState(false);
+  const [draggedEventId, setDraggedEventId] = useState<string | null>(null);
+  const [dragOverEraId, setDragOverEraId] = useState<string | null>(null);
 
   // Event form state
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -758,11 +760,28 @@ export function TimelineView({
                   {displayedEras.map((er) => {
                     const eraEvents = sortedEvents.filter((ev) => ev.eraId === er.id);
                     const eraColor = er.color || 'var(--accent-primary)';
+                    const isDropTarget = dragOverEraId === er.id && draggedEventId !== null;
                     return (
                       <section
                         key={er.id}
                         aria-label={`Era ${er.name}`}
-                        className="wb-surface-card w-[275px] sm:w-[320px] shrink-0 rounded-2xl overflow-hidden flex flex-col"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setDragOverEraId(er.id);
+                        }}
+                        onDragLeave={() => setDragOverEraId((cur) => (cur === er.id ? null : cur))}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const ev = events.find((x) => x.id === draggedEventId);
+                          if (ev && ev.eraId !== er.id) {
+                            onSaveEvent({ ...ev, eraId: er.id });
+                          }
+                          setDraggedEventId(null);
+                          setDragOverEraId(null);
+                        }}
+                        className={`wb-surface-card w-[275px] sm:w-[320px] shrink-0 rounded-2xl overflow-hidden flex flex-col transition-shadow ${
+                          isDropTarget ? 'ring-2 ring-[var(--accent-primary)]' : ''
+                        }`}
                       >
                         <div
                           className="px-4 py-3.5 border-b border-[var(--wb-border-hairline)] space-y-1.5 relative"
@@ -802,7 +821,17 @@ export function TimelineView({
                                   key={ev.id}
                                   role="button"
                                   tabIndex={0}
+                                  draggable
+                                  onDragStart={(e) => {
+                                    e.dataTransfer.setData('text/plain', ev.id);
+                                    setDraggedEventId(ev.id);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggedEventId(null);
+                                    setDragOverEraId(null);
+                                  }}
                                   onClick={() => handleSelectEvent(ev.id)}
+                                  onDoubleClick={() => openEditModal(ev)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter' || e.key === ' ') {
                                       e.preventDefault();
