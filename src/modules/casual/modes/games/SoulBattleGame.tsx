@@ -15,6 +15,24 @@ import {
 import type { QuimeAvatarConfig } from '../../../../core/types/vault';
 import { KANTO_151 } from '../../../../core/data/kanto151';
 import { KantoSpriteRenderer } from './KantoSpriteRenderer';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  coloredOutlineFor,
+  hexWithAlpha,
+  hueShiftShade,
+  pxOutlineRect,
+  pxRect,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import {
+  PixelBadge,
+  PixelButton,
+  PixelPanel,
+  PixelProgressBar,
+} from '../../quime/QuimePixelUi';
 
 export interface SoulWorldEncounter {
   id: string;
@@ -114,12 +132,12 @@ interface EncounterPreset {
 
 const SPECIES_MAP = new Map(KANTO_151.map((s) => [s.id, s]));
 
-const HERO_COLORS = ['#38BDF8', '#EC4899', '#FACC15'] as const;
+const HERO_COLORS = [QUIME_PALETTE.uiSky, QUIME_PALETTE.uiRose, QUIME_PALETTE.uiGold] as const;
 
 const DEFAULT_HEROES: SoulHeroInput[] = [
-  { id: 'h1', name: 'Pikachu', speciesId: 'pikachu', hp: 85, maxHp: 85, atk: 24, def: 12, typeColor: '#FACC15' },
-  { id: 'h2', name: 'Bulbasaur', speciesId: 'bulbasaur', hp: 95, maxHp: 95, atk: 20, def: 16, typeColor: '#4ADE80' },
-  { id: 'h3', name: 'Charmander', speciesId: 'charmander', hp: 82, maxHp: 82, atk: 26, def: 11, typeColor: '#FB923C' },
+  { id: 'h1', name: 'Pikachu', speciesId: 'pikachu', hp: 85, maxHp: 85, atk: 24, def: 12, typeColor: QUIME_PALETTE.uiGold },
+  { id: 'h2', name: 'Bulbasaur', speciesId: 'bulbasaur', hp: 95, maxHp: 95, atk: 20, def: 16, typeColor: QUIME_PALETTE.uiEmerald },
+  { id: 'h3', name: 'Charmander', speciesId: 'charmander', hp: 82, maxHp: 82, atk: 26, def: 11, typeColor: QUIME_PALETTE.uiAmber },
 ];
 
 const BUILTIN_ENCOUNTERS: EncounterPreset[] = [
@@ -152,8 +170,7 @@ const BUILTIN_ENCOUNTERS: EncounterPreset[] = [
 ];
 
 function drawPixelHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, color: string, size = 12) {
-  const s = size / 8;
-  ctx.fillStyle = color;
+  const s = Math.max(1, Math.round(size / 8));
   const rows = [
     [0, 1, 1, 0, 0, 1, 1, 0],
     [1, 1, 1, 1, 1, 1, 1, 1],
@@ -163,15 +180,35 @@ function drawPixelHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, c
     [0, 0, 1, 1, 1, 1, 0, 0],
     [0, 0, 0, 1, 1, 0, 0, 0],
   ];
-  const ox = cx - size / 2;
-  const oy = cy - (rows.length * s) / 2;
+  const ox = Math.round(cx - (8 * s) / 2);
+  const oy = Math.round(cy - (rows.length * s) / 2);
+  const outline = coloredOutlineFor(color);
+  const highlight = hueShiftShade(color, 0.45);
+
+  // Sel-out escuro (1 passo de pixel ao redor)
+  ctx.fillStyle = outline;
   for (let r = 0; r < rows.length; r++) {
     for (let c = 0; c < rows[r].length; c++) {
       if (rows[r][c]) {
-        ctx.fillRect(Math.round(ox + c * s), Math.round(oy + r * s), Math.ceil(s), Math.ceil(s));
+        ctx.fillRect(ox + c * s - 1, oy + r * s, s + 2, s);
+        ctx.fillRect(ox + c * s, oy + r * s - 1, s, s + 2);
       }
     }
   }
+
+  ctx.fillStyle = color;
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      if (rows[r][c]) {
+        ctx.fillRect(ox + c * s, oy + r * s, s, s);
+      }
+    }
+  }
+
+  // Brilho quente superior esquerdo (hue shifting)
+  ctx.fillStyle = highlight;
+  ctx.fillRect(ox + s, oy + s, s, s);
+  ctx.fillRect(ox + s * 2, oy + s, s, s);
 }
 
 export function SoulBattleGamePanel({
@@ -498,37 +535,34 @@ export function SoulBattleGamePanel({
         if (ctx) {
           const W = canvas.width;
           const H = canvas.height;
+          setupCrispContext(ctx);
 
-          // Deltarune animated astral grid background
-          ctx.fillStyle = '#070412';
-          ctx.fillRect(0, 0, W, H);
+          // Deltarune animated astral grid background (pixel-crisp orthogonal strips)
+          pxRect(ctx, 0, 0, W, H, QUIME_PALETTE.uiBg);
 
-          const gridOffset = (now / 45) % 28;
-          ctx.strokeStyle = 'rgba(168, 85, 247, 0.16)';
-          ctx.lineWidth = 1;
+          const gridOffset = Math.round((now / 45) % 28);
+          const gridColor = hexWithAlpha(QUIME_PALETTE.uiViolet, 0.16);
           for (let gx = -28; gx < W + 28; gx += 28) {
-            ctx.beginPath();
-            ctx.moveTo(gx + gridOffset, 0);
-            ctx.lineTo(gx + gridOffset, H);
-            ctx.stroke();
+            pxRect(ctx, gx + gridOffset, 0, 1, H, gridColor);
           }
           for (let gy = -28; gy < H + 28; gy += 28) {
-            ctx.beginPath();
-            ctx.moveTo(0, gy + gridOffset);
-            ctx.lineTo(W, gy + gridOffset);
-            ctx.stroke();
+            pxRect(ctx, 0, gy + gridOffset, W, 1, gridColor);
           }
 
-          // Bullet-hell box
+          // Bullet-hell box (9-slice pixel frame)
           const boxX = 95;
           const boxY = 20;
           const boxW = 250;
           const boxH = 175;
-          ctx.fillStyle = 'rgba(5, 3, 14, 0.92)';
-          ctx.fillRect(boxX, boxY, boxW, boxH);
-          ctx.strokeStyle = phase === 'enemy_dodge' ? '#F8FAFC' : '#6366F1';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(boxX, boxY, boxW, boxH);
+          const boxBorder = phase === 'enemy_dodge' ? QUIME_PALETTE.uiCream : QUIME_PALETTE.uiViolet;
+          pxOutlineRect(ctx, boxX - 2, boxY - 2, boxW + 4, boxH + 4, QUIME_PALETTE.inkDeep, QUIME_PALETTE.night[0], boxBorder, 2);
+          pxRect(ctx, boxX, boxY, boxW, 2, boxBorder);
+          pxRect(ctx, boxX, boxY + boxH - 2, boxW, 2, boxBorder);
+          pxRect(ctx, boxX, boxY, 2, boxH, boxBorder);
+          pxRect(ctx, boxX + boxW - 2, boxY, 2, boxH, boxBorder);
+
+          // Halo pixelado sutil no centro da caixa astral
+          pxStepHalo(ctx, boxX + boxW / 2, boxY + boxH / 2, 46, QUIME_PALETTE.uiViolet, 2, 0.35);
 
           if (phase === 'enemy_dodge') {
             // Soul movement
@@ -547,14 +581,12 @@ export function SoulBattleGamePanel({
             }
             if (soulRef.current.invuln > 0) soulRef.current.invuln -= dt;
 
-            // Trail
-            trailRef.current.unshift({ x: soulRef.current.x, y: soulRef.current.y });
+            // Integer trail
+            trailRef.current.unshift({ x: Math.round(soulRef.current.x), y: Math.round(soulRef.current.y) });
             if (trailRef.current.length > 7) trailRef.current.pop();
             trailRef.current.forEach((pt, idx) => {
-              ctx.globalAlpha = (1 - idx / 7) * 0.35;
-              drawPixelHeart(ctx, pt.x, pt.y, '#F43F5E', 10);
+              drawPixelHeart(ctx, pt.x, pt.y, hexWithAlpha(QUIME_PALETTE.uiRose, (1 - idx / 7) * 0.38), 10);
             });
-            ctx.globalAlpha = 1;
 
             // Spawn patterns from active enemies
             spawnAccum += dt;
@@ -585,8 +617,8 @@ export function SoulBattleGamePanel({
                     y: boxY + 26,
                     vx: Math.cos(ang) * 85,
                     vy: Math.sin(ang) * 85,
-                    w: 7,
-                    h: 7,
+                    w: 8,
+                    h: 8,
                     kind: 'void_rings',
                     age: 0,
                     maxAge: 3.2,
@@ -609,7 +641,7 @@ export function SoulBattleGamePanel({
               }
             }
 
-            // Update & draw bullets + Graze + Hit
+            // Update & draw crisp pixel bullets + Graze + Hit
             const nextBullets: Bullet[] = [];
             for (const b of bulletsRef.current) {
               b.age += dt;
@@ -620,8 +652,23 @@ export function SoulBattleGamePanel({
               }
               nextBullets.push(b);
 
-              ctx.fillStyle = b.kind === 'void_rings' ? '#C084FC' : b.kind === 'stars' ? '#FACC15' : '#F8FAFC';
-              ctx.fillRect(Math.round(b.x), Math.round(b.y), b.w, b.h);
+              const bulletColor =
+                b.kind === 'void_rings'
+                  ? QUIME_PALETTE.uiViolet
+                  : b.kind === 'stars'
+                    ? QUIME_PALETTE.uiGold
+                    : QUIME_PALETTE.uiCream;
+              pxOutlineRect(
+                ctx,
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                bulletColor,
+                coloredOutlineFor(bulletColor),
+                hueShiftShade(bulletColor, 0.35),
+                1
+              );
 
               const dist = Math.hypot(soulRef.current.x - (b.x + b.w / 2), soulRef.current.y - (b.y + b.h / 2));
               if (dist < 9 && soulRef.current.invuln <= 0) {
@@ -645,31 +692,35 @@ export function SoulBattleGamePanel({
               } else if (dist < 22 && !b.grazed) {
                 b.grazed = true;
                 setTp((t) => Math.min(100, t + 3));
-                sparksRef.current.push({ x: soulRef.current.x, y: soulRef.current.y, life: 0.35 });
+                sparksRef.current.push({ x: Math.round(soulRef.current.x), y: Math.round(soulRef.current.y), life: 0.35 });
                 playTone(880, 0.04, 'sine');
               }
             }
             bulletsRef.current = nextBullets;
 
-            // Graze sparks
+            // Pixel-crisp stepped graze sparks (ZERO ctx.arc!)
             sparksRef.current = sparksRef.current.filter((s) => {
               s.life -= dt;
               if (s.life <= 0) return false;
-              ctx.strokeStyle = `rgba(250, 204, 21, ${s.life * 2.5})`;
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.arc(s.x, s.y, (0.35 - s.life) * 45 + 6, 0, Math.PI * 2);
-              ctx.stroke();
+              const radius = Math.round((0.35 - s.life) * 44 + 6);
+              const sparkColor = hexWithAlpha(QUIME_PALETTE.uiGold, Math.min(1, s.life * 2.5));
+              pxStepHalo(ctx, s.x, s.y, radius, QUIME_PALETTE.uiGold, 2, Math.min(1, s.life * 2.4));
+              pxRect(ctx, s.x - radius, s.y - 1, 3, 3, sparkColor);
+              pxRect(ctx, s.x + radius - 2, s.y - 1, 3, 3, sparkColor);
+              pxRect(ctx, s.x - 1, s.y - radius, 3, 3, sparkColor);
+              pxRect(ctx, s.x - 1, s.y + radius - 2, 3, 3, sparkColor);
               return true;
             });
 
-            // Draw Soul Heart
+            // Draw Soul Heart + subtle contact shadow
+            pxShadowOval(ctx, soulRef.current.x, soulRef.current.y + 8, 5, 2, QUIME_PALETTE.inkShadowStrong, 1);
             if (soulRef.current.invuln <= 0 || Math.floor(now / 70) % 2 === 0) {
-              drawPixelHeart(ctx, soulRef.current.x, soulRef.current.y, '#EF4444', 12);
+              drawPixelHeart(ctx, soulRef.current.x, soulRef.current.y, QUIME_PALETTE.uiRose, 12);
             }
           } else {
-            // Idle soul heart in center
-            drawPixelHeart(ctx, boxX + boxW / 2, boxY + boxH / 2, '#EF4444', 14);
+            // Idle soul heart in center with contact shadow
+            pxShadowOval(ctx, boxX + boxW / 2, boxY + boxH / 2 + 10, 7, 2, QUIME_PALETTE.inkShadowStrong, 1);
+            drawPixelHeart(ctx, boxX + boxW / 2, boxY + boxH / 2, QUIME_PALETTE.uiRose, 14);
           }
         }
       }
@@ -706,26 +757,32 @@ export function SoulBattleGamePanel({
   const targetEnemy = enemies[targetEnemyIdx] ?? enemies[0];
 
   return (
-    <div className="h-full w-full flex flex-col bg-[#06030F] text-slate-100 p-3 sm:p-4 overflow-y-auto select-none">
+    <div
+      className="quime-pixel-ui quime-pixel-shell h-full w-full flex flex-col p-3 sm:p-4 overflow-y-auto select-none"
+      style={{
+        imageRendering: 'pixelated',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
+      }}
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-purple-500/30">
-        <div className="flex items-center gap-2">
+      <PixelPanel
+        noPadding
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 mb-2"
+        tone="violet"
+      >
+        <div className="flex items-center gap-2 flex-wrap">
           {onExit && (
-            <button
-              type="button"
-              onClick={onExit}
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
-            >
+            <PixelButton tone="amber" size="xs" onClick={onExit}>
               <ArrowLeft className="w-4 h-4" />
-            </button>
+            </PixelButton>
           )}
-          <Heart className="w-4 h-4 text-rose-500 fill-rose-500" />
-          <span className="text-sm font-black tracking-wide text-white">
-            CONTO DE BAIXO · DELTARUNE EDITION
+          <Heart className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiRose, fill: QUIME_PALETTE.uiRose }} />
+          <span className="text-xs sm:text-sm font-bold tracking-wide" style={{ color: QUIME_PALETTE.uiCream }}>
+            CONTO DE BAIXO · DELTARUNE
           </span>
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-200">
-            Vitórias: {wins}
-          </span>
+          <PixelBadge tone="violet">Vitórias: {wins}</PixelBadge>
         </div>
 
         <div className="flex items-center gap-2">
@@ -735,7 +792,13 @@ export function SoulBattleGamePanel({
               onChange={(e) => {
                 setEncounterIdx(Number(e.target.value));
               }}
-              className="px-2 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white cursor-pointer"
+              className="px-2 py-1 border-2 rounded-none text-xs cursor-pointer"
+              style={{
+                fontFamily: QUIME_PIXEL_FONT_STACK,
+                backgroundColor: QUIME_PALETTE.uiBg,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+                color: QUIME_PALETTE.uiCream,
+              }}
             >
               {BUILTIN_ENCOUNTERS.map((enc, idx) => (
                 <option key={enc.id} value={idx}>
@@ -744,37 +807,55 @@ export function SoulBattleGamePanel({
               ))}
             </select>
           )}
-          <button
-            type="button"
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={() => setMuted((m) => !m)}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+            aria-label="Alternar som"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
+          </PixelButton>
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={resetBattle}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
             title="Reiniciar Encontro"
           >
             <RotateCcw className="w-4 h-4" />
-          </button>
+          </PixelButton>
         </div>
-      </div>
+      </PixelPanel>
 
       {/* Horizontal Deltarune Arena: TP | Heroes (Left) | Soul Box (Center) | Enemies (Right) */}
-      <div className="max-w-5xl w-full mx-auto my-2 grid grid-cols-1 md:grid-cols-[48px_190px_1fr_205px] gap-2 items-stretch">
+      <div className="max-w-5xl w-full mx-auto my-2 grid grid-cols-1 md:grid-cols-[52px_196px_1fr_212px] gap-2 items-stretch">
         {/* Far-Left Vertical TP Gauge */}
-        <div className="hidden md:flex flex-col items-center justify-between py-2.5 px-2 rounded-xl bg-slate-950 border border-amber-500/40">
-          <span className="text-[10px] font-black text-amber-300">TP</span>
-          <div className="w-3.5 flex-1 my-1.5 rounded-full bg-slate-800 overflow-hidden flex flex-col justify-end">
-            <div className="w-full bg-gradient-to-t from-orange-500 to-yellow-300 transition-all" style={{ height: `${tp}%` }} />
+        <PixelPanel
+          noPadding
+          tone="amber"
+          className="hidden md:flex flex-col items-center justify-between py-2.5 px-2"
+        >
+          <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.uiGold }}>TP</span>
+          <div
+            className="w-4 flex-1 my-1.5 border-2 rounded-none overflow-hidden flex flex-col justify-end"
+            style={{
+              backgroundColor: QUIME_PALETTE.inkDeep,
+              borderColor: QUIME_PALETTE.uiBorderMid,
+            }}
+          >
+            <div
+              className="w-full"
+              style={{
+                height: `${tp}%`,
+                backgroundColor: tp >= 35 ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiAmber,
+                transition: 'height 80ms steps(4, end)',
+              }}
+            />
           </div>
-          <span className="text-[10px] font-mono font-bold text-amber-200">{tp}%</span>
-        </div>
+          <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.uiCream }}>{tp}%</span>
+        </PixelPanel>
 
         {/* Left Side: 3 Heroes on Stage */}
-        <div className="flex md:flex-col justify-center gap-2 p-2 rounded-xl bg-slate-950/85 border border-white/10">
+        <PixelPanel noPadding className="flex md:flex-col justify-center gap-2 p-2">
           {heroes.map((h, idx) => {
             const sp = SPECIES_MAP.get(h.speciesId);
             const active = idx === activeHeroIdx && phase !== 'enemy_dodge' && h.hp > 0;
@@ -782,70 +863,86 @@ export function SoulBattleGamePanel({
             return (
               <div
                 key={h.id}
-                className={`flex-1 md:flex-none p-2 rounded-xl border flex items-center gap-2 transition-transform ${
-                  dead
-                    ? 'opacity-40 bg-slate-950 border-white/5'
-                    : active
-                      ? 'bg-slate-900/95 translate-x-2 shadow-lg'
-                      : 'bg-slate-950/75'
+                className={`flex-1 md:flex-none p-2 border-2 rounded-none flex items-center gap-2 ${
+                  dead ? 'opacity-40' : active ? 'translate-x-1.5' : ''
                 }`}
-                style={{ borderColor: active ? h.color : 'rgba(255,255,255,0.12)' }}
+                style={{
+                  backgroundColor: active ? QUIME_PALETTE.uiSurfaceElevated : QUIME_PALETTE.uiBg,
+                  borderColor: active ? h.color : QUIME_PALETTE.uiBorderMid,
+                  boxShadow: active ? `3px 3px 0 ${QUIME_PALETTE.inkDeep}` : `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                  transition: 'transform 60ms steps(2, end)',
+                }}
               >
-                <div className="relative shrink-0">
+                <div className="relative shrink-0 flex flex-col items-center">
                   {sp && <KantoSpriteRenderer species={sp} size={46} />}
+                  <div
+                    className="w-8 h-1 mt-0.5"
+                    style={{ backgroundColor: QUIME_PALETTE.inkShadowStrong }}
+                  />
                   {active && (
                     <span
-                      className="absolute -left-2 top-1/2 -translate-y-1/2 text-[10px] font-black animate-pulse"
+                      className="absolute -left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold"
                       style={{ color: h.color }}
                     >
                       ▶
                     </span>
                   )}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-bold text-white truncate flex items-center gap-1">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-[11px] font-bold truncate flex items-center gap-1" style={{ color: QUIME_PALETTE.uiCream }}>
                     <span className="truncate">{h.name}</span>
-                    {h.defending && <Shield className="w-3 h-3 text-sky-400 shrink-0" />}
+                    {h.defending && <Shield className="w-3 h-3 shrink-0" style={{ color: QUIME_PALETTE.uiSky }} />}
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden mt-1">
-                    <div
-                      className="h-full transition-all"
-                      style={{ width: `${Math.round((h.hp / h.maxHp) * 100)}%`, backgroundColor: h.color }}
-                    />
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                  <PixelProgressBar
+                    value={h.hp}
+                    max={h.maxHp}
+                    tone={h.hp / h.maxHp <= 0.3 ? 'rose' : 'emerald'}
+                    segments={10}
+                    height={8}
+                  />
+                  <div className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                     {h.hp}/{h.maxHp}
                   </div>
                 </div>
               </div>
             );
           })}
-        </div>
+        </PixelPanel>
 
         {/* Center: Soul Battle Box Canvas + Mobile TP */}
-        <div className="flex flex-col items-center justify-center gap-2 p-2 rounded-xl bg-slate-950/70 border border-purple-500/30">
+        <PixelPanel noPadding tone="violet" className="flex flex-col items-center justify-center gap-2 p-2">
           <div className="flex md:hidden items-center gap-2 w-full px-1">
-            <span className="text-[10px] font-black text-amber-300">TP {tp}%</span>
-            <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-orange-500 to-yellow-300 transition-all" style={{ width: `${tp}%` }} />
-            </div>
+            <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.uiGold }}>TP {tp}%</span>
+            <PixelProgressBar value={tp} max={100} tone="gold" segments={12} height={8} className="flex-1" />
           </div>
           <canvas
             ref={canvasRef}
             width={420}
             height={230}
-            className="rounded-xl border-2 border-purple-400/50 bg-slate-950 w-full max-w-[440px]"
+            className="border-2 rounded-none w-full max-w-[440px]"
+            style={{
+              imageRendering: 'pixelated',
+              backgroundColor: QUIME_PALETTE.inkDeep,
+              borderColor: QUIME_PALETTE.uiBorderLight,
+              boxShadow: `3px 3px 0 ${QUIME_PALETTE.inkDeep}`,
+            }}
           />
-          <div className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 flex items-center justify-between gap-2 text-xs">
-            <span className="text-slate-100 font-medium truncate">{log}</span>
+          <div
+            className="w-full px-2.5 py-1.5 border-2 rounded-none flex items-center justify-between gap-2 text-xs"
+            style={{
+              backgroundColor: QUIME_PALETTE.uiBg,
+              borderColor: QUIME_PALETTE.uiBorderMid,
+            }}
+          >
+            <span className="font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>{log}</span>
             {phase === 'enemy_dodge' && (
-              <span className="font-mono font-bold text-amber-300 shrink-0">{dodgeTimer}s</span>
+              <PixelBadge tone="amber" className="shrink-0">{dodgeTimer}s</PixelBadge>
             )}
           </div>
-        </div>
+        </PixelPanel>
 
         {/* Right Side: Multiple Enemies */}
-        <div className="flex md:flex-col justify-center gap-2 p-2 rounded-xl bg-slate-950/85 border border-white/10">
+        <PixelPanel noPadding className="flex md:flex-col justify-center gap-2 p-2">
           {enemies.map((en, idx) => {
             const deadOrSpared = en.hp <= 0 || en.spared;
             const isTarget = idx === targetEnemyIdx && !deadOrSpared;
@@ -856,227 +953,168 @@ export function SoulBattleGamePanel({
                 type="button"
                 disabled={deadOrSpared}
                 onClick={() => setTargetEnemyIdx(idx)}
-                className={`flex-1 md:flex-none p-2 rounded-xl border text-left transition flex items-center gap-2 cursor-pointer ${
+                className={`flex-1 md:flex-none p-2 border-2 rounded-none text-left flex items-center gap-2 ${
                   deadOrSpared
-                    ? 'border-white/5 bg-slate-950/40 opacity-45 cursor-default'
+                    ? 'opacity-40 cursor-default'
                     : isTarget
-                      ? 'border-amber-400 bg-purple-950/45 -translate-x-1 shadow-lg shadow-amber-500/10'
-                      : 'border-white/15 bg-slate-900/70 hover:border-purple-400/50'
+                      ? '-translate-x-1 cursor-pointer'
+                      : 'cursor-pointer'
                 }`}
+                style={{
+                  backgroundColor: isTarget ? QUIME_PALETTE.inkPlum : QUIME_PALETTE.uiBg,
+                  borderColor: isTarget ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                  boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                  transition: 'transform 60ms steps(2, end)',
+                }}
               >
-                <div className="w-11 h-11 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
-                  {sp ? <KantoSpriteRenderer species={sp} size={40} /> : <span className="text-xl">{en.emoji}</span>}
+                <div
+                  className="w-11 h-11 border-2 rounded-none flex flex-col items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: QUIME_PALETTE.inkDeep,
+                    borderColor: en.color,
+                  }}
+                >
+                  {sp ? <KantoSpriteRenderer species={sp} size={38} /> : <span className="text-lg">{en.emoji}</span>}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-bold text-white truncate">{en.name}</span>
-                    {isTarget && <span className="text-[9px] font-black text-amber-300 shrink-0">ALVO</span>}
+                    <span className="text-[11px] font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>{en.name}</span>
+                    {isTarget && <span className="text-[9px] font-bold shrink-0" style={{ color: QUIME_PALETTE.uiGold }}>ALVO</span>}
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className="h-full bg-rose-500 transition-all" style={{ width: `${Math.round((en.hp / en.maxHp) * 100)}%` }} />
-                  </div>
-                  <div className="flex items-center justify-between text-[9px] font-mono">
-                    <span className="text-rose-300">{en.hp}/{en.maxHp}</span>
-                    <span className="text-amber-300">{en.mercy}%</span>
+                  <PixelProgressBar value={en.hp} max={en.maxHp} tone="rose" segments={10} height={8} />
+                  <div className="flex items-center justify-between text-[9px]">
+                    <span style={{ color: QUIME_PALETTE.uiRose }}>{en.hp}/{en.maxHp}</span>
+                    <span style={{ color: QUIME_PALETTE.uiGold }}>{en.mercy}%</span>
                   </div>
                 </div>
               </button>
             );
           })}
-        </div>
+        </PixelPanel>
       </div>
 
       {/* Action Controls */}
       <div className="max-w-5xl w-full mx-auto mt-1">
         {phase === 'hero_select' && (
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            <button
-              type="button"
-              onClick={() => setPhase('fight_bar')}
-              className="py-2 px-3 rounded-xl border-2 border-orange-500 bg-orange-500/15 hover:bg-orange-500/30 text-orange-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
+            <PixelButton tone="amber" size="md" onClick={() => setPhase('fight_bar')}>
               <Swords className="w-3.5 h-3.5" />
               <span>LUTAR</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('skill_menu')}
-              className="py-2 px-3 rounded-xl border-2 border-purple-500 bg-purple-500/15 hover:bg-purple-500/30 text-purple-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="violet" size="md" onClick={() => setPhase('skill_menu')}>
               <Zap className="w-3.5 h-3.5" />
               <span>MAGIA (TP)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('act_menu')}
-              className="py-2 px-3 rounded-xl border-2 border-sky-500 bg-sky-500/15 hover:bg-sky-500/30 text-sky-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="sky" size="md" onClick={() => setPhase('act_menu')}>
               <Sparkles className="w-3.5 h-3.5" />
               <span>AGIR</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('item_menu')}
-              className="py-2 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-500/15 hover:bg-emerald-500/30 text-emerald-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="emerald" size="md" onClick={() => setPhase('item_menu')}>
               <Package className="w-3.5 h-3.5" />
               <span>ITEM</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleHeroDefend}
-              className="py-2 px-3 rounded-xl border-2 border-cyan-500 bg-cyan-500/15 hover:bg-cyan-500/30 text-cyan-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="sky" size="md" onClick={handleHeroDefend}>
               <Shield className="w-3.5 h-3.5" />
               <span>DEFENDER</span>
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="gold"
+              size="md"
               onClick={handleHeroSpare}
               disabled={!targetEnemy || targetEnemy.mercy < 100}
-              className="py-2 px-3 rounded-xl border-2 border-yellow-400 bg-yellow-400/15 hover:bg-yellow-400/30 disabled:opacity-35 text-yellow-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>POUPAR</span>
-            </button>
+            </PixelButton>
           </div>
         )}
 
         {phase === 'fight_bar' && (
-          <div className="p-3 rounded-xl bg-slate-900 border border-orange-500/50 space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-orange-200">
+          <PixelPanel tone="amber" className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
               <span>Aperte ESPAÇO ou clique em ATACAR no centro!</span>
-              <button
-                type="button"
-                onClick={executeFightStrike}
-                className="px-3 py-1 rounded-lg bg-orange-500 text-slate-950 font-black cursor-pointer"
-              >
+              <PixelButton tone="amber" active size="xs" onClick={executeFightStrike}>
                 ATACAR!
-              </button>
+              </PixelButton>
             </div>
-            <div className="relative h-5 rounded-full bg-slate-950 border border-white/15 overflow-hidden">
-              <div className="absolute inset-y-0 left-[44%] w-[12%] bg-emerald-500/40" />
-              <div className="absolute inset-y-0 w-1.5 bg-white" style={{ left: `${barCursor}%` }} />
+            <div
+              className="relative h-5 border-2 rounded-none overflow-hidden"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+              }}
+            >
+              <div
+                className="absolute inset-y-0 left-[44%] w-[12%]"
+                style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.uiEmerald, 0.45) }}
+              />
+              <div
+                className="absolute inset-y-0 w-2"
+                style={{ left: `${barCursor}%`, backgroundColor: QUIME_PALETTE.uiCream }}
+              />
             </div>
-          </div>
+          </PixelPanel>
         )}
 
         {phase === 'skill_menu' && (
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <button
-              type="button"
-              disabled={tp < 32}
-              onClick={() => handleSkill('burst')}
-              className="p-2 rounded-xl border border-purple-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
-            >
+            <PixelButton tone="violet" size="md" disabled={tp < 32} onClick={() => handleSkill('burst')}>
               Rude Buster (32% TP)
-            </button>
-            <button
-              type="button"
-              disabled={tp < 35}
-              onClick={() => handleSkill('heal_all')}
-              className="p-2 rounded-xl border border-emerald-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="emerald" size="md" disabled={tp < 35} onClick={() => handleSkill('heal_all')}>
               Oração Grupo (35% TP)
-            </button>
-            <button
-              type="button"
-              disabled={tp < 25}
-              onClick={() => handleSkill('pacify_all')}
-              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="sky" size="md" disabled={tp < 25} onClick={() => handleSkill('pacify_all')}>
               Canção Serena (25% TP)
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('hero_select')}
-              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="default" size="md" onClick={() => setPhase('hero_select')}>
               Voltar
-            </button>
+            </PixelButton>
           </div>
         )}
 
         {phase === 'act_menu' && (
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <button
-              type="button"
-              onClick={() => handleHeroAct(35, `conversou com ${targetEnemy?.name}!`)}
-              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
-            >
+            <PixelButton tone="sky" size="md" onClick={() => handleHeroAct(35, `conversou com ${targetEnemy?.name}!`)}>
               Conversar (+35% Mercy)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleHeroAct(40, `elogiou ${targetEnemy?.name}!`)}
-              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="sky" size="md" onClick={() => handleHeroAct(40, `elogiou ${targetEnemy?.name}!`)}>
               Elogiar (+40% Mercy)
-            </button>
-            <button
-              type="button"
-              onClick={() => handleHeroAct(30, `ofereceu paz a ${targetEnemy?.name}!`)}
-              className="p-2 rounded-xl border border-sky-500/40 bg-slate-900 text-xs font-bold cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="sky" size="md" onClick={() => handleHeroAct(30, `ofereceu paz a ${targetEnemy?.name}!`)}>
               Trégua (+30% Mercy)
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('hero_select')}
-              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="default" size="md" onClick={() => setPhase('hero_select')}>
               Voltar
-            </button>
+            </PixelButton>
           </div>
         )}
 
         {phase === 'item_menu' && (
           <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              disabled={items.pizza <= 0}
-              onClick={() => handleUseItem('pizza')}
-              className="p-2 rounded-xl border border-orange-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
-            >
+            <PixelButton tone="amber" size="md" disabled={items.pizza <= 0} onClick={() => handleUseItem('pizza')}>
               Pizza (+45 HP) x{items.pizza}
-            </button>
-            <button
-              type="button"
-              disabled={items.potion <= 0}
-              onClick={() => handleUseItem('potion')}
-              className="p-2 rounded-xl border border-emerald-500/40 bg-slate-900 text-xs font-bold disabled:opacity-40 cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="emerald" size="md" disabled={items.potion <= 0} onClick={() => handleUseItem('potion')}>
               Poção (+28 HP) x{items.potion}
-            </button>
-            <button
-              type="button"
-              onClick={() => setPhase('hero_select')}
-              className="p-2 rounded-xl border border-white/15 bg-slate-950 text-xs cursor-pointer"
-            >
+            </PixelButton>
+            <PixelButton tone="default" size="md" onClick={() => setPhase('hero_select')}>
               Voltar
-            </button>
+            </PixelButton>
           </div>
         )}
 
         {(phase === 'victory' || phase === 'defeat') && (
           <div className="flex items-center justify-center gap-3 pt-2">
             {phase === 'defeat' && (
-              <button
-                type="button"
-                onClick={resetBattle}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
-              >
+              <PixelButton tone="rose" size="md" onClick={resetBattle}>
                 Tentar Novamente
-              </button>
+              </PixelButton>
             )}
             {onExit && (
-              <button
-                type="button"
-                onClick={onExit}
-                className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white cursor-pointer"
-              >
+              <PixelButton tone="violet" size="md" onClick={onExit}>
                 {phase === 'victory' ? 'Continuar' : 'Voltar'}
-              </button>
+              </PixelButton>
             )}
           </div>
         )}

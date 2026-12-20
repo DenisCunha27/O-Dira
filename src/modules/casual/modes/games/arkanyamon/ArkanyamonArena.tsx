@@ -72,6 +72,13 @@ import { CardBackSlot, EssenceGlyphOrb, SpecialistCard } from './SpecialistCard'
 import { generateAiJson, useAiAvailability } from '../../../../../services/aiService';
 import { parseArkBotDecisionJson } from '../../../../../shared/utils/aiJsonLogic';
 import { AccessibleTooltip } from '../../../../../shared/ui';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+  hueShiftShade,
+} from '../../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelModal, PixelPanel, PixelProgressBar } from '../../../quime/QuimePixelUi';
 
 interface ElementalBurst {
   id: number;
@@ -1270,75 +1277,71 @@ export function ArkanyamonArena({
 
     return (
       <div
-        className="h-full overflow-y-auto flex items-center justify-center p-4 sm:p-6"
+        className="quime-pixel-ui quime-pixel-shell h-full overflow-y-auto flex items-center justify-center p-4 sm:p-6"
         style={{
-          background: `linear-gradient(135deg, ${arenaAccent}bb 0%, #14020df0 55%, #0d0614f5 100%), url(${ARK_GALAXY_BG_IMG}) center / cover no-repeat`,
+          fontFamily: QUIME_PIXEL_FONT_STACK,
+          backgroundColor: hueShiftShade(arenaAccent, -0.58),
+          backgroundImage: `linear-gradient(135deg, ${hexWithAlpha(arenaAccent, 0.72)} 0%, ${hexWithAlpha(QUIME_PALETTE.uiBg, 0.94)} 75%), url(${ARK_GALAXY_BG_IMG})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
         }}
       >
-        <div className="w-full max-w-2xl rounded-2xl bg-[#13030f]/92 border border-white/15 backdrop-blur-xl p-6 sm:p-8 shadow-[0_24px_64px_rgba(0,0,0,0.65)] space-y-6">
+        <PixelPanel tone="default" className="w-full max-w-2xl p-6 sm:p-8 space-y-6">
           <div className="flex flex-col items-center text-center gap-2">
             <img
               src={ARK_TITLE_LOGO_IMG}
               alt="Arkanyamon"
-              className="h-12 sm:h-14 object-contain drop-shadow-[0_4px_18px_rgba(216,0,76,0.45)]"
+              className="h-12 sm:h-14 object-contain"
+              style={{ filter: `drop-shadow(3px 3px 0 ${QUIME_PALETTE.inkDeep})` }}
             />
-            <p className="text-xs text-purple-200/75">
+            <p className="text-xs" style={{ color: QUIME_PALETTE.uiMuted }}>
               Duelo 2P local ou Treino vs Bot · 6 especialistas (3 em campo) · 6 essências & 8 suportes
             </p>
           </div>
 
-          {/* Mode Toggle: 2P Local vs Modo Treino vs Bot vs Modo Raid / Chefão */}
+          {/* Mode Toggle */}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              size="sm"
+              active={!vsBot && !raidMode}
               onClick={() => {
                 setRaidMode(false);
                 setVsBot(false);
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
-                !vsBot && !raidMode
-                  ? 'bg-gradient-to-r from-[#d8004c] to-[#8a0082] border-rose-400/70 text-white shadow-md'
-                  : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
-              }`}
             >
               <Users className="w-3.5 h-3.5" />
               2P Local
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="violet"
+              size="sm"
+              active={vsBot && !raidMode}
               onClick={() => {
                 setRaidMode(false);
                 setVsBot(true);
               }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
-                vsBot && !raidMode
-                  ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 border-fuchsia-400/70 text-white shadow-md'
-                  : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
-              }`}
             >
               <Bot className="w-3.5 h-3.5" />
               Modo Treino vs Bot
-            </button>
+            </PixelButton>
             <AccessibleTooltip
               title="Modo Raid / Chefão"
               content="Enfrente o Colosso Abissal (500 HP) com Escudo Elemental, ataques AoE e 3 fases usando seu deck."
               side="top"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone="amber"
+                size="sm"
+                active={raidMode}
                 onClick={() => {
                   setRaidMode(true);
                   setVsBot(true);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
-                  raidMode
-                    ? 'bg-gradient-to-r from-amber-600 to-rose-700 border-amber-400/70 text-white shadow-md'
-                    : 'bg-black/35 border-white/15 text-purple-200/75 hover:text-white'
-                }`}
               >
                 <Skull className="w-3.5 h-3.5" />
                 Modo Raid / Chefão
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
             {vsBot && (
               <GameAiToggle
@@ -1347,68 +1350,32 @@ export function ArkanyamonArena({
                 compact
               />
             )}
-            {false && vsBot && (
-              <AccessibleTooltip
-                title="Bot Tático com Gemma (IA)"
-                content={
-                  aiAvailable
-                    ? 'Alterna entre bot local determinístico e decisões táticas por Gemma 3.'
-                    : 'Requer GEMINI_API_KEY configurada nos Segredos do servidor.'
-                }
-                side="top"
-              >
-                <button
-                  type="button"
-                  disabled={!aiAvailable}
-                  onClick={() => setAiGemmaEnabled((v) => !v)}
-                  aria-pressed={aiGemmaEnabled && aiAvailable}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition-all ${
-                    !aiAvailable
-                      ? 'bg-black/30 border-white/10 text-purple-200/45 opacity-55 cursor-not-allowed'
-                      : aiGemmaEnabled
-                        ? 'bg-violet-500/25 border-violet-300/75 text-violet-100 cursor-pointer'
-                        : 'bg-black/35 border-white/15 text-purple-200/80 hover:text-white cursor-pointer'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
-                </button>
-              </AccessibleTooltip>
-            )}
           </div>
 
           {data.cards.length === 0 ? (
-            <div className="rounded-xl bg-black/35 border border-white/15 p-5 text-center space-y-3">
-              <p className="text-sm text-purple-100 font-medium">
+            <PixelPanel tone="default" className="text-center space-y-3">
+              <p className="text-sm font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                 Adicione especialistas antes de iniciar o duelo.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={onImportOfficials}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors"
-                >
+                <PixelButton tone="rose" active size="sm" onClick={onImportOfficials}>
                   <Sparkles className="w-3.5 h-3.5" />
                   Importar especialistas oficiais
-                </button>
+                </PixelButton>
               </div>
-            </div>
+            </PixelPanel>
           ) : data.accounts.length < (vsBot ? 1 : 2) ? (
-            <div className="rounded-xl bg-black/35 border border-white/15 p-5 text-center space-y-3">
-              <p className="text-sm text-purple-100 font-medium">
+            <PixelPanel tone="default" className="text-center space-y-3">
+              <p className="text-sm font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                 {vsBot
                   ? 'Crie ao menos 1 conta para treinar contra o Bot.'
                   : `Crie ao menos 2 contas para duelar (${data.accounts.length}/2 criadas), ou ative o Modo Treino vs Bot.`}
               </p>
-              <button
-                type="button"
-                onClick={onOpenAccounts}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white transition-colors"
-              >
+              <PixelButton tone="rose" active size="sm" onClick={onOpenAccounts}>
                 <UserPlus className="w-3.5 h-3.5" />
                 Criar contas
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1425,7 +1392,7 @@ export function ArkanyamonArena({
                     },
                     {
                       slot: 2 as const,
-                      label: vsBot ? 'Oponente (Controlado pelo Bot)' : 'Desafiante',
+                      label: vsBot ? 'Oponente (Bot)' : 'Desafiante',
                       acc: p2Account,
                       deckCount: p2DeckCount,
                       otherId: p1Account?.id,
@@ -1436,31 +1403,48 @@ export function ArkanyamonArena({
                 ).map(({ slot, label, acc, deckCount, otherId, onChange }) => (
                   <div
                     key={slot}
-                    className={`rounded-xl bg-black/40 border p-4 space-y-2.5 ${
-                      slot === 2 && vsBot ? 'border-fuchsia-500/45' : 'border-white/15'
-                    }`}
+                    className="rounded-none border-2 p-4 space-y-2.5"
+                    style={{
+                      backgroundColor: QUIME_PALETTE.inkDeep,
+                      borderColor: slot === 2 && vsBot ? QUIME_PALETTE.uiViolet : QUIME_PALETTE.uiBorderMid,
+                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-200/70 inline-flex items-center gap-1">
-                        {slot === 2 && vsBot && <Bot className="w-3.5 h-3.5 text-fuchsia-400" />}
+                      <span className="text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1" style={{ color: QUIME_PALETTE.uiMuted }}>
+                        {slot === 2 && vsBot && <Bot className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiViolet }} />}
                         {label}
                       </span>
                       <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/35 shrink-0"
+                        className="w-3.5 h-3.5 rounded-none border shrink-0"
                         title="Cor da bandeja"
-                        style={{ backgroundColor: safeHexColor(acc?.trayColor, ARK_TRAY_DEFAULT) }}
+                        style={{
+                          backgroundColor: safeHexColor(acc?.trayColor, ARK_TRAY_DEFAULT),
+                          borderColor: QUIME_PALETTE.uiCream,
+                        }}
                       />
                     </div>
                     {slot === 2 && vsBot && !acc ? (
-                      <div className="h-9 px-3 rounded-lg bg-[#1d0718] border border-fuchsia-500/35 text-sm text-fuchsia-200 flex items-center justify-between">
-                        <span className="font-semibold">Bot Tático (Deck Automático)</span>
-                        <span className="text-[10px] font-mono text-fuchsia-300/80">6 cartas</span>
+                      <div
+                        className="h-9 px-3 rounded-none border-2 text-xs flex items-center justify-between"
+                        style={{
+                          backgroundColor: QUIME_PALETTE.uiSurface,
+                          borderColor: QUIME_PALETTE.uiViolet,
+                          color: QUIME_PALETTE.uiCream,
+                        }}
+                      >
+                        <span className="font-bold">Bot Tático</span>
+                        <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiGold }}>6 cartas</span>
                       </div>
                     ) : (
                       <select
                         value={acc?.id || ''}
                         onChange={(e) => onChange(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-lg bg-[#1d0718] border border-white/20 text-sm text-white"
+                        className="w-full h-9 px-2.5 rounded-none border-2 text-xs"
+                        style={{
+                          backgroundColor: QUIME_PALETTE.uiSurface,
+                          borderColor: QUIME_PALETTE.uiBorderMid,
+                          color: QUIME_PALETTE.uiCream,
+                        }}
                       >
                         {data.accounts.map((a) => (
                           <option key={a.id} value={a.id} disabled={a.id === otherId}>
@@ -1469,17 +1453,18 @@ export function ArkanyamonArena({
                         ))}
                       </select>
                     )}
-                    <div className="flex items-center justify-between text-xs text-purple-200/75">
-                      <span className="font-mono tabular-nums">
+                    <div className="flex items-center justify-between text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
+                      <span className="tabular-nums">
                         {slot === 2 && vsBot && deckCount === 0
-                          ? 'Deck automático do Bot será sorteado'
+                          ? 'Deck automático do Bot'
                           : `Deck: ${deckCount}/${ARK_MAX_DECK} · Ess: ${(acc?.deckEssences || []).length || 6}/6`}
                       </span>
                       {acc && deckCount === 0 && !(slot === 2 && vsBot) && (
                         <button
                           type="button"
                           onClick={() => onQuickAutoDeck(acc.id)}
-                          className="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 underline underline-offset-2"
+                          className="text-[11px] font-bold underline cursor-pointer"
+                          style={{ color: QUIME_PALETTE.uiEmerald }}
                         >
                           Sortear deck
                         </button>
@@ -1490,35 +1475,28 @@ export function ArkanyamonArena({
               </div>
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
+                <PixelButton
+                  tone="rose"
+                  active
+                  size="md"
                   disabled={!canStart}
                   onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed shadow-lg transition-all"
                 >
                   {vsBot ? <Bot className="w-4 h-4" /> : <Swords className="w-4 h-4" />}
                   {vsBot ? 'Iniciar treino vs Bot' : 'Iniciar duelo'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenDecks}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15 transition-colors"
-                >
+                </PixelButton>
+                <PixelButton tone="default" size="sm" onClick={onOpenDecks}>
                   <Layers className="w-3.5 h-3.5" />
                   Editar decks
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenAccounts}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15 transition-colors"
-                >
+                </PixelButton>
+                <PixelButton tone="default" size="sm" onClick={onOpenAccounts}>
                   <UserPlus className="w-3.5 h-3.5" />
                   Contas
-                </button>
+                </PixelButton>
               </div>
             </>
           )}
-        </div>
+        </PixelPanel>
       </div>
     );
   }
@@ -1566,9 +1544,15 @@ export function ArkanyamonArena({
             </span>
             <span className="opacity-75">{hint}</span>
           </div>
-          <div className="min-h-[68px] p-1.5 rounded-lg bg-black/35 border border-white/10 flex items-center gap-1.5 overflow-x-auto">
+          <div
+            className="min-h-[68px] p-1.5 rounded-none border-2 flex items-center gap-1.5 overflow-x-auto"
+            style={{
+              backgroundColor: QUIME_PALETTE.inkDeep,
+              borderColor: QUIME_PALETTE.uiBorderMid,
+            }}
+          >
             {items.length === 0 ? (
-              <span className="text-[11px] text-purple-100/45 px-2 select-none">{emptyText}</span>
+              <span className="text-[11px] px-2 select-none" style={{ color: QUIME_PALETTE.uiMuted }}>{emptyText}</span>
             ) : (
               items.map((item) => {
                 const isEss = item.categoria === 'essencia';
@@ -1596,17 +1580,20 @@ export function ArkanyamonArena({
                         ev.preventDefault();
                         if (canHumanAct) handleDiscardItem(num, item.idItem);
                       }}
-                      className={`relative w-[46px] h-[62px] rounded-md overflow-hidden border transition-all select-none ${
-                        isEss
-                          ? 'border-white/25 hover:border-white'
-                          : 'border-amber-300/80 shadow-[0_0_8px_rgba(252,211,77,0.3)] hover:scale-105'
-                      } ${!canHumanAct ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'}`}
+                      className={`relative w-[46px] h-[62px] rounded-none overflow-hidden border-2 transition-transform select-none ${
+                        !canHumanAct ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:-translate-y-0.5'
+                      }`}
                       style={
                         isEss && ess
                           ? {
-                              background: `linear-gradient(155deg, ${ess.corFundo}, #0f0715 80%)`,
+                              backgroundColor: hueShiftShade(ess.corFundo, -0.35),
+                              borderColor: QUIME_PALETTE.uiBorderLight,
+                              boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
                             }
-                          : undefined
+                          : {
+                              borderColor: QUIME_PALETTE.uiGold,
+                              boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                            }
                       }
                     >
                       {isEss && essId ? (
@@ -1623,11 +1610,12 @@ export function ArkanyamonArena({
                         />
                       )}
                       <span
-                        className={`absolute bottom-0 inset-x-0 text-[8px] font-extrabold text-center py-[1px] leading-none tracking-tight ${
+                        className="absolute bottom-0 inset-x-0 text-[8px] font-bold text-center py-[1px] leading-none tracking-tight"
+                        style={
                           isEss
-                            ? 'bg-black/75 text-white'
-                            : 'bg-amber-400/90 text-black'
-                        }`}
+                            ? { backgroundColor: QUIME_PALETTE.inkDeep, color: QUIME_PALETTE.uiCream }
+                            : { backgroundColor: QUIME_PALETTE.uiGold, color: QUIME_PALETTE.inkDeep }
+                        }
                       >
                         {isEss ? ess?.sigla || item.tipo : 'SUP'}
                       </span>
@@ -1641,7 +1629,12 @@ export function ArkanyamonArena({
                         }}
                         title="Descartar"
                         aria-label={`Descartar ${alt}`}
-                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-black/90 border border-white/40 text-white text-[10px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-rose-600 transition-opacity"
+                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-none border text-[10px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        style={{
+                          backgroundColor: QUIME_PALETTE.uiRose,
+                          borderColor: QUIME_PALETTE.inkDeep,
+                          color: QUIME_PALETTE.uiCream,
+                        }}
                       >
                         ×
                       </button>
@@ -1658,38 +1651,39 @@ export function ArkanyamonArena({
     return (
       <section
         key={num}
-        className={`min-w-0 rounded-2xl border p-3.5 flex flex-col gap-3 bg-[#150310]/90 backdrop-blur-md transition-all duration-200 ${
-          isTurn
-            ? 'border-rose-400/80 shadow-[0_0_28px_rgba(244,63,94,0.22)]'
-            : 'border-white/12'
-        } ${!isTurn && !needsReplacement && side.deckSorteado ? 'opacity-80' : ''} ${
-          mobileSide === num ? 'flex' : 'hidden lg:flex'
-        }`}
+        className={`min-w-0 rounded-none border-[3px] p-3.5 flex flex-col gap-3 transition-opacity duration-150 ${
+          !isTurn && !needsReplacement && side.deckSorteado ? 'opacity-80' : ''
+        } ${mobileSide === num ? 'flex' : 'hidden lg:flex'}`}
+        style={{
+          backgroundColor: hexWithAlpha(QUIME_PALETTE.uiBg, 0.92),
+          borderColor: isTurn ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiBorderMid,
+          boxShadow: `4px 4px 0 ${QUIME_PALETTE.inkDeep}`,
+        }}
       >
-        {/* Header (no J1/J2 labels, ZERO levels, ZERO W/L score) */}
+        {/* Header */}
         <div className={`flex items-center justify-between gap-2 ${mirror ? 'flex-row-reverse text-right' : ''}`}>
           <div className={`flex items-center gap-2 flex-wrap ${mirror ? 'flex-row-reverse' : ''}`}>
-            <span className="text-base font-bold text-white tracking-tight inline-flex items-center gap-1.5">
-              {isBotSide && <Bot className="w-4 h-4 text-fuchsia-400 shrink-0" />}
+            <span className="text-sm font-bold tracking-tight inline-flex items-center gap-1.5" style={{ color: QUIME_PALETTE.uiCream }}>
+              {isBotSide && <Bot className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiViolet }} />}
               {side.perfil.nome}
             </span>
             {isTurn ? (
-              <span className="text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/60 text-emerald-100">
+              <PixelBadge tone="emerald">
                 {isBotSide ? 'Bot jogando...' : 'Sua vez'}
-              </span>
+              </PixelBadge>
             ) : (
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white/10 border border-white/20 text-purple-100/75">
+              <PixelBadge tone="default">
                 {needsReplacement ? (isBotSide ? 'Bot escolhendo...' : 'Escolha carta') : 'Aguardando'}
-              </span>
+              </PixelBadge>
             )}
           </div>
-          <span className="text-[11px] font-mono tabular-nums text-purple-200/70">
+          <span className="text-[11px] tabular-nums" style={{ color: QUIME_PALETTE.uiMuted }}>
             {side.deckSorteado ? `Restam ${remaining}` : `${side.perfil.cartasDeck.length} no deck`}
           </span>
         </div>
 
         {isBotSide && aiGemmaEnabled && (aiBotThinking || botSpeech) && (
-          <div className="px-2.5 py-1 rounded-lg bg-violet-500/15 border border-violet-400/35 text-[11px] text-violet-100 flex items-center justify-end gap-1.5">
+          <PixelPanel tone="violet" noPadding className="px-2.5 py-1 text-[11px] flex items-center justify-end gap-1.5">
             {aiBotThinking ? (
               <>
                 <Loader2 className="w-3 h-3 animate-spin shrink-0" />
@@ -1697,14 +1691,14 @@ export function ArkanyamonArena({
               </>
             ) : (
               <>
-                <Sparkles className="w-3 h-3 text-violet-300 shrink-0" />
+                <Sparkles className="w-3 h-3 shrink-0" />
                 <span className="truncate">&ldquo;{botSpeech}&rdquo;</span>
               </>
             )}
-          </div>
+          </PixelPanel>
         )}
 
-        {/* Combat row: lateral bench (3 mini slots + +DECK) + active specialist card + ability charge bar */}
+        {/* Combat row */}
         <div className={`flex items-center justify-center gap-3 sm:gap-4 py-0.5 ${mirror ? 'flex-row-reverse' : ''}`}>
           <div className="w-[74px] sm:w-[82px] shrink-0 flex flex-col gap-1.5">
             {side.banco.map((inst, idx) =>
@@ -1726,24 +1720,27 @@ export function ArkanyamonArena({
                 <CardBackSlot key={`empty-${idx}`} />
               )
             )}
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              active
+              size="xs"
               disabled={isBotSide || side.deckSorteado}
               onClick={() => handleDrawDeck(num)}
               aria-label={`+DECK ${side.perfil.nome}`}
-              className="w-full h-8 rounded-lg text-[11px] font-extrabold tracking-wide text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-45 disabled:cursor-default transition-all"
+              className="w-full"
             >
               {side.deckSorteado ? 'DECK OK' : '+DECK'}
-            </button>
+            </PixelButton>
           </div>
 
           <div className="w-[228px] sm:w-[254px] max-w-full flex flex-col items-center gap-1.5 relative">
             <div className={`relative w-full ${sideFx.anim}`}>
               {sideFx.supportImg ? (
                 <div
-                  className={`relative aspect-[5/7] w-full rounded-xl overflow-hidden border border-amber-300/80 shadow-2xl ${
-                    sideFx.aura ? 'ring-2 ring-fuchsia-400' : ''
+                  className={`relative aspect-[5/7] w-full rounded-none overflow-hidden border-[3px] ${
+                    sideFx.aura ? 'ring-2 ring-[#A875F2]' : ''
                   }`}
+                  style={{ borderColor: QUIME_PALETTE.uiGold, boxShadow: `4px 4px 0 ${QUIME_PALETTE.inkDeep}` }}
                 >
                   <img
                     src={sideFx.supportImg}
@@ -1765,13 +1762,14 @@ export function ArkanyamonArena({
                     aura={sideFx.aura}
                   />
                   {side.ativa.escudo > 0 && (
-                    <span
+                    <PixelBadge
+                      tone="sky"
                       title={`Escudo absorve os próximos ${side.ativa.escudo} de dano`}
-                      className="absolute top-9 right-2 z-[6] inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-900/90 border border-cyan-300 text-cyan-50 text-[11px] font-extrabold font-mono tabular-nums shadow-lg"
+                      className="absolute top-9 right-2 z-[6]"
                     >
                       <Shield className="w-3 h-3" />
                       {side.ativa.escudo}
-                    </span>
+                    </PixelBadge>
                   )}
                 </>
               ) : (
@@ -1782,11 +1780,13 @@ export function ArkanyamonArena({
 
               {sideFx.floating && (
                 <span
-                  className={`ark-flutuante absolute top-1/2 left-1/2 z-20 pointer-events-none whitespace-nowrap px-2.5 py-0.5 rounded-lg text-lg font-black font-mono tabular-nums shadow-xl border ${
-                    sideFx.floating.cura
-                      ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200'
-                      : 'bg-rose-950/90 border-rose-400 text-rose-100'
-                  }`}
+                  className="ark-flutuante absolute top-1/2 left-1/2 z-20 pointer-events-none whitespace-nowrap px-2.5 py-0.5 rounded-none text-lg font-bold tabular-nums border-2"
+                  style={{
+                    backgroundColor: sideFx.floating.cura ? '#133126' : QUIME_PALETTE.inkWine,
+                    borderColor: sideFx.floating.cura ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiRose,
+                    color: QUIME_PALETTE.uiCream,
+                    boxShadow: `3px 3px 0 ${QUIME_PALETTE.inkDeep}`,
+                  }}
                 >
                   {sideFx.floating.texto}
                 </span>
@@ -1799,29 +1799,29 @@ export function ArkanyamonArena({
                   className="absolute inset-0 z-30 pointer-events-none overflow-visible flex items-center justify-center"
                 >
                   <span
-                    className="absolute w-16 h-16 rounded-full"
+                    className="absolute w-16 h-16 rounded-none"
                     style={{
                       border: `3px solid ${sideFx.burst.color}`,
-                      boxShadow: `0 0 22px ${sideFx.burst.color}, inset 0 0 14px ${sideFx.burst.secondary}`,
-                      animation: 'arkBurstRing 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards',
+                      boxShadow: `0 0 0 2px ${QUIME_PALETTE.inkDeep}`,
+                      animation: 'arkBurstRing 480ms steps(6, end) forwards',
                     }}
                   />
                   {sideFx.burst.particles.map((pt, idx) => {
-                    const tx = Math.cos(pt.angle) * pt.dist;
-                    const ty = Math.sin(pt.angle) * pt.dist;
+                    const tx = Math.round(Math.cos(pt.angle) * pt.dist);
+                    const ty = Math.round(Math.sin(pt.angle) * pt.dist);
+                    const pSize = Math.max(4, Math.round(pt.size));
                     return (
                       <span
                         key={idx}
-                        className="absolute rounded-full"
+                        className="absolute rounded-none border border-[#181425]"
                         style={
                           {
-                            width: `${pt.size}px`,
-                            height: `${pt.size}px`,
-                            background: idx % 2 === 0 ? sideFx.burst!.color : sideFx.burst!.secondary,
-                            boxShadow: `0 0 10px ${sideFx.burst!.color}`,
-                            '--ark-tx': `${tx.toFixed(1)}px`,
-                            '--ark-ty': `${ty.toFixed(1)}px`,
-                            animation: 'arkBurstSpark 540ms cubic-bezier(0.12, 0.8, 0.32, 1) forwards',
+                            width: `${pSize}px`,
+                            height: `${pSize}px`,
+                            backgroundColor: idx % 2 === 0 ? sideFx.burst!.color : sideFx.burst!.secondary,
+                            '--ark-tx': `${tx}px`,
+                            '--ark-ty': `${ty}px`,
+                            animation: 'arkBurstSpark 500ms steps(6, end) forwards',
                           } as CSSProperties
                         }
                       />
@@ -1837,63 +1837,52 @@ export function ArkanyamonArena({
               const carga = side.ativa.cargaHab || 0;
               const maxCarga = getMaxCharge(side.ativa.carta);
               const full = isAbilityReady(side.ativa);
-              const pct = Math.min(100, Math.round((carga / maxCarga) * 100));
-              const fillColor =
+              const barTone =
                 tipo === 'ofensiva'
-                  ? 'bg-rose-500'
+                  ? 'rose'
                   : tipo === 'defensiva'
-                    ? 'bg-cyan-400'
+                    ? 'sky'
                     : tipo === 'passiva'
-                      ? 'bg-emerald-400'
-                      : 'bg-amber-400';
+                      ? 'emerald'
+                      : 'gold';
 
               return (
                 <>
-                  <div
-                    className={`w-full rounded-lg px-2.5 py-1.5 bg-[#10020b]/80 border flex flex-col gap-1 ${
-                      full && tipo !== 'passiva'
-                        ? 'border-amber-300 shadow-[0_0_12px_rgba(252,211,77,0.25)]'
-                        : 'border-white/15'
-                    }`}
+                  <PixelPanel
+                    tone={full && tipo !== 'passiva' ? 'gold' : 'default'}
+                    noPadding
+                    className="w-full px-2.5 py-1.5 flex flex-col gap-1"
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                      <span className="font-bold text-white truncate">{activeStats.habNome}</span>
-                      <span className="text-[9.5px] font-mono tabular-nums text-purple-200/75 shrink-0">
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>{activeStats.habNome}</span>
+                      <span className="tabular-nums shrink-0" style={{ color: QUIME_PALETTE.uiMuted }}>
                         {ARK_ABILITY_TYPE_SHORT[tipo]} · {carga}/{maxCarga}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${fillColor}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+                    <PixelProgressBar value={carga} max={maxCarga} tone={barTone} segments={Math.max(3, maxCarga)} height={8} />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[9.5px] text-purple-100/70 truncate" title={activeStats.habDesc}>
+                      <span className="text-[9.5px] truncate" style={{ color: QUIME_PALETTE.uiMuted }} title={activeStats.habDesc}>
                         {activeStats.habDesc}
                       </span>
                       {tipo === 'passiva' ? (
-                        <span className="text-[9px] font-extrabold text-emerald-300 shrink-0">
+                        <span className="text-[9px] font-bold shrink-0" style={{ color: QUIME_PALETTE.uiEmerald }}>
                           AUTO
                         </span>
                       ) : (
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="gold"
+                          active={full && canHumanAct}
+                          size="xs"
                           disabled={!full || !canHumanAct}
                           onClick={() => handleUseAbility(num)}
                           aria-label={`Usar habilidade ${activeStats.habNome} (${side.perfil.nome})`}
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 transition-all ${
-                            full && canHumanAct
-                              ? 'bg-amber-400 text-black hover:bg-amber-300'
-                              : 'bg-white/10 text-purple-100/50 cursor-not-allowed'
-                          }`}
                         >
                           {full ? 'Usar' : `${carga}/${maxCarga}`}
-                        </button>
+                        </PixelButton>
                       )}
                     </div>
-                  </div>
-                  <span className="text-[10px] text-purple-100/55 text-center">
+                  </PixelPanel>
+                  <span className="text-[10px] text-center" style={{ color: QUIME_PALETTE.uiMuted }}>
                     {isBotSide
                       ? isTurn
                         ? 'Bot executando jogada tática...'
@@ -1910,30 +1899,33 @@ export function ArkanyamonArena({
 
         {/* Individual colored item tray */}
         <div
-          className="rounded-xl p-2.5 border border-white/20 space-y-2 mt-auto"
+          className="rounded-none p-2.5 border-2 space-y-2 mt-auto"
           style={{
-            background: `linear-gradient(180deg, ${side.perfil.corTema}dd 0%, ${side.perfil.corTema}88 100%)`,
+            backgroundColor: hueShiftShade(side.perfil.corTema, -0.3),
+            borderColor: QUIME_PALETTE.uiBorderMid,
+            boxShadow: `inset 2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
           }}
         >
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              active
+              size="xs"
               disabled={!canHumanAct}
               onClick={() => handleDrawItems(num, 8)}
               aria-label={`+8 ITENS ${side.perfil.nome}`}
-              className="h-7 px-2.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               +8 ITENS
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="default"
+              size="xs"
               disabled={!canHumanAct}
               onClick={() => handleDrawItems(num, 1)}
               aria-label={`Comprar 1 item ${side.perfil.nome}`}
-              className="h-7 px-2 rounded-md text-[11px] font-bold text-white bg-black/35 hover:bg-black/55 border border-white/25 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               +1
-            </button>
+            </PixelButton>
             <select
               disabled={!canHumanAct}
               value=""
@@ -1941,7 +1933,12 @@ export function ArkanyamonArena({
                 if (e.target.value) handleClearEssence(num, e.target.value as ArkEssenceId);
               }}
               aria-label={`Limpar essência de ${side.perfil.nome}`}
-              className="ml-auto h-7 px-2 rounded-md text-[11px] bg-black/45 border border-white/20 text-purple-100 disabled:opacity-40"
+              className="ml-auto h-7 px-2 rounded-none text-[11px] border-2 disabled:opacity-40"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+                color: QUIME_PALETTE.uiCream,
+              }}
             >
               <option value="">Limpar essência...</option>
               {ARK_ESSENCES.map((ess) => (
@@ -1971,39 +1968,51 @@ export function ArkanyamonArena({
 
   return (
     <div
-      className="h-full flex flex-col overflow-hidden relative"
+      className="quime-pixel-ui quime-pixel-shell h-full flex flex-col overflow-hidden relative"
       style={{
-        background: `linear-gradient(90deg, ${arenaAccent}cc 0%, #1a0313cc 50%, #3a0440cc 100%), url(${ARK_GALAXY_BG_IMG}) center / cover no-repeat`,
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: hueShiftShade(arenaAccent, -0.58),
+        backgroundImage: `linear-gradient(90deg, ${hexWithAlpha(arenaAccent, 0.78)} 0%, ${hexWithAlpha(QUIME_PALETTE.uiBg, 0.9)} 100%), url(${ARK_GALAXY_BG_IMG})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
       }}
     >
       {/* Arena top bar */}
-      <div className="h-12 px-3.5 border-b border-white/15 bg-[#0f020b]/95 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
+      <div
+        className="h-12 px-3.5 border-b-[3px] flex items-center justify-between gap-2 shrink-0"
+        style={{
+          backgroundColor: QUIME_PALETTE.inkDeep,
+          borderColor: QUIME_PALETTE.uiBorderMid,
+        }}
+      >
         <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={() => setConfigOpen(true)}
             title="Opções do duelo (Esc)"
             aria-label="Opções do duelo"
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-purple-100 flex items-center justify-center shrink-0 transition-colors"
           >
             <Settings className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
+          </PixelButton>
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={() =>
               onUpdateData((prev) => ({ ...prev, audioEnabled: prev.audioEnabled === false }))
             }
             title={audioEnabled ? 'Silenciar som' : 'Ativar som'}
             aria-label={audioEnabled ? 'Silenciar som' : 'Ativar som'}
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/12 border border-white/15 text-purple-100 flex items-center justify-center shrink-0 transition-colors"
           >
-            {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4 text-rose-300" />}
-          </button>
-          <button
-            type="button"
+            {audioEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" style={{ color: QUIME_PALETTE.uiRose }} />}
+          </PixelButton>
+          <PixelButton
+            tone="rose"
+            active
+            size="xs"
             disabled={vsBot && battle.turno === 2}
             onClick={handlePassTurn}
-            className="h-8 px-3.5 rounded-lg text-xs font-bold text-white border border-rose-400/60 bg-gradient-to-r from-[#b80043] to-[#6b0068] hover:brightness-115 disabled:opacity-50 truncate inline-flex items-center gap-1.5 shadow-sm transition-all"
+            className="truncate"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
@@ -2011,10 +2020,10 @@ export function ArkanyamonArena({
                 ? `Bot jogando...`
                 : `Vez de ${activePlayerName} · Passar`}
             </span>
-          </button>
-          <span className="hidden sm:inline text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-white/5 border border-white/10 text-purple-200/80">
+          </PixelButton>
+          <PixelBadge tone="default" className="hidden sm:inline-flex">
             Rodada {battle.rodada}
-          </span>
+          </PixelBadge>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -2028,68 +2037,57 @@ export function ArkanyamonArena({
               }
               side="bottom"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone="violet"
+                size="xs"
+                active={aiGemmaEnabled && aiAvailable}
                 disabled={!aiAvailable}
                 onClick={() => setAiGemmaEnabled((v) => !v)}
                 aria-pressed={aiGemmaEnabled && aiAvailable}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
-                  !aiAvailable
-                    ? 'bg-white/5 border-white/10 text-purple-200/40 opacity-55 cursor-not-allowed'
-                    : aiGemmaEnabled
-                      ? 'bg-violet-600/40 border-violet-300/75 text-violet-100 cursor-pointer'
-                      : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10 cursor-pointer'
-                }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span className="hidden md:inline">IA (Gemma): {aiGemmaEnabled && aiAvailable ? 'On' : 'Off'}</span>
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
-          <button
-            type="button"
+          <PixelButton
+            tone="violet"
+            size="xs"
+            active={vsBot}
             onClick={() => setVsBot((v) => !v)}
             title="Alternar controle automático do Jogador 2 pelo Bot"
-            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors ${
-              vsBot
-                ? 'bg-fuchsia-600/35 border-fuchsia-400/70 text-fuchsia-100'
-                : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10'
-            }`}
           >
             <Bot className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{vsBot ? 'Bot ON' : 'Bot OFF'}</span>
-          </button>
-          <button
-            type="button"
+          </PixelButton>
+          <PixelButton
+            tone="rose"
+            size="xs"
+            active={turnLogOpen}
             onClick={() => setTurnLogOpen((o) => !o)}
             title="Alternar Histórico de Jogadas"
-            className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1 transition-colors ${
-              turnLogOpen
-                ? 'bg-rose-600/30 border-rose-400/60 text-rose-100'
-                : 'bg-white/5 border-white/15 text-purple-100/80 hover:text-white hover:bg-white/10'
-            }`}
           >
             <ScrollText className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Histórico</span>
-            <span className="font-mono text-[10px] opacity-80">({turnLog.length})</span>
+            <span className="text-[10px]">({turnLog.length})</span>
             {turnLogOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </button>
+          </PixelButton>
           <img
             src={ARK_TITLE_LOGO_IMG}
             alt="Arkanyamon"
             className="h-6 object-contain hidden lg:block ml-1"
           />
-          <button
-            type="button"
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={() => {
               setBattle(null);
               setVictoryModalOpen(false);
             }}
             title="Sair para seleção de duelistas"
-            className="h-7 px-2.5 rounded-md text-[11px] font-medium text-purple-100/80 hover:text-white bg-white/5 hover:bg-white/10 border border-white/15"
           >
             Sair
-          </button>
+          </PixelButton>
         </div>
       </div>
 
@@ -2104,36 +2102,39 @@ export function ArkanyamonArena({
         }
       `}</style>
 
-      {/* Collapsible Visual Turn Log (Histórico Visual de Turnos) */}
+      {/* Collapsible Visual Turn Log */}
       {turnLogOpen && (
         <div className="px-3 pt-2 shrink-0">
-          <div className="max-w-[1400px] mx-auto rounded-xl bg-[#11020d]/90 border border-white/15 overflow-hidden">
-            <div className="px-3 py-1.5 border-b border-white/10 flex items-center justify-between text-[10.5px] text-purple-200/80">
+          <PixelPanel tone="default" noPadding className="max-w-[1400px] mx-auto overflow-hidden">
+            <div
+              className="px-3 py-1.5 border-b-2 flex items-center justify-between text-[10px]"
+              style={{ borderColor: QUIME_PALETTE.uiBorderMid, color: QUIME_PALETTE.uiMuted }}
+            >
               <span className="font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
-                <ScrollText className="w-3 h-3 text-fuchsia-400" />
+                <ScrollText className="w-3 h-3" style={{ color: QUIME_PALETTE.uiViolet }} />
                 Histórico Visual de Turnos
               </span>
-              <span className="font-mono tabular-nums opacity-75">
+              <span className="tabular-nums">
                 {turnLog.length} evento(s) · Rodada {battle.rodada}
               </span>
             </div>
             <div
               ref={logListRef}
-              className="max-h-24 overflow-y-auto px-3 py-1.5 space-y-1 text-[11px]"
+              className="max-h-24 overflow-y-auto quime-pixel-scroll px-3 py-1.5 space-y-1 text-[11px]"
             >
               {turnLog.map((entry) => {
-                const pillStyle =
+                const pillTone =
                   entry.kind === 'atk'
-                    ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                    ? 'rose'
                     : entry.kind === 'hab'
-                      ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                      ? 'gold'
                       : entry.kind === 'sup'
-                        ? 'bg-fuchsia-500/20 border-fuchsia-400/40 text-fuchsia-200'
+                        ? 'violet'
                         : entry.kind === 'swap'
-                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                          ? 'sky'
                           : entry.kind === 'turn'
-                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                            : 'bg-white/10 border-white/15 text-purple-200';
+                            ? 'emerald'
+                            : 'default';
                 const kindLabel =
                   entry.kind === 'atk'
                     ? 'ATK'
@@ -2149,51 +2150,48 @@ export function ArkanyamonArena({
                 return (
                   <div
                     key={entry.id}
-                    className="flex items-center gap-1.5 leading-snug py-0.5 border-b border-white/5 last:border-b-0"
+                    className="flex items-center gap-1.5 leading-snug py-0.5 border-b last:border-b-0"
+                    style={{ borderColor: hexWithAlpha(QUIME_PALETTE.uiBorderMid, 0.4) }}
                   >
-                    <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-white/5 text-purple-300/75 shrink-0 tabular-nums">
+                    <PixelBadge tone="default" className="text-[9px] px-1 py-0">
                       R{entry.rodada}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-extrabold tracking-wide shrink-0 ${pillStyle}`}
-                    >
+                    </PixelBadge>
+                    <PixelBadge tone={pillTone} className="text-[9px] px-1 py-0">
                       {entry.kind === 'atk' && <Swords className="w-2.5 h-2.5" />}
                       {entry.kind === 'hab' && <Sparkles className="w-2.5 h-2.5" />}
                       {entry.kind === 'sup' && <Shield className="w-2.5 h-2.5" />}
                       {entry.kind === 'swap' && <ArrowRightLeft className="w-2.5 h-2.5" />}
                       {entry.kind === 'turn' && <RotateCcw className="w-2.5 h-2.5" />}
                       {kindLabel}
-                    </span>
-                    <span className="font-bold text-white shrink-0">{entry.player}</span>
-                    <span className="text-purple-100/85 truncate">{entry.text}</span>
+                    </PixelBadge>
+                    <span className="font-bold shrink-0" style={{ color: QUIME_PALETTE.uiCream }}>{entry.player}</span>
+                    <span className="truncate" style={{ color: QUIME_PALETTE.uiMuted }}>{entry.text}</span>
                   </div>
                 );
               })}
             </div>
-          </div>
+          </PixelPanel>
         </div>
       )}
 
       {/* Mobile player toggle */}
       <div className="flex lg:hidden gap-2 px-3 pt-2.5 shrink-0">
         {([1, 2] as const).map((n) => (
-          <button
+          <PixelButton
             key={n}
-            type="button"
+            tone="rose"
+            size="xs"
+            active={mobileSide === n}
             onClick={() => setMobileSide(n)}
-            className={`flex-1 h-8 rounded-lg text-xs font-bold border transition-colors ${
-              mobileSide === n
-                ? 'bg-rose-600/80 border-rose-400 text-white'
-                : 'bg-black/40 border-white/15 text-purple-100/75'
-            }`}
+            className="flex-1"
           >
             {battle[n].perfil.nome} {battle.turno === n ? '•' : ''}
-          </button>
+          </PixelButton>
         ))}
       </div>
 
       {/* Dual arena grid */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3">
+      <div className="flex-1 min-h-0 overflow-y-auto quime-pixel-scroll p-3">
         <div className="max-w-[1400px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {renderPlayerZone(1)}
           {renderPlayerZone(2)}
@@ -2205,7 +2203,13 @@ export function ArkanyamonArena({
         <div
           role="status"
           aria-live="polite"
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[90%] px-4 py-2 rounded-xl bg-[#240318]/95 border border-purple-200/60 text-white text-xs sm:text-sm font-bold text-center shadow-2xl"
+          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[90%] px-4 py-2 rounded-none border-[3px] text-xs sm:text-sm font-bold text-center"
+          style={{
+            backgroundColor: QUIME_PALETTE.uiSurface,
+            borderColor: QUIME_PALETTE.uiGold,
+            color: QUIME_PALETTE.uiCream,
+            boxShadow: `4px 4px 0 ${QUIME_PALETTE.inkDeep}`,
+          }}
         >
           {banner}
         </div>
@@ -2213,69 +2217,48 @@ export function ArkanyamonArena({
 
       {/* Arena settings modal (Esc) */}
       {configOpen && (
-        <div
-          onClick={() => setConfigOpen(false)}
-          className="absolute inset-0 z-40 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl bg-[#180312] border border-white/20 p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Opções do duelo</h3>
-              <button
-                type="button"
-                onClick={() => setConfigOpen(false)}
-                className="p-1 rounded-md text-purple-200/70 hover:text-white hover:bg-white/10"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+        <PixelModal open onClose={() => setConfigOpen(false)} title="Opções do duelo" tone="default" maxWidthClass="max-w-md">
+          <div className="p-5 space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setConfigOpen(false)}
-                className="h-9 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082]"
-              >
+              <PixelButton tone="rose" active size="sm" onClick={() => setConfigOpen(false)}>
                 Continuar
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone="default"
+                size="sm"
                 onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
-                className="h-9 rounded-lg text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15 inline-flex items-center justify-center gap-1.5"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reiniciar
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone="default"
+                size="sm"
                 onClick={() => {
                   setConfigOpen(false);
                   setBattle(null);
                   onOpenDecks();
                 }}
-                className="h-9 rounded-lg text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15"
               >
                 Ir para decks
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone="default"
+                size="sm"
                 onClick={() => {
                   setConfigOpen(false);
                   setBattle(null);
                 }}
-                className="h-9 rounded-lg text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15"
               >
                 Trocar duelistas
-              </button>
+              </PixelButton>
             </div>
 
             {/* Volume */}
-            <div className="space-y-2 pt-2 border-t border-white/10">
-              <label className="flex items-center justify-between text-xs text-purple-100">
+            <div className="space-y-2 pt-2 border-t-2" style={{ borderColor: QUIME_PALETTE.uiBorderMid }}>
+              <label className="flex items-center justify-between text-xs">
                 <span>Volume dos efeitos</span>
-                <span className="font-mono tabular-nums">{Math.round(audioVolume * 100)}%</span>
+                <span className="tabular-nums">{Math.round(audioVolume * 100)}%</span>
               </label>
               <input
                 type="range"
@@ -2289,19 +2272,19 @@ export function ArkanyamonArena({
                     audioEnabled: Number(e.target.value) > 0,
                   }))
                 }
-                className="w-full accent-rose-500"
+                className="w-full accent-[#E84A63]"
               />
             </div>
 
             {/* Per-player tray colors */}
-            <div className="space-y-3 pt-2 border-t border-white/10">
+            <div className="space-y-3 pt-2 border-t-2" style={{ borderColor: QUIME_PALETTE.uiBorderMid }}>
               {([1, 2] as const).map((n) => {
                 const prof = battle[n].perfil;
                 return (
                   <div key={n} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-white">Bandeja · {prof.nome}</span>
-                      <span className="text-[10px] text-purple-200/60">Salvo na conta</span>
+                      <span className="font-bold">Bandeja · {prof.nome}</span>
+                      <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>Salvo na conta</span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {ARK_TRAY_COLORS.map((c) => (
@@ -2310,12 +2293,14 @@ export function ArkanyamonArena({
                           type="button"
                           title={c.nome}
                           onClick={() => setAccountTrayColor(prof.accountId, c.hex)}
-                          className={`w-6 h-6 rounded-md border ${
-                            prof.corTema.toLowerCase() === c.hex
-                              ? 'border-white scale-110'
-                              : 'border-white/25'
-                          }`}
-                          style={{ backgroundColor: c.hex }}
+                          className="w-6 h-6 rounded-none border-2 cursor-pointer"
+                          style={{
+                            backgroundColor: c.hex,
+                            borderColor:
+                              prof.corTema.toLowerCase() === c.hex
+                                ? QUIME_PALETTE.uiGold
+                                : QUIME_PALETTE.inkDeep,
+                          }}
                         />
                       ))}
                       <input
@@ -2323,7 +2308,7 @@ export function ArkanyamonArena({
                         value={prof.corTema}
                         onChange={(e) => setAccountTrayColor(prof.accountId, e.target.value)}
                         title="Cor livre"
-                        className="w-6 h-6 rounded bg-transparent border border-white/25 cursor-pointer"
+                        className="w-6 h-6 rounded-none bg-transparent border-2 border-[#565078] cursor-pointer"
                       />
                     </div>
                   </div>
@@ -2331,7 +2316,7 @@ export function ArkanyamonArena({
               })}
 
               <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-white block">Fundo da arena</span>
+                <span className="text-xs font-bold block">Fundo da arena</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {ARK_ARENA_COLORS.map((c) => (
                     <button
@@ -2339,59 +2324,62 @@ export function ArkanyamonArena({
                       type="button"
                       title={c.nome}
                       onClick={() => onUpdateData((prev) => ({ ...prev, arenaAccent: c.hex }))}
-                      className={`w-6 h-6 rounded-md border ${
-                        arenaAccent.toLowerCase() === c.hex
-                          ? 'border-white scale-110'
-                          : 'border-white/25'
-                      }`}
-                      style={{ backgroundColor: c.hex }}
+                      className="w-6 h-6 rounded-none border-2 cursor-pointer"
+                      style={{
+                        backgroundColor: c.hex,
+                        borderColor:
+                          arenaAccent.toLowerCase() === c.hex
+                            ? QUIME_PALETTE.uiGold
+                            : QUIME_PALETTE.inkDeep,
+                      }}
                     />
                   ))}
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </PixelModal>
       )}
 
-      {/* Victory modal — ZERO points, ZERO levels */}
+      {/* Victory modal */}
       {victoryModalOpen && battle.vencedor && (
-        <div className="absolute inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-[#1a0313] border border-rose-400/50 p-6 text-center space-y-4 shadow-2xl">
+        <PixelModal open title="Duelo Concluído!" tone="gold" maxWidthClass="max-w-sm">
+          <div className="p-6 text-center space-y-4">
             <img
               src={ARK_TITLE_LOGO_IMG}
               alt="Arkanyamon"
               className="h-10 mx-auto object-contain"
             />
             <div className="space-y-1">
-              <h2 className="text-xl font-extrabold text-white">
+              <h2 className="text-base font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
                 {battle[battle.vencedor].perfil.nome} venceu!
               </h2>
-              <p className="text-xs text-purple-200/75">
+              <p className="text-xs" style={{ color: QUIME_PALETTE.uiMuted }}>
                 Duelo concluído em {battle.rodada} rodada(s).
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
+              <PixelButton
+                tone="rose"
+                active
+                size="sm"
                 onClick={() => p1Account && startBattle(p1Account, p2Account, vsBot)}
-                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110"
               >
                 Revanche
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone="default"
+                size="sm"
                 onClick={() => {
                   setVictoryModalOpen(false);
                   setBattle(null);
                 }}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-purple-100 bg-white/5 hover:bg-white/10 border border-white/15"
               >
                 Voltar
-              </button>
+              </PixelButton>
             </div>
           </div>
-        </div>
+        </PixelModal>
       )}
     </div>
   );

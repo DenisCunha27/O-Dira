@@ -6,6 +6,8 @@ import { createInitialPizzeriaSim } from '../../../shared/utils/quimeEconomy';
 import { QUIME_INTERIORS } from './quimeInteriors';
 import { QUIME_TILE_SIZE } from './quimeMapData';
 import { getAnimatronicSprite } from './quimePixelAtlas';
+import { QUIME_PALETTE, QUIME_PIXEL_FONT_STACK, setupCrispContext } from './quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from './QuimePixelUi';
 import {
   UCN_ANIMATRONICS,
   UCN_ANIMATRONIC_MAP,
@@ -45,7 +47,7 @@ interface HudRenderState {
 const PIZZARIA = QUIME_INTERIORS.fnaf1;
 const WORLD_W = PIZZARIA.width * QUIME_TILE_SIZE;
 const WORLD_H = PIZZARIA.height * QUIME_TILE_SIZE;
-const CAMERA_ZOOM = 2.2;
+const CAMERA_ZOOM = 2; // Escala estritamente inteira (zero mixels)
 const HUD_THROTTLE_MS = 250;
 const JUMPSCARE_DURATION_MS = 1350;
 const BULK_LEVELS: readonly number[] = [0, 1, 5, 10, 20];
@@ -156,9 +158,10 @@ function IconSvg({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeWidth="2"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      shapeRendering="crispEdges"
       aria-hidden="true"
     >
       {children}
@@ -345,7 +348,7 @@ function AnimatronicSpritePreview({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.imageSmoothingEnabled = false;
+    setupCrispContext(ctx);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const sprite = getAnimatronicSprite(id, walkStep, active);
     ctx.drawImage(sprite, 0, 0, canvas.width, canvas.height);
@@ -401,115 +404,75 @@ function UcnSetupView({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
+      className="quime-pixel-ui quime-pixel-shell fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
       style={{
-        backgroundColor: 'var(--bg-app)',
-        color: 'var(--text-primary)',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
       }}
     >
       {/* Compact Header (48px) */}
       <header
-        className="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3 sm:px-4"
+        className="flex h-12 shrink-0 items-center justify-between gap-3 border-b-[3px] px-3 sm:px-4"
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
+          backgroundColor: QUIME_PALETTE.uiSurface,
+          borderColor: QUIME_PALETTE.uiBorderMid,
         }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-bold"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--accent-primary)',
-            }}
-          >
-            UCN
-          </span>
-          <h1 className="truncate text-sm font-semibold tracking-tight sm:text-base">
+          <PixelBadge tone="gold">UCN</PixelBadge>
+          <h1 className="truncate text-xs font-bold uppercase tracking-wider sm:text-sm" style={{ color: QUIME_PALETTE.uiGold }}>
             PHP Extreme
           </h1>
           <span
-            className="hidden text-xs sm:inline tabular-nums"
-            style={{ color: 'var(--text-secondary)' }}
+            className="hidden text-[11px] sm:inline tabular-nums"
+            style={{ color: QUIME_PALETTE.uiMuted }}
           >
             {activeCount}/12 ativos
           </span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-1.5 text-xs tabular-nums">
-            <span
-              className="rounded-md border px-2 py-1 font-medium"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              Alvo: {targetScore} pts
-            </span>
-            <span
-              className="rounded-md border px-2 py-1 font-medium"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--accent-primary)',
-              }}
-            >
-              +{rewardQ} Q$
-            </span>
-            <span
-              className="hidden rounded-md border px-2 py-1 font-medium md:inline-block"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              Recorde: {bestUcnScore}
-            </span>
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] tabular-nums">
+            <PixelBadge tone="default">Alvo: {targetScore}</PixelBadge>
+            <PixelBadge tone="gold">+{rewardQ} Q$</PixelBadge>
+            <PixelBadge tone="sky" className="hidden md:inline-flex">
+              Rec: {bestUcnScore}
+            </PixelBadge>
           </div>
 
           <AccessibleTooltip title="Iniciar Turno UCN" content="Entra na pizzaria até as 06:00 AM" side="bottom">
-            <button
-              type="button"
+            <PixelButton
+              tone="gold"
+              size="sm"
               onClick={onStartNight}
               aria-label="Iniciar Turno UCN"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: 'var(--accent-contrast)',
-              }}
             >
               {Icons.play(15)}
               <span>Iniciar</span>
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip title="Sair para Quimê" side="bottom">
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              size="xs"
               onClick={onExit}
               aria-label="Sair para Quimê"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
+              className="h-8 w-8"
             >
               {Icons.exit(15)}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
         </div>
       </header>
 
       {/* Preset & Bulk Controls Bar */}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b-[3px] px-3 py-2 sm:px-4"
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
+          backgroundColor: QUIME_PALETTE.uiSurface,
+          borderColor: QUIME_PALETTE.uiBorderDark,
         }}
       >
         <div className="flex flex-wrap items-center gap-1.5">
@@ -520,25 +483,20 @@ function UcnSetupView({
               content={preset.desc}
               side="bottom"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone="default"
+                size="xs"
                 onClick={() => onApplyPreset(preset)}
                 aria-label={`Aplicar preset ${preset.label}`}
-                className="h-7 rounded-md border px-2.5 text-xs font-medium transition-transform active:scale-95 motion-reduce:transition-none"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
               >
                 {preset.label}
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           ))}
         </div>
 
         <div className="flex items-center gap-1">
-          <span className="mr-1 text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+          <span className="mr-1 text-[10px] font-bold uppercase" style={{ color: QUIME_PALETTE.uiMuted }}>
             Todos:
           </span>
           {BULK_LEVELS.map((lv) => (
@@ -548,92 +506,85 @@ function UcnSetupView({
               content={`Ajusta os 12 animatrônicos para nível ${lv}`}
               side="bottom"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone={lv === 20 ? 'gold' : 'default'}
+                size="xs"
                 onClick={() => onBulkSet(lv)}
                 aria-label={`Definir todos os animatrônicos para nível ${lv}`}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs font-semibold tabular-nums transition-transform active:scale-95 motion-reduce:transition-none"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: lv === 20 ? 'var(--accent-primary)' : 'var(--text-primary)',
-                }}
+                className="h-7 w-7 px-0"
               >
                 {lv}
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           ))}
         </div>
       </div>
 
       {/* 12 Animatronics Grid */}
-      <main className="flex-1 overflow-y-auto p-3 sm:p-4">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <main className="flex-1 overflow-y-auto quime-pixel-scroll p-3 sm:p-4">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {UCN_ANIMATRONICS.map((def) => {
             const lv = levels[def.id] ?? 0;
             const isActive = lv > 0;
             return (
-              <section
+              <PixelPanel
                 key={def.id}
-                aria-label={def.name}
-                className="flex flex-col gap-2.5 rounded-lg border p-3 transition-opacity motion-reduce:transition-none"
+                tone={isActive ? 'amber' : 'default'}
+                elevated={isActive}
+                className="flex flex-col gap-2.5 p-3"
                 style={{
-                  backgroundColor: isActive ? 'var(--bg-surface-elevated)' : 'var(--bg-surface)',
-                  borderColor: isActive ? def.color : 'var(--border-subtle)',
-                  opacity: isActive ? 1 : 0.78,
+                  borderColor: isActive ? def.color : QUIME_PALETTE.uiBorderMid,
+                  opacity: isActive ? 1 : 0.84,
                 }}
               >
                 <div className="flex items-start gap-3">
                   <div
-                    className="flex h-[68px] w-[54px] shrink-0 items-center justify-center rounded-md border"
+                    className="flex h-[72px] w-[54px] shrink-0 items-center justify-center border-2"
                     style={{
-                      backgroundColor: 'var(--bg-app)',
-                      borderColor: 'var(--border-subtle)',
+                      backgroundColor: QUIME_PALETTE.uiBg,
+                      borderColor: QUIME_PALETTE.inkDeep,
                     }}
                   >
                     <AnimatronicSpritePreview
                       id={def.id}
                       active={isActive}
-                      width={45}
+                      width={44}
                       height={60}
                     />
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1.5">
-                      <h2 className="truncate text-sm font-semibold">{def.name}</h2>
+                      <h2 className="truncate text-xs font-bold uppercase" style={{ color: QUIME_PALETTE.uiCream }}>{def.name}</h2>
                       <AccessibleTooltip
                         title={def.name}
                         content={`${def.mechanicSummary} Contra-ataque: ${def.counterHint}`}
                         side="top"
                       >
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="default"
+                          size="xs"
                           aria-label={`Mecânica de ${def.name}`}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-                          style={{
-                            backgroundColor: 'var(--bg-app)',
-                            borderColor: 'var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
+                          className="h-7 w-7 px-0 shrink-0"
                         >
                           {Icons.info(15)}
-                        </button>
+                        </PixelButton>
                       </AccessibleTooltip>
                     </div>
                     <p
-                      className="mt-0.5 truncate text-[11px]"
-                      style={{ color: 'var(--text-secondary)' }}
+                      className="mt-0.5 truncate text-[10px]"
+                      style={{ color: QUIME_PALETTE.uiMuted }}
                     >
                       {def.role}
                     </p>
-                    <div className="mt-2 flex items-center justify-between text-xs">
-                      <span style={{ color: 'var(--text-secondary)' }}>Nível IA</span>
+                    <div className="mt-2 flex items-center justify-between text-[11px]">
+                      <span style={{ color: QUIME_PALETTE.uiMuted }}>IA</span>
                       <span
-                        className="rounded px-1.5 py-0.5 font-bold tabular-nums"
+                        className="border-2 px-1.5 py-0.5 font-bold tabular-nums"
                         style={{
-                          backgroundColor: isActive ? def.color : 'var(--bg-app)',
-                          color: isActive ? '#09090B' : 'var(--text-secondary)',
+                          backgroundColor: isActive ? def.color : QUIME_PALETTE.uiBg,
+                          borderColor: QUIME_PALETTE.inkDeep,
+                          color: isActive ? QUIME_PALETTE.inkDeep : QUIME_PALETTE.uiMuted,
                         }}
                       >
                         {lv}
@@ -645,19 +596,16 @@ function UcnSetupView({
                 {/* AI Level Slider + - / + Controls */}
                 <div className="flex items-center gap-2">
                   <AccessibleTooltip title={`Diminuir ${def.name}`} side="bottom">
-                    <button
-                      type="button"
+                    <PixelButton
+                      tone="default"
+                      size="xs"
                       onClick={() => onSetLevel(def.id, lv - 1)}
                       disabled={lv <= 0}
                       aria-label={`Diminuir nível de ${def.name}`}
-                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
-                      style={{
-                        backgroundColor: 'var(--bg-app)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
+                      className="h-7 w-7 px-0 shrink-0"
                     >
                       {Icons.minus(15)}
-                    </button>
+                    </PixelButton>
                   </AccessibleTooltip>
 
                   <input
@@ -668,26 +616,23 @@ function UcnSetupView({
                     value={lv}
                     onChange={(e) => onSetLevel(def.id, Number(e.target.value))}
                     aria-label={`Nível de inteligência de ${def.name}`}
-                    className="h-2 flex-1 cursor-pointer"
+                    className="h-2 flex-1 cursor-pointer accent-[#F7C648]"
                   />
 
                   <AccessibleTooltip title={`Aumentar ${def.name}`} side="bottom">
-                    <button
-                      type="button"
+                    <PixelButton
+                      tone="default"
+                      size="xs"
                       onClick={() => onSetLevel(def.id, lv + 1)}
                       disabled={lv >= 20}
                       aria-label={`Aumentar nível de ${def.name}`}
-                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
-                      style={{
-                        backgroundColor: 'var(--bg-app)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
+                      className="h-7 w-7 px-0 shrink-0"
                     >
                       {Icons.plus(15)}
-                    </button>
+                    </PixelButton>
                   </AccessibleTooltip>
                 </div>
-              </section>
+              </PixelPanel>
             );
           })}
         </div>
@@ -714,97 +659,48 @@ function NightTopHud({ hud, targetScore, puppetActive, onExit }: NightTopHudProp
 
   return (
     <header
-      className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4"
+      className="quime-pixel-ui flex h-12 shrink-0 items-center justify-between gap-2 border-b-[3px] px-3 sm:px-4"
       style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiSurface,
+        borderColor: QUIME_PALETTE.uiBorderMid,
       }}
     >
       <div className="flex items-center gap-2 sm:gap-3">
+        <PixelBadge tone="gold">{formatNightHour(hud.hour)}</PixelBadge>
         <span
-          className="rounded-md border px-2 py-1 text-xs font-bold tabular-nums sm:text-sm"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--accent-primary)',
-          }}
-        >
-          {formatNightHour(hud.hour)}
-        </span>
-        <span
-          className="hidden text-xs tabular-nums sm:inline"
-          style={{ color: 'var(--text-secondary)' }}
+          className="hidden text-[11px] tabular-nums sm:inline"
+          style={{ color: QUIME_PALETTE.uiMuted }}
         >
           {targetScore} pts · {hud.activeAnimatronicCount} ativos
         </span>
         {hud.blackoutApplied && (
-          <span
-            className="rounded px-1.5 py-0.5 text-[11px] font-bold"
-            style={{ backgroundColor: '#EF4444', color: '#FFFFFF' }}
-          >
-            BLACKOUT
-          </span>
+          <PixelBadge tone="rose">BLACKOUT</PixelBadge>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 text-xs font-semibold tabular-nums sm:gap-2">
-        <span
-          className="rounded-md border px-2 py-1"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: lowPower ? '#EF4444' : 'var(--border-subtle)',
-            color: lowPower ? '#FCA5A5' : 'var(--text-primary)',
-          }}
-        >
-          {hud.power}%
-        </span>
-        <span
-          className="rounded-md border px-2 py-1"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: highTemp ? '#F97316' : 'var(--border-subtle)',
-            color: highTemp ? '#FDBA74' : 'var(--text-primary)',
-          }}
-        >
-          {hud.temperature}°C
-        </span>
-        <span
-          className="hidden rounded-md border px-2 py-1 sm:inline-block"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: hud.noiseLevel >= 3 ? '#38BDF8' : 'var(--border-subtle)',
-            color: hud.noiseLevel >= 3 ? '#7DD3FC' : 'var(--text-secondary)',
-          }}
-        >
+      <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums sm:gap-2">
+        <PixelBadge tone={lowPower ? 'rose' : 'emerald'}>{hud.power}%</PixelBadge>
+        <PixelBadge tone={highTemp ? 'amber' : 'default'}>{hud.temperature}°C</PixelBadge>
+        <PixelBadge tone={hud.noiseLevel >= 3 ? 'sky' : 'default'} className="hidden sm:inline-flex">
           Ruído {hud.noiseLevel}/5
-        </span>
+        </PixelBadge>
         {puppetActive && (
-          <span
-            className="rounded-md border px-2 py-1"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: lowBox ? '#EF4444' : 'var(--border-subtle)',
-              color: lowBox ? '#FCA5A5' : '#A5B4FC',
-            }}
-          >
+          <PixelBadge tone={lowBox ? 'rose' : 'violet'}>
             Caixa {hud.musicBox}%
-          </span>
+          </PixelBadge>
         )}
 
         <AccessibleTooltip title="Encerrar Turno" content="Voltar para Quimê" side="bottom">
-          <button
-            type="button"
+          <PixelButton
+            tone="rose"
+            size="xs"
             onClick={onExit}
             aria-label="Encerrar turno e sair"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-            style={{
-              backgroundColor: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
-            }}
+            className="h-8 w-8 px-0"
           >
             {Icons.exit(15)}
-          </button>
+          </PixelButton>
         </AccessibleTooltip>
       </div>
     </header>
@@ -951,18 +847,19 @@ function NightControlsBar({ hud, onAction }: NightControlsBarProps) {
 
   return (
     <footer
-      className="flex shrink-0 items-center justify-center gap-1.5 overflow-x-auto border-t px-3 py-2"
+      className="quime-pixel-ui flex shrink-0 items-center justify-center gap-1.5 overflow-x-auto border-t-[3px] px-3 py-2"
       style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiSurface,
+        borderColor: QUIME_PALETTE.uiBorderMid,
       }}
     >
       {buttons.map((btn) => (
         <div key={btn.id} className="flex items-center gap-1.5">
           {btn.dividerBefore && (
             <div
-              className="mx-0.5 h-6 w-px shrink-0"
-              style={{ backgroundColor: 'var(--border-subtle)' }}
+              className="mx-0.5 h-6 w-[2px] shrink-0"
+              style={{ backgroundColor: QUIME_PALETTE.uiBorderMid }}
               aria-hidden="true"
             />
           )}
@@ -972,23 +869,18 @@ function NightControlsBar({ hud, onAction }: NightControlsBarProps) {
             shortcut={btn.shortcut}
             side="top"
           >
-            <button
-              type="button"
+            <PixelButton
+              tone={btn.active ? 'gold' : 'default'}
+              active={btn.active}
+              size="xs"
               onClick={() => onAction(btn.id)}
               disabled={btn.disabled}
               aria-label={`${btn.label} (${btn.shortcut})`}
               aria-pressed={btn.active}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-transform active:scale-95 disabled:opacity-40 motion-reduce:transition-none"
-              style={{
-                backgroundColor: btn.active
-                  ? 'var(--accent-primary)'
-                  : 'var(--bg-surface-elevated)',
-                borderColor: btn.active ? 'var(--accent-primary)' : 'var(--border-subtle)',
-                color: btn.active ? 'var(--accent-contrast)' : 'var(--text-primary)',
-              }}
+              className="h-9 w-9 px-0 shrink-0"
             >
               {btn.icon}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
         </div>
       ))}
@@ -1025,53 +917,42 @@ function NightCameraModal({
       role="dialog"
       aria-modal="true"
       aria-label="Monitor de Câmeras"
-      className="absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-5"
-      style={{ backgroundColor: 'rgba(2, 4, 12, 0.78)' }}
+      className="quime-pixel-ui absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-5"
+      style={{ backgroundColor: 'rgba(18, 15, 36, 0.86)' }}
     >
-      <div
-        className="flex w-full max-w-2xl flex-col gap-3 rounded-xl border p-3.5 shadow-2xl sm:p-4"
+      <PixelPanel
+        tone="default"
+        elevated
+        className="flex w-full max-w-2xl flex-col gap-3 p-3.5 sm:p-4"
         style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-          color: 'var(--text-primary)',
+          color: QUIME_PALETTE.uiCream,
         }}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
-              className="inline-block h-2 w-2 rounded-full"
-              style={{ backgroundColor: '#EF4444' }}
+              className="inline-block h-2.5 w-2.5 border"
+              style={{ backgroundColor: QUIME_PALETTE.uiRose, borderColor: QUIME_PALETTE.inkDeep }}
               aria-hidden="true"
             />
-            <h2 className="text-sm font-semibold">
+            <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiCream }}>
               {activeRoom?.name ?? 'Câmera'}
             </h2>
             {hud.lureCamId === hud.activeCam && (
-              <span
-                className="rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-contrast)',
-                }}
-              >
-                Isca Ativa
-              </span>
+              <PixelBadge tone="gold">Isca Ativa</PixelBadge>
             )}
           </div>
 
           <AccessibleTooltip title="Fechar Câmeras" shortcut="Esc" side="left">
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              size="xs"
               onClick={onClose}
               aria-label="Fechar monitor de câmeras"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
+              className="h-8 w-8 px-0"
             >
               {Icons.close(15)}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
         </div>
 
@@ -1089,20 +970,21 @@ function NightCameraModal({
                 onClick={() => onSelectCam(room.id)}
                 aria-label={`Selecionar ${room.name}`}
                 aria-pressed={selected}
-                className="flex min-h-[94px] flex-col justify-between gap-2 rounded-lg border p-2.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none"
+                className="quime-pixel-card flex min-h-[94px] flex-col justify-between gap-2 border-2 p-2.5 text-left cursor-pointer"
                 style={{
-                  backgroundColor: selected ? 'var(--bg-surface-elevated)' : 'var(--bg-app)',
-                  borderColor: selected ? 'var(--accent-primary)' : 'var(--border-subtle)',
+                  backgroundColor: selected ? QUIME_PALETTE.uiSurfaceElevated : QUIME_PALETTE.uiBg,
+                  borderColor: selected ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
                 }}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-semibold">{room.name}</span>
+                  <span className="truncate text-[11px] font-bold uppercase">{room.name}</span>
                   {lureHere && (
                     <span
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded"
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center border"
                       style={{
-                        backgroundColor: 'var(--accent-primary)',
-                        color: 'var(--accent-contrast)',
+                        backgroundColor: QUIME_PALETTE.uiGold,
+                        borderColor: QUIME_PALETTE.inkDeep,
+                        color: QUIME_PALETTE.inkDeep,
                       }}
                     >
                       {Icons.audioLure(15)}
@@ -1117,10 +999,10 @@ function NightCameraModal({
                       return (
                         <div
                           key={animId}
-                          className="flex items-center gap-1 rounded border px-1 py-0.5"
+                          className="flex items-center gap-1 border-2 px-1 py-0.5"
                           style={{
-                            backgroundColor: 'var(--bg-surface)',
-                            borderColor: def?.color ?? 'var(--border-subtle)',
+                            backgroundColor: QUIME_PALETTE.uiSurface,
+                            borderColor: def?.color ?? QUIME_PALETTE.uiBorderMid,
                           }}
                         >
                           <AnimatronicSpritePreview
@@ -1134,7 +1016,7 @@ function NightCameraModal({
                     })}
                   </div>
                 ) : (
-                  <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                     Sem sinal
                   </span>
                 )}
@@ -1145,15 +1027,15 @@ function NightCameraModal({
 
         {/* Active Room Feed + Actions */}
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2"
+          className="flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2"
           style={{
-            backgroundColor: 'var(--bg-app)',
-            borderColor: 'var(--border-subtle)',
+            backgroundColor: QUIME_PALETTE.uiBg,
+            borderColor: QUIME_PALETTE.uiBorderMid,
           }}
         >
-          <div className="flex items-center gap-2 text-xs">
-            <span style={{ color: 'var(--text-secondary)' }}>Detectados aqui:</span>
-            <span className="font-semibold tabular-nums">
+          <div className="flex items-center gap-2 text-[11px]">
+            <span style={{ color: QUIME_PALETTE.uiMuted }}>Detectados:</span>
+            <span className="font-bold tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>
               {activeIds.length > 0
                 ? activeIds.map((id) => UCN_ANIMATRONIC_MAP.get(id)?.name ?? id).join(', ')
                 : 'Nenhum'}
@@ -1166,20 +1048,15 @@ function NightCameraModal({
               content={`Atrai animatrônicos sensíveis ao som para ${activeRoom?.name ?? 'esta sala'}`}
               side="top"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone="default"
+                size="xs"
                 onClick={() => onTriggerLure(hud.activeCam)}
                 aria-label="Ativar isca sonora nesta câmera"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
               >
                 {Icons.audioLure(15)}
-                <span>Isca Sonora</span>
-              </button>
+                <span>Isca</span>
+              </PixelButton>
             </AccessibleTooltip>
 
             <AccessibleTooltip
@@ -1187,23 +1064,19 @@ function NightCameraModal({
               content="Recarrega +35% da Caixa de Música"
               side="top"
             >
-              <button
-                type="button"
+              <PixelButton
+                tone="gold"
+                size="xs"
                 onClick={onWindMusicBox}
                 aria-label="Dar corda na Caixa de Música (+35%)"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold tabular-nums transition-transform active:scale-95 motion-reduce:transition-none"
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-contrast)',
-                }}
               >
                 {Icons.musicBox(15)}
                 <span>Caixa ({hud.musicBox}%)</span>
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           </div>
         </div>
-      </div>
+      </PixelPanel>
     </div>
   );
 }
@@ -1240,8 +1113,12 @@ function NightEndModal({
       <div
         role="alert"
         aria-live="assertive"
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 select-none"
-        style={{ backgroundColor: 'rgba(10, 2, 4, 0.96)', color: '#FFFFFF' }}
+        className="quime-pixel-ui fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 select-none"
+        style={{
+          fontFamily: QUIME_PIXEL_FONT_STACK,
+          backgroundColor: QUIME_PALETTE.inkDeep,
+          color: QUIME_PALETTE.uiCream,
+        }}
       >
         <style>{`
           @keyframes ucnJumpscareShake {
@@ -1261,7 +1138,7 @@ function NightEndModal({
         >
           <AnimatronicSpritePreview id={jumpscareBy} active width={180} height={240} />
         </div>
-        <p className="text-xl font-black tracking-wider uppercase text-red-400">
+        <p className="text-lg font-bold tracking-wider uppercase" style={{ color: QUIME_PALETTE.uiRose }}>
           {attacker?.name ?? jumpscareBy}
         </p>
       </div>
@@ -1275,91 +1152,58 @@ function NightEndModal({
       role="dialog"
       aria-modal="true"
       aria-label={isVictory ? 'Vitória 06:00 AM' : 'Fim de Turno'}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 select-none"
+      className="quime-pixel-ui fixed inset-0 z-50 flex items-center justify-center p-4 select-none"
       style={{
-        backgroundColor: 'var(--bg-app)',
-        color: 'var(--text-primary)',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
       }}
     >
-      <div
-        className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border p-6 text-center shadow-2xl"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: isVictory ? 'var(--accent-primary)' : 'var(--border-subtle)',
-        }}
+      <PixelPanel
+        tone={isVictory ? 'gold' : 'rose'}
+        elevated
+        className="flex w-full max-w-md flex-col items-center gap-4 p-6 text-center"
       >
         {isVictory ? (
           <>
-            <span
-              className="rounded-md border px-3 py-1 text-xs font-bold tracking-widest uppercase tabular-nums"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--accent-primary)',
-                color: 'var(--accent-primary)',
-              }}
-            >
-              Turno Concluído
-            </span>
-            <h2 className="text-4xl font-black tracking-tight tabular-nums">06:00 AM</h2>
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold tabular-nums">
-              <span
-                className="rounded-md border px-2.5 py-1"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                {targetScore} pts
-              </span>
-              <span
-                className="rounded-md border px-2.5 py-1"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--accent-primary)',
-                }}
-              >
-                +{rewardQ} Q$
-              </span>
-              <span
-                className="rounded-md border px-2.5 py-1"
-                style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                +2 Pizzas · +1 Troféu
-              </span>
+            <PixelBadge tone="gold">Turno Concluído</PixelBadge>
+            <h2 className="text-3xl font-bold tracking-wider tabular-nums" style={{ color: QUIME_PALETTE.uiGold }}>
+              06:00 AM
+            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold tabular-nums">
+              <PixelBadge tone="default">{targetScore} pts</PixelBadge>
+              <PixelBadge tone="gold">+{rewardQ} Q$</PixelBadge>
+              <PixelBadge tone="emerald">+2 Pizzas · +1 Troféu</PixelBadge>
             </div>
           </>
         ) : (
           <>
             <div
-              className="flex h-24 w-20 items-center justify-center rounded-lg border"
+              className="flex h-24 w-20 items-center justify-center border-[3px]"
               style={{
-                backgroundColor: 'var(--bg-app)',
-                borderColor: '#EF4444',
+                backgroundColor: QUIME_PALETTE.uiBg,
+                borderColor: QUIME_PALETTE.uiRose,
               }}
             >
               <AnimatronicSpritePreview id={jumpscareBy} active width={60} height={80} />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-red-400">
+              <h2 className="text-base font-bold uppercase" style={{ color: QUIME_PALETTE.uiRose }}>
                 {attacker?.name ?? jumpscareBy} te pegou
               </h2>
-              <p className="mt-1 text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+              <p className="mt-1 text-[11px] tabular-nums" style={{ color: QUIME_PALETTE.uiMuted }}>
                 Horário alcançado: {formatNightHour(hourReached)}
               </p>
             </div>
             {attacker && (
               <div
-                className="w-full rounded-lg border p-3 text-left text-xs"
+                className="w-full border-2 p-3 text-left text-[11px]"
                 style={{
-                  backgroundColor: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: QUIME_PALETTE.uiBg,
+                  borderColor: QUIME_PALETTE.uiBorderMid,
                 }}
               >
-                <p className="font-semibold">{attacker.counterHint}</p>
+                <p className="font-bold">{attacker.counterHint}</p>
               </div>
             )}
           </>
@@ -1367,52 +1211,42 @@ function NightEndModal({
 
         <div className="flex w-full items-center justify-center gap-2 pt-1">
           <AccessibleTooltip title="Tentar Novamente" side="top">
-            <button
-              type="button"
+            <PixelButton
+              tone="gold"
+              size="sm"
               onClick={onRematch}
               aria-label="Jogar novamente com a mesma configuração"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md px-3.5 text-xs font-semibold transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: 'var(--accent-contrast)',
-              }}
             >
               {Icons.retry(15)}
               <span>Revanche</span>
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip title="Configurar UCN" side="top">
-            <button
-              type="button"
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={onBackToSetup}
               aria-label="Voltar para configuração da UCN"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
+              className="h-9 w-9 px-0"
             >
               {Icons.sliders(15)}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip title="Sair para Quimê" side="top">
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              size="xs"
               onClick={onExit}
               aria-label="Sair para Quimê"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border transition-transform active:scale-95 motion-reduce:transition-none"
-              style={{
-                backgroundColor: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
+              className="h-9 w-9 px-0"
             >
               {Icons.exit(15)}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
         </div>
-      </div>
+      </PixelPanel>
     </div>
   );
 }
@@ -1984,10 +1818,11 @@ export function QuimePhpExtremeFreeRoam({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
+      className="quime-pixel-ui quime-pixel-shell fixed inset-0 z-50 flex flex-col overflow-hidden select-none"
       style={{
-        backgroundColor: 'var(--bg-app)',
-        color: 'var(--text-primary)',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
       }}
     >
       <NightTopHud
@@ -2035,16 +1870,25 @@ export function QuimePhpExtremeFreeRoam({
           />
         </div>
 
-        {/* Mask Visual Overlay */}
+        {/* Mask Visual Overlay — Pixel Art Stepped Visor */}
         {hudState.snapshot.maskOn && (
-          <div
+          <svg
+            viewBox="0 0 160 90"
+            preserveAspectRatio="none"
+            shapeRendering="crispEdges"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-20 border-[14px] transition-opacity motion-reduce:transition-none"
-            style={{
-              borderColor: 'rgba(15, 23, 42, 0.85)',
-              boxShadow: 'inset 0 0 80px rgba(0, 0, 0, 0.78)',
-            }}
-          />
+            className="pointer-events-none absolute inset-0 z-20 w-full h-full"
+          >
+            <rect x="0" y="0" width="160" height="22" fill={QUIME_PALETTE.inkDeep} fillOpacity="0.92" />
+            <rect x="0" y="68" width="160" height="22" fill={QUIME_PALETTE.inkDeep} fillOpacity="0.92" />
+            <rect x="0" y="22" width="24" height="46" fill={QUIME_PALETTE.inkDeep} fillOpacity="0.92" />
+            <rect x="136" y="22" width="24" height="46" fill={QUIME_PALETTE.inkDeep} fillOpacity="0.92" />
+            <rect x="72" y="22" width="16" height="46" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.94" />
+            <rect x="24" y="22" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
+            <rect x="88" y="22" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
+            <rect x="24" y="64" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
+            <rect x="88" y="64" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
+          </svg>
         )}
 
         {/* Camera Monitor Modal */}

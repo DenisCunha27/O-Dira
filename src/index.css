@@ -1231,3 +1231,97 @@ html.odira-reduced-motion *::after {
   --accent-contrast: #FFFFFF;
 }
 
+/* ==========================================================================
+   QUIMÊ UNIFIED PIXEL UI (9-Slice, Zero Blur, Zero Mixels, Escopo Isolado)
+   ========================================================================== */
+.quime-pixel-ui {
+  font-family: 'Silkscreen', 'Press Start 2P', 'IBM Plex Mono', monospace;
+  font-smooth: never;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  letter-spacing: 0.01em;
+}
+
+.quime-pixel-ui canvas,
+.quime-pixel-ui img.quime-pixel-sprite,
+.quime-pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.quime-pixel-panel {
+  border-style: solid;
+  border-width: 3px;
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: #242038;
+  border-color: #565078;
+  box-shadow:
+    inset 2px 2px 0 rgba(159, 166, 201, 0.2),
+    inset -2px -2px 0 #181425,
+    4px 4px 0 #181425;
+}
+
+.quime-pixel-card {
+  border-style: solid;
+  border-width: 2px;
+  border-radius: 0 !important;
+  background-color: #191528;
+  border-color: #3E3959;
+  box-shadow:
+    inset 2px 2px 0 rgba(159, 166, 201, 0.14),
+    3px 3px 0 #181425;
+}
+
+.quime-pixel-btn {
+  border-style: solid;
+  border-width: 2px;
+  border-radius: 0 !important;
+  transition: transform 60ms steps(2), filter 60ms steps(2);
+}
+
+.quime-pixel-btn:not(:disabled):hover {
+  filter: brightness(1.1);
+}
+
+.quime-pixel-btn:not(:disabled):active {
+  transform: translate(2px, 2px);
+}
+
+.quime-pixel-backdrop {
+  background-color: rgba(18, 15, 32, 0.84);
+}
+
+/* Override suave para paineis internos dentro de .quime-pixel-shell */
+.quime-pixel-shell [class*="rounded-2xl"],
+.quime-pixel-shell [class*="rounded-xl"],
+.quime-pixel-shell [class*="rounded-lg"],
+.quime-pixel-shell [class*="rounded-md"],
+.quime-pixel-shell .rounded-full {
+  border-radius: 0 !important;
+}
+
+.quime-pixel-shell [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.quime-pixel-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.quime-pixel-scroll::-webkit-scrollbar-track {
+  background: #120F20;
+  border-left: 2px solid #242038;
+}
+
+.quime-pixel-scroll::-webkit-scrollbar-thumb {
+  background: #565078;
+  border: 2px solid #120F20;
+}
+
+

@@ -3,6 +3,15 @@ import { QUIME_INTERIORS, type InteriorTileKind, type QuimeInteriorMap } from '.
 import { QUIME_TILE_SIZE } from './quimeMapData';
 import { drawInteriorTile, getAnimatronicSprite, getCharacterSprite } from './quimePixelAtlas';
 import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+  pxOutlineRect,
+  pxPixelCircle,
+  pxShadowOval,
+  setupCrispContext,
+} from './quimePixelSystem';
+import {
   UCN_ANIMATRONIC_MAP,
   UCN_ANIMATRONICS,
   UNREACHABLE_DIST,
@@ -169,20 +178,11 @@ function getLightStampCanvas(): HTMLCanvasElement {
   stamp.height = LIGHT_STAMP_SIZE;
   const ctx = stamp.getContext('2d');
   if (ctx) {
-    const grad = ctx.createRadialGradient(
-      LIGHT_STAMP_HALF,
-      LIGHT_STAMP_HALF,
-      6,
-      LIGHT_STAMP_HALF,
-      LIGHT_STAMP_HALF,
-      LIGHT_STAMP_HALF
-    );
-    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.42, 'rgba(255, 255, 255, 0.88)');
-    grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.36)');
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, LIGHT_STAMP_SIZE, LIGHT_STAMP_SIZE);
+    setupCrispContext(ctx);
+    // Degraus pixelados nítidos (zero gradiente borrado) no recorte de lanterna
+    pxPixelCircle(ctx, LIGHT_STAMP_HALF, LIGHT_STAMP_HALF, Math.round(LIGHT_STAMP_HALF * 0.96), 'rgba(255,255,255,0.28)', 4);
+    pxPixelCircle(ctx, LIGHT_STAMP_HALF, LIGHT_STAMP_HALF, Math.round(LIGHT_STAMP_HALF * 0.72), 'rgba(255,255,255,0.68)', 4);
+    pxPixelCircle(ctx, LIGHT_STAMP_HALF, LIGHT_STAMP_HALF, Math.round(LIGHT_STAMP_HALF * 0.44), 'rgba(255,255,255,1)', 4);
   }
 
   cachedLightStamp = stamp;
@@ -200,12 +200,13 @@ export function renderNightLightingLayer(
   power: number,
   flickerAlpha = 0
 ): void {
+  setupCrispContext(ctx);
   ctx.clearRect(0, 0, worldW, worldH);
 
   const baseAlpha = power <= 0 ? 0.94 : hallLightsOn ? 0.48 : 0.85;
   const darknessAlpha = Math.max(0.1, Math.min(0.96, baseAlpha + flickerAlpha));
 
-  ctx.fillStyle = `rgba(2, 3, 10, ${darknessAlpha.toFixed(3)})`;
+  ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.night[0], darknessAlpha);
   ctx.fillRect(0, 0, worldW, worldH);
 
   const stamp = getLightStampCanvas();
@@ -745,6 +746,9 @@ export class PhpExtremeNightController {
     for (let i = 0; i < sortCount; i++) {
       const item = this.sortBuffer[i];
       if (item.kind === 'player') {
+        const px = Math.round(this.player.x * QUIME_TILE_SIZE);
+        const py = Math.round(this.player.y * QUIME_TILE_SIZE);
+        pxShadowOval(ctx, px, py + 2, 8, 3, QUIME_PALETTE.inkShadowStrong, 1);
         const sprite = getCharacterSprite(
           playerAvatar,
           this.player.facing,
@@ -756,8 +760,8 @@ export class PhpExtremeNightController {
         );
         ctx.drawImage(
           sprite,
-          Math.round(this.player.x * QUIME_TILE_SIZE - PLAYER_WORLD_W / 2),
-          Math.round(this.player.y * QUIME_TILE_SIZE - 28),
+          Math.round(px - PLAYER_WORLD_W / 2),
+          Math.round(py - 28),
           PLAYER_WORLD_W,
           PLAYER_WORLD_H
         );
@@ -765,24 +769,36 @@ export class PhpExtremeNightController {
       }
 
       const entity = this.entities[item.entityIndex];
+      const ex = Math.round(entity.x * QUIME_TILE_SIZE);
+      const ey = Math.round(entity.y * QUIME_TILE_SIZE);
+      pxShadowOval(ctx, ex, ey + 2, 10, 4, QUIME_PALETTE.inkShadowStrong, 1);
       const animSprite = getAnimatronicSprite(entity.id, entity.walkStep, true);
-      const drawX = Math.round(entity.x * QUIME_TILE_SIZE - ANIMATRONIC_WORLD_W / 2);
-      const drawY = Math.round(entity.y * QUIME_TILE_SIZE - 35);
+      const drawX = Math.round(ex - ANIMATRONIC_WORLD_W / 2);
+      const drawY = Math.round(ey - 35);
       ctx.drawImage(animSprite, drawX, drawY, ANIMATRONIC_WORLD_W, ANIMATRONIC_WORLD_H);
 
       if (
         (entity.archetype === 'mask_invader' || entity.archetype === 'flashlight_invader') &&
         entity.invaderActiveTimer > 0
       ) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
-        ctx.fillRect(drawX - 4, drawY - 10, ANIMATRONIC_WORLD_W + 8, 9);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 6px monospace';
+        pxOutlineRect(
+          ctx,
+          drawX - 5,
+          drawY - 12,
+          ANIMATRONIC_WORLD_W + 10,
+          10,
+          QUIME_PALETTE.uiRose,
+          QUIME_PALETTE.inkDeep,
+          QUIME_PALETTE.neon[4],
+          1
+        );
+        ctx.fillStyle = QUIME_PALETTE.uiCream;
+        ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.fillText(
           entity.archetype === 'mask_invader' ? 'MÁSCARA!' : 'LANTERNA!',
-          drawX + ANIMATRONIC_WORLD_W / 2,
-          drawY - 3
+          Math.round(drawX + ANIMATRONIC_WORLD_W / 2),
+          Math.round(drawY - 5)
         );
       }
     }

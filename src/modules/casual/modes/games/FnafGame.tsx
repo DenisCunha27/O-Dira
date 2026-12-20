@@ -52,6 +52,8 @@ import {
 import { FnafAnimatronicPortrait, FnafCameraFeedScene } from './FnafAnimatronicArt';
 import { FnafPizzeriaBuilder } from './FnafPizzeriaBuilder';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import { QUIME_PALETTE, QUIME_PIXEL_FONT_STACK, parseHexColor, setupCrispContext } from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel, PixelProgressBar } from '../../quime/QuimePixelUi';
 
 const CUSTOM_PIZZERIA_STORAGE_KEY = 'odira_fnaf_custom_pizzeria_v1';
 const UCN_BEST_POINTS_STORAGE_KEY = 'odira_fnaf_ucn_best_points_v1';
@@ -126,24 +128,25 @@ function AtariLoreMinigame({ onClose }: { onClose: () => void }) {
   const collectedCount = orbs.filter((o) => o.collected).length;
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center p-4 font-mono">
-      <div className="w-full max-w-lg rounded-xl border-2 border-purple-500/70 bg-[#05030A] p-4 shadow-2xl space-y-3">
+    <div className="quime-pixel-ui quime-pixel-shell fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(18, 15, 36, 0.92)', fontFamily: QUIME_PIXEL_FONT_STACK }}>
+      <PixelPanel tone="violet" elevated className="w-full max-w-lg p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <div className="text-xs font-black tracking-widest text-purple-300 uppercase">
-            🕹️ MINIGAME 8-BITS · FRAGMENTOS ({collectedCount}/3)
+          <div className="text-xs font-bold tracking-wider uppercase" style={{ color: QUIME_PALETTE.uiViolet }}>
+            MINIGAME 8-BITS · FRAGMENTOS ({collectedCount}/3)
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded border border-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <PixelButton tone="rose" size="xs" onClick={onClose} aria-label="Fechar minigame">
+            <X className="w-3.5 h-3.5" />
+          </PixelButton>
         </div>
 
         <div
-          className="grid gap-0.5 bg-[#0A0714] p-2 border border-purple-900/60"
-          style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))', imageRendering: 'pixelated' }}
+          className="grid gap-0.5 p-2 border-2"
+          style={{
+            backgroundColor: QUIME_PALETTE.inkDeep,
+            borderColor: QUIME_PALETTE.uiViolet,
+            gridTemplateColumns: 'repeat(13, minmax(0, 1fr))',
+            imageRendering: 'pixelated',
+          }}
         >
           {Array.from({ length: 8 * 13 }, (_, idx) => {
             const r = Math.floor(idx / 13);
@@ -154,17 +157,24 @@ function AtariLoreMinigame({ onClose }: { onClose: () => void }) {
             return (
               <div
                 key={idx}
-                className={`aspect-square flex items-center justify-center text-[10px] ${
-                  isPlayer
-                    ? 'bg-amber-400 text-black font-black'
+                className={`aspect-square flex items-center justify-center text-[10px] font-bold ${isShadow ? 'animate-pulse' : ''}`}
+                style={{
+                  backgroundColor: isPlayer
+                    ? QUIME_PALETTE.uiGold
                     : isShadow
-                      ? 'bg-purple-600 text-white animate-pulse'
+                      ? QUIME_PALETTE.uiViolet
                       : hasOrb
-                        ? 'bg-emerald-400/25 border border-emerald-400 text-emerald-300'
+                        ? '#133126'
                         : (r + c) % 2 === 0
-                          ? 'bg-[#120D24]'
-                          : 'bg-[#0E0A1B]'
-                }`}
+                          ? QUIME_PALETTE.night[0]
+                          : QUIME_PALETTE.inkDeep,
+                  color: isPlayer
+                    ? QUIME_PALETTE.inkDeep
+                    : isShadow
+                      ? QUIME_PALETTE.uiCream
+                      : QUIME_PALETTE.uiEmerald,
+                  border: hasOrb && !isPlayer && !isShadow ? `1px solid ${QUIME_PALETTE.uiEmerald}` : 'none',
+                }}
               >
                 {isPlayer ? 'P' : isShadow ? 'X' : hasOrb ? '◆' : ''}
               </div>
@@ -173,27 +183,34 @@ function AtariLoreMinigame({ onClose }: { onClose: () => void }) {
         </div>
 
         {loreText && (
-          <div className="p-2.5 rounded bg-purple-950/60 border border-purple-400/40 text-[11px] text-amber-200 leading-relaxed">
+          <div
+            className="p-2.5 border-2 text-[10px] leading-relaxed"
+            style={{
+              backgroundColor: QUIME_PALETTE.uiBg,
+              borderColor: QUIME_PALETTE.uiViolet,
+              color: QUIME_PALETTE.uiGold,
+            }}
+          >
             {loreText}
           </div>
         )}
 
         {caught && (
-          <div className="text-xs font-black text-rose-400 text-center">
+          <div className="text-xs font-bold text-center uppercase" style={{ color: QUIME_PALETTE.uiRose }}>
             SINAL PERDIDO... A SOMBRA ALCANÇOU VOCÊ.
           </div>
         )}
 
         <div className="flex items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => movePlayer(-1, 0)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">◀</button>
-            <button type="button" onClick={() => movePlayer(0, -1)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▲</button>
-            <button type="button" onClick={() => movePlayer(0, 1)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▼</button>
-            <button type="button" onClick={() => movePlayer(1, 0)} className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 text-xs text-zinc-200 cursor-pointer">▶</button>
+            <PixelButton tone="default" size="xs" onClick={() => movePlayer(-1, 0)}>◀</PixelButton>
+            <PixelButton tone="default" size="xs" onClick={() => movePlayer(0, -1)}>▲</PixelButton>
+            <PixelButton tone="default" size="xs" onClick={() => movePlayer(0, 1)}>▼</PixelButton>
+            <PixelButton tone="default" size="xs" onClick={() => movePlayer(1, 0)}>▶</PixelButton>
           </div>
-          <span className="text-[10px] text-zinc-400">WASD / Setas · Colete ◆</span>
+          <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>WASD / Setas · Colete ◆</span>
         </div>
-      </div>
+      </PixelPanel>
     </div>
   );
 }
@@ -227,31 +244,34 @@ function CctvStaticCanvas({ intense }: { intense: boolean }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const W = 200;
-    const H = 120;
+    const W = 120;
+    const H = 72;
     const imageData = ctx.createImageData(W, H);
     const data = imageData.data;
+    const hiRgb = parseHexColor(QUIME_PALETTE.uiCream) ?? { r: 244, g: 236, b: 216 };
+    const loRgb = parseHexColor(QUIME_PALETTE.night[0]) ?? { r: 18, g: 15, b: 36 };
     let rafId = 0;
     let lastDraw = 0;
 
     const render = (now: number) => {
-      if (now - lastDraw >= 55) {
+      if (now - lastDraw >= 65) {
+        setupCrispContext(ctx);
         lastDraw = now;
         const alpha = intense ? 92 : 34;
         for (let i = 0; i < data.length; i += 4) {
-          const grain = Math.random() > 0.5 ? 235 : 25;
-          data[i] = grain;
-          data[i + 1] = grain;
-          data[i + 2] = grain;
+          const isLight = Math.random() > 0.5;
+          const col = isLight ? hiRgb : loRgb;
+          data[i] = col.r;
+          data[i + 1] = col.g;
+          data[i + 2] = col.b;
           data[i + 3] = Math.random() < (intense ? 0.55 : 0.24) ? alpha : 0;
         }
         ctx.putImageData(imageData, 0, 0);
 
-        // Occasional horizontal CRT glitch tear
         if (intense || Math.random() < 0.22) {
           const bandY = Math.floor(Math.random() * H);
-          const bandH = 2 + Math.floor(Math.random() * (intense ? 12 : 4));
-          ctx.fillStyle = intense ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+          const bandH = 2 + Math.floor(Math.random() * (intense ? 8 : 3));
+          ctx.fillStyle = intense ? 'rgba(244,236,216,0.28)' : 'rgba(244,236,216,0.12)';
           ctx.fillRect(0, bandY, W, bandH);
         }
       }
@@ -265,10 +285,11 @@ function CctvStaticCanvas({ intense }: { intense: boolean }) {
   return (
     <canvas
       ref={canvasRef}
-      width={200}
-      height={120}
+      width={120}
+      height={72}
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 w-full h-full z-10 mix-blend-screen opacity-80"
+      style={{ imageRendering: 'pixelated' }}
     />
   );
 }
@@ -863,76 +884,82 @@ export const FnafGame: React.FC<FnafGameProps> = ({
       : null;
 
     return (
-      <div className="w-full max-w-6xl mx-auto p-3 sm:p-5 space-y-4 text-zinc-100">
+      <div
+        className="quime-pixel-ui quime-pixel-shell w-full max-w-6xl mx-auto p-3 sm:p-5 space-y-4"
+        style={{ fontFamily: QUIME_PIXEL_FONT_STACK, color: QUIME_PALETTE.uiCream }}
+      >
         {/* Clean Unified Top Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+        <div
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b-[3px] pb-3"
+          style={{ borderColor: QUIME_PALETTE.uiBorderMid }}
+        >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
+            <div
+              className="w-10 h-10 border-2 flex items-center justify-center"
+              style={{
+                backgroundColor: '#3B2814',
+                borderColor: QUIME_PALETTE.uiGold,
+                color: QUIME_PALETTE.uiGold,
+              }}
+            >
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-black tracking-tight text-white">PHP Extreme</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-sm sm:text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
+                PHP Extreme
+              </h2>
+              <p className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                 Ultimate Custom Night • 12 Animatrônicos &amp; Criador de Pizzaria
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-xl bg-zinc-900 border border-zinc-800 p-1">
-              <button
-                type="button"
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="inline-flex border-2 p-1 gap-1" style={{ backgroundColor: QUIME_PALETTE.uiBg, borderColor: QUIME_PALETTE.uiBorderMid }}>
+              <PixelButton
+                tone="gold"
+                active={menuTab === 'ucn'}
+                size="xs"
                 onClick={() => setMenuTab('ucn')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  menuTab === 'ucn'
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
               >
-                Ultimate Custom Night
-              </button>
-              <button
-                type="button"
+                UCN
+              </PixelButton>
+              <PixelButton
+                tone="gold"
+                active={menuTab === 'builder'}
+                size="xs"
                 onClick={() => setMenuTab('builder')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  menuTab === 'builder'
-                    ? 'bg-amber-500 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
-                }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
                 Criar Pizzaria
-              </button>
+              </PixelButton>
             </div>
 
-            <div className="hidden md:flex items-center gap-3 pl-2 text-xs text-zinc-400 font-mono">
-              <span title="Noites vencidas">
-                <Trophy className="w-3.5 h-3.5 inline mr-1 text-amber-400" />
+            <div className="hidden md:flex items-center gap-2 pl-1 text-[11px]">
+              <PixelBadge tone="default">
+                <Trophy className="w-3 h-3" style={{ color: QUIME_PALETTE.uiGold }} />
                 {Math.max(nightsCleared, progression.completedNights.length)}
-              </span>
-              <span title="Maior pontuação UCN" className="text-amber-300 font-bold">
-                Recorde: {bestUcnPoints.toLocaleString('pt-BR')} pts
-              </span>
+              </PixelBadge>
+              <PixelBadge tone="gold">
+                Rec: {bestUcnPoints.toLocaleString('pt-BR')} pts
+              </PixelBadge>
             </div>
 
-            <button
-              type="button"
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={() => setSoundEnabled((v) => !v)}
               aria-label={soundEnabled ? 'Silenciar áudio' : 'Ativar áudio'}
-              className="p-2 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+              className="h-8 w-8 px-0"
             >
               {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            </button>
+            </PixelButton>
 
             {onExit && (
-              <button
-                type="button"
-                onClick={handleExit}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-rose-950/60 hover:border-rose-500/60 text-xs font-bold text-zinc-200 hover:text-rose-200 transition-colors cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={handleExit}>
                 <X className="w-3.5 h-3.5" />
                 Sair
-              </button>
+              </PixelButton>
             )}
           </div>
         </div>
@@ -946,72 +973,59 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         ) : (
           <div className="space-y-4">
             {/* Compact Shift Control Bar */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <PixelPanel tone="default" className="p-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mr-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider mr-1" style={{ color: QUIME_PALETTE.uiMuted }}>
                   Local:
                 </span>
-                <button
-                  type="button"
+                <PixelButton
+                  tone="gold"
+                  active={mapMode === 'classic'}
+                  size="xs"
                   onClick={() => setMapMode('classic')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                    mapMode === 'classic'
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                  }`}
                 >
                   Fazbear Clássica
-                </button>
-                <button
-                  type="button"
+                </PixelButton>
+                <PixelButton
+                  tone="gold"
+                  active={mapMode === 'custom'}
+                  size="xs"
                   onClick={() => setMapMode('custom')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                    mapMode === 'custom'
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                  }`}
                 >
                   {customPizzeria.name || 'Minha Pizzaria'}
-                </button>
+                </PixelButton>
 
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 ml-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider ml-2" style={{ color: QUIME_PALETTE.uiMuted }}>
                   Hora:
                 </span>
                 {[20, 30, 45].map((sec) => (
-                  <button
+                  <PixelButton
                     key={sec}
-                    type="button"
+                    tone="default"
+                    active={secondsPerHour === sec}
+                    size="xs"
                     onClick={() => setSecondsPerHour(sec)}
-                    className={`px-2 py-1 rounded-lg text-xs font-mono border cursor-pointer ${
-                      secondsPerHour === sec
-                        ? 'border-zinc-500 bg-zinc-800 text-white'
-                        : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'
-                    }`}
                   >
                     {sec}s
-                  </button>
+                  </PixelButton>
                 ))}
               </div>
 
               <div className="flex items-center gap-3 ml-auto">
                 <div className="text-right">
-                  <div className="text-[10px] uppercase tracking-widest text-zinc-500 font-semibold">
-                    Pontuação UCN ({activeCount}/12)
+                  <div className="text-[10px] uppercase tracking-wider font-bold" style={{ color: QUIME_PALETTE.uiMuted }}>
+                    UCN ({activeCount}/12)
                   </div>
-                  <div className="text-base font-black font-mono text-amber-400">
+                  <div className="text-sm font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
                     {ucnPoints.toLocaleString('pt-BR')} PTS
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => launchShift()}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs tracking-wider uppercase transition-colors cursor-pointer shadow-lg shadow-amber-500/20"
-                >
+                <PixelButton tone="gold" size="md" onClick={() => launchShift()}>
                   <Play className="w-4 h-4 fill-current" />
                   Iniciar Turno
-                </button>
+                </PixelButton>
               </div>
-            </div>
+            </PixelPanel>
 
             {/* Quick Presets Bar */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1020,50 +1034,35 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 const isCompleted = progression.completedNights.includes(preset.night);
                 const isUnlocked = preset.night <= progression.unlockedNight || preset.night >= 6;
                 return (
-                  <button
+                  <PixelButton
                     key={preset.id}
-                    type="button"
+                    tone="gold"
+                    active={isSelected}
+                    size="xs"
                     onClick={() => {
                       setAi(preset.ai);
                       setSelectedNight(preset.night);
                     }}
                     title={`${preset.description}${isCompleted ? ' • Concluída' : !isUnlocked ? ' • Modo Livre' : ''}`}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                        : 'border-zinc-800 bg-zinc-900/80 hover:border-amber-400/60 hover:text-amber-200 text-zinc-300'
-                    }`}
                   >
                     <span>{preset.label}</span>
-                    {isCompleted && <span className="text-emerald-400 text-[10px]">★</span>}
-                  </button>
+                    {isCompleted && <span className="text-[10px]">★</span>}
+                  </PixelButton>
                 );
               })}
-              <button
-                type="button"
-                onClick={applyRandomAi}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-indigo-400 text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
-              >
+              <PixelButton tone="violet" size="xs" onClick={applyRandomAi}>
                 <Dices className="w-3.5 h-3.5" />
                 Aleatório
-              </button>
-              <button
-                type="button"
-                onClick={() => setAi(createZeroAiLevels())}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900/80 hover:border-rose-400 text-xs font-semibold text-zinc-400 hover:text-rose-300 transition-colors cursor-pointer"
-              >
+              </PixelButton>
+              <PixelButton tone="rose" size="xs" onClick={() => setAi(createZeroAiLevels())}>
                 <RotateCcw className="w-3.5 h-3.5" />
                 Zerar
-              </button>
+              </PixelButton>
               <AccessibleTooltip content="Jogar minigame retrô 8-bits estilo Atari com fragmentos secretos de lore">
-                <button
-                  type="button"
-                  onClick={() => setShowAtariMinigame(true)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-purple-600/25 border border-purple-400/40 text-purple-200 hover:bg-purple-600/40 cursor-pointer transition-all"
-                >
+                <PixelButton tone="violet" size="xs" onClick={() => setShowAtariMinigame(true)}>
                   <Gamepad2 className="w-3.5 h-3.5" />
                   Minigame 8-Bits
-                </button>
+                </PixelButton>
               </AccessibleTooltip>
             </div>
             {showAtariMinigame && (
@@ -1076,96 +1075,106 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 const level = ai[anim.id];
                 const isActive = level > 0;
                 return (
-                  <div
+                  <PixelPanel
                     key={anim.id}
+                    tone={isActive ? 'gold' : 'default'}
+                    elevated={isActive}
+                    noPadding
                     onMouseEnter={() => setHoveredAnimatronic(anim.id)}
                     onMouseLeave={() => setHoveredAnimatronic((cur) => (cur === anim.id ? null : cur))}
-                    className={`rounded-xl border overflow-hidden transition-all flex flex-col ${
-                      isActive
-                        ? 'border-amber-500/70 bg-zinc-900 shadow-md shadow-black/40'
-                        : 'border-zinc-800/90 bg-zinc-950/80 opacity-85 hover:opacity-100'
-                    }`}
+                    className="overflow-hidden flex flex-col"
+                    style={{ opacity: isActive ? 1 : 0.85 }}
                   >
                     <button
                       type="button"
                       onClick={() => cycleAiQuick(anim.id)}
                       aria-label={`Alternar nível de ${anim.name} (atual ${level})`}
-                      className="relative aspect-square w-full overflow-hidden bg-black cursor-pointer group"
+                      className="relative aspect-square w-full overflow-hidden cursor-pointer group"
+                      style={{ backgroundColor: QUIME_PALETTE.inkDeep }}
                     >
                       <FnafAnimatronicPortrait
                         id={anim.id}
-                        className={`w-full h-full transition-transform duration-200 group-hover:scale-105 ${
-                          isActive ? '' : 'grayscale opacity-65'
-                        }`}
+                        className={`w-full h-full ${isActive ? '' : 'grayscale opacity-65'}`}
                       />
                       <span
-                        className={`absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded font-mono text-[11px] font-black ${
-                          level === 20
-                            ? 'bg-rose-600 text-white'
-                            : isActive
-                              ? 'bg-amber-500 text-zinc-950'
-                              : 'bg-zinc-900/90 text-zinc-500'
-                        }`}
+                        className="absolute top-1.5 right-1.5 px-1.5 py-0.5 border-2 text-[10px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor:
+                            level === 20
+                              ? QUIME_PALETTE.uiRose
+                              : isActive
+                                ? QUIME_PALETTE.uiGold
+                                : QUIME_PALETTE.uiSurface,
+                          borderColor: QUIME_PALETTE.inkDeep,
+                          color: isActive && level !== 20 ? QUIME_PALETTE.inkDeep : QUIME_PALETTE.uiCream,
+                        }}
                       >
                         {level}
                       </span>
                     </button>
 
                     <div className="p-2 flex flex-col gap-1.5">
-                      <div className="truncate text-xs font-bold text-zinc-100">
+                      <div className="truncate text-[11px] font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                         {anim.shortName}
                       </div>
-                      <div className="truncate text-[10px] text-zinc-400">
+                      <div className="truncate text-[9px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                         {anim.counterShort}
                       </div>
                       <div className="flex items-center justify-between gap-1 pt-0.5">
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="default"
+                          size="xs"
                           onClick={() => adjustAi(anim.id, -1)}
                           aria-label={`Diminuir IA de ${anim.name}`}
-                          className="w-7 h-6 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
+                          className="w-6 h-6 px-0"
                         >
                           -
-                        </button>
+                        </PixelButton>
                         <button
                           type="button"
                           onClick={() => adjustAi(anim.id, level === 20 ? -20 : 20 - level)}
                           aria-label={`Definir ${anim.name} no máximo ou zero`}
-                          className="flex-1 h-6 rounded bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-mono text-zinc-300 cursor-pointer"
+                          className="flex-1 h-6 border-2 text-[9px] font-bold cursor-pointer"
+                          style={{
+                            backgroundColor: QUIME_PALETTE.uiBg,
+                            borderColor: QUIME_PALETTE.uiBorderMid,
+                            color: QUIME_PALETTE.uiCream,
+                          }}
                         >
                           {level === 20 ? 'MAX' : `AI ${level}`}
                         </button>
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="default"
+                          size="xs"
                           onClick={() => adjustAi(anim.id, 1)}
                           aria-label={`Aumentar IA de ${anim.name}`}
-                          className="w-7 h-6 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
+                          className="w-6 h-6 px-0"
                         >
                           +
-                        </button>
+                        </PixelButton>
                       </div>
                     </div>
-                  </div>
+                  </PixelPanel>
                 );
               })}
             </div>
 
             {/* Single Clean Contextual Tip Line */}
-            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 px-3.5 py-2.5 text-xs text-zinc-400 flex items-center justify-between gap-3">
-              <span>
+            <PixelPanel tone="default" className="px-3.5 py-2.5 text-[11px] flex items-center justify-between gap-3">
+              <span style={{ color: QUIME_PALETTE.uiMuted }}>
                 {hoveredMeta ? (
                   <>
-                    <strong className="text-amber-300">{hoveredMeta.name}:</strong>{' '}
+                    <strong style={{ color: QUIME_PALETTE.uiGold }}>{hoveredMeta.name}:</strong>{' '}
                     {hoveredMeta.mechanicTip}
                   </>
                 ) : (
-                  'Clique no retrato de qualquer animatrônico para alternar (0 → 10 → 20) ou passe o mouse para ver como se defender.'
+                  'Clique no retrato para alternar (0 → 10 → 20) ou passe o mouse para ver a defesa.'
                 )}
               </span>
-              <span className="hidden sm:inline font-mono text-[11px] text-zinc-500 shrink-0">
+              <span className="hidden sm:inline text-[10px] shrink-0" style={{ color: QUIME_PALETTE.uiMuted }}>
                 Teclas: A/D Portas • W Duto • F Máscara • Espaço Câmeras
               </span>
-            </div>
+            </PixelPanel>
           </div>
         )}
       </div>
@@ -1207,122 +1216,94 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
   return (
     <div
-      className="w-full max-w-6xl mx-auto p-3 sm:p-4 space-y-3 text-zinc-100 select-none"
+      className="quime-pixel-ui quime-pixel-shell w-full max-w-6xl mx-auto p-3 sm:p-4 space-y-3 select-none"
+      style={{ fontFamily: QUIME_PIXEL_FONT_STACK, color: QUIME_PALETTE.uiCream }}
       data-state={shift.phase}
     >
       {/* Shift Top HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/95 px-4 py-2.5">
-        <div className="flex items-center gap-3">
+      <PixelPanel tone="default" className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
+        <div className="flex items-center gap-2.5">
           <span
-            className="w-2.5 h-2.5 rounded-full"
-            style={{ backgroundColor: activeTheme.accent }}
+            className="w-2.5 h-2.5 border"
+            style={{ backgroundColor: activeTheme.accent, borderColor: QUIME_PALETTE.inkDeep }}
           />
-          <span className="text-sm font-bold text-white">{shift.pizzeriaName}</span>
-          <span className="text-xs font-mono text-amber-300/90">
-            {shift.ucnPoints.toLocaleString('pt-BR')} PTS
+          <span className="text-xs font-bold uppercase" style={{ color: QUIME_PALETTE.uiCream }}>
+            {shift.pizzeriaName}
           </span>
+          <PixelBadge tone="gold">{shift.ucnPoints.toLocaleString('pt-BR')} PTS</PixelBadge>
           {bestUcnPoints > 0 && (
-            <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-300 bg-zinc-900 border border-amber-500/30 px-2 py-0.5 rounded">
-              <Trophy className="w-3 h-3 text-amber-400" />
-              Recorde UCN: {bestUcnPoints.toLocaleString('pt-BR')}
-            </span>
+            <PixelBadge tone="default" className="hidden md:inline-flex">
+              <Trophy className="w-3 h-3" style={{ color: QUIME_PALETTE.uiGold }} />
+              Rec: {bestUcnPoints.toLocaleString('pt-BR')}
+            </PixelBadge>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Active Power Drain Breakdown per System */}
-          <div className="hidden sm:flex items-center gap-1 text-[10px] font-mono">
-            <span
-              className={`px-1.5 py-0.5 rounded border ${
-                shift.leftDoorClosed || shift.rightDoorClosed
-                  ? 'border-rose-500/60 bg-rose-950/60 text-rose-300'
-                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
-              }`}
-              title="Drenagem por portas fechadas"
-            >
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden sm:flex items-center gap-1 text-[10px]">
+            <PixelBadge tone={shift.leftDoorClosed || shift.rightDoorClosed ? 'rose' : 'default'}>
               PORTAS:{(shift.leftDoorClosed ? 1 : 0) + (shift.rightDoorClosed ? 1 : 0)}
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded border ${
-                shift.ventClosed
-                  ? 'border-amber-500/60 bg-amber-950/60 text-amber-300'
-                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
-              }`}
-              title="Drenagem do duto de ventilação"
-            >
+            </PixelBadge>
+            <PixelBadge tone={shift.ventClosed ? 'gold' : 'default'}>
               DUTO:{shift.ventClosed ? 'ON' : 'OFF'}
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded border ${
-                shift.monitorOpen
-                  ? 'border-sky-500/60 bg-sky-950/60 text-sky-300'
-                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-500'
-              }`}
-              title="Drenagem do monitor de câmeras"
-            >
+            </PixelBadge>
+            <PixelBadge tone={shift.monitorOpen ? 'sky' : 'default'}>
               CAM:{shift.monitorOpen ? 'ON' : 'OFF'}
-            </span>
+            </PixelBadge>
           </div>
 
-          <div className="flex items-center gap-2 font-mono text-xs">
+          <div className="flex items-center gap-1.5 text-xs">
             <Battery
-              className={`w-4 h-4 ${
-                shift.powerPercent < 20 ? 'text-rose-500 animate-pulse' : 'text-emerald-400'
-              }`}
+              className={`w-4 h-4 ${shift.powerPercent < 20 ? 'animate-pulse' : ''}`}
+              style={{ color: shift.powerPercent < 20 ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiEmerald }}
             />
-            <span className="font-bold text-white">{Math.ceil(shift.powerPercent)}%</span>
+            <span className="font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
+              {Math.ceil(shift.powerPercent)}%
+            </span>
             <div className="flex items-center gap-0.5 ml-1" aria-label={`Uso de energia ${shift.usageBars} de 5`}>
               {[1, 2, 3, 4, 5].map((bar) => (
                 <span
                   key={bar}
-                  className={`w-1.5 h-3.5 rounded-xs ${
-                    bar <= shift.usageBars
-                      ? bar >= 4
-                        ? 'bg-rose-500'
-                        : bar === 3
-                          ? 'bg-amber-400'
-                          : 'bg-emerald-400'
-                      : 'bg-zinc-800'
-                  }`}
+                  className="w-1.5 h-3.5 border"
+                  style={{
+                    borderColor: QUIME_PALETTE.inkDeep,
+                    backgroundColor:
+                      bar <= shift.usageBars
+                        ? bar >= 4
+                          ? QUIME_PALETTE.uiRose
+                          : bar === 3
+                            ? QUIME_PALETTE.uiGold
+                            : QUIME_PALETTE.uiEmerald
+                        : QUIME_PALETTE.uiBg,
+                  }}
                 />
               ))}
             </div>
           </div>
 
-          <div className="font-mono text-base font-black text-amber-300 tracking-wider">
-            {formatFnafHour(shift.hour)}
-          </div>
+          <PixelBadge tone="gold">{formatFnafHour(shift.hour)}</PixelBadge>
 
-          <button
-            type="button"
+          <PixelButton
+            tone="default"
+            size="xs"
             onClick={() => setSoundEnabled((v) => !v)}
             aria-label={soundEnabled ? 'Silenciar áudio' : 'Ativar áudio'}
-            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+            className="h-7 w-7 px-0"
           >
-            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          </button>
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </PixelButton>
 
-          <button
-            type="button"
-            onClick={() => setShift(null)}
-            aria-label="Voltar ao menu"
-            className="px-2.5 py-1 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-bold text-zinc-300 hover:text-white cursor-pointer"
-          >
+          <PixelButton tone="default" size="xs" onClick={() => setShift(null)} aria-label="Voltar ao menu">
             Menu
-          </button>
+          </PixelButton>
 
           {onExit && (
-            <button
-              type="button"
-              onClick={handleExit}
-              aria-label="Sair do jogo"
-              className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-300 hover:border-rose-500/50 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <PixelButton tone="rose" size="xs" onClick={handleExit} aria-label="Sair do jogo" className="h-7 w-7 px-0">
+              <X className="w-3.5 h-3.5" />
+            </PixelButton>
           )}
         </div>
-      </div>
+      </PixelPanel>
 
       {/* Main Office Viewport */}
       <div
@@ -1333,51 +1314,50 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           setOfficePanPx(Math.round(norm * -52));
         }}
         onMouseLeave={() => setOfficePanPx(0)}
-        className="relative rounded-2xl border border-zinc-800 overflow-hidden h-[470px] sm:h-[520px] flex flex-col justify-between"
+        className="relative border-[3px] overflow-hidden h-[470px] sm:h-[520px] flex flex-col justify-between"
         style={{
-          background:
-            shift.phase === 'power_outage'
-              ? '#020203'
-              : `radial-gradient(circle at 50% 44%, ${activeTheme.floorTint} 0%, ${activeTheme.wallBg} 52%, #030305 100%)`,
+          borderColor: QUIME_PALETTE.uiBorderMid,
+          backgroundColor: shift.phase === 'power_outage' ? QUIME_PALETTE.inkDeep : activeTheme.wallBg,
+          boxShadow: `inset 0 0 0 4px ${QUIME_PALETTE.inkDeep}`,
         }}
       >
-        {/* Subtle CRT Scanlines & Vignette across Office */}
+        {/* Pixelated CRT Scanlines & Stepped Overhead Lamp Light */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[7]"
           style={{
             backgroundImage:
-              'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 3px)',
+              'repeating-linear-gradient(0deg, rgba(244,236,216,0.03) 0px, rgba(244,236,216,0.03) 2px, transparent 2px, transparent 4px)',
           }}
         />
-        {/* Dramatic Atmospheric Lighting Vignette & Emergency Red Pulse */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[5]"
           style={{
-            background:
+            boxShadow:
               shift.phase === 'power_outage'
-                ? 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.94) 70%)'
-                : 'radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 32%, rgba(0,0,0,0.72) 100%)',
+                ? `inset 0 0 0 40px rgba(18, 15, 36, 0.85)`
+                : `inset 0 0 0 18px rgba(18, 15, 36, 0.45)`,
           }}
         />
         {(shift.powerPercent < 20 || ventThreatClose) && shift.phase === 'playing' && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[6] bg-rose-600/12 animate-pulse"
+            className="pointer-events-none absolute inset-0 z-[6] animate-pulse"
             style={{
-              boxShadow: 'inset 0 0 70px rgba(225, 29, 72, 0.35)',
+              backgroundColor: 'rgba(232, 74, 99, 0.14)',
+              border: `4px solid ${QUIME_PALETTE.uiRose}`,
             }}
           />
         )}
-        {/* Overhead Office Lamp Cone */}
         {shift.phase === 'playing' && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-56 z-[4]"
+            className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-0 w-72 h-40 z-[4]"
             style={{
-              background:
-                'radial-gradient(ellipse 46% 80% at 50% 0%, rgba(254, 243, 199, 0.14) 0%, rgba(254, 243, 199, 0) 75%)',
+              backgroundColor: 'rgba(247, 198, 72, 0.08)',
+              borderLeft: '24px solid transparent',
+              borderRight: '24px solid transparent',
             }}
           />
         )}
@@ -1385,15 +1365,28 @@ export const FnafGame: React.FC<FnafGameProps> = ({
         {/* Top Vent Duct */}
         <div className="relative z-10 flex justify-center pt-3 px-4">
           <div
-            className={`w-64 sm:w-80 h-14 rounded-b-xl border-x-2 border-b-2 flex items-center justify-between px-3 transition-all ${
-              shift.ventClosed
-                ? 'bg-slate-800 border-slate-500 text-emerald-300'
-                : ventThreatClose
-                  ? 'bg-rose-950/85 border-rose-500 text-rose-200 animate-pulse'
-                  : 'bg-zinc-950/90 border-zinc-700 text-zinc-400'
+            className={`w-64 sm:w-80 h-14 border-x-[3px] border-b-[3px] flex items-center justify-between px-3 ${
+              ventThreatClose && !shift.ventClosed ? 'animate-pulse' : ''
             }`}
+            style={{
+              backgroundColor: shift.ventClosed
+                ? QUIME_PALETTE.stone[1]
+                : ventThreatClose
+                  ? '#3D1523'
+                  : QUIME_PALETTE.uiBg,
+              borderColor: shift.ventClosed
+                ? QUIME_PALETTE.uiEmerald
+                : ventThreatClose
+                  ? QUIME_PALETTE.uiRose
+                  : QUIME_PALETTE.uiBorderMid,
+              color: shift.ventClosed
+                ? QUIME_PALETTE.uiEmerald
+                : ventThreatClose
+                  ? QUIME_PALETTE.uiRose
+                  : QUIME_PALETTE.uiMuted,
+            }}
           >
-            <div className="flex items-center gap-2 text-xs font-mono font-bold">
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase">
               <Wind className="w-4 h-4" />
               {shift.ventClosed
                 ? 'DUTO TRAVADO'
@@ -1402,23 +1395,23 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   : 'DUTO SUPERIOR'}
             </div>
             {!shift.ventClosed && ventThreatClose && (
-              <span className="text-[10px] font-black uppercase bg-rose-600 text-white px-2 py-0.5 rounded">
-                FECHE [W]
-              </span>
+              <PixelBadge tone="rose">FECHE [W]</PixelBadge>
             )}
           </div>
         </div>
 
         {/* Center Office Interior: Left Door | Desk & Threats | Right Door */}
         <div
-          className="relative z-10 flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3 transition-transform duration-150 ease-out"
+          className="relative z-10 flex-1 grid grid-cols-12 items-stretch px-3 sm:px-5 py-2 gap-3"
           style={{ transform: `translateX(${officePanPx}px)` }}
         >
           {/* Left Doorway & Controls */}
           <div className="col-span-3 flex items-center gap-2">
             <div className="flex flex-col gap-2 shrink-0">
-              <button
-                type="button"
+              <PixelButton
+                tone={shift.leftDoorClosed ? 'rose' : 'default'}
+                active={shift.leftDoorClosed}
+                size="xs"
                 disabled={shift.phase !== 'playing'}
                 onClick={() => {
                   if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
@@ -1432,17 +1425,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       : s
                   );
                 }}
-                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                  shift.leftDoorClosed
-                    ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
-                    : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
-                }`}
+                className="flex-col py-2 px-2"
               >
                 <DoorClosed className="w-4 h-4" />
                 Porta E
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone={shift.leftLightOn ? 'gold' : 'default'}
+                active={shift.leftLightOn}
+                size="xs"
                 disabled={shift.phase !== 'playing' || shift.lightsDisabledSec > 0}
                 onClick={() =>
                   setShift((s) =>
@@ -1451,53 +1442,48 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       : s
                   )
                 }
-                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                  shift.lightsDisabledSec > 0
-                    ? 'bg-zinc-950 border-zinc-800 text-zinc-600 cursor-not-allowed'
-                    : shift.leftLightOn
-                      ? 'bg-amber-400 border-amber-200 text-zinc-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-                      : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
-                }`}
+                className="flex-col py-2 px-2"
               >
                 <Lightbulb className="w-4 h-4" />
                 Luz E
-              </button>
+              </PixelButton>
             </div>
 
             {/* Left Door Frame */}
-            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
+            <div
+              className="relative flex-1 h-full max-h-[290px] my-auto border-[3px] overflow-hidden flex items-center justify-center"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+              }}
+            >
               {shift.leftLightOn && (
                 <div
-                  className="absolute inset-0 pointer-events-none animate-pulse"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.36) 0%, rgba(251, 191, 36, 0.14) 55%, rgba(0, 0, 0, 0.7) 100%)',
-                  }}
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ backgroundColor: 'rgba(247, 198, 72, 0.24)' }}
                 />
               )}
               {shift.phase === 'power_outage' && shift.outageTimerSec >= 1.5 && (
-                <div className="w-24 h-24 opacity-90 animate-pulse drop-shadow-[0_0_14px_rgba(56,189,248,0.8)]">
+                <div className="w-24 h-24 opacity-90 animate-pulse">
                   <FnafAnimatronicPortrait id="freddy" />
                 </div>
               )}
               {(shift.leftLightOn || shift.nightmareSide === 'left') && leftDoorAnimatronic && !shift.leftDoorClosed && (
-                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse drop-shadow-[0_0_18px_rgba(0,0,0,0.95)]">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
                   <FnafAnimatronicPortrait id={leftDoorAnimatronic} />
                 </div>
               )}
-              {/* Heavy Armored Steel Shutter */}
               <div
-                className="absolute inset-x-0 top-0 border-b-4 border-amber-500/80 transition-all duration-200 flex items-end justify-center pb-3"
+                className="absolute inset-x-0 top-0 border-b-4 flex items-end justify-center pb-3"
                 style={{
                   height: shift.leftDoorClosed ? '100%' : '0%',
+                  borderColor: QUIME_PALETTE.uiGold,
                   backgroundImage:
-                    'repeating-linear-gradient(180deg, #3f3f46 0px, #3f3f46 12px, #27272a 12px, #27272a 16px)',
+                    `repeating-linear-gradient(180deg, ${QUIME_PALETTE.stone[2]} 0px, ${QUIME_PALETTE.stone[2]} 12px, ${QUIME_PALETTE.stone[1]} 12px, ${QUIME_PALETTE.stone[1]} 16px)`,
                 }}
               >
                 {shift.leftDoorClosed && (
-                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest bg-black/70 px-2 py-0.5 rounded">
-                    TRAVADA
-                  </span>
+                  <PixelBadge tone="gold">TRAVADA</PixelBadge>
                 )}
               </div>
             </div>
@@ -1505,48 +1491,42 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
           {/* Center Office Space & Manifestation Zone */}
           <div className="col-span-6 relative flex flex-col items-center justify-between py-2">
-            {/* Warnings Stack (Puppet / Balloon Boy / Foxy) */}
             <div className="flex flex-wrap items-center justify-center gap-2 min-h-[28px]">
               {shift.ai.puppet > 0 && shift.musicBoxPercent < 40 && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-950/90 border border-purple-400/60 text-purple-200 text-xs font-mono animate-pulse">
+                <PixelBadge tone="violet" className="animate-pulse">
                   <Music className="w-3.5 h-3.5" />
-                  Caixa de Música: {Math.round(shift.musicBoxPercent)}%
-                </div>
+                  Caixa: {Math.round(shift.musicBoxPercent)}%
+                </PixelBadge>
               )}
               {shift.lightsDisabledSec > 0 && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-950/90 border border-sky-400/60 text-sky-200 text-xs font-mono">
+                <PixelBadge tone="sky">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  Balloon Boy travou as luzes ({Math.ceil(shift.lightsDisabledSec)}s)
-                </div>
+                  Luzes travadas ({Math.ceil(shift.lightsDisabledSec)}s)
+                </PixelBadge>
               )}
               {shift.ai.foxy > 0 && shift.foxyStage >= 3 && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-rose-200 text-xs font-mono font-bold animate-bounce">
+                <PixelBadge tone="rose" className="animate-bounce">
                   FOXY CORRENDO NO CORREDOR E!
-                </div>
+                </PixelBadge>
               )}
             </div>
 
-            {/* Active Office Intruders: Golden Freddy / Toy Bonnie */}
             <div className="relative flex-1 w-full flex items-center justify-center">
               {shift.goldenThreatSec > 0 && (
                 <div className="flex flex-col items-center gap-2 animate-pulse">
-                  <div className="w-36 h-36 rounded-2xl overflow-hidden border-2 border-amber-400 shadow-2xl shadow-amber-500/30">
+                  <div className="w-36 h-36 overflow-hidden border-[3px]" style={{ borderColor: QUIME_PALETTE.uiGold }}>
                     <FnafAnimatronicPortrait id="golden_freddy" />
                   </div>
-                  <span className="px-3 py-1 rounded-lg bg-amber-500 text-zinc-950 text-xs font-black uppercase">
-                    GOLDEN FREDDY! VISTA A MÁSCARA [F] OU ABRA O MONITOR!
-                  </span>
+                  <PixelBadge tone="gold">GOLDEN FREDDY! MÁSCARA [F] OU MONITOR!</PixelBadge>
                 </div>
               )}
 
               {shift.toyBonnieThreatSec > 0 && shift.goldenThreatSec <= 0 && (
                 <div className="flex flex-col items-center gap-2 animate-pulse">
-                  <div className="w-36 h-36 rounded-2xl overflow-hidden border-2 border-sky-400 shadow-2xl shadow-sky-500/30">
+                  <div className="w-36 h-36 overflow-hidden border-[3px]" style={{ borderColor: QUIME_PALETTE.uiSky }}>
                     <FnafAnimatronicPortrait id="toy_bonnie" />
                   </div>
-                  <span className="px-3 py-1 rounded-lg bg-sky-400 text-zinc-950 text-xs font-black uppercase">
-                    TOY BONNIE! COLOQUE A MÁSCARA [F] AGORA!
-                  </span>
+                  <PixelBadge tone="sky">TOY BONNIE! COLOQUE A MÁSCARA [F]!</PixelBadge>
                 </div>
               )}
 
@@ -1555,26 +1535,37 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   <div className="w-32 h-32 opacity-75 animate-pulse">
                     <FnafAnimatronicPortrait id="freddy" />
                   </div>
-                  <span className="font-mono text-xs text-zinc-400 tracking-widest">
+                  <span className="text-xs tracking-widest uppercase" style={{ color: QUIME_PALETTE.uiMuted }}>
                     ENERGIA ESGOTADA...
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Office Desk Silhouette with Animated Fan */}
-            <div className="w-full max-w-md h-12 rounded-t-xl bg-zinc-900/90 border-t-2 border-x border-zinc-700/80 flex items-center justify-between px-4 text-[11px] font-mono text-zinc-500">
+            {/* Office Desk Silhouette with Pixel Fan */}
+            <div
+              className="w-full max-w-md h-12 border-t-[3px] border-x-[3px] flex items-center justify-between px-4 text-[10px] font-bold uppercase"
+              style={{
+                backgroundColor: QUIME_PALETTE.uiSurface,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+                color: QUIME_PALETTE.uiMuted,
+              }}
+            >
               <span>CELEBRATE!</span>
-              <span className="text-zinc-400">{activeTheme.name}</span>
-              <span className="inline-flex items-center gap-1.5 text-zinc-300">
+              <span style={{ color: QUIME_PALETTE.uiCream }}>{activeTheme.name}</span>
+              <span className="inline-flex items-center gap-1.5" style={{ color: QUIME_PALETTE.uiCream }}>
                 <svg
-                  viewBox="0 0 24 24"
-                  className={`w-4 h-4 text-zinc-400 ${shift.phase === 'playing' ? 'animate-spin' : ''}`}
-                  style={{ animationDuration: '0.45s' }}
+                  viewBox="0 0 16 16"
+                  shapeRendering="crispEdges"
+                  className={`w-4 h-4 ${shift.phase === 'playing' ? 'animate-spin' : ''}`}
+                  style={{ animationDuration: '0.45s', color: QUIME_PALETTE.uiMuted }}
                   aria-hidden="true"
                 >
-                  <circle cx="12" cy="12" r="2.2" fill="currentColor" />
-                  <path d="M12 2c2 0 3 3 1 7M22 12c0 2-3 3-7 1M12 22c-2 0-3-3-1-7M2 12c0-2 3-3 7-1" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
+                  <rect x="7" y="7" width="2" height="2" fill="currentColor" />
+                  <rect x="7" y="2" width="2" height="4" fill="currentColor" />
+                  <rect x="7" y="10" width="2" height="4" fill="currentColor" />
+                  <rect x="2" y="7" width="4" height="2" fill="currentColor" />
+                  <rect x="10" y="7" width="4" height="2" fill="currentColor" />
                 </svg>
                 FAN: {shift.phase === 'playing' ? 'ON' : 'OFF'}
               </span>
@@ -1583,41 +1574,44 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
           {/* Right Doorway & Controls */}
           <div className="col-span-3 flex items-center gap-2">
-            {/* Right Door Frame */}
-            <div className="relative flex-1 h-full max-h-[290px] my-auto rounded-xl border-2 border-zinc-700 bg-black overflow-hidden flex items-center justify-center shadow-[inset_0_0_32px_rgba(0,0,0,0.95)]">
+            <div
+              className="relative flex-1 h-full max-h-[290px] my-auto border-[3px] overflow-hidden flex items-center justify-center"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+              }}
+            >
               {shift.rightLightOn && (
                 <div
-                  className="absolute inset-0 pointer-events-none animate-pulse"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 85% 95% at 50% 25%, rgba(254, 240, 138, 0.36) 0%, rgba(251, 191, 36, 0.14) 55%, rgba(0, 0, 0, 0.7) 100%)',
-                  }}
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ backgroundColor: 'rgba(247, 198, 72, 0.24)' }}
                 />
               )}
               {(shift.rightLightOn || shift.nightmareSide === 'right') && rightDoorAnimatronic && !shift.rightDoorClosed && (
-                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse drop-shadow-[0_0_18px_rgba(0,0,0,0.95)]">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 animate-pulse">
                   <FnafAnimatronicPortrait id={rightDoorAnimatronic} />
                 </div>
               )}
               <div
-                className="absolute inset-x-0 top-0 border-b-4 border-amber-500/80 transition-all duration-200 flex items-end justify-center pb-3"
+                className="absolute inset-x-0 top-0 border-b-4 flex items-end justify-center pb-3"
                 style={{
                   height: shift.rightDoorClosed ? '100%' : '0%',
+                  borderColor: QUIME_PALETTE.uiGold,
                   backgroundImage:
-                    'repeating-linear-gradient(180deg, #3f3f46 0px, #3f3f46 12px, #27272a 12px, #27272a 16px)',
+                    `repeating-linear-gradient(180deg, ${QUIME_PALETTE.stone[2]} 0px, ${QUIME_PALETTE.stone[2]} 12px, ${QUIME_PALETTE.stone[1]} 12px, ${QUIME_PALETTE.stone[1]} 16px)`,
                 }}
               >
                 {shift.rightDoorClosed && (
-                  <span className="font-mono text-[10px] font-bold text-amber-300 tracking-widest bg-black/70 px-2 py-0.5 rounded">
-                    TRAVADA
-                  </span>
+                  <PixelBadge tone="gold">TRAVADA</PixelBadge>
                 )}
               </div>
             </div>
 
             <div className="flex flex-col gap-2 shrink-0">
-              <button
-                type="button"
+              <PixelButton
+                tone={shift.rightDoorClosed ? 'rose' : 'default'}
+                active={shift.rightDoorClosed}
+                size="xs"
                 disabled={shift.phase !== 'playing'}
                 onClick={() => {
                   if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
@@ -1631,17 +1625,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       : s
                   );
                 }}
-                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                  shift.rightDoorClosed
-                    ? 'bg-rose-600 border-rose-400 text-white shadow-lg shadow-rose-600/30'
-                    : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
-                }`}
+                className="flex-col py-2 px-2"
               >
                 <DoorClosed className="w-4 h-4" />
                 Porta D
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone={shift.rightLightOn ? 'gold' : 'default'}
+                active={shift.rightLightOn}
+                size="xs"
                 disabled={shift.phase !== 'playing' || shift.lightsDisabledSec > 0}
                 onClick={() =>
                   setShift((s) =>
@@ -1650,80 +1642,81 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                       : s
                   )
                 }
-                className={`px-2.5 py-2.5 rounded-xl border text-[11px] font-black uppercase tracking-wider flex flex-col items-center gap-1 cursor-pointer transition-all ${
-                  shift.lightsDisabledSec > 0
-                    ? 'bg-zinc-950 border-zinc-800 text-zinc-600 cursor-not-allowed'
-                    : shift.rightLightOn
-                      ? 'bg-amber-400 border-amber-200 text-zinc-950'
-                      : 'bg-zinc-900/90 border-zinc-700 text-zinc-300 hover:border-zinc-500'
-                }`}
+                className="flex-col py-2 px-2"
               >
                 <Lightbulb className="w-4 h-4" />
                 Luz D
-              </button>
+              </PixelButton>
             </div>
           </div>
         </div>
 
-        {/* Freddy Mask First-Person Visor Overlay */}
+        {/* Freddy Mask First-Person Pixel Visor Overlay */}
         {shift.maskOn && shift.phase === 'playing' && (
-          <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-amber-950/60 backdrop-blur-[1px]">
-            <svg viewBox="0 0 800 450" className="w-full h-full" preserveAspectRatio="none">
-              <defs>
-                <mask id="freddy-mask-holes">
-                  <rect width="800" height="450" fill="white" />
-                  <ellipse cx="285" cy="215" rx="115" ry="72" fill="black" />
-                  <ellipse cx="515" cy="215" rx="115" ry="72" fill="black" />
-                </mask>
-              </defs>
-              <rect width="800" height="450" fill="#2c1709" fillOpacity="0.93" mask="url(#freddy-mask-holes)" />
-              <ellipse cx="285" cy="215" rx="115" ry="72" fill="none" stroke="#120903" strokeWidth="14" />
-              <ellipse cx="515" cy="215" rx="115" ry="72" fill="none" stroke="#120903" strokeWidth="14" />
+          <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
+            <svg viewBox="0 0 160 90" shapeRendering="crispEdges" className="w-full h-full" preserveAspectRatio="none">
+              <rect x="0" y="0" width="160" height="22" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.93" />
+              <rect x="0" y="68" width="160" height="22" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.93" />
+              <rect x="0" y="22" width="24" height="46" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.93" />
+              <rect x="136" y="22" width="24" height="46" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.93" />
+              <rect x="72" y="22" width="16" height="46" fill={QUIME_PALETTE.dirt[0]} fillOpacity="0.95" />
+              <rect x="24" y="22" width="48" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="88" y="22" width="48" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="24" y="65" width="48" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="88" y="65" width="48" height="3" fill={QUIME_PALETTE.inkDeep} />
             </svg>
-            <div className="absolute top-16 px-3 py-1 rounded-full bg-black/70 border border-amber-500/40 text-amber-300 text-xs font-mono">
-              MÁSCARA FREDDY ATIVA — Pressione [F] para retirar
+            <div className="absolute top-14">
+              <PixelBadge tone="gold">MÁSCARA ATIVA — [F] RETIRAR</PixelBadge>
             </div>
           </div>
         )}
 
         {/* CCTV Security Camera Monitor Overlay */}
         {shift.monitorOpen && shift.phase === 'playing' && currentCamMeta && (
-          <div className="absolute inset-0 z-30 bg-zinc-950/98 p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div
+            className="absolute inset-0 z-30 p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.96)' }}
+          >
             {/* Camera Feed */}
-            <div className="md:col-span-8 relative rounded-xl border border-zinc-700 overflow-hidden bg-black flex flex-col">
-              <div className="absolute top-2.5 left-3 z-20 flex items-center gap-2 font-mono text-xs bg-black/75 px-2.5 py-1 rounded border border-white/15">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                <span className="font-bold text-white">
+            <div
+              className="md:col-span-8 relative border-[3px] overflow-hidden flex flex-col"
+              style={{ borderColor: QUIME_PALETTE.uiBorderMid, backgroundColor: QUIME_PALETTE.inkDeep }}
+            >
+              <div
+                className="absolute top-2.5 left-3 z-20 flex items-center gap-2 text-[11px] px-2.5 py-1 border-2"
+                style={{
+                  backgroundColor: QUIME_PALETTE.uiSurface,
+                  borderColor: QUIME_PALETTE.uiBorderMid,
+                  color: QUIME_PALETTE.uiCream,
+                }}
+              >
+                <span className="w-2 h-2 animate-pulse" style={{ backgroundColor: QUIME_PALETTE.uiRose }} />
+                <span className="font-bold">
                   CAM {currentCamMeta.code} — {currentCamMeta.name}
                 </span>
               </div>
-              <div className="absolute top-2.5 right-3 z-20 font-mono text-[10px] tracking-widest text-rose-300 bg-black/70 px-2 py-1 rounded border border-rose-500/30">
-                REC ● CCTV-0{Math.max(1, shift.nightNumber)}
+              <div className="absolute top-2.5 right-3 z-20">
+                <PixelBadge tone="rose">REC ● CCTV-0{Math.max(1, shift.nightNumber)}</PixelBadge>
               </div>
 
-              {/* Animated Grainy CCTV Static + CRT Scanlines & Vignette */}
               <CctvStaticCanvas intense={camStaticBurst > 0 || shift.camInterferenceSec > 0} />
               <div
                 className="pointer-events-none absolute inset-0 z-10"
                 style={{
                   backgroundImage:
-                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, transparent 1px, transparent 3px)',
-                  boxShadow: 'inset 0 0 60px rgba(0, 0, 0, 0.85)',
+                    'repeating-linear-gradient(0deg, rgba(244,236,216,0.06) 0px, rgba(244,236,216,0.06) 2px, transparent 2px, transparent 4px)',
                 }}
                 aria-hidden="true"
               />
               {(camStaticBurst > 0 || shift.camInterferenceSec > 0) && (
                 <div
-                  className="pointer-events-none absolute inset-0 z-20 bg-zinc-200/25 mix-blend-screen flex items-center justify-center"
-                  style={{
-                    backgroundImage:
-                      'repeating-linear-gradient(0deg, rgba(255,255,255,0.35) 0px, rgba(0,0,0,0.4) 2px, rgba(255,255,255,0.2) 4px)',
-                  }}
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                  style={{ backgroundColor: 'rgba(159, 166, 201, 0.2)' }}
                   aria-hidden="true"
                 >
-                  <span className="font-mono text-xs font-black tracking-[0.3em] text-white/90 bg-black/75 px-3 py-1 rounded border border-white/20">
-                    {shift.camInterferenceSec > 0 ? 'MOVIMENTO DETECTADO — SINAL INSTÁVEL' : 'SINCRONIZANDO SINAL...'}
-                  </span>
+                  <PixelBadge tone="gold">
+                    {shift.camInterferenceSec > 0 ? 'SINAL INSTÁVEL' : 'SINCRONIZANDO...'}
+                  </PixelBadge>
                 </div>
               )}
 
@@ -1742,55 +1735,51 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 />
               </div>
 
-              {/* Contextual Action Bar inside Monitor (Music Box & Vent Control) */}
               {(currentCamMeta.hasMusicBox || shift.ai.puppet > 0) && (
-                <div className="p-2.5 bg-zinc-900/95 border-t border-zinc-800 flex items-center justify-between gap-3 relative z-20">
+                <div
+                  className="p-2.5 border-t-[3px] flex items-center justify-between gap-3 relative z-20"
+                  style={{ backgroundColor: QUIME_PALETTE.uiSurface, borderColor: QUIME_PALETTE.uiBorderMid }}
+                >
                   <div className="flex items-center gap-2.5 flex-1">
-                    <Music className="w-4 h-4 text-purple-400 shrink-0" />
+                    <Music className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiViolet }} />
                     <div className="flex-1">
-                      <div className="flex justify-between text-[11px] font-mono mb-1">
-                        <span className="text-purple-200">Caixa de Música (Puppet)</span>
-                        <span className="text-white font-bold">
+                      <div className="flex justify-between text-[10px] mb-1">
+                        <span style={{ color: QUIME_PALETTE.uiViolet }}>Caixa de Música (Puppet)</span>
+                        <span className="font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                           {Math.round(shift.musicBoxPercent)}%
                         </span>
                       </div>
-                      <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
-                        <div
-                          className={`h-full transition-all ${
-                            shift.musicBoxPercent < 30 ? 'bg-rose-500' : 'bg-purple-500'
-                          }`}
-                          style={{ width: `${shift.musicBoxPercent}%` }}
-                        />
-                      </div>
+                      <PixelProgressBar
+                        value={shift.musicBoxPercent}
+                        max={100}
+                        tone={shift.musicBoxPercent < 30 ? 'rose' : 'violet'}
+                        segments={14}
+                        height={10}
+                      />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShift((s) => (s ? windMusicBox(s, 22) : s))}
-                    className="px-3.5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer shrink-0"
-                  >
+                  <PixelButton tone="violet" size="xs" onClick={() => setShift((s) => (s ? windMusicBox(s, 22) : s))}>
                     Dar Corda
-                  </button>
+                  </PixelButton>
                 </div>
               )}
             </div>
 
             {/* Interactive Floorplan Map */}
-            <div className="md:col-span-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-3 flex flex-col justify-between">
+            <PixelPanel tone="default" className="md:col-span-4 p-3 flex flex-col justify-between">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-400">
+                <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiMuted }}>
                   Mapa • {shift.pizzeriaName}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShift((s) => (s ? { ...s, monitorOpen: false } : s))}
-                  className="text-xs font-mono text-amber-400 hover:text-amber-300 cursor-pointer"
-                >
+                <PixelButton tone="gold" size="xs" onClick={() => setShift((s) => (s ? { ...s, monitorOpen: false } : s))}>
                   Fechar
-                </button>
+                </PixelButton>
               </div>
 
-              <div className="relative flex-1 min-h-[210px] rounded-lg border border-zinc-800 bg-zinc-950/90 overflow-hidden">
+              <div
+                className="relative flex-1 min-h-[210px] border-2 overflow-hidden"
+                style={{ backgroundColor: QUIME_PALETTE.uiBg, borderColor: QUIME_PALETTE.uiBorderMid }}
+              >
                 {activeRooms.map((room) => {
                   const selected = shift.activeCam === room.id;
                   const occupied = getAnimatronicsInRoom(shift, room).length > 0;
@@ -1807,15 +1796,20 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                         left: `${room.mapX}%`,
                         top: `${room.mapY}%`,
                         transform: 'translate(-50%, -50%)',
+                        backgroundColor: selected
+                          ? QUIME_PALETTE.uiEmerald
+                          : occupied
+                            ? '#3B2814'
+                            : QUIME_PALETTE.uiSurface,
+                        borderColor: selected
+                          ? QUIME_PALETTE.uiCream
+                          : occupied
+                            ? QUIME_PALETTE.uiGold
+                            : QUIME_PALETTE.uiBorderMid,
+                        color: selected ? QUIME_PALETTE.inkDeep : occupied ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiCream,
                       }}
                       title={room.name}
-                      className={`absolute px-1.5 py-1 rounded text-[10px] font-mono font-bold border transition-all cursor-pointer ${
-                        selected
-                          ? 'bg-emerald-500 border-emerald-200 text-zinc-950 z-10 scale-105'
-                          : occupied
-                            ? 'bg-amber-950/90 border-amber-400/80 text-amber-200'
-                            : 'bg-zinc-900/95 border-zinc-700 text-zinc-300 hover:border-zinc-500'
-                      }`}
+                      className={`absolute px-1.5 py-1 border-2 text-[9px] font-bold cursor-pointer ${selected ? 'z-10' : ''}`}
                     >
                       {room.code}
                     </button>
@@ -1823,36 +1817,46 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                 })}
 
                 <div
-                  className="absolute left-1/2 bottom-2 -translate-x-1/2 px-2 py-0.5 rounded bg-zinc-800 border border-zinc-600 text-[9px] font-mono text-zinc-300"
+                  className="absolute left-1/2 bottom-2 -translate-x-1/2 px-2 py-0.5 border-2 text-[9px] font-bold"
+                  style={{
+                    backgroundColor: QUIME_PALETTE.uiSurfaceElevated,
+                    borderColor: QUIME_PALETTE.uiBorderMid,
+                    color: QUIME_PALETTE.uiCream,
+                  }}
                 >
                   VOCÊ
                 </div>
               </div>
 
-              <div className="pt-2 text-[11px] text-zinc-400 flex items-center justify-between">
+              <div className="pt-2 text-[10px] flex items-center justify-between" style={{ color: QUIME_PALETTE.uiMuted }}>
                 <span>
-                  Duto: <strong className={shift.ventClosed ? 'text-emerald-400' : 'text-amber-300'}>{shift.ventClosed ? 'Fechado' : 'Aberto'}</strong>
+                  Duto:{' '}
+                  <strong style={{ color: shift.ventClosed ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiGold }}>
+                    {shift.ventClosed ? 'Fechado' : 'Aberto'}
+                  </strong>
                 </span>
-                <button
-                  type="button"
+                <PixelButton
+                  tone={shift.ventClosed ? 'emerald' : 'default'}
+                  size="xs"
                   onClick={() =>
                     setShift((s) =>
                       s ? { ...s, ventClosed: !s.ventClosed, usageBars: computePowerUsageBars({ ...s, ventClosed: !s.ventClosed }) } : s
                     )
                   }
-                  className="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold cursor-pointer"
                 >
                   {shift.ventClosed ? 'Abrir Duto' : 'Fechar Duto'}
-                </button>
+                </PixelButton>
               </div>
-            </div>
+            </PixelPanel>
           </div>
         )}
 
         {/* Bottom 3-Button Office Dock */}
         <div className="relative z-40 px-4 pb-3 flex items-center justify-center gap-2.5">
-          <button
-            type="button"
+          <PixelButton
+            tone={shift.ventClosed ? 'emerald' : 'default'}
+            active={shift.ventClosed}
+            size="sm"
             disabled={shift.phase !== 'playing'}
             onClick={() => {
               if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'door', audioNodesRef.current); }
@@ -1866,18 +1870,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   : s
               );
             }}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
-              shift.ventClosed
-                ? 'bg-emerald-500 border-emerald-300 text-zinc-950'
-                : 'bg-zinc-900/95 border-zinc-700 text-zinc-200 hover:border-zinc-500'
-            }`}
           >
             <Wind className="w-4 h-4" />
             Duto [W]
-          </button>
+          </PixelButton>
 
-          <button
-            type="button"
+          <PixelButton
+            tone={shift.maskOn ? 'gold' : 'default'}
+            active={shift.maskOn}
+            size="sm"
             disabled={shift.phase !== 'playing'}
             onClick={() =>
               setShift((s) =>
@@ -1886,18 +1887,15 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   : s
               )
             }
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
-              shift.maskOn
-                ? 'bg-amber-500 border-amber-300 text-zinc-950'
-                : 'bg-zinc-900/95 border-zinc-700 text-zinc-200 hover:border-zinc-500'
-            }`}
           >
             <Shield className="w-4 h-4" />
             Máscara [F]
-          </button>
+          </PixelButton>
 
-          <button
-            type="button"
+          <PixelButton
+            tone={shift.monitorOpen ? 'sky' : 'default'}
+            active={shift.monitorOpen}
+            size="sm"
             disabled={shift.phase !== 'playing'}
             onClick={() => {
               if (soundEnabled) { const ctx = ensureAudio(); if (ctx) playUiBlip(ctx, 'cam', audioNodesRef.current); }
@@ -1914,15 +1912,10 @@ export const FnafGame: React.FC<FnafGameProps> = ({
                   : s
               );
             }}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider cursor-pointer transition-all ${
-              shift.monitorOpen
-                ? 'bg-sky-500 border-sky-300 text-zinc-950'
-                : 'bg-zinc-900/95 border-zinc-600 text-white hover:border-amber-400'
-            }`}
           >
             <Eye className="w-4 h-4" />
             {shift.monitorOpen ? 'Fechar Monitor' : 'Monitor [Espaço]'}
-          </button>
+          </PixelButton>
         </div>
 
         {/* Night Intro Card (12:00 AM - Noite X) */}
@@ -1930,15 +1923,16 @@ export const FnafGame: React.FC<FnafGameProps> = ({
           <button
             type="button"
             onClick={() => setIntroNightLabel(null)}
-            className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center text-center gap-2 cursor-pointer"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.96)' }}
           >
-            <span className="font-mono text-4xl sm:text-5xl font-black tracking-[0.2em] text-white">
+            <span className="text-3xl sm:text-4xl font-bold tracking-[0.2em]" style={{ color: QUIME_PALETTE.uiCream }}>
               12:00 AM
             </span>
-            <span className="font-mono text-lg sm:text-xl font-bold tracking-widest text-amber-400 uppercase">
+            <span className="text-base sm:text-lg font-bold tracking-widest uppercase" style={{ color: QUIME_PALETTE.uiGold }}>
               {introNightLabel}
             </span>
-            <span className="text-[11px] font-mono text-zinc-500 mt-3">
+            <span className="text-[11px] mt-3" style={{ color: QUIME_PALETTE.uiMuted }}>
               {shift.pizzeriaName} • Clique para pular
             </span>
           </button>
@@ -1946,53 +1940,40 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
         {/* Jumpscare Overlay */}
         {shift.phase === 'jumpscare' && shift.jumpscareBy && (
-          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center gap-4 overflow-hidden">
+          <div
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center p-6 text-center gap-4 overflow-hidden"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.96)' }}
+          >
             <CctvStaticCanvas intense />
-            <div className="relative z-20 w-48 h-48 sm:w-56 sm:h-56 rounded-2xl overflow-hidden border-2 border-rose-500 shadow-2xl shadow-rose-600/40 animate-bounce">
+            <div className="relative z-20 w-44 h-44 sm:w-52 sm:h-52 border-[3px] overflow-hidden animate-bounce" style={{ borderColor: QUIME_PALETTE.uiRose }}>
               <FnafAnimatronicPortrait id={shift.jumpscareBy} scare />
             </div>
             <div className="relative z-20">
-              <div className="inline-flex items-center gap-2 text-rose-500 font-black text-xl uppercase tracking-widest">
+              <div className="inline-flex items-center gap-2 font-bold text-lg uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiRose }}>
                 <Skull className="w-5 h-5" />
                 GAME OVER — {killerMeta?.name ?? shift.jumpscareBy}
               </div>
               {killerMeta && (
-                <p className="text-xs text-zinc-300 max-w-md mx-auto mt-1.5">
+                <p className="text-xs max-w-md mx-auto mt-1.5" style={{ color: QUIME_PALETTE.uiCream }}>
                   Dica: {killerMeta.mechanicTip}
                 </p>
               )}
             </div>
-            <div className="relative z-20 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => launchShift()}
-                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer"
-              >
+            <div className="relative z-20 flex flex-wrap items-center justify-center gap-2.5">
+              <PixelButton tone="rose" size="md" onClick={() => launchShift()}>
                 Tentar Novamente
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAtariMinigame(true)}
-                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-              >
+              </PixelButton>
+              <PixelButton tone="violet" size="sm" onClick={() => setShowAtariMinigame(true)}>
                 <Gamepad2 className="w-4 h-4" />
                 Minigame 8-Bits
-              </button>
-              <button
-                type="button"
-                onClick={() => setShift(null)}
-                className="px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
-              >
-                Voltar ao Menu UCN
-              </button>
+              </PixelButton>
+              <PixelButton tone="default" size="sm" onClick={() => setShift(null)}>
+                Menu UCN
+              </PixelButton>
               {onExit && (
-                <button
-                  type="button"
-                  onClick={handleExit}
-                  className="px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 text-xs font-bold cursor-pointer"
-                >
+                <PixelButton tone="rose" size="sm" onClick={handleExit}>
                   Sair
-                </button>
+                </PixelButton>
               )}
             </div>
           </div>
@@ -2000,73 +1981,58 @@ export const FnafGame: React.FC<FnafGameProps> = ({
 
         {/* 6 AM Victory Overlay */}
         {shift.phase === 'victory' && (
-          <div className="absolute inset-0 z-50 bg-zinc-950/95 flex flex-col items-center justify-center p-6 text-center gap-4">
-            <Trophy className="w-14 h-14 text-amber-400" />
-            <div className="font-mono text-4xl font-black text-amber-300 tracking-widest">
+          <div
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center p-6 text-center gap-4"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.96)' }}
+          >
+            <Trophy className="w-12 h-12" style={{ color: QUIME_PALETTE.uiGold }} />
+            <div className="text-3xl font-bold tracking-widest" style={{ color: QUIME_PALETTE.uiGold }}>
               6:00 AM
             </div>
-            <div className="text-sm text-zinc-300">
+            <div className="text-xs" style={{ color: QUIME_PALETTE.uiCream }}>
               Você sobreviveu ao turno em <strong>{shift.pizzeriaName}</strong>!
             </div>
-            <div className="px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 font-mono text-lg font-black text-amber-300">
-              +{shift.ucnPoints.toLocaleString('pt-BR')} PTS UCN
-            </div>
+            <PixelBadge tone="gold">+{shift.ucnPoints.toLocaleString('pt-BR')} PTS UCN</PixelBadge>
             {newRecordAchieved && (
-              <div className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-xs font-black tracking-wider uppercase animate-bounce">
+              <PixelBadge tone="emerald" className="animate-bounce">
                 ★ NOVO RECORDE UCN! ★
-              </div>
+              </PixelBadge>
             )}
-            <div className="text-xs font-mono text-zinc-400">
-              Recorde Atual: <strong className="text-amber-300">{bestUcnPoints.toLocaleString('pt-BR')} PTS</strong>
+            <div className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
+              Recorde Atual: <strong style={{ color: QUIME_PALETTE.uiGold }}>{bestUcnPoints.toLocaleString('pt-BR')} PTS</strong>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 mt-1">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
               {shift.nightNumber < 7 && (() => {
                 const nextPreset = FNAF_NIGHT_PRESETS.find((p) => p.night === shift.nightNumber + 1);
                 if (!nextPreset) return null;
                 return (
-                  <button
-                    type="button"
+                  <PixelButton
+                    tone="emerald"
+                    size="sm"
                     onClick={() => {
                       setSelectedNight(nextPreset.night);
                       setAi(nextPreset.ai);
                       launchShift(undefined, nextPreset.night, nextPreset.ai);
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black uppercase tracking-wider cursor-pointer"
                   >
-                    Próxima Noite ({nextPreset.label})
-                  </button>
+                    Próxima ({nextPreset.label})
+                  </PixelButton>
                 );
               })()}
-              <button
-                type="button"
-                onClick={() => launchShift()}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-black uppercase tracking-wider cursor-pointer"
-              >
+              <PixelButton tone="gold" size="sm" onClick={() => launchShift()}>
                 Jogar Outro Turno
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAtariMinigame(true)}
-                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-              >
+              </PixelButton>
+              <PixelButton tone="violet" size="sm" onClick={() => setShowAtariMinigame(true)}>
                 <Gamepad2 className="w-4 h-4" />
-                Minigame 8-Bits (Lore)
-              </button>
-              <button
-                type="button"
-                onClick={() => setShift(null)}
-                className="px-4 py-2.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold cursor-pointer"
-              >
-                Voltar ao Menu
-              </button>
+                Minigame 8-Bits
+              </PixelButton>
+              <PixelButton tone="default" size="sm" onClick={() => setShift(null)}>
+                Menu
+              </PixelButton>
               {onExit && (
-                <button
-                  type="button"
-                  onClick={handleExit}
-                  className="px-4 py-2.5 rounded-xl border border-rose-500/40 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 text-xs font-bold cursor-pointer"
-                >
+                <PixelButton tone="rose" size="sm" onClick={handleExit}>
                   Sair
-                </button>
+                </PixelButton>
               )}
             </div>
           </div>

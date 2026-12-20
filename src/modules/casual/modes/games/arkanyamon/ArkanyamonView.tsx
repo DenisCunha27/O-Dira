@@ -74,6 +74,13 @@ import { CardBackSlot, EssenceGlyphOrb, SpecialistCard } from './SpecialistCard'
 import { applyFighterHover, resolveInspectedCardId } from '../../../../../shared/utils/arkanyamonPreviewLogic';
 import { ArkanyamonArena } from './ArkanyamonArena';
 import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+  hueShiftShade,
+} from '../../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelModal, PixelPanel } from '../../../quime/QuimePixelUi';
+import {
   ARK_SYNTH_SFX_PRESETS,
   isCustomArkSfx,
   listSavedMusicoSfx,
@@ -183,6 +190,8 @@ function FighterSelectTile({
   const safeArt = card.artUrl ? sanitizeAssetUrl(card.artUrl) : '';
   const monogram = (card.name || 'AR').slice(0, 2).toUpperCase();
 
+  const isPokemonArt = badge.franchise === 'pokemon';
+
   return (
     <button
       type="button"
@@ -200,13 +209,16 @@ function FighterSelectTile({
       aria-pressed={Boolean(selected)}
       aria-label={`${card.name} — HP ${stats.hp}, Ataque ${stats.atk1}. Clique para selecionar, botão direito para editar.`}
       data-ark-fighter={card.id}
-      className={`group relative aspect-square w-full rounded-xl overflow-hidden text-left select-none cursor-pointer transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899] ${
-        selected
-          ? 'ring-2 ring-[#EC4899] ring-offset-2 ring-offset-[var(--cg-bg)] scale-[1.02] shadow-[0_0_20px_rgba(236,72,153,0.38)] z-10'
-          : 'border border-white/12 hover:border-[#EC4899]/80 hover:scale-[1.02] hover:z-10 shadow-sm'
+      className={`quime-pixel-ui group relative aspect-square w-full rounded-none overflow-hidden text-left select-none cursor-pointer border-2 transition-transform duration-150 focus:outline-none ${
+        selected ? 'z-10' : 'hover:z-10'
       }`}
       style={{
-        background: `linear-gradient(145deg, ${safeHexColor(card.colorPrimary, '#1e1624')} 0%, #0d0d12 100%)`,
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: hueShiftShade(safeHexColor(card.colorPrimary, QUIME_PALETTE.uiSurface), -0.45),
+        borderColor: selected ? QUIME_PALETTE.uiRose : inDeck ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiBorderMid,
+        boxShadow: selected
+          ? `0 0 0 2px ${QUIME_PALETTE.uiRose}, 4px 4px 0 ${QUIME_PALETTE.inkDeep}`
+          : `3px 3px 0 ${QUIME_PALETTE.inkDeep}`,
       }}
     >
       {/* Franchise accent edge */}
@@ -222,13 +234,19 @@ function FighterSelectTile({
           src={safeArt}
           alt={card.name}
           loading="lazy"
-          className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+          style={isPokemonArt ? { imageRendering: 'pixelated' } : undefined}
+          className={
+            isPokemonArt
+              ? 'w-full h-full object-contain p-2 transition-transform duration-150 group-hover:scale-105'
+              : 'w-full h-full object-cover object-top transition-transform duration-150 group-hover:scale-105'
+          }
         />
       ) : (
         <div
-          className="w-full h-full flex items-center justify-center font-black text-2xl tracking-tight text-white/80"
+          className="w-full h-full flex items-center justify-center font-bold text-2xl tracking-tight"
           style={{
-            background: `radial-gradient(circle at 30% 25%, ${badge.color}55, transparent 70%)`,
+            backgroundColor: hueShiftShade(badge.color, -0.55),
+            color: QUIME_PALETTE.uiCream,
           }}
         >
           {monogram}
@@ -237,33 +255,59 @@ function FighterSelectTile({
 
       {/* Deck marker */}
       {inDeck && (
-        <span className="absolute top-2 left-2 z-20 px-1.5 py-0.5 rounded-md bg-emerald-500 text-zinc-950 text-[9px] font-black tracking-wide shadow-sm">
+        <span
+          className="absolute top-1.5 left-1.5 z-20 px-1.5 py-0.5 rounded-none border text-[9px] font-bold tracking-wide"
+          style={{
+            backgroundColor: QUIME_PALETTE.uiEmerald,
+            borderColor: QUIME_PALETTE.inkDeep,
+            color: QUIME_PALETTE.inkDeep,
+          }}
+        >
           DECK
         </span>
       )}
 
       {/* Selected fighter corner tag */}
       {selected && (
-        <span className="absolute top-2 right-2 z-20 w-5 h-5 rounded-md bg-[#EC4899] text-white flex items-center justify-center shadow">
+        <span
+          className="absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-none border flex items-center justify-center"
+          style={{
+            backgroundColor: QUIME_PALETTE.uiRose,
+            borderColor: QUIME_PALETTE.inkDeep,
+            color: QUIME_PALETTE.uiCream,
+          }}
+        >
           <Check className="w-3 h-3 stroke-[3]" />
         </span>
       )}
 
       {/* Base nameplate (always visible when not hovered) */}
-      <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/92 via-black/60 to-transparent px-2 pt-6 pb-1.5 transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0">
-        <div className="text-[11px] font-bold text-white leading-tight truncate drop-shadow">
+      <div
+        className="absolute inset-x-0 bottom-0 z-10 px-2 py-1 border-t transition-opacity duration-150 group-hover:opacity-0 group-focus-visible:opacity-0"
+        style={{
+          backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88),
+          borderColor: hexWithAlpha(QUIME_PALETTE.uiBorderMid, 0.7),
+        }}
+      >
+        <div
+          className="text-[10px] font-bold leading-tight truncate"
+          style={{ color: QUIME_PALETTE.uiCream }}
+        >
           {card.name}
         </div>
       </div>
 
-      {/* Fighting-game hover stats overlay */}
-      <div className="absolute inset-0 z-20 bg-zinc-950/90 backdrop-blur-[2px] p-2 flex flex-col justify-between gap-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150">
+      {/* Fighting-game hover stats overlay (crisp pixel card, no backdrop-blur) */}
+      <div
+        className="absolute inset-0 z-20 p-2 flex flex-col justify-between gap-1 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150"
+        style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.94) }}
+      >
         <div className="pt-0.5 space-y-0.5 min-w-0">
-          <div className="text-[11px] font-bold text-white truncate leading-tight">
+          <div className="text-[10px] font-bold truncate leading-tight" style={{ color: QUIME_PALETTE.uiCream }}>
             {card.name}
           </div>
           <div
-            className="text-[10px] font-mono font-extrabold tabular-nums leading-none"
+            className="text-[10px] font-bold tabular-nums leading-none"
             style={{ color: stats.corHp }}
           >
             HP {stats.hp}
@@ -271,17 +315,23 @@ function FighterSelectTile({
         </div>
 
         <div className="space-y-1 min-w-0">
-          <div className="grid grid-cols-2 gap-1 text-[10px] font-mono tabular-nums">
-            <div className="rounded bg-white/[0.09] px-1 py-0.5 flex items-center justify-between gap-0.5">
-              <span className="text-zinc-400 text-[8.5px]">A1</span>
-              <span className="font-bold text-white">{stats.atk1}</span>
+          <div className="grid grid-cols-2 gap-1 text-[10px] tabular-nums">
+            <div
+              className="rounded-none border px-1 py-0.5 flex items-center justify-between gap-0.5"
+              style={{ backgroundColor: QUIME_PALETTE.uiSurface, borderColor: QUIME_PALETTE.uiBorderMid }}
+            >
+              <span className="text-[8px]" style={{ color: QUIME_PALETTE.uiMuted }}>A1</span>
+              <span className="font-bold" style={{ color: QUIME_PALETTE.uiCream }}>{stats.atk1}</span>
             </div>
-            <div className="rounded bg-white/[0.09] px-1 py-0.5 flex items-center justify-between gap-0.5">
-              <span className="text-zinc-400 text-[8.5px]">A2</span>
-              <span className="font-bold text-white">{stats.atk2 > 0 ? stats.atk2 : '—'}</span>
+            <div
+              className="rounded-none border px-1 py-0.5 flex items-center justify-between gap-0.5"
+              style={{ backgroundColor: QUIME_PALETTE.uiSurface, borderColor: QUIME_PALETTE.uiBorderMid }}
+            >
+              <span className="text-[8px]" style={{ color: QUIME_PALETTE.uiMuted }}>A2</span>
+              <span className="font-bold" style={{ color: QUIME_PALETTE.uiCream }}>{stats.atk2 > 0 ? stats.atk2 : '—'}</span>
             </div>
           </div>
-          <div className="text-[9px] text-zinc-300 truncate leading-tight" title={stats.habNome}>
+          <div className="text-[9px] truncate leading-tight" style={{ color: QUIME_PALETTE.uiGold }} title={stats.habNome}>
             ✦ {stats.habNome}
           </div>
         </div>
@@ -952,12 +1002,31 @@ export function ArkanyamonView({
   const showTopSubBar = tab !== 'mesa';
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-transparent text-[var(--cg-ink)]">
-      {/* Single unified top bar (hidden when inside live Arena so battle gets max vertical space) */}
+    <div
+      className="quime-pixel-ui quime-pixel-shell h-full flex flex-col overflow-hidden"
+      style={{
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
+      }}
+    >
+      {/* Single unified pixel top bar (hidden when inside live Arena so battle gets max vertical space) */}
       {showTopSubBar && (
-        <header className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/95 backdrop-blur-md flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0 overflow-x-auto">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+        <header
+          className="px-4 py-2.5 border-b-[3px] flex flex-wrap items-center justify-between gap-3 shrink-0"
+          style={{
+            backgroundColor: QUIME_PALETTE.uiSurface,
+            borderColor: QUIME_PALETTE.uiBorderMid,
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0 overflow-x-auto">
+            <div
+              className="inline-flex items-center gap-1.5 p-1 border-2 rounded-none"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+              }}
+            >
               {(
                 [
                   ['cartas', 'Cartas', Sparkles],
@@ -966,80 +1035,79 @@ export function ArkanyamonView({
                   ['contas', 'Contas', Users],
                 ] as Array<[ArkTab, string, typeof Sparkles]>
               ).map(([id, label, Icon]) => (
-                <button
+                <PixelButton
                   key={id}
-                  type="button"
+                  tone="rose"
+                  size="xs"
+                  active={tab === id}
                   onClick={() => setTab(id)}
                   title={label}
                   aria-label={label}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                    tab === id
-                      ? 'bg-gradient-to-r from-[#EC4899] to-[#DB2777] text-white shadow-[0_2px_10px_rgba(236,72,153,0.32)]'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
-                  }`}
+                  className="whitespace-nowrap"
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span className="cg-legend">{label}</span>
-                </button>
+                </PixelButton>
               ))}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {missingOfficialCount > 0 && (
-              <button
-                type="button"
+              <PixelButton
+                tone="rose"
+                size="xs"
                 onClick={handleImportOfficials}
                 title={`Importar ${missingOfficialCount} especialistas oficiais do Arkanyamon`}
                 aria-label={`Importar ${missingOfficialCount} especialistas oficiais`}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold bg-pink-600/20 hover:bg-pink-600/35 border border-pink-500/45 text-pink-200 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>+{missingOfficialCount}</span>
-              </button>
+              </PixelButton>
             )}
-            <button
-              type="button"
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={handleExportJson}
               title="Exportar backup JSON do Arkanyamon"
               aria-label="Exportar backup JSON do Arkanyamon"
-              className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-white/25 hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] flex items-center justify-center transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={openNewAccount}
               title="Nova conta"
               aria-label="Nova conta"
-              className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-white/25 hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] flex items-center justify-center transition-colors"
             >
               <UserPlus className="w-3.5 h-3.5" />
-            </button>
+            </PixelButton>
             {onInviteFriend && (
-              <button
-                type="button"
+              <PixelButton
+                tone="rose"
+                size="xs"
                 onClick={onInviteFriend}
                 title="Convidar amigo no Chat"
                 aria-label="Convidar amigo no Chat"
                 data-custom-id="cas:invite"
                 data-custom-label="Convidar"
                 data-custom-icon="message-circle"
-                className="h-8 w-8 rounded-lg border border-[var(--cg-border)] hover:border-[var(--cg-accent)] hover:bg-[var(--cg-surface-soft)] text-[#EC4899] flex items-center justify-center transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
-              </button>
+              </PixelButton>
             )}
-            <button
-              type="button"
+            <PixelButton
+              tone="gold"
+              active
+              size="xs"
               onClick={openNewCardCreator}
               title="Nova carta"
               aria-label="Nova carta"
-              className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-[#EC4899] to-[#DB2777] hover:brightness-110 text-white shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
               <span className="cg-legend">Nova carta</span>
-            </button>
+            </PixelButton>
           </div>
         </header>
       )}
@@ -1143,32 +1211,44 @@ export function ArkanyamonView({
                 return (
                   <section
                     key={fr.id}
-                    className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/85 overflow-hidden shadow-sm"
+                    className="rounded-none border-2 overflow-hidden"
+                    style={{
+                      backgroundColor: QUIME_PALETTE.uiSurface,
+                      borderColor: QUIME_PALETTE.uiBorderMid,
+                      boxShadow: `3px 3px 0 ${QUIME_PALETTE.inkDeep}`,
+                    }}
                   >
                     <button
                       type="button"
                       onClick={() => toggleFolder(fr.id)}
                       aria-expanded={isOpen}
-                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors text-left relative cursor-pointer"
+                      className="w-full px-3.5 py-2 flex items-center gap-2.5 hover:brightness-110 transition-colors text-left relative cursor-pointer"
                     >
                       <span
-                        className="w-1 self-stretch rounded-full shrink-0"
+                        className="w-1.5 self-stretch rounded-none shrink-0"
                         style={{ backgroundColor: fr.cor }}
                       />
                       {isOpen ? (
-                        <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
+                        <ChevronDown className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiMuted }} />
                       ) : (
-                        <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)] shrink-0" />
+                        <ChevronRight className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiMuted }} />
                       )}
                       {isOpen ? (
                         <FolderOpen className="w-4 h-4 shrink-0" style={{ color: fr.cor }} />
                       ) : (
                         <Folder className="w-4 h-4 shrink-0" style={{ color: fr.cor }} />
                       )}
-                      <span className="text-xs font-bold tracking-tight text-[var(--cg-ink)]">
+                      <span className="text-xs font-bold tracking-tight" style={{ color: QUIME_PALETTE.uiCream }}>
                         {fr.nome}
                       </span>
-                      <span className="font-mono text-[11px] tabular-nums px-1.5 py-0.5 rounded bg-white/[0.04] text-[var(--cg-ink-muted)]">
+                      <span
+                        className="text-[11px] tabular-nums px-1.5 py-0.5 rounded-none border"
+                        style={{
+                          backgroundColor: QUIME_PALETTE.inkDeep,
+                          borderColor: QUIME_PALETTE.uiBorderMid,
+                          color: QUIME_PALETTE.uiMuted,
+                        }}
+                      >
                         {folderCards.length}
                       </span>
                       {fr.id === 'customizadas' && (
@@ -1177,7 +1257,12 @@ export function ArkanyamonView({
                             e.stopPropagation();
                             openNewCardCreator();
                           }}
-                          className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-white/30"
+                          className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-none border-2"
+                          style={{
+                            backgroundColor: QUIME_PALETTE.uiSurfaceElevated,
+                            borderColor: QUIME_PALETTE.uiGold,
+                            color: QUIME_PALETTE.uiGold,
+                          }}
                         >
                           <Plus className="w-3 h-3" />
                           Criar
@@ -1186,7 +1271,13 @@ export function ArkanyamonView({
                     </button>
 
                     {isOpen && (
-                      <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[var(--cg-border)]/80 bg-black/15">
+                      <div
+                        className="px-3.5 pb-3.5 pt-2.5 border-t-2"
+                        style={{
+                          borderColor: QUIME_PALETTE.uiBorderMid,
+                          backgroundColor: QUIME_PALETTE.inkDeep,
+                        }}
+                      >
                         {folderCards.length === 0 ? (
                           <div className="py-5 text-center text-xs text-[var(--cg-ink-muted)]">
                             {fr.id === 'customizadas'
@@ -1261,78 +1352,84 @@ export function ArkanyamonView({
                     />
                   </div>
 
-                  {/* Quick utility actions */}
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-[var(--cg-border)]/70">
+                  {/* Utility actions */}
+                  <div
+                    className="flex items-center justify-between gap-1.5 pt-2 border-t-2"
+                    style={{ borderColor: QUIME_PALETTE.uiBorderMid }}
+                  >
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
+                      <PixelButton
+                        tone="default"
+                        size="xs"
                         onClick={() => setZoomedCard(inspectedCard)}
                         title="Ampliar carta (holográfica)"
                         aria-label="Ampliar carta com efeito holográfico"
-                        className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
-                      </button>
+                      </PixelButton>
                       {inspectedCard.soundUrl && (
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="default"
+                          size="xs"
                           onClick={() => playPreviewAudio(inspectedCard.soundUrl)}
                           title="Ouvir áudio de entrada"
                           aria-label="Ouvir áudio de entrada"
-                          className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
                         >
                           <Volume2 className="w-3.5 h-3.5" />
-                        </button>
+                        </PixelButton>
                       )}
                     </div>
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
+                      <PixelButton
+                        tone="rose"
+                        size="xs"
                         onClick={() => openEditCard(inspectedCard)}
                         title="Editar carta"
-                        className="h-8 px-2.5 rounded-lg text-[11px] font-medium border border-[#EC4899]/40 bg-[#EC4899]/10 text-[#F472B6] hover:bg-[#EC4899]/20 inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Pencil className="w-3 h-3" />
                         Editar
-                      </button>
-                      <button
-                        type="button"
+                      </PixelButton>
+                      <PixelButton
+                        tone="default"
+                        size="xs"
                         onClick={() => handleDuplicateCard(inspectedCard)}
                         title="Duplicar carta"
                         aria-label="Duplicar carta"
-                        className="h-8 w-8 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] inline-flex items-center justify-center cursor-pointer"
                       >
                         <Copy className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
+                      </PixelButton>
+                      <PixelButton
+                        tone="rose"
+                        size="xs"
                         onClick={() => handleDeleteCard(inspectedCard.id)}
                         title="Excluir carta"
                         aria-label="Excluir carta"
-                        className="h-8 w-8 rounded-lg border border-rose-500/40 text-rose-300 hover:bg-rose-500/15 inline-flex items-center justify-center cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
-                      </button>
+                      </PixelButton>
                     </div>
                   </div>
 
-                  {/* Ability summary (complementing the card face) */}
-                  <div className="rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] p-2.5 space-y-1">
+                  {/* Ability summary */}
+                  <PixelPanel tone="default" noPadding className="p-2.5 space-y-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[var(--cg-ink)] truncate">
+                      <span className="text-xs font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>
                         {st.habNome}
                       </span>
-                      <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                      <span className="text-[10px] shrink-0" style={{ color: QUIME_PALETTE.uiGold }}>
                         {ARK_ABILITY_TYPE_SHORT[st.habTipo]} · {st.habCargaMax}t
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--cg-ink-muted)] leading-relaxed">
+                    <p className="text-[11px] leading-relaxed" style={{ color: QUIME_PALETTE.uiMuted }}>
                       {st.habDesc || `${ARK_ABILITY_EFFECT_LABELS[st.habEfeito]} (${st.habValor})`}
                     </p>
-                  </div>
+                  </PixelPanel>
 
                   {inspectedCard.lore && (
-                    <p className="text-[11px] italic text-[var(--cg-ink-muted)] border-l-2 border-[var(--cg-border)] pl-2.5">
+                    <p
+                      className="text-[11px] border-l-2 pl-2.5"
+                      style={{ color: QUIME_PALETTE.uiMuted, borderColor: QUIME_PALETTE.uiBorderMid }}
+                    >
                       {inspectedCard.lore}
                     </p>
                   )}
@@ -1340,28 +1437,26 @@ export function ArkanyamonView({
                   {/* Quick toggle in accounts' decks */}
                   {data.accounts.length > 0 && (
                     <div className="space-y-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                      <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiMuted }}>
                         Decks das contas
                       </span>
-                      <div className="flex flex-col gap-1">
+                      <div className="flex flex-col gap-1.5">
                         {data.accounts.map((acc) => {
                           const inAccDeck = (acc.deckCardIds || []).includes(inspectedCard.id);
                           return (
-                            <button
+                            <PixelButton
                               key={acc.id}
-                              type="button"
+                              tone={inAccDeck ? 'emerald' : 'default'}
+                              active={inAccDeck}
+                              size="xs"
                               onClick={() => toggleCardInAccountDeck(acc.id, inspectedCard.id)}
-                              className={`h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center justify-between transition-colors cursor-pointer ${
-                                inAccDeck
-                                  ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200'
-                                  : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                              }`}
+                              className="w-full justify-between"
                             >
                               <span className="truncate">{acc.name}</span>
-                              <span className="text-[10px] font-mono shrink-0">
+                              <span className="text-[10px] shrink-0">
                                 {inAccDeck ? 'No deck ✓' : `+ (${(acc.deckCardIds || []).length}/${ARK_MAX_DECK})`}
                               </span>
-                            </button>
+                            </PixelButton>
                           );
                         })}
                       </div>
@@ -1379,17 +1474,13 @@ export function ArkanyamonView({
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
           <div className="max-w-6xl mx-auto space-y-5">
             {data.accounts.length === 0 ? (
-              <div className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-10 text-center space-y-3">
-                <p className="text-sm font-medium">Crie uma conta para montar o deck de duelo.</p>
-                <button
-                  type="button"
-                  onClick={openNewAccount}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-                >
+              <PixelPanel tone="default" className="p-10 text-center space-y-3">
+                <p className="text-sm font-bold">Crie uma conta para montar o deck de duelo.</p>
+                <PixelButton tone="rose" active size="sm" onClick={openNewAccount}>
                   <UserPlus className="w-3.5 h-3.5" />
                   Nova conta
-                </button>
-              </div>
+                </PixelButton>
+              </PixelPanel>
             ) : (
               activeDeckAccount && (
                 <>
@@ -1402,71 +1493,66 @@ export function ArkanyamonView({
                           data.cards.some((c) => c.id === id)
                         ).length;
                         return (
-                          <button
+                          <PixelButton
                             key={acc.id}
-                            type="button"
+                            tone="rose"
+                            active={sel}
+                            size="xs"
                             onClick={() => setDeckAccountId(acc.id)}
-                            className={`h-9 px-3 rounded-lg text-xs font-semibold border inline-flex items-center gap-2 transition-colors ${
-                              sel
-                                ? 'bg-[var(--cg-surface-soft)] border-[var(--cg-accent)] text-[var(--cg-ink)]'
-                                : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                            }`}
                           >
                             <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              className="w-2.5 h-2.5 rounded-none border border-[#181425] shrink-0"
                               style={{ backgroundColor: safeHexColor(acc.trayColor, ARK_TRAY_DEFAULT) }}
                             />
                             <span>{acc.name}</span>
-                            <span className="font-mono text-[10px] opacity-75">
+                            <span className="text-[10px] opacity-85">
                               {cnt}/{ARK_MAX_DECK}
                             </span>
-                          </button>
+                          </PixelButton>
                         );
                       })}
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
+                      <PixelButton
+                        tone="default"
+                        size="xs"
                         onClick={() => handleQuickAutoDeck(activeDeckAccount.id)}
-                        className="h-8 px-2.5 rounded-lg text-xs font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] inline-flex items-center gap-1.5"
                       >
                         <Shuffle className="w-3.5 h-3.5" />
                         Sortear 6
-                      </button>
-                      <button
-                        type="button"
+                      </PixelButton>
+                      <PixelButton
+                        tone="amber"
+                        size="xs"
+                        active={showSupportsRef}
                         onClick={() => setShowSupportsRef((v) => !v)}
-                        className="h-8 px-2.5 rounded-lg text-xs font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] inline-flex items-center gap-1.5"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         8 Suportes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTab('mesa')}
-                        className="h-8 px-3 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-[#d8004c] to-[#8a0082] hover:brightness-110 inline-flex items-center gap-1.5"
-                      >
+                      </PixelButton>
+                      <PixelButton tone="rose" active size="xs" onClick={() => setTab('mesa')}>
                         <Swords className="w-3.5 h-3.5" />
                         Ir para arena
-                      </button>
+                      </PixelButton>
                     </div>
                   </div>
 
                   {/* 6 Specialist slots */}
-                  <section className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 space-y-3">
+                  <PixelPanel tone="default" className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-sm font-bold">
+                        <h2 className="text-sm font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                           Deck de Especialistas ({deckCardsResolved.length}/{ARK_MAX_DECK})
                         </h2>
-                        <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                        <p className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                           No duelo, +DECK sorteia 3 destes especialistas para o banco. Clique em uma carta para remover.
                         </p>
                       </div>
                       {deckCardsResolved.length > 0 && (
-                        <button
-                          type="button"
+                        <PixelButton
+                          tone="rose"
+                          size="xs"
                           onClick={() =>
                             onUpdateData((prev) => ({
                               ...prev,
@@ -1475,10 +1561,9 @@ export function ArkanyamonView({
                               ),
                             }))
                           }
-                          className="text-[11px] text-[var(--cg-ink-muted)] hover:text-rose-300"
                         >
                           Limpar
-                        </button>
+                        </PixelButton>
                       )}
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
@@ -1500,32 +1585,35 @@ export function ArkanyamonView({
                     </div>
 
                     {/* Curva de Essência / Custo (0, 1, 2, 3, 4+) */}
-                    <div className="pt-3 border-t border-[var(--cg-border)]/80">
+                    <div className="pt-3 border-t-2" style={{ borderColor: QUIME_PALETTE.uiBorderMid }}>
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                         <div className="flex items-center gap-1.5">
-                          <BarChart3 className="w-3.5 h-3.5 text-fuchsia-400" />
-                          <span className="text-xs font-bold text-[var(--cg-ink)]">
+                          <BarChart3 className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiViolet }} />
+                          <span className="text-xs font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                             Curva de Essência / Custo
                           </span>
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] text-[var(--cg-ink-muted)] font-mono tabular-nums">
+                        <div className="flex items-center gap-3 text-[11px] tabular-nums" style={{ color: QUIME_PALETTE.uiMuted }}>
                           <span>
                             Média:{' '}
-                            <strong className="text-fuchsia-300">
+                            <strong style={{ color: QUIME_PALETTE.uiGold }}>
                               {deckEssenceCurve.avgCost.toFixed(1)}
                             </strong>
                           </span>
                           <span className="inline-flex items-center gap-1 text-[10px]">
-                            <span className="w-2 h-2 rounded-xs bg-gradient-to-t from-[#d8004c] to-fuchsia-400" />
+                            <span className="w-2 h-2 rounded-none" style={{ backgroundColor: QUIME_PALETTE.uiRose }} />
                             Cartas (Atk 1)
                           </span>
                           <span className="inline-flex items-center gap-1 text-[10px]">
-                            <span className="w-2 h-2 rounded-xs bg-sky-400/75" />
+                            <span className="w-2 h-2 rounded-none" style={{ backgroundColor: QUIME_PALETTE.uiSky }} />
                             Golpes totais
                           </span>
                         </div>
                       </div>
-                      <div className="grid grid-cols-5 gap-2 items-end h-24 px-3 pt-4 pb-2 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)]">
+                      <div
+                        className="grid grid-cols-5 gap-2 items-end h-24 px-3 pt-4 pb-2 rounded-none border-2"
+                        style={{ backgroundColor: QUIME_PALETTE.inkDeep, borderColor: QUIME_PALETTE.uiBorderMid }}
+                      >
                         {deckEssenceCurve.buckets.map((bucket) => {
                           const cardPct = Math.round(
                             (bucket.cards / deckEssenceCurve.maxCount) * 100
@@ -1539,29 +1627,31 @@ export function ArkanyamonView({
                               title={`Custo ${bucket.label}: ${bucket.cards} carta(s) no Golpe 1 · ${bucket.attacks} golpe(s) totais`}
                               className="h-full flex flex-col items-center justify-end gap-1"
                             >
-                              <span className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] leading-none">
+                              <span className="text-[10px] tabular-nums leading-none" style={{ color: QUIME_PALETTE.uiMuted }}>
                                 {bucket.cards}
                                 {bucket.attacks > bucket.cards && (
-                                  <span className="text-sky-400/80">/{bucket.attacks}</span>
+                                  <span style={{ color: QUIME_PALETTE.uiSky }}>/{bucket.attacks}</span>
                                 )}
                               </span>
                               <div className="w-full max-w-[44px] h-12 flex items-end justify-center gap-1">
                                 <div
-                                  className="w-4 rounded-t bg-gradient-to-t from-[#d8004c] to-fuchsia-400 transition-all duration-300"
+                                  className="w-4 rounded-none transition-all duration-200"
                                   style={{
                                     height: bucket.cards > 0 ? `${Math.max(16, cardPct)}%` : '3px',
-                                    opacity: bucket.cards > 0 ? 1 : 0.2,
+                                    backgroundColor: QUIME_PALETTE.uiRose,
+                                    opacity: bucket.cards > 0 ? 1 : 0.25,
                                   }}
                                 />
                                 <div
-                                  className="w-2.5 rounded-t bg-sky-400/75 transition-all duration-300"
+                                  className="w-2.5 rounded-none transition-all duration-200"
                                   style={{
                                     height: bucket.attacks > 0 ? `${Math.max(16, atkPct)}%` : '3px',
-                                    opacity: bucket.attacks > 0 ? 0.85 : 0.15,
+                                    backgroundColor: QUIME_PALETTE.uiSky,
+                                    opacity: bucket.attacks > 0 ? 0.9 : 0.2,
                                   }}
                                 />
                               </div>
-                              <span className="text-[10px] font-mono font-bold text-[var(--cg-ink)] leading-none">
+                              <span className="text-[10px] font-bold leading-none" style={{ color: QUIME_PALETTE.uiCream }}>
                                 {bucket.label}
                               </span>
                             </div>
@@ -1569,27 +1659,27 @@ export function ArkanyamonView({
                         })}
                       </div>
                     </div>
-                  </section>
+                  </PixelPanel>
 
                   {/* 9 Essências selector (max 6) */}
-                  <section className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 space-y-3">
+                  <PixelPanel tone="default" className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h2 className="text-sm font-bold">
+                        <h2 className="text-sm font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
                           Essências do Deck ({(activeDeckAccount.deckEssences || []).length}/{ARK_MAX_ESSENCES} máx.)
                         </h2>
-                        <p className="text-[11px] text-[var(--cg-ink-muted)]">
+                        <p className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                           Escolha até 6 das 9 essências para aparecerem no sorteio +8 ITENS (peso 4 vs peso 1 dos suportes).
                         </p>
                       </div>
-                      <button
-                        type="button"
+                      <PixelButton
+                        tone="violet"
+                        size="xs"
                         onClick={() => handleSuggestDeckEssences(activeDeckAccount.id)}
-                        className="h-7 px-2.5 rounded-md text-[11px] font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] inline-flex items-center gap-1"
                       >
                         <Wand2 className="w-3 h-3" />
                         Sugerir pelos golpes
-                      </button>
+                      </PixelButton>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                       {ARK_ESSENCES.map((ess) => {
@@ -1602,48 +1692,51 @@ export function ArkanyamonView({
                             key={ess.id}
                             type="button"
                             onClick={() => toggleEssenceInAccountDeck(activeDeckAccount.id, ess.id)}
-                            className={`rounded-xl p-3 border flex flex-col items-center gap-1.5 transition-all relative ${
-                              active
-                                ? 'bg-emerald-500/15 border-emerald-400 shadow-[0_0_12px_rgba(74,222,128,0.18)]'
-                                : 'bg-[var(--cg-bg)] border-[var(--cg-border)] opacity-65 hover:opacity-100'
-                            }`}
+                            className="rounded-none p-3 border-2 flex flex-col items-center gap-1.5 relative cursor-pointer"
+                            style={{
+                              backgroundColor: active ? '#133126' : QUIME_PALETTE.inkDeep,
+                              borderColor: active ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiBorderMid,
+                              color: QUIME_PALETTE.uiCream,
+                              opacity: active ? 1 : 0.72,
+                              boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                            }}
                           >
                             {active && (
-                              <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-emerald-500 text-black flex items-center justify-center">
+                              <span
+                                className="absolute top-1.5 right-1.5 w-4 h-4 rounded-none flex items-center justify-center"
+                                style={{ backgroundColor: QUIME_PALETTE.uiEmerald, color: QUIME_PALETTE.inkDeep }}
+                              >
                                 <Check className="w-2.5 h-2.5 stroke-[3]" />
                               </span>
                             )}
                             {needed && !active && (
                               <span
                                 title="Usada nos golpes do deck"
-                                className="absolute top-1.5 right-1.5 px-1 py-0.5 rounded bg-amber-400 text-black text-[8px] font-black"
+                                className="absolute top-1.5 right-1.5 px-1 py-0.5 rounded-none text-[8px] font-bold"
+                                style={{ backgroundColor: QUIME_PALETTE.uiGold, color: QUIME_PALETTE.inkDeep }}
                               >
                                 USADA
                               </span>
                             )}
                             <EssenceGlyphOrb essenceId={ess.id} size="lg" />
                             <span className="text-xs font-bold truncate">{ess.nome}</span>
-                            <span className="text-[10px] text-[var(--cg-ink-muted)] leading-none">
+                            <span className="text-[10px] leading-none" style={{ color: QUIME_PALETTE.uiMuted }}>
                               {ess.elemento}
                             </span>
                           </button>
                         );
                       })}
                     </div>
-                  </section>
+                  </PixelPanel>
 
                   {/* Optional 8 Supports quick reference */}
                   {showSupportsRef && (
-                    <section className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 space-y-3">
+                    <PixelPanel tone="gold" className="space-y-3">
                       <div className="flex items-center justify-between">
                         <h2 className="text-sm font-bold">Cartas de Suporte Oficiais (8)</h2>
-                        <button
-                          type="button"
-                          onClick={() => setShowSupportsRef(false)}
-                          className="text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                        >
+                        <PixelButton tone="default" size="xs" onClick={() => setShowSupportsRef(false)}>
                           Ocultar
-                        </button>
+                        </PixelButton>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
                         {ARK_SUPPORT_IDS.map((sid) => {
@@ -1654,9 +1747,13 @@ export function ArkanyamonView({
                               type="button"
                               onClick={() => playPreviewAudio(sup.som)}
                               title={`Clique para ouvir áudio · ${sup.desc}`}
-                              className="rounded-xl bg-[var(--cg-bg)] border border-amber-400/35 p-1.5 text-left hover:border-amber-300 transition-colors space-y-1"
+                              className="rounded-none border-2 p-1.5 text-left space-y-1 cursor-pointer"
+                              style={{
+                                backgroundColor: QUIME_PALETTE.inkDeep,
+                                borderColor: QUIME_PALETTE.uiAmber,
+                              }}
                             >
-                              <div className="aspect-[5/7] w-full rounded-lg overflow-hidden">
+                              <div className="aspect-[5/7] w-full rounded-none overflow-hidden">
                                 <img
                                   src={sup.img}
                                   alt={sup.nome}
@@ -1664,21 +1761,21 @@ export function ArkanyamonView({
                                   loading="lazy"
                                 />
                               </div>
-                              <div className="text-[11px] font-bold text-amber-200 truncate">
+                              <div className="text-[10px] font-bold truncate" style={{ color: QUIME_PALETTE.uiGold }}>
                                 {sup.nome}
                               </div>
-                              <p className="text-[9.5px] text-[var(--cg-ink-muted)] leading-snug line-clamp-3">
+                              <p className="text-[9px] leading-snug line-clamp-3" style={{ color: QUIME_PALETTE.uiMuted }}>
                                 {sup.desc}
                               </p>
                             </button>
                           );
                         })}
                       </div>
-                    </section>
+                    </PixelPanel>
                   )}
 
                   {/* Full specialist catalog to toggle in deck */}
-                  <section className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 space-y-3">
+                  <PixelPanel tone="default" className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="text-sm font-bold">
                         Adicionar especialistas ({data.cards.length})
@@ -1724,7 +1821,7 @@ export function ArkanyamonView({
                         })}
                       </div>
                     )}
-                  </section>
+                  </PixelPanel>
                 </>
               )
             )}
@@ -1748,27 +1845,21 @@ export function ArkanyamonView({
         </div>
       )}
 
-      {/* Pacotes removidos conforme solicitado */}
-
       {/* TAB: CONTAS (ZERO pontuação, ZERO vitórias/derrotas, ZERO níveis) */}
       {tab === 'contas' && (
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
           <div className="max-w-5xl mx-auto space-y-4">
             {data.accounts.length === 0 ? (
-              <div className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-10 text-center space-y-3">
-                <p className="text-sm font-medium">Nenhuma conta criada ainda.</p>
-                <p className="text-xs text-[var(--cg-ink-muted)]">
+              <PixelPanel tone="default" className="p-10 text-center space-y-3">
+                <p className="text-sm font-bold">Nenhuma conta criada ainda.</p>
+                <p className="text-xs" style={{ color: QUIME_PALETTE.uiMuted }}>
                   As contas guardam o nome, o deck de 6 especialistas, até 6 essências e a cor da bandeja na arena — sem placar nem níveis.
                 </p>
-                <button
-                  type="button"
-                  onClick={openNewAccount}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-                >
+                <PixelButton tone="rose" active size="sm" onClick={openNewAccount}>
                   <UserPlus className="w-3.5 h-3.5" />
                   Criar primeira conta
-                </button>
-              </div>
+                </PixelButton>
+              </PixelPanel>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {data.accounts.map((acc) => {
@@ -1785,47 +1876,42 @@ export function ArkanyamonView({
                   const tray = safeHexColor(acc.trayColor, ARK_TRAY_DEFAULT);
 
                   return (
-                    <div
-                      key={acc.id}
-                      className="rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] overflow-hidden flex flex-col"
-                    >
+                    <PixelPanel key={acc.id} tone="default" noPadding className="overflow-hidden flex flex-col">
                       <div
-                        className="h-14 px-4 flex items-end justify-between pb-2 border-b border-white/10"
+                        className="h-14 px-4 flex items-end justify-between pb-2 border-b-2"
                         style={{
-                          background: `linear-gradient(120deg, ${tray} 0%, ${acc.avatarColor}66 100%)`,
+                          backgroundColor: hueShiftShade(tray, -0.25),
+                          borderColor: QUIME_PALETTE.uiBorderMid,
                         }}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className="w-9 h-9 rounded-xl border border-white/30 flex items-center justify-center text-sm font-extrabold text-white shrink-0 shadow"
-                            style={{ backgroundColor: acc.avatarColor }}
+                            className="w-9 h-9 rounded-none border-2 flex items-center justify-center text-sm font-bold shrink-0"
+                            style={{
+                              backgroundColor: acc.avatarColor,
+                              borderColor: QUIME_PALETTE.inkDeep,
+                              color: QUIME_PALETTE.uiCream,
+                              boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                            }}
                           >
                             {acc.name.slice(0, 2).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-white truncate">{acc.name}</div>
-                            <div className="text-[11px] text-white/75 truncate">{acc.handle}</div>
+                            <div className="text-sm font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>{acc.name}</div>
+                            <div className="text-[11px] truncate" style={{ color: QUIME_PALETTE.uiMuted }}>{acc.handle}</div>
                           </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {isP1 && (
-                            <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/25 text-[9.5px] font-bold text-white">
-                              1º a jogar
-                            </span>
-                          )}
-                          {isP2 && (
-                            <span className="px-1.5 py-0.5 rounded bg-black/55 border border-white/25 text-[9.5px] font-bold text-white">
-                              Desafiante
-                            </span>
-                          )}
+                          {isP1 && <PixelBadge tone="gold">1º a jogar</PixelBadge>}
+                          {isP2 && <PixelBadge tone="rose">Desafiante</PixelBadge>}
                         </div>
                       </div>
 
                       <div className="p-4 space-y-3 flex-1 flex flex-col">
                         {acc.bio && (
-                          <p className="text-xs text-[var(--cg-ink-muted)] line-clamp-2">{acc.bio}</p>
+                          <p className="text-xs line-clamp-2" style={{ color: QUIME_PALETTE.uiMuted }}>{acc.bio}</p>
                         )}
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums" style={{ color: QUIME_PALETTE.uiMuted }}>
                           <span>
                             Deck: {deckCount}/{ARK_MAX_DECK}
                           </span>
@@ -1835,26 +1921,31 @@ export function ArkanyamonView({
                           <span>Coleção: {ownedTotal}</span>
                         </div>
 
-                        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--cg-border)]">
-                          <button
-                            type="button"
+                        <div
+                          className="mt-auto flex flex-wrap items-center gap-1.5 pt-2 border-t-2"
+                          style={{ borderColor: QUIME_PALETTE.uiBorderMid }}
+                        >
+                          <PixelButton
+                            tone="default"
+                            size="xs"
                             onClick={() => {
                               setDeckAccountId(acc.id);
                               setTab('baralhos');
                             }}
-                            className="h-7 px-2.5 rounded-md text-[11px] font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)]"
                           >
                             Deck
-                          </button>
-                          <button
-                            type="button"
+                          </PixelButton>
+                          <PixelButton
+                            tone="default"
+                            size="xs"
                             onClick={() => handleQuickAutoDeck(acc.id)}
-                            className="h-7 px-2.5 rounded-md text-[11px] font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)]"
                           >
                             Sortear deck
-                          </button>
-                          <button
-                            type="button"
+                          </PixelButton>
+                          <PixelButton
+                            tone="gold"
+                            size="xs"
+                            active={isP1}
                             onClick={() =>
                               onUpdateData((prev) => ({
                                 ...prev,
@@ -1865,12 +1956,13 @@ export function ArkanyamonView({
                                     : prev.player2AccountId,
                               }))
                             }
-                            className="h-7 px-2 rounded-md text-[10.5px] border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]"
                           >
                             Definir 1º
-                          </button>
-                          <button
-                            type="button"
+                          </PixelButton>
+                          <PixelButton
+                            tone="rose"
+                            size="xs"
+                            active={isP2}
                             onClick={() =>
                               onUpdateData((prev) => ({
                                 ...prev,
@@ -1881,29 +1973,29 @@ export function ArkanyamonView({
                                     : prev.player1AccountId,
                               }))
                             }
-                            className="h-7 px-2 rounded-md text-[10.5px] border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]"
                           >
                             Definir desafiante
-                          </button>
-                          <button
-                            type="button"
+                          </PixelButton>
+                          <PixelButton
+                            tone="default"
+                            size="xs"
                             onClick={() => openEditAccount(acc)}
                             title="Editar conta"
-                            className="ml-auto h-7 w-7 rounded-md border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)] flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                            className="ml-auto"
                           >
                             <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
+                          </PixelButton>
+                          <PixelButton
+                            tone="rose"
+                            size="xs"
                             onClick={() => handleDeleteAccount(acc.id)}
                             title="Excluir conta"
-                            className="h-7 w-7 rounded-md border border-rose-500/35 hover:bg-rose-500/15 flex items-center justify-center text-rose-300"
                           >
                             <Trash2 className="w-3 h-3" />
-                          </button>
+                          </PixelButton>
                         </div>
                       </div>
-                    </div>
+                    </PixelPanel>
                   );
                 })}
               </div>
@@ -1912,28 +2004,16 @@ export function ArkanyamonView({
         </div>
       )}
 
-      {/* MODAL: SPECIALIST CARD CREATOR / EDITOR (with live SpecialistCard preview & 9-essence cost pickers, ZERO level gates) */}
+      {/* MODAL: SPECIALIST CARD CREATOR / EDITOR (PixelModal) */}
       {editingCard && (
-        <div
-          onClick={() => setEditingCard(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+        <PixelModal
+          open
+          onClose={() => setEditingCard(null)}
+          title={isNewCard ? 'Criar especialista' : `Editar · ${editingCard.name}`}
+          tone="default"
+          maxWidthClass="max-w-4xl"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl max-h-[92vh] rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] shadow-2xl flex flex-col overflow-hidden"
-          >
-            <div className="px-5 py-3.5 border-b border-[var(--cg-border)] flex items-center justify-between shrink-0">
-              <h2 className="text-sm font-bold">
-                {isNewCard ? 'Criar especialista' : `Editar · ${editingCard.name}`}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditingCard(null)}
-                className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+          <div className="flex flex-col">
 
             <form
               id="ark-card-editor-form"
@@ -2105,7 +2185,7 @@ export function ArkanyamonView({
                 </div>
 
                 {/* Efeito Sonoro por Carta (Web Audio Synth / Musico) */}
-                <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-3 space-y-2">
+                <div className="rounded-none bg-[#181425] border-2 border-[#565078] p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-semibold flex items-center gap-1.5">
                       <Volume2 className="w-3.5 h-3.5 text-fuchsia-400" />
@@ -2160,7 +2240,7 @@ export function ArkanyamonView({
                   return (
                     <div
                       key={slot}
-                      className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-3 space-y-2"
+                      className="rounded-none bg-[#181425] border-2 border-[#565078] p-3 space-y-2"
                     >
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold">Custo do Ataque {slot}</span>
@@ -2214,7 +2294,7 @@ export function ArkanyamonView({
                 })}
 
                 {/* Chargeable Ability Builder */}
-                <div className="rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] p-3 space-y-2.5">
+                <div className="rounded-none bg-[#181425] border-2 border-[#565078] p-3 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold">Habilidade carregável</span>
                     <span className="text-[11px] text-[var(--cg-ink-muted)]">
@@ -2387,50 +2467,35 @@ export function ArkanyamonView({
               </div>
             </form>
 
-            <div className="px-5 py-3 border-t border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setEditingCard(null)}
-                className="h-9 px-4 rounded-lg text-xs font-medium border border-[var(--cg-border)] hover:bg-[var(--cg-surface-soft)]"
-              >
+            <div
+              className="px-5 py-3 border-t-2 flex items-center justify-end gap-2 shrink-0"
+              style={{
+                backgroundColor: QUIME_PALETTE.uiSurface,
+                borderColor: QUIME_PALETTE.uiBorderMid,
+              }}
+            >
+              <PixelButton tone="default" size="sm" onClick={() => setEditingCard(null)}>
                 Cancelar
-              </button>
-              <button
-                type="submit"
-                form="ark-card-editor-form"
-                className="h-9 px-5 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white inline-flex items-center gap-1.5"
-              >
+              </PixelButton>
+              <PixelButton type="submit" form="ark-card-editor-form" tone="rose" active size="sm">
                 <Save className="w-3.5 h-3.5" />
                 Salvar carta
-              </button>
+              </PixelButton>
             </div>
           </div>
-        </div>
+        </PixelModal>
       )}
 
-      {/* MODAL: ACCOUNT CREATOR / EDITOR (zero points, zero levels) */}
+      {/* MODAL: ACCOUNT CREATOR / EDITOR (PixelModal) */}
       {editingAccount && (
-        <div
-          onClick={() => setEditingAccount(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        <PixelModal
+          open
+          onClose={() => setEditingAccount(null)}
+          title={isNewAccount ? 'Nova conta' : `Editar · ${editingAccount.name}`}
+          tone="default"
+          maxWidthClass="max-w-md"
         >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveAccount}
-            className="w-full max-w-md rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">
-                {isNewAccount ? 'Nova conta' : `Editar · ${editingAccount.name}`}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                className="p-1 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+          <form onSubmit={handleSaveAccount} className="p-5 space-y-4">
 
             <div className="space-y-3">
               <label className="space-y-1 text-xs block">
@@ -2522,66 +2587,60 @@ export function ArkanyamonView({
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setEditingAccount(null)}
-                className="h-9 px-3.5 rounded-lg text-xs font-medium border border-[var(--cg-border)]"
-              >
+              <PixelButton tone="default" size="sm" onClick={() => setEditingAccount(null)}>
                 Cancelar
-              </button>
-              <button
-                type="submit"
-                className="h-9 px-4 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white"
-              >
+              </PixelButton>
+              <PixelButton type="submit" tone="rose" active size="sm">
                 Salvar conta
-              </button>
+              </PixelButton>
             </div>
           </form>
-        </div>
+        </PixelModal>
       )}
 
       {/* MODAL: ENLARGED HOLOGRAPHIC CARD PREVIEW */}
       {zoomedCard && (
         <div
           onClick={() => setZoomedCard(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="quime-pixel-ui fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88) }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="flex flex-col items-center gap-3 max-w-[330px] w-full"
           >
-            <div className="w-full flex items-center justify-between text-xs text-purple-100/90 px-1">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
-                Passe o mouse para inclinar (3D Holo)
-              </span>
-              <button
-                type="button"
+            <div className="w-full flex items-center justify-between text-xs px-1" style={{ color: QUIME_PALETTE.uiCream }}>
+              <PixelBadge tone="violet">
+                <Sparkles className="w-3.5 h-3.5" />
+                Passe o mouse (3D Holo)
+              </PixelBadge>
+              <PixelButton
+                tone="rose"
+                size="xs"
                 onClick={() => setZoomedCard(null)}
                 aria-label="Fechar prévia ampliada"
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </PixelButton>
             </div>
             <div className="w-full max-w-[300px]">
               <SpecialistCard card={zoomedCard} size="grande" interactiveHolo />
             </div>
-            <div className="w-full rounded-xl bg-[#160411]/95 border border-white/15 p-3 text-xs space-y-1">
+            <PixelPanel tone="default" noPadding className="w-full p-3 text-xs space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-white truncate">
+                <span className="font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>
                   {resolveCardBattleStats(zoomedCard).habNome}
                 </span>
-                <span className="font-mono text-[10px] text-fuchsia-300 shrink-0">
+                <span className="text-[10px] shrink-0" style={{ color: QUIME_PALETTE.uiViolet }}>
                   {ARK_ABILITY_TYPE_SHORT[resolveCardBattleStats(zoomedCard).habTipo]} ·{' '}
                   {resolveCardBattleStats(zoomedCard).habCargaMax}t
                 </span>
               </div>
-              <p className="text-[11px] text-purple-100/75 leading-relaxed">
+              <p className="text-[11px] leading-relaxed" style={{ color: QUIME_PALETTE.uiMuted }}>
                 {resolveCardBattleStats(zoomedCard).habDesc ||
                   ARK_ABILITY_EFFECT_LABELS[resolveCardBattleStats(zoomedCard).habEfeito]}
               </p>
-            </div>
+            </PixelPanel>
           </div>
         </div>
       )}

@@ -7,8 +7,19 @@ import {
   DEFAULT_QUIME_AVATAR,
   drawQuimePixelHead,
   pxRect,
-  shadeHex,
 } from './quimePixelSprites';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  coloredOutlineFor,
+  hashCoordInt,
+  hexWithAlpha,
+  hueShiftShade,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from '../../quime/QuimePixelUi';
 
 // ========================
 // 8. SNAKE GAME PREMIUM (Cobra Articulada + Cobras Rivais IA + Power-ups Fantasma/Ímã/Laser)
@@ -181,7 +192,7 @@ export function SnakeGamePanel({
     let rings: CollectRing[] = [];
     let popups: FloatingPopup[] = [];
 
-    const RIVAL_COLORS = ['#F43F5E', '#38BDF8', '#C084FC'];
+    const RIVAL_COLORS = [QUIME_PALETTE.uiRose, QUIME_PALETTE.uiSky, QUIME_PALETTE.uiViolet];
 
     const createRivals = (): RivalSnake[] => [
       { segments: [{ x: 3, y: 3 }, { x: 2, y: 3 }, { x: 1, y: 3 }], dir: { x: 1, y: 0 }, color: RIVAL_COLORS[0], respawnTimer: 0 },
@@ -617,7 +628,7 @@ export function SnakeGamePanel({
       });
 
       // Render 480x480 Crisp Pixel-Art Arena
-      ctx.imageSmoothingEnabled = false;
+      setupCrispContext(ctx);
       ctx.save();
       if (shake > 0) {
         ctx.translate(
@@ -626,17 +637,27 @@ export function SnakeGamePanel({
         );
       }
 
-      // Dark checkerboard meadow
+      // Organic stepped pixel meadow (night palette + hashCoordInt micro-details)
       for (let r = 0; r < GRID; r++) {
         for (let c = 0; c < GRID; c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#0B1120' : '#0F182C';
+          const base = (r + c) % 2 === 0 ? QUIME_PALETTE.night[0] : QUIME_PALETTE.night[1];
+          ctx.fillStyle = base;
           ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+          const v = hashCoordInt(c, r, 9, 41);
+          if (v === 1) {
+            pxRect(ctx, c * CELL + 6, r * CELL + 12, 4, 2, QUIME_PALETTE.grass[0]);
+            pxRect(ctx, c * CELL + 8, r * CELL + 10, 2, 2, QUIME_PALETTE.grass[1]);
+          } else if (v === 4) {
+            pxRect(ctx, c * CELL + 14, r * CELL + 6, 3, 2, QUIME_PALETTE.stone[1]);
+          } else if (v === 7) {
+            pxRect(ctx, c * CELL + 4, r * CELL + 18, 2, 2, QUIME_PALETTE.night[2]);
+          }
         }
       }
 
       // Pixel dashed border when in Sem Paredes mode
       if (modeRef.current === 'sem_paredes') {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.water[3], 0.65);
         for (let i = 0; i < GRID * CELL; i += 16) {
           ctx.fillRect(i, 0, 8, 3);
           ctx.fillRect(i, GRID * CELL - 3, 8, 3);
@@ -651,42 +672,45 @@ export function SnakeGamePanel({
         const sz = Math.max(2, Math.round(ratio * 4) * 2);
         ctx.save();
         ctx.globalAlpha = ratio * 0.42;
-        pxRect(ctx, node.x - sz / 2, node.y - sz / 2, sz, sz, node.color);
+        pxRect(ctx, Math.round(node.x - sz / 2), Math.round(node.y - sz / 2), sz, sz, node.color);
         ctx.restore();
       }
 
-      // Pixel-Art Apple
+      // Pixel-Art Apple + Contact Shadow
       const pulseStep = Math.sin(now / 180) > 0 ? 1 : 0;
       const fx = Math.round(food.x * CELL + CELL / 2);
       const fy = Math.round(food.y * CELL + CELL / 2);
-      pxRect(ctx, fx - 8 - pulseStep, fy - 6 - pulseStep, 16 + pulseStep * 2, 14 + pulseStep * 2, '#9F1239');
-      pxRect(ctx, fx - 6 - pulseStep, fy - 4 - pulseStep, 12 + pulseStep * 2, 10 + pulseStep * 2, '#F43F5E');
-      pxRect(ctx, fx - 4, fy - 2, 4, 4, '#FDA4AF');
-      pxRect(ctx, fx - 1, fy - 10, 2, 4, '#78350F');
-      pxRect(ctx, fx + 1, fy - 10, 4, 2, '#4ADE80');
+      pxShadowOval(ctx, fx, fy + 8, 7, 2, QUIME_PALETTE.inkShadowStrong, 2);
+      pxRect(ctx, fx - 8 - pulseStep, fy - 6 - pulseStep, 16 + pulseStep * 2, 14 + pulseStep * 2, QUIME_PALETTE.inkWine);
+      pxRect(ctx, fx - 6 - pulseStep, fy - 4 - pulseStep, 12 + pulseStep * 2, 10 + pulseStep * 2, QUIME_PALETTE.uiRose);
+      pxRect(ctx, fx - 4, fy - 2, 4, 4, QUIME_PALETTE.neon[4]);
+      pxRect(ctx, fx - 1, fy - 10, 2, 4, QUIME_PALETTE.dirt[2]);
+      pxRect(ctx, fx + 1, fy - 10, 4, 2, QUIME_PALETTE.uiEmerald);
 
-      // Timed Golden Special Fruit (+30 pts) with pixel countdown corners
+      // Timed Golden Special Fruit (+30 pts) with stepped halo & pixel countdown
       if (goldenFood) {
         const gx = Math.round(goldenFood.x * CELL + CELL / 2);
         const gy = Math.round(goldenFood.y * CELL + CELL / 2);
         const pct = Math.max(0, goldenFood.ttl / goldenFood.maxTtl);
         const barW = Math.round(20 * pct);
-        pxRect(ctx, gx - 10, gy - 13, 20, 2, '#1E293B');
-        pxRect(ctx, gx - 10, gy - 13, barW, 2, pct < 0.3 ? '#FB7185' : '#FACC15');
+        pxStepHalo(ctx, gx, gy, 15, QUIME_PALETTE.uiGold, 2, 0.7);
+        pxShadowOval(ctx, gx, gy + 8, 7, 2, QUIME_PALETTE.inkShadowStrong, 2);
+        pxRect(ctx, gx - 10, gy - 13, 20, 2, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, gx - 10, gy - 13, barW, 2, pct < 0.3 ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiGold);
 
-        pxRect(ctx, gx - 8, gy - 6, 16, 14, '#B45309');
-        pxRect(ctx, gx - 6, gy - 4, 12, 10, '#FACC15');
-        pxRect(ctx, gx - 4, gy - 2, 4, 4, '#FEF9C3');
-        pxRect(ctx, gx - 1, gy - 10, 2, 4, '#78350F');
-        pxRect(ctx, gx + 1, gy - 10, 4, 2, '#86EFAC');
+        pxRect(ctx, gx - 8, gy - 6, 16, 14, QUIME_PALETTE.dirt[1]);
+        pxRect(ctx, gx - 6, gy - 4, 12, 10, QUIME_PALETTE.uiGold);
+        pxRect(ctx, gx - 4, gy - 2, 4, 4, QUIME_PALETTE.uiCream);
+        pxRect(ctx, gx - 1, gy - 10, 2, 4, QUIME_PALETTE.dirt[2]);
+        pxRect(ctx, gx + 1, gy - 10, 4, 2, QUIME_PALETTE.grass[4]);
       }
 
-      // Pixel-Art Snake Body Segments using playerAvatar.skinTone
+      // Pixel-Art Snake Body Segments using playerAvatar.skinTone + Hue Shifting
       const curAvatar = avatarRef.current;
       const skinBase = curAvatar.skinTone;
-      const skinBorder = shadeHex(skinBase, -46);
-      const skinShade = shadeHex(skinBase, -20);
-      const skinHighlight = shadeHex(skinBase, 26);
+      const skinBorder = coloredOutlineFor(skinBase);
+      const skinShade = hueShiftShade(skinBase, -0.32);
+      const skinHighlight = hueShiftShade(skinBase, 0.34);
 
       ctx.save();
       if (ghostTimer > 0) {
@@ -708,29 +732,23 @@ export function SnakeGamePanel({
           const mx = Math.round((px + prevPt.px) * 0.5 - (half - 1));
           const my = Math.round((py + prevPt.py) * 0.5 - (half - 1));
           const mSize = (half - 1) * 2;
-          pxRect(ctx, mx, my, mSize, mSize, skinBorder);
+          pxRect(ctx, mx, my, mSize, mSize, ghostTimer > 0 ? QUIME_PALETTE.water[2] : skinBorder);
           pxRect(ctx, mx + 2, my + 2, mSize - 4, mSize - 4, skinBase);
         }
 
-        // Pixel drop shadow
-        pxRect(ctx, sx + 2, sy + 2, size, size, 'rgba(0, 0, 0, 0.35)');
-        // Darker shaded border/outline
-        pxRect(ctx, sx, sy, size, size, ghostTimer > 0 ? '#38BDF8' : skinBorder);
-        // Main player skinTone fill
+        pxShadowOval(ctx, Math.round(px), Math.round(py + half + 1), half - 1, 2, QUIME_PALETTE.inkShadowStrong, 2);
+        pxRect(ctx, sx, sy, size, size, ghostTimer > 0 ? QUIME_PALETTE.uiSky : skinBorder);
         pxRect(ctx, sx + 2, sy + 2, size - 4, size - 4, skinBase);
-        // Subtle bottom-right inner shade for crisp pixel depth
         pxRect(ctx, sx + 2, sy + size - 4, size - 4, 2, skinShade);
         pxRect(ctx, sx + size - 4, sy + 2, 2, size - 4, skinShade);
-        // Subtle highlight pixel at top-left
         pxRect(ctx, sx + 3, sy + 3, 3, 3, skinHighlight);
       }
 
       // Draw Snake Head as crisp pixel-art Quimê avatar head facing movement direction
       const headPt = interpPts[0];
       if (headPt) {
-        // Subtle pixel drop shadow under head
-        pxRect(ctx, headPt.px - 9, headPt.py - 8, 20, 20, 'rgba(0, 0, 0, 0.38)');
-        drawQuimePixelHead(ctx, curAvatar, headPt.px, headPt.py, 2, dir.x, dir.y);
+        pxShadowOval(ctx, Math.round(headPt.px), Math.round(headPt.py + 10), 9, 3, QUIME_PALETTE.inkShadowStrong, 2);
+        drawQuimePixelHead(ctx, curAvatar, Math.round(headPt.px), Math.round(headPt.py), 2, dir.x, dir.y);
       }
       ctx.restore();
 
@@ -738,60 +756,69 @@ export function SnakeGamePanel({
       for (const orb of bonusOrbs) {
         const ox = Math.round(orb.x * CELL + CELL / 2);
         const oy = Math.round(orb.y * CELL + CELL / 2);
-        pxRect(ctx, ox - 6, oy - 6, 12, 12, '#0F172A');
+        pxShadowOval(ctx, ox, oy + 7, 5, 2, QUIME_PALETTE.inkShadowStrong, 2);
+        pxRect(ctx, ox - 6, oy - 6, 12, 12, QUIME_PALETTE.inkDeep);
         pxRect(ctx, ox - 4, oy - 4, 8, 8, orb.color);
-        pxRect(ctx, ox - 2, oy - 2, 3, 3, '#FFFFFF');
+        pxRect(ctx, ox - 2, oy - 2, 3, 3, QUIME_PALETTE.uiCream);
       }
 
       // Draw Special Power-up (Ghost / Magnet / Laser) in crisp pixel art
       if (powerup) {
         const px = Math.round(powerup.x * CELL + CELL / 2);
         const py = Math.round(powerup.y * CELL + CELL / 2);
-        const pColor = powerup.kind === 'ghost' ? '#38BDF8' : powerup.kind === 'magnet' ? '#E879F9' : '#FB923C';
+        const pColor =
+          powerup.kind === 'ghost'
+            ? QUIME_PALETTE.uiSky
+            : powerup.kind === 'magnet'
+              ? QUIME_PALETTE.uiViolet
+              : QUIME_PALETTE.fire[3];
         const bobY = Math.sin(now / 150) > 0 ? -1 : 0;
 
+        pxStepHalo(ctx, px, py, 16, pColor, 2, 0.75);
+        pxShadowOval(ctx, px, py + 10, 8, 2, QUIME_PALETTE.inkShadowStrong, 2);
         pxRect(ctx, px - 10, py - 10 + bobY, 20, 20, pColor);
-        pxRect(ctx, px - 8, py - 8 + bobY, 16, 16, '#0F172A');
+        pxRect(ctx, px - 8, py - 8 + bobY, 16, 16, QUIME_PALETTE.inkDeep);
 
         if (powerup.kind === 'ghost') {
-          pxRect(ctx, px - 4, py - 5 + bobY, 8, 8, '#E0F2FE');
-          pxRect(ctx, px - 5, py - 3 + bobY, 10, 7, '#E0F2FE');
-          pxRect(ctx, px - 3, py - 2 + bobY, 2, 2, '#0F172A');
-          pxRect(ctx, px + 1, py - 2 + bobY, 2, 2, '#0F172A');
+          pxRect(ctx, px - 4, py - 5 + bobY, 8, 8, QUIME_PALETTE.water[4]);
+          pxRect(ctx, px - 5, py - 3 + bobY, 10, 7, QUIME_PALETTE.water[4]);
+          pxRect(ctx, px - 3, py - 2 + bobY, 2, 2, QUIME_PALETTE.inkDeep);
+          pxRect(ctx, px + 1, py - 2 + bobY, 2, 2, QUIME_PALETTE.inkDeep);
         } else if (powerup.kind === 'magnet') {
-          pxRect(ctx, px - 5, py - 5 + bobY, 3, 8, '#F0ABFC');
-          pxRect(ctx, px + 2, py - 5 + bobY, 3, 8, '#F0ABFC');
-          pxRect(ctx, px - 5, py + 2 + bobY, 10, 3, '#F0ABFC');
-          pxRect(ctx, px - 5, py - 5 + bobY, 3, 2, '#FFFFFF');
-          pxRect(ctx, px + 2, py - 5 + bobY, 3, 2, '#FFFFFF');
+          pxRect(ctx, px - 5, py - 5 + bobY, 3, 8, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px + 2, py - 5 + bobY, 3, 8, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px - 5, py + 2 + bobY, 10, 3, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px - 5, py - 5 + bobY, 3, 2, QUIME_PALETTE.uiCream);
+          pxRect(ctx, px + 2, py - 5 + bobY, 3, 2, QUIME_PALETTE.uiCream);
         } else {
-          pxRect(ctx, px, py - 6 + bobY, 4, 4, '#FEF08A');
-          pxRect(ctx, px - 4, py - 2 + bobY, 8, 3, '#FEF08A');
-          pxRect(ctx, px - 2, py + 1 + bobY, 4, 5, '#FB923C');
+          pxRect(ctx, px, py - 6 + bobY, 4, 4, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, px - 4, py - 2 + bobY, 8, 3, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, px - 2, py + 1 + bobY, 4, 5, QUIME_PALETTE.fire[3]);
         }
       }
 
       // Draw Arena Rival Snakes as crisp pixel serpents with directional pixel eyes
       for (const r of rivals) {
         if (r.segments.length === 0) continue;
-        const rDark = shadeHex(r.color, -40);
+        const rDark = hueShiftShade(r.color, -0.4);
+        const rOutline = coloredOutlineFor(r.color);
         for (let idx = r.segments.length - 1; idx >= 0; idx--) {
           const seg = r.segments[idx];
           const cx = Math.round(seg.x * CELL + CELL / 2);
           const cy = Math.round(seg.y * CELL + CELL / 2);
           const half = idx === 0 ? 10 : 8;
-          pxRect(ctx, cx - half + 2, cy - half + 2, half * 2, half * 2, 'rgba(0,0,0,0.35)');
-          pxRect(ctx, cx - half, cy - half, half * 2, half * 2, '#090D16');
+          pxShadowOval(ctx, cx, cy + half + 1, half - 1, 2, QUIME_PALETTE.inkShadowStrong, 2);
+          pxRect(ctx, cx - half, cy - half, half * 2, half * 2, rOutline);
           pxRect(ctx, cx - half + 2, cy - half + 2, half * 2 - 4, half * 2 - 4, r.color);
           pxRect(ctx, cx - half + 2, cy + half - 4, half * 2 - 4, 2, rDark);
 
           if (idx === 0) {
             const perpX = -r.dir.y * 4;
             const perpY = r.dir.x * 4;
-            pxRect(ctx, cx + r.dir.x * 3 + perpX - 2, cy + r.dir.y * 3 + perpY - 2, 4, 4, '#FEF08A');
-            pxRect(ctx, cx + r.dir.x * 3 - perpX - 2, cy + r.dir.y * 3 - perpY - 2, 4, 4, '#FEF08A');
-            pxRect(ctx, cx + r.dir.x * 4 + perpX - 1, cy + r.dir.y * 4 + perpY - 1, 2, 2, '#090D16');
-            pxRect(ctx, cx + r.dir.x * 4 - perpX - 1, cy + r.dir.y * 4 - perpY - 1, 2, 2, '#090D16');
+            pxRect(ctx, cx + r.dir.x * 3 + perpX - 2, cy + r.dir.y * 3 + perpY - 2, 4, 4, QUIME_PALETTE.fire[4]);
+            pxRect(ctx, cx + r.dir.x * 3 - perpX - 2, cy + r.dir.y * 3 - perpY - 2, 4, 4, QUIME_PALETTE.fire[4]);
+            pxRect(ctx, cx + r.dir.x * 4 + perpX - 1, cy + r.dir.y * 4 + perpY - 1, 2, 2, QUIME_PALETTE.inkDeep);
+            pxRect(ctx, cx + r.dir.x * 4 - perpX - 1, cy + r.dir.y * 4 - perpY - 1, 2, 2, QUIME_PALETTE.inkDeep);
           }
         }
       }
@@ -834,11 +861,11 @@ export function SnakeGamePanel({
       ctx.globalAlpha = 1;
 
       // Floating pixel popups
-      ctx.font = 'bold 12px monospace';
+      ctx.font = `bold 11px ${QUIME_PIXEL_FONT_STACK}`;
       ctx.textAlign = 'center';
       for (const pp of popups) {
         ctx.globalAlpha = Math.min(1, pp.life * 1.5);
-        ctx.fillStyle = '#090D16';
+        ctx.fillStyle = QUIME_PALETTE.inkDeep;
         ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
         ctx.fillStyle = pp.color;
         ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
@@ -857,19 +884,20 @@ export function SnakeGamePanel({
   }, []);
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto">
+    <div
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto"
+      style={{ fontFamily: QUIME_PIXEL_FONT_STACK }}
+    >
       <div className="w-full max-w-[480px] flex items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-2 text-xs flex-wrap">
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+          <PixelBadge tone="emerald">
             Pontos: {score} {combo > 1 ? `(${combo}x)` : ''}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
-            Recorde: <strong className="text-amber-300">{Math.max(bestScore, score)}</strong>
-          </span>
+          </PixelBadge>
+          <PixelBadge tone="gold">
+            Recorde: {Math.max(bestScore, score)}
+          </PixelBadge>
           {mode === 'progressivo' && phase === 'playing' && (
-            <span className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-300 font-mono font-bold text-[11px]">
-              Vel. {speedLevel}
-            </span>
+            <PixelBadge tone="sky">Vel. {speedLevel}</PixelBadge>
           )}
           {activePowerup && phase === 'playing' && (
             <AccessibleTooltip
@@ -881,7 +909,7 @@ export function SnakeGamePanel({
                     : 'Laser: dispara feixe destruidor'
               }
             >
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200 font-bold text-[11px]">
+              <PixelBadge tone="violet">
                 {activePowerup.kind === 'ghost' ? (
                   <Ghost className="w-3 h-3" />
                 ) : activePowerup.kind === 'magnet' ? (
@@ -890,54 +918,56 @@ export function SnakeGamePanel({
                   <Zap className="w-3 h-3" />
                 )}
                 {activePowerup.kind === 'ghost' ? 'Fantasma' : activePowerup.kind === 'magnet' ? 'Ímã' : 'Laser'} {activePowerup.sec}s
-              </span>
+              </PixelBadge>
             </AccessibleTooltip>
           )}
         </div>
         <div className="flex items-center gap-1.5">
           <AccessibleTooltip content={muted ? 'Ativar som' : 'Silenciar'}>
-            <button
-              type="button"
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={() => {
                 const next = !muted;
                 setCasualAudioMuted(next);
                 setMuted(next);
               }}
               aria-label={muted ? 'Ativar som' : 'Silenciar'}
-              className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] cursor-pointer"
             >
               {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
           {phase === 'playing' || phase === 'paused' ? (
             <AccessibleTooltip content={phase === 'paused' ? 'Continuar (P)' : 'Pausar (P)'}>
-              <button
-                type="button"
+              <PixelButton
+                tone="default"
+                size="xs"
                 onClick={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
                 aria-label={phase === 'paused' ? 'Continuar' : 'Pausar'}
-                className="p-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] cursor-pointer"
               >
                 {phase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           ) : null}
           {onExit && (
             <AccessibleTooltip content="Sair do Jogo">
-              <button
-                type="button"
-                onClick={onExit}
-                aria-label="Sair do Jogo"
-                className="px-2 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={onExit} aria-label="Sair do Jogo">
                 <LogOut className="w-3.5 h-3.5" />
                 Sair
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
         </div>
       </div>
 
-      <div className="relative w-full max-w-[480px] aspect-square rounded-2xl overflow-hidden border-2 border-emerald-500/30 shadow-2xl bg-[#0B1120]">
+      <div
+        className="relative w-full max-w-[480px] aspect-square border-[3px] rounded-none overflow-hidden"
+        style={{
+          borderColor: QUIME_PALETTE.uiEmerald,
+          backgroundColor: QUIME_PALETTE.night[0],
+          boxShadow: `6px 6px 0 ${QUIME_PALETTE.inkDeep}`,
+        }}
+      >
         <canvas
           ref={canvasRef}
           width={480}
@@ -947,94 +977,102 @@ export function SnakeGamePanel({
         />
 
         {phase === 'title' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#090d16]/88 p-5">
-            <div className="w-full max-w-xs rounded-2xl bg-[#111827] border border-emerald-400/30 p-6 text-center shadow-2xl">
-              <h3 className="text-2xl font-black text-emerald-400">LÚCIA, A COBRA</h3>
-              <p className="mt-1 text-xs text-zinc-300">
+          <div
+            className="absolute inset-0 flex items-center justify-center p-5"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88) }}
+          >
+            <PixelPanel tone="emerald" elevated className="w-full max-w-xs text-center">
+              <h3 className="text-xl font-black uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiEmerald }}>
+                LÚCIA, A COBRA
+              </h3>
+              <p className="mt-1 text-[11px]" style={{ color: QUIME_PALETTE.uiCream }}>
                 Cobra articulada, rastro brilhante e Fruta Dourada cronometrada (+30 pts)!
               </p>
               <div className="mt-4 flex flex-col gap-1.5">
                 {SNAKE_MODES.map((m) => (
-                  <button
+                  <PixelButton
                     key={m.id}
-                    type="button"
+                    tone="emerald"
+                    size="xs"
+                    active={mode === m.id}
                     onClick={() => setMode(m.id)}
-                    className={`px-3 py-1.5 rounded-lg text-left border transition cursor-pointer ${
-                      mode === m.id
-                        ? 'bg-emerald-500 text-zinc-950 border-emerald-300'
-                        : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-white/25'
-                    }`}
+                    className="!flex-col !items-start !text-left w-full py-1.5"
                   >
-                    <div className="text-xs font-bold">{m.label}</div>
-                    <div className={`text-[10px] ${mode === m.id ? 'text-zinc-900/80' : 'text-zinc-400'}`}>
-                      {m.desc}
-                    </div>
-                  </button>
+                    <div className="text-[11px] font-bold">{m.label}</div>
+                    <div className="text-[9px] font-normal normal-case opacity-85">{m.desc}</div>
+                  </PixelButton>
                 ))}
               </div>
-              <button
-                type="button"
+              <PixelButton
+                tone="emerald"
+                active
+                size="md"
                 data-start="true"
                 onClick={() => restartRef.current?.()}
-                className="mt-4 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-sm cursor-pointer"
+                className="mt-4 w-full"
               >
                 JOGAR AGORA
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           </div>
         )}
 
         {phase === 'paused' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/75">
-            <div className="rounded-2xl bg-[#111827] border border-white/15 p-6 text-center">
-              <h4 className="text-lg font-bold text-white mb-3">Pausado</h4>
-              <button
-                type="button"
-                onClick={() => setPhase('playing')}
-                className="px-5 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs cursor-pointer"
-              >
+          <div
+            className="absolute inset-0 flex items-center justify-center"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.82) }}
+          >
+            <PixelPanel tone="default" elevated className="text-center">
+              <h4 className="text-base font-bold uppercase mb-3" style={{ color: QUIME_PALETTE.uiCream }}>
+                Pausado
+              </h4>
+              <PixelButton tone="emerald" active onClick={() => setPhase('playing')}>
                 Continuar
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           </div>
         )}
 
         {phase === 'gameover' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-4">
-            <div className="w-full max-w-xs rounded-2xl bg-[#161018] border border-rose-500/40 p-6 text-center shadow-2xl">
-              <h4 className="text-xl font-black text-rose-400">FIM DE JOGO!</h4>
-              <p className="mt-2 text-sm text-zinc-200">
-                Pontuação: <strong className="text-amber-300">{score}</strong>
+          <div
+            className="absolute inset-0 flex items-center justify-center p-4"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.85) }}
+          >
+            <PixelPanel tone="rose" elevated className="w-full max-w-xs text-center">
+              <h4 className="text-xl font-black uppercase" style={{ color: QUIME_PALETTE.uiRose }}>
+                FIM DE JOGO!
+              </h4>
+              <p className="mt-2 text-sm" style={{ color: QUIME_PALETTE.uiCream }}>
+                Pontuação: <strong style={{ color: QUIME_PALETTE.uiGold }}>{score}</strong>
               </p>
               <div className="mt-3 flex justify-center gap-1 flex-wrap">
                 {SNAKE_MODES.map((m) => (
-                  <button
+                  <PixelButton
                     key={m.id}
-                    type="button"
+                    tone="emerald"
+                    size="xs"
+                    active={mode === m.id}
                     onClick={() => setMode(m.id)}
-                    className={`px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
-                      mode === m.id
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
-                        : 'bg-zinc-900 text-zinc-400 border-white/10'
-                    }`}
                   >
                     {m.label}
-                  </button>
+                  </PixelButton>
                 ))}
               </div>
-              <button
-                type="button"
+              <PixelButton
+                tone="emerald"
+                active
+                size="md"
                 onClick={() => restartRef.current?.()}
-                className="mt-4 w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm cursor-pointer"
+                className="mt-4 w-full"
               >
                 Jogar Novamente (R)
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           </div>
         )}
       </div>
 
-      <p className="mt-2 text-[11px] text-[var(--cg-ink-muted)] text-center">
+      <p className="mt-2 text-[11px] text-center" style={{ color: QUIME_PALETTE.uiMuted }}>
         WASD ou Setas para mover · P para pausar · Fruta Dourada cronometrada vale +30 pts base!
       </p>
     </div>

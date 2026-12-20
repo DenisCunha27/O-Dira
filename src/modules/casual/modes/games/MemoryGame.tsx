@@ -13,6 +13,17 @@ import {
 import { type MemoryCard } from '../../../../shared/utils/casualGamesLogic';
 import { casualSfx } from '../../../../shared/utils/casualAudio';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+} from '../../quime/quimePixelSystem';
+import {
+  PixelBadge,
+  PixelButton,
+  PixelPanel,
+  PixelProgressBar,
+} from '../../quime/QuimePixelUi';
 
 // ========================
 // 11. JOGO DA MEMÓRIA PREMIUM (Flip 3D rotateY, 4 Baralhos Ilustrados, Combo, Contra o Relógio, Batalha RPG)
@@ -41,9 +52,9 @@ interface RpgMonster {
 }
 
 const RPG_MONSTERS: RpgMonster[] = [
-  { name: 'Dragão de Obsidiana', emoji: '🐉', element: 'Fogo', maxHp: 120, atk: 14, accent: '#F97316' },
-  { name: 'Lich das Runas', emoji: '💀', element: 'Arcano', maxHp: 150, atk: 16, accent: '#A855F7' },
-  { name: 'Kraken Abissal', emoji: '🐙', element: 'Água', maxHp: 180, atk: 18, accent: '#38BDF8' },
+  { name: 'Dragão de Obsidiana', emoji: '🐉', element: 'Fogo', maxHp: 120, atk: 14, accent: QUIME_PALETTE.fire[3] },
+  { name: 'Lich das Runas', emoji: '💀', element: 'Arcano', maxHp: 150, atk: 16, accent: QUIME_PALETTE.uiViolet },
+  { name: 'Kraken Abissal', emoji: '🐙', element: 'Água', maxHp: 180, atk: 18, accent: QUIME_PALETTE.uiSky },
 ];
 
 type MemoryDeckThemeId = 'constelacoes' | 'criaturas' | 'runas' | 'icones';
@@ -73,85 +84,85 @@ const MEMORY_DECKS: Record<MemoryDeckThemeId, MemoryDeckTheme> = {
   constelacoes: {
     id: 'constelacoes',
     label: 'Constelações',
-    backBg: 'bg-[#171E38]',
-    backBorder: 'border-[#6366F1] hover:border-[#38BDF8]',
-    accentColor: '#38BDF8',
+    backBg: 'bg-[#1E1A3B]',
+    backBorder: 'border-[#4D4B82] hover:border-[#5EC5F2]',
+    accentColor: QUIME_PALETTE.uiSky,
     entries: [
-      { symbol: '✦', label: 'Órion', color: '#38BDF8' },
-      { symbol: '☽', label: 'Selene', color: '#FDE68A' },
-      { symbol: '☀', label: 'Hélio', color: '#FB923C' },
-      { symbol: '☄', label: 'Cometa', color: '#F472B6' },
-      { symbol: '✧', label: 'Lyra', color: '#C084FC' },
-      { symbol: '✶', label: 'Sírius', color: '#60A5FA' },
-      { symbol: '✵', label: 'Vega', color: '#34D399' },
-      { symbol: '❂', label: 'Eclipse', color: '#FBBF24' },
-      { symbol: '✴', label: 'Fênix', color: '#FB7185' },
-      { symbol: '✺', label: 'Nebula', color: '#A78BFA' },
-      { symbol: '✪', label: 'Polaris', color: '#2DD4BF' },
-      { symbol: '✹', label: 'Nova', color: '#FACC15' },
+      { symbol: '✦', label: 'Órion', color: QUIME_PALETTE.uiSky },
+      { symbol: '☽', label: 'Selene', color: QUIME_PALETTE.uiCream },
+      { symbol: '☀', label: 'Hélio', color: QUIME_PALETTE.fire[3] },
+      { symbol: '☄', label: 'Cometa', color: QUIME_PALETTE.neon[3] },
+      { symbol: '✧', label: 'Lyra', color: QUIME_PALETTE.uiViolet },
+      { symbol: '✶', label: 'Sírius', color: QUIME_PALETTE.water[3] },
+      { symbol: '✵', label: 'Vega', color: QUIME_PALETTE.uiEmerald },
+      { symbol: '❂', label: 'Eclipse', color: QUIME_PALETTE.uiGold },
+      { symbol: '✴', label: 'Fênix', color: QUIME_PALETTE.uiRose },
+      { symbol: '✺', label: 'Nebula', color: QUIME_PALETTE.night[4] },
+      { symbol: '✪', label: 'Polaris', color: QUIME_PALETTE.water[4] },
+      { symbol: '✹', label: 'Nova', color: QUIME_PALETTE.fire[4] },
     ],
   },
   criaturas: {
     id: 'criaturas',
     label: 'Criaturas',
-    backBg: 'bg-[#132A22]',
-    backBorder: 'border-[#34D399] hover:border-[#6EE7B7]',
-    accentColor: '#34D399',
+    backBg: 'bg-[#1E4D45]',
+    backBorder: 'border-[#3D9455] hover:border-[#4FD17B]',
+    accentColor: QUIME_PALETTE.uiEmerald,
     entries: [
-      { symbol: '🐉', label: 'Dragão', color: '#34D399' },
-      { symbol: '🦊', label: 'Raposa', color: '#FB923C' },
-      { symbol: '🦉', label: 'Coruja', color: '#FBBF24' },
-      { symbol: '🐺', label: 'Lobo', color: '#94A3B8' },
-      { symbol: '🦋', label: 'Borboleta', color: '#38BDF8' },
-      { symbol: '🐙', label: 'Kraken', color: '#F472B6' },
-      { symbol: '🦅', label: 'Águia', color: '#FDE047' },
-      { symbol: '🐢', label: 'Tartaruga', color: '#4ADE80' },
-      { symbol: '🦁', label: 'Leão', color: '#F59E0B' },
-      { symbol: '🦄', label: 'Unicórnio', color: '#E879F9' },
-      { symbol: '🐬', label: 'Golfinho', color: '#22D3EE' },
-      { symbol: '🦂', label: 'Escorpião', color: '#FB7185' },
+      { symbol: '🐉', label: 'Dragão', color: QUIME_PALETTE.uiEmerald },
+      { symbol: '🦊', label: 'Raposa', color: QUIME_PALETTE.fire[3] },
+      { symbol: '🦉', label: 'Coruja', color: QUIME_PALETTE.uiGold },
+      { symbol: '🐺', label: 'Lobo', color: QUIME_PALETTE.stone[3] },
+      { symbol: '🦋', label: 'Borboleta', color: QUIME_PALETTE.uiSky },
+      { symbol: '🐙', label: 'Kraken', color: QUIME_PALETTE.neon[3] },
+      { symbol: '🦅', label: 'Águia', color: QUIME_PALETTE.fire[4] },
+      { symbol: '🐢', label: 'Tartaruga', color: QUIME_PALETTE.grass[3] },
+      { symbol: '🦁', label: 'Leão', color: QUIME_PALETTE.uiAmber },
+      { symbol: '🦄', label: 'Unicórnio', color: QUIME_PALETTE.uiViolet },
+      { symbol: '🐬', label: 'Golfinho', color: QUIME_PALETTE.water[4] },
+      { symbol: '🦂', label: 'Escorpião', color: QUIME_PALETTE.uiRose },
     ],
   },
   runas: {
     id: 'runas',
     label: 'Runas',
-    backBg: 'bg-[#261433]',
-    backBorder: 'border-[#C084FC] hover:border-[#E879F9]',
-    accentColor: '#C084FC',
+    backBg: 'bg-[#26183D]',
+    backBorder: 'border-[#7246B8] hover:border-[#A875F2]',
+    accentColor: QUIME_PALETTE.uiViolet,
     entries: [
-      { symbol: 'ᚠ', label: 'Fehu', color: '#FACC15' },
-      { symbol: 'ᚢ', label: 'Uruz', color: '#FB923C' },
-      { symbol: 'ᚦ', label: 'Thurisaz', color: '#F43F5E' },
-      { symbol: 'ᚨ', label: 'Ansuz', color: '#38BDF8' },
-      { symbol: 'ᚱ', label: 'Raido', color: '#34D399' },
-      { symbol: 'ᚲ', label: 'Kenaz', color: '#FBBF24' },
-      { symbol: 'ᚷ', label: 'Gebo', color: '#E879F9' },
-      { symbol: 'ᚹ', label: 'Wunjo', color: '#4ADE80' },
-      { symbol: 'ᚺ', label: 'Hagalaz', color: '#60A5FA' },
-      { symbol: 'ᛁ', label: 'Isa', color: '#67E8F9' },
-      { symbol: 'ᛉ', label: 'Algiz', color: '#A78BFA' },
-      { symbol: 'ᛟ', label: 'Othala', color: '#F472B6' },
+      { symbol: 'ᚠ', label: 'Fehu', color: QUIME_PALETTE.uiGold },
+      { symbol: 'ᚢ', label: 'Uruz', color: QUIME_PALETTE.fire[3] },
+      { symbol: 'ᚦ', label: 'Thurisaz', color: QUIME_PALETTE.uiRose },
+      { symbol: 'ᚨ', label: 'Ansuz', color: QUIME_PALETTE.uiSky },
+      { symbol: 'ᚱ', label: 'Raido', color: QUIME_PALETTE.uiEmerald },
+      { symbol: 'ᚲ', label: 'Kenaz', color: QUIME_PALETTE.uiAmber },
+      { symbol: 'ᚷ', label: 'Gebo', color: QUIME_PALETTE.uiViolet },
+      { symbol: 'ᚹ', label: 'Wunjo', color: QUIME_PALETTE.grass[3] },
+      { symbol: 'ᚺ', label: 'Hagalaz', color: QUIME_PALETTE.water[3] },
+      { symbol: 'ᛁ', label: 'Isa', color: QUIME_PALETTE.water[4] },
+      { symbol: 'ᛉ', label: 'Algiz', color: QUIME_PALETTE.night[4] },
+      { symbol: 'ᛟ', label: 'Othala', color: QUIME_PALETTE.neon[3] },
     ],
   },
   icones: {
     id: 'icones',
     label: 'Ícones',
-    backBg: 'bg-[#2D1D12]',
-    backBorder: 'border-[#D99B52] hover:border-[#FDE68A]',
-    accentColor: '#FBBF24',
+    backBg: 'bg-[#3A261E]',
+    backBorder: 'border-[#B3784C] hover:border-[#F7C648]',
+    accentColor: QUIME_PALETTE.uiGold,
     entries: [
-      { symbol: '⚡', label: 'Raio', color: '#FACC15' },
-      { symbol: '💎', label: 'Gema', color: '#38BDF8' },
-      { symbol: '🔥', label: 'Chama', color: '#FB923C' },
-      { symbol: '👑', label: 'Coroa', color: '#FDE047' },
-      { symbol: '⚔️', label: 'Espadas', color: '#CBD5E1' },
-      { symbol: '🛡️', label: 'Escudo', color: '#60A5FA' },
-      { symbol: '🧭', label: 'Bússola', color: '#34D399' },
-      { symbol: '🎯', label: 'Alvo', color: '#F43F5E' },
-      { symbol: '🔮', label: 'Orbe', color: '#C084FC' },
-      { symbol: '🗝️', label: 'Chave', color: '#FBBF24' },
-      { symbol: '⚓', label: 'Âncora', color: '#2DD4BF' },
-      { symbol: '🎵', label: 'Nota', color: '#F472B6' },
+      { symbol: '⚡', label: 'Raio', color: QUIME_PALETTE.uiGold },
+      { symbol: '💎', label: 'Gema', color: QUIME_PALETTE.uiSky },
+      { symbol: '🔥', label: 'Chama', color: QUIME_PALETTE.fire[3] },
+      { symbol: '👑', label: 'Coroa', color: QUIME_PALETTE.fire[4] },
+      { symbol: '⚔️', label: 'Espadas', color: QUIME_PALETTE.stone[4] },
+      { symbol: '🛡️', label: 'Escudo', color: QUIME_PALETTE.water[3] },
+      { symbol: '🧭', label: 'Bússola', color: QUIME_PALETTE.uiEmerald },
+      { symbol: '🎯', label: 'Alvo', color: QUIME_PALETTE.uiRose },
+      { symbol: '🔮', label: 'Orbe', color: QUIME_PALETTE.uiViolet },
+      { symbol: '🗝️', label: 'Chave', color: QUIME_PALETTE.uiAmber },
+      { symbol: '⚓', label: 'Âncora', color: QUIME_PALETTE.water[4] },
+      { symbol: '🎵', label: 'Nota', color: QUIME_PALETTE.neon[3] },
     ],
   },
 };
@@ -179,9 +190,9 @@ function PixelCardBackCrest({ accentColor }: { accentColor: string }) {
       <rect x="6" y="11" width="4" height="1" fill={accentColor} />
       <rect x="7" y="12" width="2" height="1" fill={accentColor} />
       {/* Inner hollow core */}
-      <rect x="7" y="6" width="2" height="4" fill="#120E0C" />
-      <rect x="6" y="7" width="4" height="2" fill="#120E0C" />
-      <rect x="7" y="7" width="2" height="2" fill="#FEF3C7" />
+      <rect x="7" y="6" width="2" height="4" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="6" y="7" width="4" height="2" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="7" y="7" width="2" height="2" fill={QUIME_PALETTE.uiCream} />
     </svg>
   );
 }
@@ -431,56 +442,41 @@ export function MemoryGamePanel({
 
   const stars =
     moves <= preset.pairs + 4 ? 3 : moves <= preset.pairs * 2 ? 2 : 1;
-  const timeRatio = Math.max(0, Math.min(100, (timeLeft / preset.timeLimitSec) * 100));
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center p-4 overflow-y-auto font-mono"
-      style={{ imageRendering: 'pixelated' }}
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex items-center justify-center p-4 overflow-y-auto"
+      style={{ imageRendering: 'pixelated', fontFamily: QUIME_PIXEL_FONT_STACK }}
     >
-      <div className="relative w-full max-w-2xl rounded-none bg-[#1E1510] border-2 border-[#6B4830] shadow-[6px_6px_0_0_#0A0604] p-4 text-[#F3E5D0]">
-        {/* Pixel corner rivets */}
-        <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-
+      <PixelPanel tone="wood" className="relative w-full max-w-2xl">
         {/* Header & Size Presets */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#3C281B]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#593627]">
           <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-[#FBBF24]" />
+            <Trophy className="w-4 h-4" style={{ color: QUIME_PALETTE.uiGold }} />
             <div>
-              <h3 className="text-base font-bold uppercase tracking-wider text-[#FBE7C6]">
+              <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiCream }}>
                 Mesa de Cartas · Alzheimer
               </h3>
-              <p className="text-[10px] text-[#B79B80]">Casa de Repouso</p>
+              <p className="text-[10px]" style={{ color: QUIME_PALETTE.dirt[4] }}>Casa de Repouso</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {MEMORY_PRESETS.map((p) => (
-              <button
+              <PixelButton
                 key={p.id}
-                type="button"
+                tone="violet"
+                size="xs"
+                active={preset.id === p.id}
                 onClick={() => startDeck(p, deckTheme, timedMode, rpgMode)}
-                className={`px-2.5 py-1 rounded-none text-xs font-bold border-2 cursor-pointer ${
-                  preset.id === p.id
-                    ? 'bg-violet-500 text-white border-violet-300 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 {p.label}
-              </button>
+              </PixelButton>
             ))}
             {onExit && (
-              <button
-                type="button"
-                onClick={onExit}
-                title="Voltar"
-                className="px-2 py-1 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={onExit} title="Voltar">
                 <LogOut className="w-3 h-3" />
                 Sair
-              </button>
+              </PixelButton>
             )}
           </div>
         </div>
@@ -491,176 +487,158 @@ export function MemoryGamePanel({
             {(Object.keys(MEMORY_DECKS) as MemoryDeckThemeId[]).map((id) => {
               const d = MEMORY_DECKS[id];
               return (
-                <button
+                <PixelButton
                   key={id}
-                  type="button"
+                  tone="gold"
+                  size="xs"
+                  active={deckTheme === id}
                   onClick={() => startDeck(preset, id, timedMode, rpgMode)}
-                  className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 transition cursor-pointer ${
-                    deckTheme === id
-                      ? 'bg-[#462C1B] text-[#FDE68A] border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604]'
-                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                  }`}
                 >
                   {d.label}
-                </button>
+                </PixelButton>
               );
             })}
           </div>
 
           <div className="flex items-center gap-1.5">
             <AccessibleTooltip content="Modo Batalha RPG: pares causam dano elemental; cartas especiais concedem Cura e Escudo">
-              <button
-                type="button"
+              <PixelButton
+                tone="amber"
+                size="xs"
+                active={rpgMode}
                 onClick={() => startDeck(preset, deckTheme, timedMode, !rpgMode)}
-                className={`px-2.5 py-1 rounded-none text-[11px] font-bold border-2 flex items-center gap-1 transition cursor-pointer ${
-                  rpgMode
-                    ? 'bg-orange-500 text-zinc-950 border-orange-200 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 <Swords className="w-3.5 h-3.5" />
                 Batalha RPG
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
 
             <AccessibleTooltip content="Contra o Relógio: vença antes do tempo zerar">
-              <button
-                type="button"
+              <PixelButton
+                tone="rose"
+                size="xs"
+                active={timedMode}
                 onClick={() => startDeck(preset, deckTheme, !timedMode, rpgMode)}
-                className={`px-2.5 py-1 rounded-none text-[11px] font-bold border-2 flex items-center gap-1 transition cursor-pointer ${
-                  timedMode
-                    ? 'bg-rose-500 text-white border-rose-300 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 <Clock className="w-3.5 h-3.5" />
                 Relógio
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           </div>
         </div>
 
         {/* RPG Battle Arena HUD */}
         {rpgMode && (
-          <div className="mb-3 rounded-none bg-[#120D0A] border-2 border-orange-500/70 shadow-[3px_3px_0_0_#0A0604] p-3">
+          <PixelPanel tone="amber" noPadding className="mb-3 p-3">
             <div className="flex items-center justify-between gap-3">
               {/* Player Status */}
-              <div className={`flex-1 transition-transform ${playerHit ? 'translate-x-1 text-rose-400' : ''}`}>
+              <div className={`flex-1 transition-transform ${playerHit ? 'translate-x-1' : ''}`}>
                 <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                  <span className="flex items-center gap-1 text-emerald-300">
+                  <span className="flex items-center gap-1" style={{ color: QUIME_PALETTE.uiEmerald }}>
                     <Heart className="w-3.5 h-3.5" /> Herói
                   </span>
-                  <span className="font-mono text-zinc-200 tabular-nums">
-                    {playerHp}/100 {playerShield > 0 && <span className="text-sky-300">🛡️+{playerShield}</span>}
+                  <span className="tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>
+                    {playerHp}/100 {playerShield > 0 && <span style={{ color: QUIME_PALETTE.uiSky }}>+{playerShield}</span>}
                   </span>
                 </div>
-                <div className="h-2.5 rounded-none bg-[#231914] border border-[#4A3222] overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-400 transition-all duration-300"
-                    style={{ width: `${playerHp}%` }}
-                  />
-                </div>
+                <PixelProgressBar value={playerHp} max={100} tone="emerald" segments={10} height={10} />
               </div>
 
               {/* Monster Sprite */}
-              <div
-                className={`px-2 py-1 rounded-none bg-[#221610] border-2 border-[#5D3F2A] text-2xl select-none transition-transform duration-200 ${
-                  monsterHit ? 'scale-125 -rotate-12 brightness-150' : 'animate-bounce'
+              <PixelPanel
+                tone="wood"
+                noPadding
+                className={`px-2 py-1 text-2xl select-none transition-transform duration-200 ${
+                  monsterHit ? 'scale-125 -rotate-12 brightness-150' : ''
                 }`}
                 style={{ filter: `drop-shadow(2px 2px 0px ${monster.accent})` }}
               >
                 {monster.emoji}
-              </div>
+              </PixelPanel>
 
               {/* Monster Status */}
               <div className="flex-1">
                 <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                  <span className="text-orange-300 truncate">{monster.name}</span>
-                  <span className="font-mono text-zinc-200 tabular-nums">
+                  <span className="truncate" style={{ color: QUIME_PALETTE.fire[3] }}>{monster.name}</span>
+                  <span className="tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>
                     {monsterHp}/{monster.maxHp}
                   </span>
                 </div>
-                <div className="h-2.5 rounded-none bg-[#231914] border border-[#4A3222] overflow-hidden">
-                  <div
-                    className="h-full bg-rose-500 transition-all duration-300"
-                    style={{ width: `${Math.max(0, (monsterHp / monster.maxHp) * 100)}%` }}
-                  />
-                </div>
+                <PixelProgressBar value={monsterHp} max={monster.maxHp} tone="rose" segments={10} height={10} />
               </div>
             </div>
-            <div className="mt-2 pt-1.5 border-t border-[#2D1E14] text-[11px] text-center text-amber-200 font-bold">
+            <div className="mt-2 pt-1.5 border-t border-[#593627] text-[11px] text-center font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
               {battleLog}
             </div>
-          </div>
+          </PixelPanel>
         )}
 
         {/* Timed Mode Progress Bar */}
         {timedMode && (
           <div className="mb-3">
             <div className="flex items-center justify-between text-[11px] mb-1">
-              <span className="text-[#B79B80]">
+              <span style={{ color: QUIME_PALETTE.dirt[4] }}>
                 Tempo restante (combos 2x+ concedem +2s)
               </span>
               <span
-                className={`font-mono font-bold tabular-nums ${
-                  timeLeft <= 10 ? 'text-rose-400 animate-pulse' : 'text-amber-300'
+                className={`font-bold tabular-nums ${
+                  timeLeft <= 10 ? 'animate-pulse' : ''
                 }`}
+                style={{ color: timeLeft <= 10 ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiGold }}
               >
                 {timeLeft}s
               </span>
             </div>
-            <div className="h-2.5 rounded-none bg-[#120D0A] overflow-hidden border-2 border-[#4A3222]">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  timeLeft <= 10 ? 'bg-rose-500' : timeLeft <= 25 ? 'bg-amber-400' : 'bg-emerald-400'
-                }`}
-                style={{ width: `${timeRatio}%` }}
-              />
-            </div>
+            <PixelProgressBar
+              value={timeLeft}
+              max={preset.timeLimitSec}
+              tone={timeLeft <= 10 ? 'rose' : timeLeft <= 25 ? 'gold' : 'emerald'}
+              segments={14}
+              height={10}
+            />
           </div>
         )}
 
         {/* Live Telemetry */}
         <div className="grid grid-cols-4 gap-2 mb-3 text-center text-xs">
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#B79B80] uppercase">Jogadas</div>
-            <div className="font-black text-[#FBE7C6] tabular-nums">{moves}</div>
-          </div>
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#B79B80] uppercase">
+          <PixelPanel tone="wood" noPadding className="py-1.5">
+            <div className="text-[10px] uppercase" style={{ color: QUIME_PALETTE.dirt[4] }}>Jogadas</div>
+            <div className="font-black tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>{moves}</div>
+          </PixelPanel>
+          <PixelPanel tone="wood" noPadding className="py-1.5">
+            <div className="text-[10px] uppercase" style={{ color: QUIME_PALETTE.dirt[4] }}>
               {timedMode ? 'Restante' : 'Tempo'}
             </div>
             <div
-              className={`font-black font-mono tabular-nums ${
-                timedMode && timeLeft <= 10 ? 'text-rose-400' : 'text-[#FBE7C6]'
-              }`}
+              className="font-black tabular-nums"
+              style={{ color: timedMode && timeLeft <= 10 ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiCream }}
             >
               {timedMode ? `${timeLeft}s` : `${seconds}s`}
             </div>
-          </div>
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#B79B80] uppercase">Pontos</div>
-            <div className="font-black text-amber-300 flex items-center justify-center gap-1 tabular-nums">
+          </PixelPanel>
+          <PixelPanel tone="wood" noPadding className="py-1.5">
+            <div className="text-[10px] uppercase" style={{ color: QUIME_PALETTE.dirt[4] }}>Pontos</div>
+            <div className="font-black flex items-center justify-center gap-1 tabular-nums" style={{ color: QUIME_PALETTE.uiGold }}>
               <span>{score}</span>
               {combo >= 2 && (
-                <span className="inline-flex items-center px-1 py-0.5 rounded-none bg-amber-500/25 border border-amber-400 text-[10px] font-black text-amber-200">
-                  <Flame className="w-2.5 h-2.5 mr-0.5 text-orange-400" />
+                <PixelBadge tone="amber">
+                  <Flame className="w-2.5 h-2.5" />
                   {combo}x
-                </span>
+                </PixelBadge>
               )}
             </div>
-          </div>
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#B79B80] uppercase">Recorde</div>
-            <div className="font-black text-emerald-400 tabular-nums">
+          </PixelPanel>
+          <PixelPanel tone="wood" noPadding className="py-1.5">
+            <div className="text-[10px] uppercase" style={{ color: QUIME_PALETTE.dirt[4] }}>Recorde</div>
+            <div className="font-black tabular-nums" style={{ color: QUIME_PALETTE.uiEmerald }}>
               {bestMoves > 0 ? `${bestMoves} jog.` : '—'}
             </div>
-          </div>
+          </PixelPanel>
         </div>
 
         {/* Pixel-Art Felt Card Table + 3D Flip Card Grid */}
         <div
-          className={`p-2.5 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[inset_2px_2px_0_rgba(255,215,175,0.08)] grid ${preset.colsClass} gap-2.5`}
+          className={`p-2.5 bg-[#3A261E] border-2 border-[#825036] shadow-[4px_4px_0_0_#181425] grid ${preset.colsClass} gap-2.5`}
           style={{ perspective: '1000px' }}
         >
           {cards.map((card) => {
@@ -680,50 +658,61 @@ export function MemoryGamePanel({
               >
                 {/* Pixel Card Back */}
                 <div
-                  className={`absolute inset-0 rounded-none ${activeDeck.backBg} border-2 ${activeDeck.backBorder} flex items-center justify-center shadow-[3px_3px_0_0_#0A0604]`}
+                  className={`absolute inset-0 rounded-none ${activeDeck.backBg} border-2 ${activeDeck.backBorder} flex items-center justify-center shadow-[3px_3px_0_0_#181425]`}
                   style={{ backfaceVisibility: 'hidden' }}
                 >
-                  <div className="w-[82%] h-[82%] border border-white/15 bg-black/25 flex items-center justify-center">
+                  <div
+                    className="w-[82%] h-[82%] border flex items-center justify-center"
+                    style={{
+                      borderColor: hexWithAlpha(QUIME_PALETTE.uiCream, 0.2),
+                      backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.35),
+                    }}
+                  >
                     <PixelCardBackCrest accentColor={activeDeck.accentColor} />
                   </div>
                 </div>
 
                 {/* Pixel Card Front */}
                 <div
-                  className={`absolute inset-0 rounded-none border-2 flex flex-col items-center justify-center shadow-[3px_3px_0_0_#0A0604] transition-colors ${
+                  className={`absolute inset-0 rounded-none border-2 flex flex-col items-center justify-center shadow-[3px_3px_0_0_#181425] transition-colors ${
                     card.matched
-                      ? 'bg-[#12291E] border-[#4ADE80]'
+                      ? 'bg-[#133126] border-[#4FD17B]'
                       : card.rpgEffect === 'heal'
-                        ? 'bg-[#112A22] border-[#34D399]'
+                        ? 'bg-[#1B4737] border-[#4FD17B]'
                         : card.rpgEffect === 'shield'
-                          ? 'bg-[#102536] border-[#38BDF8]'
-                          : 'bg-[#261B14] border-[#D99B52]'
+                          ? 'bg-[#162742] border-[#5EC5F2]'
+                          : 'bg-[#242038] border-[#B3784C]'
                   }`}
                   style={{
                     backfaceVisibility: 'hidden',
                     transform: 'rotateY(180deg)',
                   }}
                 >
-                  {/* Pixel inner frame */}
-                  <span className="pointer-events-none absolute inset-1 border border-white/10" />
+                  <span
+                    className="pointer-events-none absolute inset-1 border"
+                    style={{ borderColor: hexWithAlpha(QUIME_PALETTE.uiCream, 0.14) }}
+                  />
                   {rpgMode && card.rpgEffect && card.rpgEffect !== 'attack' && (
                     <span
-                      className={`absolute top-1 right-1 px-1 py-0.5 rounded-none border border-[#0A0604] text-[8px] font-black uppercase ${
+                      className={`absolute top-1 right-1 px-1 py-0.5 rounded-none border border-[#181425] text-[8px] font-black uppercase ${
                         card.rpgEffect === 'heal'
-                          ? 'bg-emerald-400 text-zinc-950'
-                          : 'bg-sky-400 text-zinc-950'
+                          ? 'bg-[#4FD17B] text-[#181425]'
+                          : 'bg-[#5EC5F2] text-[#181425]'
                       }`}
                     >
                       {card.rpgEffect === 'heal' ? 'Cura' : 'Escudo'}
                     </span>
                   )}
                   <span
-                    className="text-3xl leading-none drop-shadow-[2px_2px_0_#0A0604]"
-                    style={{ color: card.color }}
+                    className="text-3xl leading-none"
+                    style={{
+                      color: card.color,
+                      filter: `drop-shadow(2px 2px 0 ${QUIME_PALETTE.inkDeep})`,
+                    }}
                   >
                     {card.symbol}
                   </span>
-                  <span className="mt-1 text-[10px] font-bold uppercase tracking-tight text-[#FBE7C6]">
+                  <span className="mt-1 text-[10px] font-bold uppercase tracking-tight" style={{ color: QUIME_PALETTE.uiCream }}>
                     {card.label}
                   </span>
                 </div>
@@ -734,68 +723,60 @@ export function MemoryGamePanel({
 
         {/* RPG Defeat Banner */}
         {rpgDefeat && (
-          <div className="mt-4 rounded-none bg-rose-950/75 border-2 border-rose-400 shadow-[4px_4px_0_0_#0A0604] p-3 flex items-center justify-between gap-3">
+          <PixelPanel tone="rose" className="mt-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-black text-rose-300">Derrotado por {monster.name}!</div>
-              <div className="text-xs text-[#F3E5D0]">
+              <div className="text-sm font-black" style={{ color: QUIME_PALETTE.uiRose }}>Derrotado por {monster.name}!</div>
+              <div className="text-xs" style={{ color: QUIME_PALETTE.uiCream }}>
                 {score} pontos · maior combo {maxCombo}x
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => startDeck(preset, deckTheme, timedMode, true, monsterIdx)}
-              className="px-4 py-2 rounded-none bg-rose-500 hover:bg-rose-400 border-2 border-rose-200 text-white text-xs font-black shadow-[2px_2px_0_0_#0A0604] flex items-center gap-1.5 cursor-pointer"
-            >
+            <PixelButton tone="rose" active onClick={() => startDeck(preset, deckTheme, timedMode, true, monsterIdx)}>
               <RotateCcw className="w-3.5 h-3.5" />
               Revanche
-            </button>
-          </div>
+            </PixelButton>
+          </PixelPanel>
         )}
 
         {/* Time Up Banner */}
         {timeUp && !allMatched && !rpgDefeat && (
-          <div className="mt-4 rounded-none bg-rose-950/75 border-2 border-rose-400 shadow-[4px_4px_0_0_#0A0604] p-3 flex items-center justify-between gap-3">
+          <PixelPanel tone="rose" className="mt-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-black text-rose-300">Tempo Esgotado!</div>
-              <div className="text-xs text-[#F3E5D0]">
+              <div className="text-sm font-black" style={{ color: QUIME_PALETTE.uiRose }}>Tempo Esgotado!</div>
+              <div className="text-xs" style={{ color: QUIME_PALETTE.uiCream }}>
                 {score} pontos · maior combo {maxCombo}x
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => startDeck(preset, deckTheme, timedMode, rpgMode)}
-              className="px-4 py-2 rounded-none bg-rose-500 hover:bg-rose-400 border-2 border-rose-200 text-white text-xs font-black shadow-[2px_2px_0_0_#0A0604] flex items-center gap-1.5 cursor-pointer"
-            >
+            <PixelButton tone="rose" active onClick={() => startDeck(preset, deckTheme, timedMode, rpgMode)}>
               <RotateCcw className="w-3.5 h-3.5" />
               Tentar Novamente
-            </button>
-          </div>
+            </PixelButton>
+          </PixelPanel>
         )}
 
         {/* Victory Banner */}
         {allMatched && (
-          <div className="mt-4 rounded-none bg-emerald-950/75 border-2 border-emerald-400 shadow-[4px_4px_0_0_#0A0604] p-3 flex items-center justify-between gap-3">
+          <PixelPanel tone="emerald" className="mt-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-sm font-black text-emerald-300">
+              <div className="text-sm font-black" style={{ color: QUIME_PALETTE.uiEmerald }}>
                 {rpgMode ? `${monster.name} Derrotado!` : 'Memória Completa!'} {'★'.repeat(stars)}
                 {'☆'.repeat(3 - stars)}
               </div>
-              <div className="text-xs text-[#F3E5D0]">
+              <div className="text-xs" style={{ color: QUIME_PALETTE.uiCream }}>
                 {moves} jogadas · {seconds}s · {score} pts · Combo máx. {maxCombo}x
               </div>
             </div>
-            <button
-              type="button"
+            <PixelButton
+              tone="emerald"
+              active
               onClick={() =>
                 startDeck(preset, deckTheme, timedMode, rpgMode, rpgMode ? monsterIdx + 1 : monsterIdx)
               }
-              className="px-4 py-2 rounded-none bg-[#4ADE80] hover:bg-[#86EFAC] border-2 border-[#DCFCE7] text-[#0A1F12] text-xs font-black shadow-[2px_2px_0_0_#0A0604] cursor-pointer"
             >
               {rpgMode ? 'Próximo Chefe' : 'Jogar Novamente'}
-            </button>
-          </div>
+            </PixelButton>
+          </PixelPanel>
         )}
-      </div>
+      </PixelPanel>
     </div>
   );
 }

@@ -33,6 +33,19 @@ import {
   type PizzeriaTileType,
 } from '../../../../shared/utils/fnafLogic';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+  hueShiftShade,
+  pxOutlineRect,
+  pxPixelCircle,
+  pxRect,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel, PixelProgressBar } from '../../quime/QuimePixelUi';
 
 interface PizzeriaChaosEvent {
   kind: 'inspection' | 'malfunction';
@@ -254,17 +267,30 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
     themeRef.current = activeTheme;
   }, [activeTheme]);
 
-  // Live animated Pizzeria Lounge with strolling guests & decorative items
+  // Live animated Pizzeria Lounge with strolling guests & decorative items (270x95 pixel-crisp 2x)
   useEffect(() => {
     const canvas = loungeCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const W = 540;
-    const H = 190;
-    const SHIRTS = ['#38BDF8', '#F472B6', '#34D399', '#FBBF24', '#A78BFA', '#FB7185', '#2DD4BF'];
-    const HATS = ['#FACC15', '#F43F5E', '#38BDF8', '#A855F7', '#4ADE80'];
+    const W = 270;
+    const H = 95;
+    const SHIRTS = [
+      QUIME_PALETTE.uiSky,
+      QUIME_PALETTE.neon[3],
+      QUIME_PALETTE.uiEmerald,
+      QUIME_PALETTE.uiGold,
+      QUIME_PALETTE.uiViolet,
+      QUIME_PALETTE.uiRose,
+    ];
+    const HATS = [
+      QUIME_PALETTE.uiGold,
+      QUIME_PALETTE.uiRose,
+      QUIME_PALETTE.uiSky,
+      QUIME_PALETTE.uiViolet,
+      QUIME_PALETTE.grass[4],
+    ];
 
     const pickWaypoint = (): { x: number; y: number } => {
       const cells = configRef.current.cells.filter(
@@ -273,13 +299,13 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
       if (cells.length > 0 && Math.random() < 0.72) {
         const chosen = cells[Math.floor(Math.random() * cells.length)];
         return {
-          x: 42 + (chosen.col / 5) * (W - 84) + (Math.random() - 0.5) * 36,
-          y: 46 + (chosen.row / 3) * (H - 72) + (Math.random() - 0.5) * 18,
+          x: Math.round(22 + (chosen.col / 5) * (W - 44) + (Math.random() - 0.5) * 18),
+          y: Math.round(24 + (chosen.row / 3) * (H - 38) + (Math.random() - 0.5) * 10),
         };
       }
       return {
-        x: 34 + Math.random() * (W - 68),
-        y: 44 + Math.random() * (H - 68),
+        x: Math.round(18 + Math.random() * (W - 36)),
+        y: Math.round(24 + Math.random() * (H - 36)),
       };
     };
 
@@ -294,7 +320,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
         shirtColor: SHIRTS[idx % SHIRTS.length],
         hatColor: HATS[idx % HATS.length],
         hasBalloon: idx % 3 === 0,
-        speed: 24 + (idx % 4) * 7,
+        speed: 14 + (idx % 4) * 4,
         pauseTimer: Math.random() * 1.6,
         phase: idx * 1.1,
       };
@@ -304,147 +330,138 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
     let prev = performance.now();
 
     const draw = (now: number) => {
+      setupCrispContext(ctx);
       const dt = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
       prev = now;
       const curConfig = configRef.current;
       const curDecor = decorRef.current;
       const theme = themeRef.current;
 
-      // Checkered pizzeria floor
-      ctx.fillStyle = theme.wallBg;
-      ctx.fillRect(0, 0, W, H);
-      const tile = 22;
+      // Piso xadrez pixelado da pizzaria
+      pxRect(ctx, 0, 0, W, H, theme.wallBg);
+      const tile = 11;
       for (let r = 0; r < Math.ceil(H / tile); r++) {
         for (let c = 0; c < Math.ceil(W / tile); c++) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.22)';
+          ctx.fillStyle =
+            (r + c) % 2 === 0
+              ? hexWithAlpha(QUIME_PALETTE.uiCream, 0.05)
+              : hexWithAlpha(QUIME_PALETTE.inkDeep, 0.34);
           ctx.fillRect(c * tile, r * tile, tile, tile);
         }
       }
 
       // Star carpet decor
       if (curDecor.includes('star_carpet')) {
-        ctx.fillStyle = 'rgba(139, 92, 246, 0.22)';
-        ctx.beginPath();
-        ctx.roundRect(40, H / 2 - 22, W - 80, 44, 14);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(196, 181, 253, 0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = '#FDE047';
-        for (let sx = 72; sx < W - 64; sx += 58) {
-          ctx.beginPath();
-          ctx.arc(sx, H / 2, 2.5, 0, Math.PI * 2);
-          ctx.fill();
+        pxOutlineRect(
+          ctx,
+          20,
+          Math.round(H / 2 - 11),
+          W - 40,
+          22,
+          hexWithAlpha(QUIME_PALETTE.uiViolet, 0.25),
+          QUIME_PALETTE.uiViolet,
+          undefined,
+          1
+        );
+        for (let sx = 36; sx < W - 32; sx += 29) {
+          pxRect(ctx, sx - 1, Math.round(H / 2 - 1), 2, 2, QUIME_PALETTE.uiGold);
         }
       }
 
-      // Neon Sign at top wall
+      // Neon Sign na parede superior
       if (curDecor.includes('neon_sign')) {
-        const pulse = 0.72 + Math.sin(now / 260) * 0.25;
+        const pulseStep = Math.floor(now / 320) % 2 === 0 ? 1 : 0.72;
         ctx.save();
-        ctx.globalAlpha = pulse;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.fillRect(W / 2 - 115, 6, 230, 22);
-        ctx.strokeStyle = '#38BDF8';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(W / 2 - 115, 6, 230, 22);
-        ctx.fillStyle = '#E0F2FE';
-        ctx.font = 'bold 10px monospace';
+        ctx.globalAlpha = pulseStep;
+        pxOutlineRect(
+          ctx,
+          Math.round(W / 2 - 58),
+          3,
+          116,
+          12,
+          QUIME_PALETTE.night[0],
+          QUIME_PALETTE.uiSky,
+          QUIME_PALETTE.water[4],
+          1
+        );
+        ctx.fillStyle = QUIME_PALETTE.uiCream;
+        ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.fillText(
-          (curConfig.name || 'FAZBEAR PIZZA').toUpperCase().slice(0, 24),
-          W / 2,
-          20
+          (curConfig.name || 'FAZBEAR PIZZA').toUpperCase().slice(0, 22),
+          Math.round(W / 2),
+          11
         );
         ctx.restore();
       }
 
-      // Room zones miniature backdrop
+      // Zonas das salas em miniatura pixelada
       for (const cell of curConfig.cells) {
         if (cell.type === 'empty') continue;
         const pal = PIZZERIA_TILE_PALETTE.find((p) => p.type === cell.type);
-        const cx = 42 + (cell.col / 5) * (W - 84);
-        const cy = 48 + (cell.row / 3) * (H - 74);
-        ctx.fillStyle = `${pal?.color ?? '#52525B'}28`;
-        ctx.strokeStyle = `${pal?.color ?? '#71717A'}66`;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(cx - 28, cy - 14, 56, 28, 6);
-        ctx.fill();
-        ctx.stroke();
+        const cx = Math.round(21 + (cell.col / 5) * (W - 42));
+        const cy = Math.round(24 + (cell.row / 3) * (H - 37));
+        const col = pal?.color ?? QUIME_PALETTE.stone[2];
+        pxOutlineRect(
+          ctx,
+          cx - 14,
+          cy - 7,
+          28,
+          14,
+          hexWithAlpha(col, 0.2),
+          hexWithAlpha(col, 0.55),
+          undefined,
+          1
+        );
       }
 
-      // Party tables decor
+      // Mesas de festa com sombra de contato real e pizza pixelada
       if (curDecor.includes('party_tables')) {
         const tablePos: Array<[number, number]> = [
-          [135, 92],
-          [270, 118],
-          [405, 92],
+          [68, 46],
+          [135, 59],
+          [202, 46],
         ];
         for (const [tx, ty] of tablePos) {
-          ctx.fillStyle = 'rgba(0,0,0,0.35)';
-          ctx.fillRect(tx - 20, ty - 7, 40, 17);
-          ctx.fillStyle = '#F8FAFC';
-          ctx.fillRect(tx - 19, ty - 8, 38, 14);
-          ctx.fillStyle = '#EF4444';
-          ctx.fillRect(tx - 19, ty - 8, 38, 3);
-          ctx.fillStyle = '#FACC15';
-          ctx.beginPath();
-          ctx.arc(tx, ty - 1, 4, 0, Math.PI * 2);
-          ctx.fill();
+          pxShadowOval(ctx, tx, ty + 4, 10, 3, QUIME_PALETTE.inkShadowStrong, 1);
+          pxOutlineRect(ctx, tx - 10, ty - 4, 20, 8, QUIME_PALETTE.uiCream, QUIME_PALETTE.inkDeep, QUIME_PALETTE.stone[4], 1);
+          pxRect(ctx, tx - 9, ty - 3, 18, 2, QUIME_PALETTE.uiRose);
+          pxPixelCircle(ctx, tx, ty, 2, QUIME_PALETTE.uiGold, 1);
         }
       }
 
-      // Fazbear golden statue decor
+      // Estatua Fazbear dourada
       if (curDecor.includes('fazbear_statue')) {
-        ctx.fillStyle = '#78350F';
-        ctx.beginPath();
-        ctx.roundRect(W / 2 - 12, 42, 24, 16, 4);
-        ctx.fill();
-        ctx.fillStyle = '#FACC15';
-        ctx.beginPath();
-        ctx.arc(W / 2, 42, 7.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(W / 2 - 6, 35, 3, 0, Math.PI * 2);
-        ctx.arc(W / 2 + 6, 35, 3, 0, Math.PI * 2);
-        ctx.fill();
+        const sx = Math.round(W / 2);
+        pxShadowOval(ctx, sx, 29, 7, 2, QUIME_PALETTE.inkShadowStrong, 1);
+        pxOutlineRect(ctx, sx - 6, 21, 12, 8, QUIME_PALETTE.dirt[1], QUIME_PALETTE.inkUmber, QUIME_PALETTE.dirt[2], 1);
+        pxOutlineRect(ctx, sx - 4, 15, 8, 7, QUIME_PALETTE.uiGold, QUIME_PALETTE.inkUmber, QUIME_PALETTE.fire[4], 1);
+        pxRect(ctx, sx - 5, 13, 3, 3, QUIME_PALETTE.uiAmber);
+        pxRect(ctx, sx + 2, 13, 3, 3, QUIME_PALETTE.uiAmber);
       }
 
-      // Jukebox decor with sound waves
+      // Jukebox com onda sonora em degraus pixelados
       if (curDecor.includes('jukebox')) {
-        ctx.fillStyle = '#10B981';
-        ctx.beginPath();
-        ctx.roundRect(22, H - 46, 18, 28, 6);
-        ctx.fill();
-        const wave = 8 + ((now / 35) % 16);
-        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.arc(31, H - 32, wave, -0.8, 0.8);
-        ctx.stroke();
+        pxShadowOval(ctx, 15, H - 10, 5, 2, QUIME_PALETTE.inkShadowStrong, 1);
+        pxOutlineRect(ctx, 11, H - 23, 9, 14, QUIME_PALETTE.uiEmerald, QUIME_PALETTE.inkDeep, QUIME_PALETTE.grass[4], 1);
+        const step = Math.floor(now / 180) % 3;
+        pxRect(ctx, 21 + step * 2, H - 19, 2, 6, hexWithAlpha(QUIME_PALETTE.uiEmerald, 0.72));
       }
 
-      // Balloon arches decor
+      // Baloes em pixel art
       if (curDecor.includes('balloons')) {
-        const bColors = ['#F43F5E', '#38BDF8', '#FACC15', '#A855F7'];
+        const bColors = [QUIME_PALETTE.uiRose, QUIME_PALETTE.uiSky, QUIME_PALETTE.uiGold, QUIME_PALETTE.uiViolet];
         for (let i = 0; i < 4; i++) {
-          const bx = W - 26 - i * 10;
-          const by = 40 + Math.sin(now / 260 + i) * 3;
-          ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(bx, by + 5);
-          ctx.lineTo(bx, by + 18);
-          ctx.stroke();
-          ctx.fillStyle = bColors[i];
-          ctx.beginPath();
-          ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
-          ctx.fill();
+          const bx = W - 13 - i * 5;
+          const by = Math.round(20 + Math.sin(now / 260 + i) * 1.5);
+          pxRect(ctx, bx, by + 3, 1, 7, QUIME_PALETTE.uiMuted);
+          pxPixelCircle(ctx, bx, by, 3, bColors[i], 1);
+          pxRect(ctx, bx - 1, by - 1, 1, 1, hueShiftShade(bColors[i], 0.45));
         }
       }
 
-      // Update & render animated strolling guests
+      // Clientes pixelados com Y-sorting e sombra de contato
+      guests.sort((a, b) => a.y - b.y);
       for (const g of guests) {
         if (g.pauseTimer > 0) {
           g.pauseTimer -= dt;
@@ -452,7 +469,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           const dx = g.targetX - g.x;
           const dy = g.targetY - g.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 4) {
+          if (dist < 2) {
             const next = pickWaypoint();
             g.targetX = next.x;
             g.targetY = next.y;
@@ -463,56 +480,28 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           }
         }
 
-        const bob = g.pauseTimer > 0 ? 0 : Math.abs(Math.sin(now / 120 + g.phase)) * -2.2;
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.beginPath();
-        ctx.ellipse(g.x, g.y + 7, 5.5, 2.4, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const gx = Math.round(g.x);
+        const gy = Math.round(g.y);
+        const bob = g.pauseTimer > 0 ? 0 : Math.floor(now / 150 + g.phase) % 2 === 0 ? -1 : 0;
 
-        // Body
-        ctx.fillStyle = g.shirtColor;
-        ctx.beginPath();
-        ctx.roundRect(g.x - 4, g.y - 2 + bob, 8, 9, 3);
-        ctx.fill();
+        pxShadowOval(ctx, gx, gy + 4, 3, 1, QUIME_PALETTE.inkShadowStrong, 1);
+        // Corpo + contorno colorido escuro
+        pxOutlineRect(ctx, gx - 3, gy - 1 + bob, 6, 5, g.shirtColor, QUIME_PALETTE.inkDeep, hueShiftShade(g.shirtColor, 0.35), 1);
+        // Cabeca
+        pxOutlineRect(ctx, gx - 2, gy - 5 + bob, 4, 4, QUIME_PALETTE.skin[3], QUIME_PALETTE.inkUmber, QUIME_PALETTE.skin[4], 1);
+        // Chapeu de festa
+        pxRect(ctx, gx - 1, gy - 7 + bob, 3, 2, g.hatColor);
+        pxRect(ctx, gx, gy - 8 + bob, 1, 1, QUIME_PALETTE.uiCream);
 
-        // Head
-        ctx.fillStyle = '#FDE68A';
-        ctx.beginPath();
-        ctx.arc(g.x, g.y - 5 + bob, 4.2, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Party hat
-        ctx.fillStyle = g.hatColor;
-        ctx.beginPath();
-        ctx.moveTo(g.x - 3.2, g.y - 8 + bob);
-        ctx.lineTo(g.x, g.y - 14 + bob);
-        ctx.lineTo(g.x + 3.2, g.y - 8 + bob);
-        ctx.closePath();
-        ctx.fill();
-
-        // Optional floating balloon held by guest
         if (g.hasBalloon && curDecor.includes('balloons')) {
-          const bOff = Math.sin(now / 220 + g.phase) * 2;
-          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-          ctx.lineWidth = 0.9;
-          ctx.beginPath();
-          ctx.moveTo(g.x + 4, g.y + bob);
-          ctx.lineTo(g.x + 8 + bOff, g.y - 14 + bob);
-          ctx.stroke();
-          ctx.fillStyle = g.hatColor;
-          ctx.beginPath();
-          ctx.arc(g.x + 8 + bOff, g.y - 17 + bob, 3.8, 0, Math.PI * 2);
-          ctx.fill();
+          const bOff = Math.floor(now / 260 + g.phase) % 2 === 0 ? 1 : 0;
+          pxRect(ctx, gx + 3, gy - 8 + bob, 1, 7, QUIME_PALETTE.uiMuted);
+          pxPixelCircle(ctx, gx + 4 + bOff, gy - 10 + bob, 2, g.hatColor, 1);
         }
       }
 
-      // Soft warm spotlight beams from stage/theme accent
-      const spot = ctx.createRadialGradient(W * 0.5, 0, 10, W * 0.5, 60, W * 0.55);
-      spot.addColorStop(0, `${theme.accent}22`);
-      spot.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = spot;
-      ctx.fillRect(0, 0, W, H);
+      // Halo pixelado em degraus do palco (zero radialGradient)
+      pxStepHalo(ctx, Math.round(W * 0.5), 18, 48, theme.accent, 2, 0.65);
 
       rafId = requestAnimationFrame(draw);
     };
@@ -564,15 +553,16 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="quime-pixel-ui grid grid-cols-1 lg:grid-cols-12 gap-4 items-start" style={{ fontFamily: QUIME_PIXEL_FONT_STACK }}>
       {/* Left: Name, Theme, Animated Lounge & Interactive Floorplan */}
       <div className="lg:col-span-8 space-y-4">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-4">
+        <PixelPanel tone="default" className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
             <div className="flex-1">
               <label
                 htmlFor="fnaf-pizzeria-name"
-                className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5"
+                className="block text-[10px] font-bold uppercase tracking-wider mb-1.5"
+                style={{ color: QUIME_PALETTE.uiMuted }}
               >
                 Nome da Pizzaria
               </label>
@@ -583,33 +573,30 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                 value={config.name}
                 onChange={(e) => onChange({ ...config, name: e.target.value })}
                 placeholder="Ex: Pizzaria do Caos"
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-sm font-semibold text-zinc-100 focus:outline-none focus:border-amber-400"
+                className="w-full border-2 px-3 py-2 text-xs font-bold focus:outline-none"
+                style={{
+                  backgroundColor: QUIME_PALETTE.uiBg,
+                  borderColor: QUIME_PALETTE.uiBorderMid,
+                  color: QUIME_PALETTE.uiCream,
+                }}
               />
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-300 transition-colors cursor-pointer"
-              >
+              <PixelButton tone="default" size="sm" onClick={handleReset}>
                 <RotateCcw className="w-3.5 h-3.5" />
                 Padrão
-              </button>
-              <button
-                type="button"
-                onClick={onPlayCustomPizzeria}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold tracking-wide transition-colors cursor-pointer shadow-lg shadow-amber-500/20"
-              >
+              </PixelButton>
+              <PixelButton tone="gold" size="sm" onClick={onPlayCustomPizzeria}>
                 <Play className="w-3.5 h-3.5 fill-current" />
-                Jogar na Minha Pizzaria
-              </button>
+                Jogar Pizzaria
+              </PixelButton>
             </div>
           </div>
 
           {/* Visual Theme Selector */}
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">
+            <div className="text-[10px] font-bold uppercase tracking-wider mb-2" style={{ color: QUIME_PALETTE.uiMuted }}>
               Estilo da Pizzaria
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -620,18 +607,18 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                     key={theme.id}
                     type="button"
                     onClick={() => handleThemeChange(theme.id)}
-                    className={`text-left rounded-xl p-2.5 border transition-all cursor-pointer ${
-                      active
-                        ? 'border-amber-400 bg-zinc-900 shadow-sm'
-                        : 'border-zinc-800 bg-zinc-900/50 hover:border-zinc-700'
-                    }`}
+                    className="quime-pixel-card text-left p-2.5 border-2 cursor-pointer"
+                    style={{
+                      backgroundColor: active ? QUIME_PALETTE.uiSurfaceElevated : QUIME_PALETTE.uiBg,
+                      borderColor: active ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                    }}
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                        style={{ backgroundColor: theme.accent }}
+                        className="w-3 h-3 shrink-0 border"
+                        style={{ backgroundColor: theme.accent, borderColor: QUIME_PALETTE.inkDeep }}
                       />
-                      <span className="text-xs font-bold text-zinc-100 truncate">
+                      <span className="text-[11px] font-bold truncate" style={{ color: QUIME_PALETTE.uiCream }}>
                         {theme.name}
                       </span>
                     </div>
@@ -640,48 +627,46 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
               })}
             </div>
           </div>
-        </div>
+        </PixelPanel>
 
         {/* Live Animated Dining Hall with Strolling Customers & Decorations */}
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-3.5 space-y-2">
+        <PixelPanel tone="default" className="p-3 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 font-bold text-zinc-100">
-              <Users className="w-4 h-4 text-amber-400" />
+            <div className="flex items-center gap-2 font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
+              <Users className="w-4 h-4" style={{ color: QUIME_PALETTE.uiGold }} />
               Salão ao Vivo · Clientes Passeando
             </div>
-            <span className="text-[11px] font-mono text-zinc-400">
-              {activeDecor.length}/{DECOR_ITEMS.length} decorações ativas
-            </span>
+            <PixelBadge tone="default">
+              {activeDecor.length}/{DECOR_ITEMS.length} itens
+            </PixelBadge>
           </div>
-          <div className="rounded-xl overflow-hidden border border-zinc-800 bg-black">
+          <div className="overflow-hidden border-2" style={{ borderColor: QUIME_PALETTE.inkDeep, backgroundColor: QUIME_PALETTE.inkDeep }}>
             <canvas
               ref={loungeCanvasRef}
-              width={540}
-              height={190}
+              width={270}
+              height={95}
               className="w-full h-auto block"
+              style={{ imageRendering: 'pixelated' }}
             />
           </div>
-        </div>
+        </PixelPanel>
 
         {/* Interactive 6x4 Floorplan Grid */}
-        <div
-          className="rounded-2xl border border-zinc-800 p-4 space-y-3"
-          style={{
-            background: `linear-gradient(180deg, ${activeTheme.wallBg} 0%, #09090b 100%)`,
-          }}
+        <PixelPanel
+          tone="default"
+          className="p-4 space-y-3"
+          style={{ backgroundColor: activeTheme.wallBg }}
         >
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-zinc-100">
-                Planta das Salas & Câmeras
+              <h3 className="text-xs font-bold uppercase" style={{ color: QUIME_PALETTE.uiCream }}>
+                Planta das Salas &amp; Câmeras
               </h3>
-              <p className="text-xs text-zinc-400">
-                Clique em qualquer bloco para construir ou remover salas. Cada sala vira uma câmera no turno.
+              <p className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>
+                Clique para construir ou remover salas. Cada sala vira uma câmera no turno.
               </p>
             </div>
-            <span className="text-xs font-mono text-zinc-400">
-              {stats.roomCount} salas
-            </span>
+            <PixelBadge tone="default">{stats.roomCount} salas</PixelBadge>
           </div>
 
           <div className="grid grid-cols-6 gap-2">
@@ -701,28 +686,32 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                   disabled={isOffice}
                   onClick={() => handleCellClick(cell.col, cell.row)}
                   aria-label={`Bloco ${cell.col + 1}-${cell.row + 1}: ${isOffice ? 'Escritório (fixo)' : title || 'Vazio'}`}
-                  className={`relative h-16 sm:h-[72px] rounded-xl border flex flex-col items-center justify-center gap-1 px-1 text-center transition-all ${
-                    isOffice
-                      ? 'border-emerald-400/70 bg-emerald-950/70 text-emerald-200 cursor-default'
-                      : cell.type === 'empty'
-                        ? 'border-zinc-800/90 bg-zinc-950/60 hover:border-zinc-600 text-zinc-600 cursor-pointer'
-                        : isSelected
-                          ? 'border-amber-300 text-white shadow-md cursor-pointer'
-                          : 'border-white/15 hover:border-white/40 text-zinc-100 cursor-pointer'
-                  }`}
+                  className="quime-pixel-card relative h-16 sm:h-[72px] border-2 flex flex-col items-center justify-center gap-1 px-1 text-center cursor-pointer"
                   style={
-                    !isOffice && cell.type !== 'empty'
+                    isOffice
                       ? {
-                          backgroundColor: `${palette?.color ?? '#3f3f46'}33`,
-                          borderColor: isSelected ? '#fcd34d' : `${palette?.color ?? '#52525b'}88`,
+                          backgroundColor: '#133126',
+                          borderColor: QUIME_PALETTE.uiEmerald,
+                          color: QUIME_PALETTE.uiCream,
+                          cursor: 'default',
                         }
-                      : undefined
+                      : cell.type === 'empty'
+                        ? {
+                            backgroundColor: QUIME_PALETTE.uiBg,
+                            borderColor: QUIME_PALETTE.uiBorderDark,
+                            color: QUIME_PALETTE.uiMuted,
+                          }
+                        : {
+                            backgroundColor: `${palette?.color ?? QUIME_PALETTE.stone[2]}33`,
+                            borderColor: isSelected ? QUIME_PALETTE.uiGold : palette?.color ?? QUIME_PALETTE.uiBorderMid,
+                            color: QUIME_PALETTE.uiCream,
+                          }
                   }
                 >
                   <span style={!isOffice && palette ? { color: palette.color } : undefined}>
                     {getTileIcon(cell.type)}
                   </span>
-                  <span className="text-[10px] font-bold leading-tight truncate max-w-full">
+                  <span className="text-[9px] font-bold leading-tight truncate max-w-full">
                     {cell.type === 'empty' ? '+' : title}
                   </span>
                 </button>
@@ -731,9 +720,9 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
           </div>
 
           {selectedCell && selectedCell.type !== 'empty' && selectedCell.type !== 'office' && (
-            <div className="flex items-center gap-3 pt-2 border-t border-zinc-800/80">
-              <label htmlFor="fnaf-room-label" className="text-xs text-zinc-400 shrink-0">
-                Nome da sala selecionada:
+            <div className="flex items-center gap-3 pt-2 border-t-2" style={{ borderColor: QUIME_PALETTE.uiBorderDark }}>
+              <label htmlFor="fnaf-room-label" className="text-[11px] shrink-0" style={{ color: QUIME_PALETTE.uiMuted }}>
+                Nome da sala:
               </label>
               <input
                 id="fnaf-room-label"
@@ -744,17 +733,22 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                 placeholder={
                   PIZZERIA_TILE_PALETTE.find((p) => p.type === selectedCell.type)?.label ?? 'Sala'
                 }
-                className="flex-1 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-400"
+                className="flex-1 border-2 px-2.5 py-1 text-xs focus:outline-none"
+                style={{
+                  backgroundColor: QUIME_PALETTE.uiBg,
+                  borderColor: QUIME_PALETTE.uiBorderMid,
+                  color: QUIME_PALETTE.uiCream,
+                }}
               />
             </div>
           )}
-        </div>
+        </PixelPanel>
       </div>
 
       {/* Right: Room Brush Palette, Decorative Items & Live Pizzeria Stats */}
       <div className="lg:col-span-4 space-y-4">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <PixelPanel tone="default" className="space-y-3">
+          <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiMuted }}>
             Catálogo de Salas
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -765,32 +759,33 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                   key={item.type}
                   type="button"
                   onClick={() => setSelectedBrush(item.type)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? 'border-amber-400 bg-zinc-800 text-white'
-                      : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-zinc-700'
-                  }`}
+                  className="quime-pixel-card flex items-center gap-2 px-2.5 py-2 border-2 text-left text-[11px] font-bold cursor-pointer"
+                  style={{
+                    backgroundColor: active ? QUIME_PALETTE.uiSurfaceElevated : QUIME_PALETTE.uiBg,
+                    borderColor: active ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                    color: active ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiCream,
+                  }}
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-sm shrink-0"
-                    style={{ backgroundColor: item.color }}
+                    className="w-2.5 h-2.5 shrink-0 border"
+                    style={{ backgroundColor: item.color, borderColor: QUIME_PALETTE.inkDeep }}
                   />
                   <span className="truncate">{item.short}</span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </PixelPanel>
 
         {/* New Decorative Items Selector */}
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+        <PixelPanel tone="default" className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Itens Decorativos do Salão
+            <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiMuted }}>
+              Itens Decorativos
             </span>
-            <span className="text-[10px] text-amber-300 font-mono">
+            <PixelBadge tone="gold">
               +{decorBonus.fun} Div · +{decorBonus.atmo} Atm
-            </span>
+            </PixelBadge>
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             {DECOR_ITEMS.map((item) => {
@@ -800,11 +795,12 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => toggleDecorItem(item.id)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer ${
-                    enabled
-                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-100'
-                      : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                  }`}
+                  className="quime-pixel-card flex items-center gap-2 px-2 py-1.5 border-2 text-left text-[10px] font-bold cursor-pointer"
+                  style={{
+                    backgroundColor: enabled ? '#3B2814' : QUIME_PALETTE.uiBg,
+                    borderColor: enabled ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                    color: enabled ? QUIME_PALETTE.uiCream : QUIME_PALETTE.uiMuted,
+                  }}
                 >
                   <span style={{ color: item.color }}>{getDecorIcon(item.id)}</span>
                   <span className="truncate">{item.label}</span>
@@ -812,98 +808,90 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
               );
             })}
           </div>
-        </div>
+        </PixelPanel>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+        <PixelPanel tone="default" className="space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiMuted }}>
               Avaliação da Pizzaria
             </span>
-            <span className="text-xs font-mono text-emerald-400">
-              +{stats.powerBonus}% Energia
-            </span>
+            <PixelBadge tone="emerald">+{stats.powerBonus}% Energia</PixelBadge>
           </div>
 
-          {[
-            { label: 'Diversão', value: stats.funRating, color: 'bg-amber-400' },
-            { label: 'Atmosfera', value: stats.atmosphereRating, color: 'bg-indigo-400' },
-            { label: 'Risco', value: stats.riskRating, color: 'bg-rose-500' },
-          ].map((bar) => (
+          {(
+            [
+              { label: 'Diversão', value: stats.funRating, tone: 'gold' },
+              { label: 'Atmosfera', value: stats.atmosphereRating, tone: 'violet' },
+              { label: 'Risco', value: stats.riskRating, tone: 'rose' },
+            ] as const
+          ).map((bar) => (
             <div key={bar.label} className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-400">{bar.label}</span>
-                <span className="font-mono text-zinc-200">{bar.value}/100</span>
+              <div className="flex justify-between text-[11px]">
+                <span style={{ color: QUIME_PALETTE.uiMuted }}>{bar.label}</span>
+                <span className="font-bold tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>{bar.value}/100</span>
               </div>
-              <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${bar.color}`}
-                  style={{ width: `${bar.value}%` }}
-                />
-              </div>
+              <PixelProgressBar value={bar.value} max={100} tone={bar.tone} segments={10} height={10} />
             </div>
           ))}
 
-          <p className="text-[11px] text-zinc-500 pt-1">
-            Adicionar Palco, Fliperamas e decorações aumenta a diversão e concede até +10% de energia extra no turno.
+          <p className="text-[10px] pt-1" style={{ color: QUIME_PALETTE.uiMuted }}>
+            Palco, Fliperamas e decorações aumentam a diversão e dão até +10% de energia extra no turno.
           </p>
-        </div>
+        </PixelPanel>
 
         {/* Modo Caos na Pizzaria & Imagens Customizadas */}
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-3">
+        <PixelPanel tone="default" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-orange-400" />
-              Modo Caos &amp; Personalização
+            <span className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: QUIME_PALETTE.uiMuted }}>
+              <Flame className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiAmber }} />
+              Modo Caos &amp; Extras
             </span>
             <AccessibleTooltip content="Ativa eventos aleatórios: Inspeção Sanitária e falhas de animatrônicos no palco">
-              <button
-                type="button"
+              <PixelButton
+                tone={chaosMode ? 'rose' : 'default'}
+                active={chaosMode}
+                size="xs"
                 onClick={() => {
                   setChaosMode((v) => !v);
                   setChaosPenalty(0);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
-                  chaosMode
-                    ? 'bg-rose-500 text-white border-rose-300'
-                    : 'bg-zinc-900 text-zinc-400 border-zinc-700 hover:text-zinc-200'
-                }`}
               >
                 Caos: {chaosMode ? 'ON' : 'OFF'}
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           </div>
 
           {chaosEvent && (
-            <div className="rounded-xl bg-rose-500/15 border border-rose-500/50 p-2.5 space-y-2 animate-pulse">
-              <div className="flex items-center gap-1.5 text-xs font-black text-rose-300">
+            <PixelPanel tone="rose" className="p-2.5 space-y-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: QUIME_PALETTE.uiRose }}>
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>{chaosEvent.title}</span>
               </div>
-              <p className="text-[11px] text-zinc-300">{chaosEvent.desc}</p>
-              <button
-                type="button"
-                onClick={() => setChaosEvent(null)}
-                className="w-full py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
+              <p className="text-[10px]" style={{ color: QUIME_PALETTE.uiCream }}>{chaosEvent.desc}</p>
+              <PixelButton tone="rose" size="xs" className="w-full" onClick={() => setChaosEvent(null)}>
                 <Wrench className="w-3.5 h-3.5" />
                 {chaosEvent.actionLabel}
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           )}
 
           {/* Custom Poster & Animatronic Face Image Uploaders */}
           <div className="grid grid-cols-2 gap-2 pt-1">
-            <label className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/60 hover:border-amber-400/60 cursor-pointer text-center">
+            <label
+              className="flex flex-col items-center justify-center gap-1.5 p-2 border-2 border-dashed cursor-pointer text-center"
+              style={{ backgroundColor: QUIME_PALETTE.uiBg, borderColor: QUIME_PALETTE.uiBorderMid }}
+            >
               {customPosterUrl ? (
                 <img
                   src={customPosterUrl}
                   alt="Pôster customizado"
-                  className="w-full h-14 object-cover rounded-lg border border-amber-400/40"
+                  className="w-full h-14 object-cover border-2"
+                  style={{ borderColor: QUIME_PALETTE.uiGold, imageRendering: 'pixelated' }}
                 />
               ) : (
-                <ImagePlus className="w-4 h-4 text-amber-400" />
+                <ImagePlus className="w-4 h-4" style={{ color: QUIME_PALETTE.uiGold }} />
               )}
-              <span className="text-[10px] font-semibold text-zinc-300">Pôster do Salão</span>
+              <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.uiCream }}>Pôster</span>
               <input
                 type="file"
                 accept="image/*"
@@ -912,17 +900,21 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
               />
             </label>
 
-            <label className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-dashed border-zinc-700 bg-zinc-900/60 hover:border-fuchsia-400/60 cursor-pointer text-center">
+            <label
+              className="flex flex-col items-center justify-center gap-1.5 p-2 border-2 border-dashed cursor-pointer text-center"
+              style={{ backgroundColor: QUIME_PALETTE.uiBg, borderColor: QUIME_PALETTE.uiBorderMid }}
+            >
               {customFaceUrl ? (
                 <img
                   src={customFaceUrl}
                   alt="Rosto de animatrônico"
-                  className="w-14 h-14 object-cover rounded-full border-2 border-fuchsia-400/60"
+                  className="w-14 h-14 object-cover border-2"
+                  style={{ borderColor: QUIME_PALETTE.neon[3], imageRendering: 'pixelated' }}
                 />
               ) : (
-                <ImagePlus className="w-4 h-4 text-fuchsia-400" />
+                <ImagePlus className="w-4 h-4" style={{ color: QUIME_PALETTE.neon[3] }} />
               )}
-              <span className="text-[10px] font-semibold text-zinc-300">Rosto Animatrônico</span>
+              <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.uiCream }}>Rosto</span>
               <input
                 type="file"
                 accept="image/*"
@@ -931,7 +923,7 @@ export const FnafPizzeriaBuilder: React.FC<FnafPizzeriaBuilderProps> = ({
               />
             </label>
           </div>
-        </div>
+        </PixelPanel>
       </div>
     </div>
   );

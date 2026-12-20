@@ -39,6 +39,13 @@ import { generateAiJson, useAiAvailability } from '../../../../services/aiServic
 import { pairToChessCoord, parseChessBotMoveJson } from '../../../../shared/utils/aiJsonLogic';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { GameAiToggle } from '../../shared/GameAiToggle';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+  hueShiftShade,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from '../../quime/QuimePixelUi';
 
 type ChaosCardId = 'teleport_pawn' | 'queen_shield' | 'freeze_piece' | 'swap_pos';
 
@@ -88,58 +95,57 @@ const CHESS_THEMES: Record<ChessThemeId, ChessBoardTheme> = {
   madeira: {
     id: 'madeira',
     label: 'Casa de Repouso',
-    swatch: '#9A633C',
-    frameClass: 'bg-[#2B1B12] border-[#7A5033] shadow-[6px_6px_0_0_#0E0805]',
-    innerBorderClass: 'border-[#160D08]',
+    swatch: QUIME_PALETTE.dirt[3],
+    frameClass: 'bg-[#3A261E] border-[#825036] shadow-[6px_6px_0_0_#181425]',
+    innerBorderClass: 'border-[#181425]',
     lightSquare:
-      'bg-[#EDD9B4] shadow-[inset_2px_2px_0_rgba(255,252,240,0.45),inset_-2px_-2px_0_rgba(122,78,44,0.2)]',
+      'bg-[#F4ECD8] shadow-[inset_2px_2px_0_rgba(244,236,216,0.5),inset_-2px_-2px_0_rgba(130,80,54,0.22)]',
     darkSquare:
-      'bg-[#9A633C] shadow-[inset_2px_2px_0_rgba(255,215,175,0.18),inset_-2px_-2px_0_rgba(42,21,10,0.35)]',
-    lastLight: 'bg-[#F5DE7A] shadow-[inset_2px_2px_0_rgba(255,255,255,0.4)]',
-    lastDark: 'bg-[#C9963B] shadow-[inset_2px_2px_0_rgba(255,230,150,0.25)]',
-    selectedSquare: 'bg-[#56C271]',
-    checkSquare: 'bg-[#D93848]',
-    coordOnLight: 'text-[#7B4B2A]',
-    coordOnDark: 'text-[#F3E2C1]',
-    legalDot: 'bg-[#2B1B12]/45',
-    lastRing: 'ring-[#FDE047]',
+      'bg-[#825036] shadow-[inset_2px_2px_0_rgba(219,171,116,0.2),inset_-2px_-2px_0_rgba(58,38,30,0.45)]',
+    lastLight: 'bg-[#F7C648] shadow-[inset_2px_2px_0_rgba(244,236,216,0.45)]',
+    lastDark: 'bg-[#B3784C] shadow-[inset_2px_2px_0_rgba(247,198,72,0.3)]',
+    selectedSquare: 'bg-[#4FD17B]',
+    checkSquare: 'bg-[#E84A63]',
+    coordOnLight: 'text-[#593627]',
+    coordOnDark: 'text-[#F4ECD8]',
+    legalDot: 'bg-[#181425]/45',
+    lastRing: 'ring-[#F7C648]',
   },
   marmore: {
     id: 'marmore',
     label: 'Mármore',
-    swatch: '#94A3B8',
-    frameClass: 'bg-[#1E293B] border-[#64748B] shadow-[6px_6px_0_0_#090D14]',
-    innerBorderClass: 'border-[#0F172A]',
+    swatch: QUIME_PALETTE.stone[3],
+    frameClass: 'bg-[#222538] border-[#505D78] shadow-[6px_6px_0_0_#181425]',
+    innerBorderClass: 'border-[#181425]',
     lightSquare:
-      'bg-[#E8EEF5] shadow-[inset_2px_2px_0_rgba(255,255,255,0.6),inset_-2px_-2px_0_rgba(71,85,105,0.18)]',
+      'bg-[#B5C2D1] shadow-[inset_2px_2px_0_rgba(244,236,216,0.45),inset_-2px_-2px_0_rgba(51,59,84,0.22)]',
     darkSquare:
-      'bg-[#64748B] shadow-[inset_2px_2px_0_rgba(226,232,240,0.2),inset_-2px_-2px_0_rgba(15,23,42,0.35)]',
-    lastLight: 'bg-[#BAE6FD]',
-    lastDark: 'bg-[#38BDF8]',
-    selectedSquare: 'bg-[#2DD4BF]',
-    checkSquare: 'bg-[#E11D48]',
-    coordOnLight: 'text-[#475569]',
-    coordOnDark: 'text-[#F1F5F9]',
-    legalDot: 'bg-slate-900/45',
-    lastRing: 'ring-sky-200',
+      'bg-[#505D78] shadow-[inset_2px_2px_0_rgba(181,194,209,0.22),inset_-2px_-2px_0_rgba(34,37,56,0.45)]',
+    lastLight: 'bg-[#9BE6E3]',
+    lastDark: 'bg-[#3184BD]',
+    selectedSquare: 'bg-[#54B7D6]',
+    checkSquare: 'bg-[#E84A63]',
+    coordOnLight: 'text-[#333B54]',
+    coordOnDark: 'text-[#F4ECD8]',
+    legalDot: 'bg-[#181425]/45',
+    lastRing: 'ring-[#9BE6E3]',
   },
   neon: {
     id: 'neon',
     label: 'CRT Arcade',
-    swatch: '#22D3EE',
-    frameClass:
-      'bg-[#0D1022] border-cyan-400 shadow-[6px_6px_0_0_#05060E,0_0_24px_rgba(34,211,238,0.18)]',
-    innerBorderClass: 'border-cyan-500/70',
-    lightSquare: 'bg-[#1D2646] shadow-[inset_2px_2px_0_rgba(56,189,248,0.18)]',
-    darkSquare: 'bg-[#0C1124] shadow-[inset_2px_2px_0_rgba(15,23,42,0.5)]',
-    lastLight: 'bg-[#2B3E70]',
-    lastDark: 'bg-[#182952]',
-    selectedSquare: 'bg-cyan-400/70',
-    checkSquare: 'bg-fuchsia-600',
-    coordOnLight: 'text-cyan-300',
-    coordOnDark: 'text-fuchsia-300',
-    legalDot: 'bg-cyan-300',
-    lastRing: 'ring-cyan-300',
+    swatch: QUIME_PALETTE.water[3],
+    frameClass: 'bg-[#120F24] border-[#54B7D6] shadow-[6px_6px_0_0_#181425]',
+    innerBorderClass: 'border-[#3184BD]',
+    lightSquare: 'bg-[#2F2D5C] shadow-[inset_2px_2px_0_rgba(94,197,242,0.18)]',
+    darkSquare: 'bg-[#1E1A3B] shadow-[inset_2px_2px_0_rgba(24,20,37,0.48)]',
+    lastLight: 'bg-[#265494]',
+    lastDark: 'bg-[#1E3266]',
+    selectedSquare: 'bg-[#54B7D6]',
+    checkSquare: 'bg-[#B82E6B]',
+    coordOnLight: 'text-[#9BE6E3]',
+    coordOnDark: 'text-[#F26470]',
+    legalDot: 'bg-[#9BE6E3]',
+    lastRing: 'ring-[#9BE6E3]',
   },
 };
 
@@ -169,38 +175,37 @@ function PixelChessPieceSvg({
   const isW = piece.color === 'w';
   const fill = isW
     ? neonTheme
-      ? '#ECFEFF'
-      : '#FBF3DF'
+      ? QUIME_PALETTE.water[4]
+      : QUIME_PALETTE.uiCream
     : neonTheme
-      ? '#1E1B4B'
-      : '#2B221E';
+      ? QUIME_PALETTE.night[1]
+      : QUIME_PALETTE.inkUmber;
   const stroke = isW
     ? neonTheme
-      ? '#0891B2'
-      : '#3B2314'
+      ? QUIME_PALETTE.water[1]
+      : QUIME_PALETTE.dirt[0]
     : neonTheme
-      ? '#F472B6'
-      : '#E8D7BC';
+      ? QUIME_PALETTE.neon[3]
+      : QUIME_PALETTE.dirt[4];
   const shade = isW
     ? neonTheme
-      ? '#A5F3FC'
-      : '#DFC79C'
+      ? QUIME_PALETTE.water[3]
+      : hueShiftShade(QUIME_PALETTE.uiCream, -0.22)
     : neonTheme
-      ? '#312E81'
-      : '#4A3A32';
+      ? QUIME_PALETTE.night[2]
+      : QUIME_PALETTE.dirt[1];
 
   return (
     <svg
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
-      className={`w-[82%] h-[82%] pointer-events-none select-none ${
-        neonTheme
-          ? isW
-            ? 'drop-shadow-[2px_2px_0_rgba(8,145,178,0.8)]'
-            : 'drop-shadow-[2px_2px_0_rgba(244,114,182,0.75)]'
-          : 'drop-shadow-[2px_2px_0_rgba(12,7,4,0.65)]'
-      }`}
-      style={{ imageRendering: 'pixelated' }}
+      className="w-[82%] h-[82%] pointer-events-none select-none"
+      style={{
+        imageRendering: 'pixelated',
+        filter: neonTheme
+          ? `drop-shadow(2px 2px 0 ${hexWithAlpha(isW ? QUIME_PALETTE.water[1] : QUIME_PALETTE.neon[2], 0.85)})`
+          : `drop-shadow(2px 2px 0 ${hexWithAlpha(QUIME_PALETTE.inkDeep, 0.72)})`,
+      }}
       aria-hidden="true"
     >
       {piece.type === 'P' && (
@@ -814,8 +819,8 @@ export function ChessGamePanel({
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center p-4 overflow-y-auto font-mono"
-      style={{ imageRendering: 'pixelated' }}
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex items-center justify-center p-4 overflow-y-auto"
+      style={{ imageRendering: 'pixelated', fontFamily: QUIME_PIXEL_FONT_STACK }}
     >
       <style>{`
         @keyframes chess-piece-pop {
@@ -824,8 +829,8 @@ export function ChessGamePanel({
           100% { transform: scale(1); opacity: 1; }
         }
         @keyframes chess-check-pulse {
-          0%, 100% { box-shadow: inset 0 0 0 2px #FECDD3, inset 0 0 0 4px rgba(244, 63, 94, 0.9); }
-          50% { box-shadow: inset 0 0 0 3px #FFFFFF, inset 0 0 0 6px rgba(225, 29, 72, 1); }
+          0%, 100% { box-shadow: inset 0 0 0 2px #F7C648, inset 0 0 0 4px #E84A63; }
+          50% { box-shadow: inset 0 0 0 3px #F4ECD8, inset 0 0 0 6px #A82628; }
         }
         @keyframes chess-last-glow {
           0% { opacity: 0.95; }
@@ -841,12 +846,12 @@ export function ChessGamePanel({
           {clockSpec.seconds !== null && (
             <div className="flex items-center justify-between gap-2 px-0.5">
               <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-mono font-bold shadow-[3px_3px_0_0_#0A0705] ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-bold shadow-[3px_3px_0_0_#181425] ${
                   turn === 'b' && status === 'playing'
                     ? blackClock <= 30
-                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
-                      : 'bg-[#362216] border-[#EAB308] text-[#FDE68A]'
-                    : 'bg-[#1D1510] border-[#4F3728] text-[#A8927B]'
+                      ? 'bg-[#3D1523] border-[#E84A63] text-[#FFE0E6] animate-pulse'
+                      : 'bg-[#523819] border-[#F7C648] text-[#FFF2C2]'
+                    : 'bg-[#3A261E] border-[#825036] text-[#DBAB74]'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
@@ -855,12 +860,12 @@ export function ChessGamePanel({
               </div>
 
               <div
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-mono font-bold shadow-[3px_3px_0_0_#0A0705] ${
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-none border-2 text-xs font-bold shadow-[3px_3px_0_0_#181425] ${
                   turn === 'w' && status === 'playing'
                     ? whiteClock <= 30
-                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
-                      : 'bg-[#1B2C20] border-[#4ADE80] text-[#BBF7D0]'
-                    : 'bg-[#1D1510] border-[#4F3728] text-[#A8927B]'
+                      ? 'bg-[#3D1523] border-[#E84A63] text-[#FFE0E6] animate-pulse'
+                      : 'bg-[#133126] border-[#4FD17B] text-[#DDFBE7]'
+                    : 'bg-[#3A261E] border-[#825036] text-[#DBAB74]'
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
@@ -871,10 +876,10 @@ export function ChessGamePanel({
           )}
 
           <div className={`relative rounded-none p-3 border-2 transition-colors ${theme.frameClass}`}>
-            <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-            <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-            <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-            <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
+            <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#DBAB74]/75" />
+            <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#DBAB74]/75" />
+            <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#DBAB74]/75" />
+            <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#DBAB74]/75" />
             <div className={`grid grid-cols-8 aspect-square rounded-none overflow-hidden border-2 ${theme.innerBorderClass}`}>
               {board.map((row, r) =>
                 row.map((cell, c) => {
@@ -976,162 +981,150 @@ export function ChessGamePanel({
 
           {/* Pawn Promotion Picker Overlay */}
           {pendingPromo && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/75 z-20">
-              <div className="bg-[#231710] border-2 border-[#D99B52] rounded-none p-5 text-center shadow-[6px_6px_0_0_#0A0604]">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#FDE68A] mb-3">
+            <div
+              className="absolute inset-0 flex items-center justify-center z-20"
+              style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.82) }}
+            >
+              <PixelPanel tone="gold" elevated className="text-center">
+                <p className="text-xs font-bold uppercase tracking-wider mb-3" style={{ color: QUIME_PALETTE.uiGold }}>
                   Promover Peão
                 </p>
                 <div className="flex items-center gap-2">
                   {(['Q', 'R', 'B', 'N'] as ChessPieceType[]).map((pt) => (
-                    <button
+                    <PixelButton
                       key={pt}
-                      type="button"
+                      tone="wood"
                       onClick={() => {
                         const move: ChessMove = { ...pendingPromo, promotion: pt };
                         setPendingPromo(null);
                         commitMove(move, true);
                       }}
-                      className="w-14 h-14 rounded-none bg-[#332218] hover:bg-[#4B3222] border-2 border-[#7A5033] hover:border-[#FBBF24] shadow-[2px_2px_0_0_#0A0604] flex items-center justify-center cursor-pointer"
+                      className="w-14 h-14 !p-1"
                     >
                       <PixelChessPieceSvg piece={{ color: turn, type: pt }} neonTheme={themeId === 'neon'} />
-                    </button>
+                    </PixelButton>
                   ))}
                 </div>
-              </div>
+              </PixelPanel>
             </div>
           )}
         </div>
 
         {/* Right: Pixel-Art Casa de Repouso Match Panel */}
-        <div className="flex flex-col gap-3 rounded-none bg-[#1E1510] border-2 border-[#6B4830] shadow-[6px_6px_0_0_#0A0604] p-4 text-[#F3E5D0]">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#3C281B]">
+        <PixelPanel tone="wood" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#593627]">
             <div className="flex items-center gap-2">
-              <Crown className="w-4 h-4 text-[#FBBF24]" />
+              <Crown className="w-4 h-4" style={{ color: QUIME_PALETTE.uiGold }} />
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[#FBE7C6]">
+                <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiCream }}>
                   Mesa de Xadrez
                 </h3>
-                <p className="text-[10px] text-[#B79B80]">Casa de Repouso</p>
+                <p className="text-[10px]" style={{ color: QUIME_PALETTE.dirt[4] }}>Casa de Repouso</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 rounded-none bg-[#342318] border border-[#7A5033] text-[#FCD34D] text-[11px] font-bold">
-                {wins} vitórias
-              </span>
-              <button
-                type="button"
+              <PixelBadge tone="gold">{wins} vitórias</PixelBadge>
+              <PixelButton
+                tone="wood"
+                size="xs"
                 onClick={() => {
                   const next = !muted;
                   setCasualAudioMuted(next);
                   setMuted(next);
                 }}
                 title={muted ? 'Ativar som' : 'Silenciar'}
-                className="p-1.5 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-[#D99B52] cursor-pointer"
+                aria-label={muted ? 'Ativar som' : 'Silenciar'}
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-              </button>
+              </PixelButton>
               {onExit && (
-                <button
-                  type="button"
-                  onClick={onExit}
-                  title="Voltar"
-                  className="px-2 py-1 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
+                <PixelButton tone="rose" size="xs" onClick={onExit} title="Voltar">
                   <LogOut className="w-3 h-3" />
                   Sair
-                </button>
+                </PixelButton>
               )}
             </div>
           </div>
 
           {/* Board Theme Selector */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[#B79B80] flex items-center gap-1 mr-0.5">
+            <span className="text-[11px] flex items-center gap-1 mr-0.5" style={{ color: QUIME_PALETTE.dirt[4] }}>
               <Palette className="w-3 h-3" />
               Tema:
             </span>
             {(Object.keys(CHESS_THEMES) as ChessThemeId[]).map((id) => {
               const t = CHESS_THEMES[id];
               return (
-                <button
+                <PixelButton
                   key={id}
-                  type="button"
+                  tone="gold"
+                  size="xs"
+                  active={themeId === id}
                   onClick={() => {
                     setThemeId(id);
                     casualSfx.click();
                   }}
-                  className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 flex items-center gap-1.5 transition cursor-pointer ${
-                    themeId === id
-                      ? 'bg-[#462C1B] text-[#FDE68A] border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604]'
-                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                  }`}
                 >
                   <span
-                    className="w-2.5 h-2.5 rounded-none border border-white/30"
+                    className="w-2.5 h-2.5 border border-[#181425]"
                     style={{ backgroundColor: t.swatch }}
                   />
                   {t.label}
-                </button>
+                </PixelButton>
               );
             })}
           </div>
 
           {/* Clock Mode Selector */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[#B79B80] flex items-center gap-1 mr-0.5">
+            <span className="text-[11px] flex items-center gap-1 mr-0.5" style={{ color: QUIME_PALETTE.dirt[4] }}>
               <Clock className="w-3 h-3" />
               Relógio:
             </span>
             {CLOCK_MODES.map((m) => (
-              <button
+              <PixelButton
                 key={m.id}
-                type="button"
+                tone="sky"
+                size="xs"
+                active={clockMode === m.id}
                 onClick={() => {
                   setClockMode(m.id);
                   resetChess(m.id);
                 }}
-                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 transition cursor-pointer ${
-                  clockMode === m.id
-                    ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 {m.label}
-              </button>
+              </PixelButton>
             ))}
           </div>
 
           {/* Mode & Difficulty */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
+            <PixelButton
+              tone="wood"
+              size="xs"
               onClick={() => {
                 setVsBot((v) => !v);
                 resetChess();
               }}
-              className="px-2.5 py-1.5 rounded-none text-xs font-bold bg-[#2A1D15] border-2 border-[#6B4830] text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] flex items-center gap-1.5 cursor-pointer"
             >
-              {vsBot ? <Swords className="w-3.5 h-3.5 text-amber-400" /> : <Users className="w-3.5 h-3.5 text-sky-400" />}
+              {vsBot ? <Swords className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiGold }} /> : <Users className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiSky }} />}
               {vsBot ? 'vs IA' : '2P Local'}
-            </button>
+            </PixelButton>
 
             {vsBot &&
               (['facil', 'medio', 'mestre'] as ChessDifficulty[]).map((d) => (
-                <button
+                <PixelButton
                   key={d}
-                  type="button"
+                  tone="gold"
+                  size="xs"
+                  active={difficulty === d}
                   onClick={() => {
                     setDifficulty(d);
                     casualSfx.click();
                   }}
-                  className={`px-2.5 py-1.5 rounded-none text-xs font-bold capitalize border-2 cursor-pointer ${
-                    difficulty === d
-                      ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
-                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                  }`}
                 >
                   {d === 'facil' ? 'Fácil' : d === 'medio' ? 'Médio' : 'Mestre'}
-                </button>
+                </PixelButton>
               ))}
 
             {vsBot && (
@@ -1143,56 +1136,50 @@ export function ChessGamePanel({
             )}
 
             <AccessibleTooltip content="Xadrez Caótico: compra 1 carta tática a cada 3 turnos (Teleporte, Escudo, Congelar, Troca)">
-              <button
-                type="button"
+              <PixelButton
+                tone="amber"
+                size="xs"
+                active={chaosMode}
                 onClick={() => {
                   setChaosMode((v) => !v);
                   casualSfx.click();
                 }}
-                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 inline-flex items-center gap-1 cursor-pointer ${
-                  chaosMode
-                    ? 'bg-orange-500 text-zinc-950 border-orange-200 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 <Flame className="w-3.5 h-3.5" />
                 Caótico
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
 
             <AccessibleTooltip content="Névoa de Guerra: escurece casas fora do alcance/visão das suas peças">
-              <button
-                type="button"
+              <PixelButton
+                tone="violet"
+                size="xs"
+                active={fogOfWar}
                 onClick={() => {
                   setFogOfWar((v) => !v);
                   casualSfx.click();
                 }}
-                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 inline-flex items-center gap-1 cursor-pointer ${
-                  fogOfWar
-                    ? 'bg-indigo-500 text-white border-indigo-300 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 <EyeOff className="w-3.5 h-3.5" />
                 Névoa
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           </div>
 
           {/* Chaos Mode Tactical Cards Hand */}
           {chaosMode && (
-            <div className="rounded-none bg-[#2A170D] border-2 border-orange-500/70 p-2.5 space-y-1.5">
+            <PixelPanel tone="amber" elevated noPadding className="p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-bold text-orange-300 flex items-center gap-1">
+                <span className="font-bold flex items-center gap-1" style={{ color: QUIME_PALETTE.uiGold }}>
                   <Sparkles className="w-3 h-3" /> Cartas Táticas ({turn === 'w' ? 'Brancas' : 'Pretas'})
                 </span>
-                <span className="text-[10px] text-[#B79B80]">
+                <span className="text-[10px]" style={{ color: QUIME_PALETTE.dirt[4] }}>
                   Próxima em {3 - (turnCount % 3)} turno(s)
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {(turn === 'w' ? whiteCards : blackCards).length === 0 ? (
-                  <span className="text-[11px] text-[#B79B80]">
+                  <span className="text-[11px]" style={{ color: QUIME_PALETTE.dirt[4] }}>
                     Jogue 3 turnos para comprar sua primeira carta de poder.
                   </span>
                 ) : (
@@ -1200,36 +1187,32 @@ export function ChessGamePanel({
                     const def = CHAOS_CARDS.find((c) => c.id === cid)!;
                     return (
                       <AccessibleTooltip key={`${cid}-${idx}`} content={def.desc}>
-                        <button
-                          type="button"
-                          onClick={() => useChaosCard(cid, idx)}
-                          className="px-2 py-1 rounded-none bg-orange-500/20 hover:bg-orange-500/35 border-2 border-orange-400/70 text-orange-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
+                        <PixelButton tone="amber" size="xs" onClick={() => useChaosCard(cid, idx)}>
                           <span>{def.emoji}</span>
                           <span>{def.label}</span>
-                        </button>
+                        </PixelButton>
                       </AccessibleTooltip>
                     );
                   })
                 )}
               </div>
               {chaosNotice && (
-                <div className="text-[10px] text-amber-200 font-medium">{chaosNotice}</div>
+                <div className="text-[10px] font-medium" style={{ color: QUIME_PALETTE.uiCream }}>{chaosNotice}</div>
               )}
-            </div>
+            </PixelPanel>
           )}
 
           {/* Status Banner */}
-          <div
-            className={`rounded-none px-3 py-2 text-xs font-bold border-2 ${
+          <PixelPanel
+            noPadding
+            tone={
               status === 'checkmate_w' || status === 'timeout_b'
-                ? 'bg-emerald-950/70 border-emerald-400 text-emerald-300'
-                : status === 'checkmate_b' || status === 'timeout_w'
-                  ? 'bg-rose-950/70 border-rose-400 text-rose-300'
-                  : inCheckColor
-                    ? 'bg-rose-950/70 border-rose-400 text-rose-200'
-                    : 'bg-[#140E0B] border-[#4A3222] text-[#F3E5D0]'
-            }`}
+                ? 'emerald'
+                : status === 'checkmate_b' || status === 'timeout_w' || inCheckColor
+                  ? 'rose'
+                  : 'wood'
+            }
+            className="px-3 py-2 text-xs font-bold"
           >
             {status === 'checkmate_w'
               ? 'Xeque-Mate! Vitória das Brancas!'
@@ -1244,10 +1227,10 @@ export function ChessGamePanel({
                       : inCheckColor
                         ? `XEQUE no Rei das ${inCheckColor === 'w' ? 'Brancas' : 'Pretas'}!`
                         : `Turno: ${turn === 'w' ? 'Brancas (Você)' : vsBot ? (aiThinking ? 'Gemma pensando...' : 'IA pensando...') : 'Pretas'}`}
-          </div>
+          </PixelPanel>
 
           {vsBot && aiGemmaEnabled && (aiThinking || botReaction) && (
-            <div className="rounded-none px-3 py-2 text-[11px] bg-violet-950/40 border-2 border-violet-400/60 text-violet-200 flex items-center gap-2">
+            <PixelPanel tone="violet" noPadding className="px-3 py-2 text-[11px] flex items-center gap-2">
               {aiThinking ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1255,24 +1238,24 @@ export function ChessGamePanel({
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: QUIME_PALETTE.uiViolet }} />
                   <span className="truncate">&ldquo;{botReaction}&rdquo;</span>
                 </>
               )}
-            </div>
+            </PixelPanel>
           )}
 
           {/* Captured Material */}
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] p-2.5 text-xs space-y-1.5">
+          <PixelPanel tone="wood" noPadding className="p-2.5 text-xs space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[#B79B80]">Capturas Brancas</span>
+              <span className="text-[11px]" style={{ color: QUIME_PALETTE.dirt[4] }}>Capturas Brancas</span>
               {materialDelta > 0 && (
-                <span className="text-[11px] font-bold text-emerald-400">+{materialDelta}</span>
+                <span className="text-[11px] font-bold" style={{ color: QUIME_PALETTE.uiEmerald }}>+{materialDelta}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-0.5 min-h-[20px]">
               {capturedByWhite.length === 0 ? (
-                <span className="text-[10px] text-[#8E755C]">—</span>
+                <span className="text-[10px]" style={{ color: QUIME_PALETTE.dirt[3] }}>—</span>
               ) : (
                 capturedByWhite.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
@@ -1281,15 +1264,15 @@ export function ChessGamePanel({
                 ))
               )}
             </div>
-            <div className="flex items-center justify-between pt-1 border-t-2 border-[#2D1E14]">
-              <span className="text-[11px] text-[#B79B80]">Capturas Pretas</span>
+            <div className="flex items-center justify-between pt-1 border-t-2 border-[#593627]">
+              <span className="text-[11px]" style={{ color: QUIME_PALETTE.dirt[4] }}>Capturas Pretas</span>
               {materialDelta < 0 && (
-                <span className="text-[11px] font-bold text-rose-400">+{Math.abs(materialDelta)}</span>
+                <span className="text-[11px] font-bold" style={{ color: QUIME_PALETTE.uiRose }}>+{Math.abs(materialDelta)}</span>
               )}
             </div>
             <div className="flex flex-wrap gap-0.5 min-h-[20px]">
               {capturedByBlack.length === 0 ? (
-                <span className="text-[10px] text-[#8E755C]">—</span>
+                <span className="text-[10px]" style={{ color: QUIME_PALETTE.dirt[3] }}>—</span>
               ) : (
                 capturedByBlack.map((p, idx) => (
                   <div key={idx} className="w-5 h-5">
@@ -1298,52 +1281,53 @@ export function ChessGamePanel({
                 ))
               )}
             </div>
-          </div>
+          </PixelPanel>
 
           {/* Algebraic Move History */}
-          <div className="rounded-none bg-[#140E0B] border-2 border-[#4A3222] p-2.5">
-            <div className="text-[11px] font-bold text-[#B79B80] mb-1.5">
+          <PixelPanel tone="wood" noPadding className="p-2.5">
+            <div className="text-[11px] font-bold mb-1.5" style={{ color: QUIME_PALETTE.dirt[4] }}>
               Histórico ({notation.length} lances · Roque suportado)
             </div>
-            <div className="h-28 overflow-y-auto grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-mono text-[#F3E5D0] pr-1">
+            <div className="h-28 overflow-y-auto quime-pixel-scroll grid grid-cols-2 gap-x-3 gap-y-1 text-xs pr-1">
               {notation.length === 0 ? (
-                <span className="col-span-2 text-[11px] text-[#8E755C]">
+                <span className="col-span-2 text-[11px]" style={{ color: QUIME_PALETTE.dirt[3] }}>
                   Mova uma peça branca para começar.
                 </span>
               ) : (
                 Array.from({ length: Math.ceil(notation.length / 2) }).map((_, i) => (
                   <React.Fragment key={i}>
-                    <div className="text-[#FCD34D]">
+                    <div style={{ color: QUIME_PALETTE.uiGold }}>
                       {i + 1}. {notation[i * 2]}
                     </div>
-                    <div className="text-[#D7BE9F]">{notation[i * 2 + 1] || ''}</div>
+                    <div style={{ color: QUIME_PALETTE.uiCream }}>{notation[i * 2 + 1] || ''}</div>
                   </React.Fragment>
                 ))
               )}
             </div>
-          </div>
+          </PixelPanel>
 
           {/* Actions */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <PixelButton
+              tone="wood"
               onClick={handleUndo}
               disabled={history.length === 0}
-              className="flex-1 py-2 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-xs font-bold text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1"
             >
               <Undo2 className="w-3.5 h-3.5" />
               Desfazer
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="gold"
+              active
               onClick={() => resetChess()}
-              className="flex-1 py-2 rounded-none bg-[#F59E0B] hover:bg-[#FBBF24] border-2 border-[#FEF3C7] text-[#1A1008] text-xs font-black shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Nova Partida
-            </button>
+            </PixelButton>
           </div>
-        </div>
+        </PixelPanel>
       </div>
     </div>
   );

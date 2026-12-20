@@ -5,6 +5,7 @@ import type { QuimePocketMonsterSave } from '../../../core/types/vault';
 import { calcPokeredDamage } from '../../../shared/utils/pokeredEngine';
 import { KantoSpriteRenderer } from '../modes/games/KantoSpriteRenderer';
 import { casualSfx } from '../../../shared/utils/casualAudio';
+import { PixelModal, PixelPanel, PixelButton, PixelProgressBar } from './QuimePixelUi';
 
 export interface QuimePvpBattleProps {
   myPeerId: string;
@@ -133,93 +134,74 @@ export function QuimePvpBattleModal({
   const oppSp = useMemo(() => SPECIES_MAP.get(oppMon?.speciesId ?? '') ?? KANTO_151[0], [oppMon]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3">
-      <div className="w-full max-w-xl rounded-2xl border border-pink-500/40 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-slate-950">
-          <div className="flex items-center gap-2 text-sm font-bold text-white">
-            <Swords className="w-4 h-4 text-pink-400" />
-            <span>Batalha PvP P2P · {myName} vs {opponentName}</span>
+    <PixelModal
+      open
+      onClose={() => onFinish(finished === 'won')}
+      title={`Batalha PvP P2P · ${myName} vs ${opponentName}`}
+      tone="rose"
+      maxWidthClass="max-w-xl"
+    >
+      <div className="space-y-4">
+        {/* Arena */}
+        <PixelPanel className="grid grid-cols-2 gap-4 items-center" elevated>
+          <div className="flex flex-col items-center gap-1.5">
+            <KantoSpriteRenderer species={mySp} size={72} shiny={myMon?.isShiny} />
+            <div className="text-xs font-bold text-[#F4ECD8]">{myMon?.nickname} (Nv.{myMon?.level})</div>
+            <PixelProgressBar value={myMon?.hp ?? 0} max={Math.max(1, myMon?.maxHp ?? 1)} tone="emerald" segments={10} height={9} />
+            <div className="text-[10px] text-[#A8AFC9]">
+              HP {myMon?.hp}/{myMon?.maxHp}
+            </div>
           </div>
-          <button
-            type="button"
+
+          <div className="flex flex-col items-center gap-1.5">
+            <KantoSpriteRenderer species={oppSp} size={72} shiny={oppMon?.isShiny} />
+            <div className="text-xs font-bold text-[#FFE0E6]">{oppMon?.nickname} (Nv.{oppMon?.level})</div>
+            <PixelProgressBar value={oppMon?.hp ?? 0} max={Math.max(1, oppMon?.maxHp ?? 1)} tone="rose" segments={10} height={9} />
+            <div className="text-[10px] text-[#A8AFC9]">
+              HP {oppMon?.hp}/{oppMon?.maxHp}
+            </div>
+          </div>
+        </PixelPanel>
+
+        <div className="p-2.5 border-2 border-[#181425] bg-[#191528] text-xs text-[#F4ECD8]">
+          {log}
+        </div>
+
+        {finished !== 'none' ? (
+          <PixelButton
+            tone={finished === 'won' ? 'gold' : 'default'}
+            size="md"
             onClick={() => onFinish(finished === 'won')}
-            className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            className="w-full"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-4">
-          {/* Arena */}
-          <div className="grid grid-cols-2 gap-4 items-center p-4 rounded-xl bg-slate-950 border border-white/10">
-            <div className="flex flex-col items-center gap-1.5">
-              <KantoSpriteRenderer species={mySp} size={72} shiny={myMon?.isShiny} />
-              <div className="text-xs font-bold text-white">{myMon?.nickname} (Nv.{myMon?.level})</div>
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 transition-all"
-                  style={{ width: `${Math.max(0, Math.round(((myMon?.hp ?? 0) / Math.max(1, myMon?.maxHp ?? 1)) * 100))}%` }}
-                />
-              </div>
-              <div className="text-[10px] font-mono text-slate-300">
-                HP {myMon?.hp}/{myMon?.maxHp}
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center gap-1.5">
-              <KantoSpriteRenderer species={oppSp} size={72} shiny={oppMon?.isShiny} />
-              <div className="text-xs font-bold text-pink-200">{oppMon?.nickname} (Nv.{oppMon?.level})</div>
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-rose-400 transition-all"
-                  style={{ width: `${Math.max(0, Math.round(((oppMon?.hp ?? 0) / Math.max(1, oppMon?.maxHp ?? 1)) * 100))}%` }}
-                />
-              </div>
-              <div className="text-[10px] font-mono text-slate-300">
-                HP {oppMon?.hp}/{oppMon?.maxHp}
-              </div>
-            </div>
+            {finished === 'won' ? 'Coletar +250 Q$ e Voltar ao Mapa' : 'Voltar ao Mapa'}
+          </PixelButton>
+        ) : myChosenMove !== null ? (
+          <div className="text-center text-xs text-[#F7C648] py-3 font-bold">
+            Aguardando jogada de {opponentName}...
           </div>
-
-          <div className="p-2.5 rounded-xl bg-slate-950 border border-white/10 text-xs text-slate-200">
-            {log}
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {mySp.moves.map((mv, idx) => (
+              <button
+                key={mv.name}
+                type="button"
+                onClick={() => {
+                  setMyChosenMove(idx);
+                  onSendMove(turn, idx);
+                }}
+                className="quime-pixel-btn p-2.5 border-2 border-[#565078] bg-[#191528] hover:border-[#F7C648] text-left cursor-pointer"
+              >
+                <div className="text-xs font-bold text-[#F4ECD8]">{mv.name}</div>
+                <div className="flex items-center justify-between text-[10px] mt-0.5">
+                  <span style={{ color: TYPE_COLORS[mv.type] }}>{mv.type}</span>
+                  <span className="text-[#A8AFC9]">Poder {mv.power || '—'}</span>
+                </div>
+              </button>
+            ))}
           </div>
-
-          {finished !== 'none' ? (
-            <button
-              type="button"
-              onClick={() => onFinish(finished === 'won')}
-              className="w-full py-2.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-bold cursor-pointer"
-            >
-              {finished === 'won' ? 'Coletar +250 Q$ e Voltar ao Mapa' : 'Voltar ao Mapa'}
-            </button>
-          ) : myChosenMove !== null ? (
-            <div className="text-center text-xs text-amber-300 py-3 font-semibold">
-              Aguardando jogada de {opponentName}...
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              {mySp.moves.map((mv, idx) => (
-                <button
-                  key={mv.name}
-                  type="button"
-                  onClick={() => {
-                    setMyChosenMove(idx);
-                    onSendMove(turn, idx);
-                  }}
-                  className="p-2.5 rounded-xl border border-white/10 bg-slate-950 hover:border-pink-400 text-left cursor-pointer"
-                >
-                  <div className="text-xs font-bold text-white">{mv.name}</div>
-                  <div className="flex items-center justify-between text-[10px] mt-0.5">
-                    <span style={{ color: TYPE_COLORS[mv.type] }}>{mv.type}</span>
-                    <span className="text-slate-400">Poder {mv.power || '—'}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        )}
       </div>
-    </div>
+    </PixelModal>
   );
 }

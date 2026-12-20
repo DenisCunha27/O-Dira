@@ -21,8 +21,23 @@ import { AccessibleTooltip } from '../../../../shared/ui';
 import {
   DEFAULT_QUIME_AVATAR,
   drawQuimePixelTempleHero,
-  pxRect,
 } from './quimePixelSprites';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  coloredOutlineFor,
+  hashCoordInt,
+  hexWithAlpha,
+  hueShiftShade,
+  pxDashedLine,
+  pxOutlineRect,
+  pxPixelCircle,
+  pxRect,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from '../../quime/QuimePixelUi';
 import {
   ALL_FIRE_WATER_LEVELS,
   calculateFireWaterStars,
@@ -97,60 +112,60 @@ interface TemplePalette {
 }
 
 const TEMPLE_PALETTES: TemplePalette[] = [
-  // 1: Salão do Despertar (Warm Ember Sandstone)
+  // 1: Salão do Despertar (Arenito e Brasa)
   {
-    bgTop: '#161018',
-    bgMid: '#211820',
-    bgBot: '#130D14',
-    stoneTop: '#635A52',
-    stoneMid: '#453F3A',
-    stoneBot: '#272320',
-    accent: '#F59E0B',
-    torchGlow: 'rgba(251, 146, 60, 0.28)',
+    bgTop: QUIME_PALETTE.night[0],
+    bgMid: '#241B29',
+    bgBot: QUIME_PALETTE.dirt[0],
+    stoneTop: QUIME_PALETTE.dirt[3],
+    stoneMid: QUIME_PALETTE.dirt[1],
+    stoneBot: QUIME_PALETTE.inkUmber,
+    accent: QUIME_PALETTE.uiGold,
+    torchGlow: QUIME_PALETTE.fire[3],
   },
-  // 2: Elevadores do Templo (Deep Cobalt Sanctuary)
+  // 2: Elevadores do Templo (Santuário Cobalto)
   {
-    bgTop: '#0D1420',
-    bgMid: '#152030',
-    bgBot: '#0B101A',
-    stoneTop: '#4F5D6B',
-    stoneMid: '#37424E',
-    stoneBot: '#1E262E',
-    accent: '#38BDF8',
-    torchGlow: 'rgba(56, 189, 248, 0.24)',
+    bgTop: QUIME_PALETTE.night[0],
+    bgMid: QUIME_PALETTE.water[0],
+    bgBot: QUIME_PALETTE.stone[0],
+    stoneTop: QUIME_PALETTE.stone[3],
+    stoneMid: QUIME_PALETTE.stone[1],
+    stoneBot: QUIME_PALETTE.stone[0],
+    accent: QUIME_PALETTE.water[3],
+    torchGlow: QUIME_PALETTE.water[3],
   },
-  // 3: Câmara das Caixas (Twilight Obsidian)
+  // 3: Câmara das Caixas (Obsidiana Crepuscular)
   {
-    bgTop: '#15101F',
-    bgMid: '#1F182D',
-    bgBot: '#100C18',
-    stoneTop: '#5B5368',
-    stoneMid: '#40394B',
-    stoneBot: '#241F2B',
-    accent: '#C084FC',
-    torchGlow: 'rgba(192, 132, 252, 0.25)',
+    bgTop: QUIME_PALETTE.night[0],
+    bgMid: QUIME_PALETTE.night[1],
+    bgBot: QUIME_PALETTE.inkDeep,
+    stoneTop: QUIME_PALETTE.night[4],
+    stoneMid: QUIME_PALETTE.night[2],
+    stoneBot: QUIME_PALETTE.night[1],
+    accent: QUIME_PALETTE.uiViolet,
+    torchGlow: QUIME_PALETTE.uiViolet,
   },
-  // 4: Torre Gêmea (Dual Solar-Lunar)
+  // 4: Torre Gêmea (Solar-Lunar)
   {
-    bgTop: '#14131E',
-    bgMid: '#1E1B2A',
-    bgBot: '#0F0E17',
-    stoneTop: '#5E5860',
-    stoneMid: '#433E45',
-    stoneBot: '#262328',
-    accent: '#FB923C',
-    torchGlow: 'rgba(251, 146, 60, 0.26)',
+    bgTop: QUIME_PALETTE.night[0],
+    bgMid: QUIME_PALETTE.inkNight,
+    bgBot: QUIME_PALETTE.stone[0],
+    stoneTop: QUIME_PALETTE.stone[3],
+    stoneMid: QUIME_PALETTE.stone[2],
+    stoneBot: QUIME_PALETTE.stone[0],
+    accent: QUIME_PALETTE.fire[3],
+    torchGlow: QUIME_PALETTE.fire[3],
   },
-  // 5: Santuário Final (Crimson-Gold Sanctum)
+  // 5: Santuário Final (Carmesim e Ouro)
   {
-    bgTop: '#1A0F14',
-    bgMid: '#26141C',
-    bgBot: '#140A0E',
-    stoneTop: '#6B5252',
-    stoneMid: '#4B3838',
-    stoneBot: '#2B1F1F',
-    accent: '#FBBF24',
-    torchGlow: 'rgba(244, 63, 94, 0.28)',
+    bgTop: QUIME_PALETTE.inkDeep,
+    bgMid: QUIME_PALETTE.inkWine,
+    bgBot: QUIME_PALETTE.fire[0],
+    stoneTop: QUIME_PALETTE.dirt[3],
+    stoneMid: QUIME_PALETTE.inkWine,
+    stoneBot: QUIME_PALETTE.inkDeep,
+    accent: QUIME_PALETTE.uiGold,
+    torchGlow: QUIME_PALETTE.fire[2],
   },
 ];
 
@@ -334,20 +349,20 @@ function drawHeroSprite(
   isActiveSolo: boolean
 ) {
   const cx = Math.round(hero.x + hero.w / 2);
-  const bottomY = Math.round(hero.y + hero.h);
+  const squishOffset = hero.squashY < 0.94 ? 2 : 0;
+  const bottomY = Math.round(hero.y + hero.h) + squishOffset;
   const isFire = hero.kind === 'fire';
 
   ctx.save();
   ctx.translate(cx, bottomY);
-  ctx.scale(hero.squashX, hero.squashY);
 
   // Active Solo pixel halo frame around hero
   if (isActiveSolo) {
     const flick = Math.floor(time * 8) % 2;
-    const ringCol = isFire ? '#FDE047' : '#7DD3FC';
-    const pad = flick === 0 ? 1 : 2;
-    pxRect(ctx, -15 - pad, -46 - pad, 30 + pad * 2, 2, ringCol);
-    pxRect(ctx, -15 - pad, 0, 30 + pad * 2, 2, ringCol);
+    const ringCol = isFire ? QUIME_PALETTE.fire[4] : QUIME_PALETTE.water[4];
+    const pad = flick === 0 ? 2 : 4;
+    pxRect(ctx, -16 - pad, -46 - pad, 32 + pad * 2, 2, ringCol);
+    pxRect(ctx, -16 - pad, 0, 32 + pad * 2, 2, ringCol);
   }
 
   drawQuimePixelTempleHero(
@@ -364,7 +379,7 @@ function drawHeroSprite(
   // Active Solo pixel indicator arrow
   if (isActiveSolo) {
     const bob = Math.floor(time * 8) % 2 === 0 ? -2 : 0;
-    const arrowCol = isFire ? '#FDE047' : '#7DD3FC';
+    const arrowCol = isFire ? QUIME_PALETTE.fire[4] : QUIME_PALETTE.water[4];
     pxRect(ctx, -5, -56 + bob, 10, 2, arrowCol);
     pxRect(ctx, -3, -54 + bob, 6, 2, arrowCol);
     pxRect(ctx, -1, -52 + bob, 2, 2, arrowCol);
@@ -374,55 +389,49 @@ function drawHeroSprite(
 }
 
 function drawSlimeEnemy(ctx: CanvasRenderingContext2D, slime: SlimeEnemy, time: number) {
-  const cx = slime.x + slime.w / 2;
-  const bottomY = slime.y + slime.h;
-  const squish = 1 + Math.sin(slime.phase + time * 3) * 0.1;
+  const cx = Math.round(slime.x + slime.w / 2);
+  const bottomY = Math.round(slime.y + slime.h);
+  const frame = Math.floor(time * 6 + slime.phase) % 2;
   const cMain =
-    slime.kind === 'lava' ? '#FB923C' : slime.kind === 'water' ? '#38BDF8' : '#4ADE80';
-  const cDeep =
-    slime.kind === 'lava' ? '#9A3412' : slime.kind === 'water' ? '#0369A1' : '#15803D';
-
-  ctx.save();
-  ctx.translate(cx, bottomY);
-  ctx.scale(squish, 2 - squish);
-
-  // Slime outer glow
-  ctx.fillStyle =
     slime.kind === 'lava'
-      ? 'rgba(251,146,60,0.28)'
+      ? QUIME_PALETTE.fire[3]
       : slime.kind === 'water'
-        ? 'rgba(56,189,248,0.28)'
-        : 'rgba(74,222,128,0.28)';
-  ctx.beginPath();
-  ctx.ellipse(0, -8, 16, 12, 0, 0, Math.PI * 2);
-  ctx.fill();
+        ? QUIME_PALETTE.water[3]
+        : QUIME_PALETTE.grass[3];
+  const cHi = hueShiftShade(cMain, 0.34);
+  const cDeep = hueShiftShade(cMain, -0.34);
+  const cInk = coloredOutlineFor(cMain);
+  const p = 2;
 
-  // Gelatinous dome body
-  const grad = ctx.createRadialGradient(-3, -12, 2, 0, -8, 14);
-  grad.addColorStop(0, '#FFFFFF');
-  grad.addColorStop(0.3, cMain);
-  grad.addColorStop(1, cDeep);
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.moveTo(-slime.w / 2, 0);
-  ctx.bezierCurveTo(-slime.w / 2, -slime.h * 1.15, slime.w / 2, -slime.h * 1.15, slime.w / 2, 0);
-  ctx.closePath();
-  ctx.fill();
+  // Sombra de contato pixelada e halo sutil em degraus
+  pxShadowOval(ctx, cx, bottomY - 1, 14, 3, QUIME_PALETTE.inkShadowStrong, 2);
+  pxStepHalo(ctx, cx, bottomY - 10, 18, cMain, 2, 0.7);
 
-  // Expressive eyes facing movement direction
+  // Corpo em domo pixelado (zero bezier / gradiente borrado)
+  const wShift = frame === 1 ? 2 : 0;
+  const hShift = frame === 1 ? -2 : 0;
+  const ox = cx - 12 - wShift / 2;
+  const oy = bottomY - 18 - hShift;
+
+  // Silhueta sel-out escura
+  pxRect(ctx, ox + 3 * p, oy, 6 * p + wShift, 1 * p, cInk);
+  pxRect(ctx, ox + 1 * p, oy + 1 * p, 10 * p + wShift, 2 * p, cInk);
+  pxRect(ctx, ox, oy + 3 * p, 12 * p + wShift, 6 * p + hShift, cInk);
+
+  // Preenchimento base + sombra inferior fria + luz quente no topo
+  pxRect(ctx, ox + 3 * p, oy + 1 * p, 6 * p + wShift, 2 * p, cMain);
+  pxRect(ctx, ox + 1 * p, oy + 2 * p, 10 * p + wShift, 6 * p + hShift, cMain);
+  pxRect(ctx, ox + 1 * p, oy + 7 * p + hShift, 10 * p + wShift, 1 * p, cDeep);
+  pxRect(ctx, ox + 2 * p, oy + 2 * p, 4 * p, 2 * p, cHi);
+  pxRect(ctx, ox + 3 * p, oy + 1 * p, 2 * p, 1 * p, cHi);
+
+  // Olhos expressivos direcionados
   const dir = slime.vx >= 0 ? 1 : -1;
-  ctx.fillStyle = '#0F172A';
-  ctx.beginPath();
-  ctx.arc(-3 + dir * 2, -8, 1.8, 0, Math.PI * 2);
-  ctx.arc(3 + dir * 2, -8, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(-3.5 + dir * 2, -8.6, 0.7, 0, Math.PI * 2);
-  ctx.arc(2.5 + dir * 2, -8.6, 0.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
+  const eyeBaseX = cx + dir * 2;
+  pxRect(ctx, eyeBaseX - 5, oy + 4 * p, 3, 4, QUIME_PALETTE.inkDeep);
+  pxRect(ctx, eyeBaseX + 2, oy + 4 * p, 3, 4, QUIME_PALETTE.inkDeep);
+  pxRect(ctx, eyeBaseX - 5, oy + 4 * p, 1, 1, QUIME_PALETTE.uiCream);
+  pxRect(ctx, eyeBaseX + 2, oy + 4 * p, 1, 1, QUIME_PALETTE.uiCream);
 }
 
 export const FireWaterGame: React.FC<FireWaterGameProps> = ({
@@ -488,7 +497,6 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const [sabotageMode, setSabotageMode] = useState(false);
   const sabotageModeRef = useRef(false);
   const [sabotageWinner, setSabotageWinner] = useState<'fire' | 'water' | null>(null);
-  const [powerHud, setPowerHud] = useState({ fireCd: 0, waterCd: 0, bubbleActive: false });
   const powersRef = useRef({
     fireDashCd: 0,
     waterBubbleCd: 0,
@@ -526,10 +534,8 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     uiPhaseRef.current = uiPhase;
     document.body.dataset.state =
       uiPhase === 'victory' ? 'gameover' : uiPhase;
-    const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
-  const waterDisplayName = activeGuest.name;
 
-  return () => {
+    return () => {
       if (document.body.dataset.state === uiPhase || document.body.dataset.state === 'gameover') {
         delete document.body.dataset.state;
       }
@@ -743,64 +749,53 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     let hudTimer = 0;
 
     const renderScene = (st: FireWaterState, time: number) => {
-      ctx.imageSmoothingEnabled = false;
+      setupCrispContext(ctx);
       const pal = TEMPLE_PALETTES[st.levelIndex % TEMPLE_PALETTES.length];
-      // 1. Stone Temple Background with per-stage elemental palette
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, FW_HEIGHT);
-      bgGrad.addColorStop(0, pal.bgTop);
-      bgGrad.addColorStop(0.5, pal.bgMid);
-      bgGrad.addColorStop(1, pal.bgBot);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, FW_WIDTH, FW_HEIGHT);
+      const flameFrame = Math.floor(time * 8) % 2;
 
-      // Subtle parallax temple rune pillars (respond gently to hero midpoint)
-      const camBias = ((st.fire.x + st.water.x) * 0.5 - FW_WIDTH * 0.5) * 0.04;
-      ctx.save();
-      ctx.fillStyle = 'rgba(255,255,255,0.025)';
+      // 1. Fundo de Templo em Faixas Pixeladas (zero gradiente suave)
+      pxRect(ctx, 0, 0, FW_WIDTH, Math.floor(FW_HEIGHT * 0.34), pal.bgTop);
+      pxRect(ctx, 0, Math.floor(FW_HEIGHT * 0.34), FW_WIDTH, Math.floor(FW_HEIGHT * 0.34), pal.bgMid);
+      pxRect(ctx, 0, Math.floor(FW_HEIGHT * 0.68), FW_WIDTH, FW_HEIGHT, pal.bgBot);
+
+      // Pilares de runas em parallax discreto (coordenadas inteiras)
+      const camBias = Math.round(((st.fire.x + st.water.x) * 0.5 - FW_WIDTH * 0.5) * 0.04);
+      const pillarFill = hexWithAlpha(QUIME_PALETTE.uiCream, 0.035);
+      const runeTint = hexWithAlpha(pal.accent, 0.14);
       for (const px of [95, 310, 560, 815]) {
-        const xOff = px - camBias;
-        ctx.fillRect(xOff - 16, 24, 32, FW_HEIGHT - 52);
-        ctx.fillStyle = `${pal.accent}18`;
-        ctx.fillRect(xOff - 2, 60, 4, FW_HEIGHT - 120);
-        ctx.fillStyle = 'rgba(255,255,255,0.025)';
+        const xOff = Math.round(px - camBias);
+        pxRect(ctx, xOff - 16, 24, 32, FW_HEIGHT - 52, pillarFill);
+        pxRect(ctx, xOff - 2, 60, 4, FW_HEIGHT - 120, runeTint);
       }
-      ctx.restore();
 
-      // Subtle masonry brick grid in background
-      ctx.strokeStyle = 'rgba(255,255,255,0.032)';
-      ctx.lineWidth = 1;
+      // Grade sutil de alvenaria pixelada (quebrando monotonia com hash)
+      const seamCol = hexWithAlpha(QUIME_PALETTE.uiCream, 0.035);
+      const brickTint = hexWithAlpha(QUIME_PALETTE.inkDeep, 0.16);
       for (let row = 0; row < FW_HEIGHT; row += 32) {
-        ctx.beginPath();
-        ctx.moveTo(0, row);
-        ctx.lineTo(FW_WIDTH, row);
-        ctx.stroke();
-        const offset = (Math.floor(row / 32) % 2) * 32;
+        pxRect(ctx, 0, row, FW_WIDTH, 1, seamCol);
+        const offset = ((row / 32) % 2) * 32;
         for (let col = offset; col < FW_WIDTH; col += 64) {
-          ctx.beginPath();
-          ctx.moveTo(col, row);
-          ctx.lineTo(col, row + 32);
-          ctx.stroke();
+          pxRect(ctx, col, row, 1, 32, seamCol);
+          if (hashCoordInt(col, row, 5, st.levelIndex + 11) === 0) {
+            pxRect(ctx, col + 2, row + 2, 60, 28, brickTint);
+          }
         }
       }
 
-      // Atmospheric carved stone temple archways & pilasters in background
-      ctx.save();
-      ctx.fillStyle = 'rgba(10, 8, 14, 0.36)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
-      ctx.lineWidth = 2;
+      // Arcos esculpidos de templo em degraus pixelados (zero arc())
+      const archFill = hexWithAlpha(QUIME_PALETTE.inkDeep, 0.42);
+      const archEdge = hexWithAlpha(QUIME_PALETTE.uiCream, 0.06);
       for (const ax of [160, 460, 760]) {
-        ctx.beginPath();
-        ctx.moveTo(ax - 72, FW_HEIGHT);
-        ctx.lineTo(ax - 72, 148);
-        ctx.arc(ax, 148, 72, Math.PI, 0, false);
-        ctx.lineTo(ax + 72, FW_HEIGHT);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        pxRect(ctx, ax - 72, 148, 144, FW_HEIGHT - 148, archFill);
+        pxRect(ctx, ax - 64, 124, 128, 24, archFill);
+        pxRect(ctx, ax - 48, 104, 96, 20, archFill);
+        pxRect(ctx, ax - 28, 92, 56, 12, archFill);
+        pxRect(ctx, ax - 72, 148, 2, FW_HEIGHT - 148, archEdge);
+        pxRect(ctx, ax + 70, 148, 2, FW_HEIGHT - 148, archEdge);
+        pxRect(ctx, ax - 28, 92, 56, 2, archEdge);
       }
-      ctx.restore();
 
-      // Ambient flickering temple wall torches
+      // Tochas de parede com halo em degraus pixelados e chama de 2 frames
       const torchSpots: Array<[number, number]> = [
         [140, 120],
         [460, 110],
@@ -809,368 +804,304 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         [680, 360],
       ];
       for (const [tx, ty] of torchSpots) {
-        const flick = 0.85 + Math.sin(time * 9 + tx) * 0.15;
-        const rad = ctx.createRadialGradient(tx, ty, 3, tx, ty, 88 * flick);
-        rad.addColorStop(0, pal.torchGlow);
-        rad.addColorStop(0.5, 'rgba(234, 88, 12, 0.08)');
-        rad.addColorStop(1, 'rgba(251, 146, 60, 0)');
-        ctx.fillStyle = rad;
-        ctx.beginPath();
-        ctx.arc(tx, ty, 88 * flick, 0, Math.PI * 2);
-        ctx.fill();
+        const flickR = flameFrame === 0 ? 72 : 66;
+        pxStepHalo(ctx, tx, ty - 4, flickR, pal.torchGlow, 4, 0.85);
+        pxOutlineRect(ctx, tx - 4, ty, 8, 16, QUIME_PALETTE.stone[1], QUIME_PALETTE.inkDeep, QUIME_PALETTE.stone[3], 1);
+        pxRect(ctx, tx - 6, ty - 2, 12, 3, QUIME_PALETTE.stone[3]);
 
-        // Ornate iron sconce & dual-tone flame
-        ctx.fillStyle = '#44403C';
-        ctx.fillRect(tx - 3, ty, 6, 15);
-        ctx.fillStyle = '#78716C';
-        ctx.fillRect(tx - 6, ty - 1, 12, 3);
-        ctx.fillStyle = '#F97316';
-        ctx.beginPath();
-        ctx.moveTo(tx - 4.5, ty - 1);
-        ctx.quadraticCurveTo(tx, ty - 13 * flick, tx + 4.5, ty - 1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#FEF08A';
-        ctx.beginPath();
-        ctx.arc(tx, ty - 3.5, 2.8 * flick, 0, Math.PI * 2);
-        ctx.fill();
+        // Chama pixelada de 2 frames
+        pxRect(ctx, tx - 4, ty - 8 - flameFrame * 2, 8, 6 + flameFrame * 2, QUIME_PALETTE.fire[2]);
+        pxRect(ctx, tx - 2, ty - 12 - flameFrame * 2, 4, 4, QUIME_PALETTE.fire[3]);
+        pxRect(ctx, tx - 2, ty - 6 - flameFrame, 4, 4, QUIME_PALETTE.fire[4]);
       }
 
-      // 2. Dashed color-coded conduit wires linking plates/levers to elevators
-      ctx.save();
-      ctx.setLineDash([5, 5]);
-      ctx.lineWidth = 2;
+      // 2. Dutos tracejados pixelados conectando botoes/alavancas aos elevadores
       for (const p of st.plates) {
         const target = st.platforms.find((pl) => pl.id === p.targetPlatformId);
         if (!target) continue;
-        ctx.strokeStyle = p.pressed ? p.color : `${p.color}55`;
-        ctx.beginPath();
-        ctx.moveTo(p.x + p.w / 2, p.y);
-        ctx.lineTo(target.x + target.w / 2, target.y + target.h / 2);
-        ctx.stroke();
+        pxDashedLine(
+          ctx,
+          p.x + p.w / 2,
+          p.y,
+          target.x + target.w / 2,
+          target.y + target.h / 2,
+          p.pressed ? p.color : hexWithAlpha(p.color, 0.35),
+          2,
+          6,
+          4
+        );
       }
       for (const lv of st.levers) {
         const target = st.platforms.find((pl) => pl.id === lv.targetPlatformId);
         if (!target) continue;
-        ctx.strokeStyle = lv.active ? lv.color : `${lv.color}55`;
-        ctx.beginPath();
-        ctx.moveTo(lv.x, lv.y - 12);
-        ctx.lineTo(target.x + target.w / 2, target.y + target.h / 2);
-        ctx.stroke();
+        pxDashedLine(
+          ctx,
+          lv.x,
+          lv.y - 12,
+          target.x + target.w / 2,
+          target.y + target.h / 2,
+          lv.active ? lv.color : hexWithAlpha(lv.color, 0.35),
+          2,
+          6,
+          4
+        );
       }
-      ctx.restore();
 
-      // 3. Temple Walls & Carved Stone Ledges with Ashlar Block Seams
+      // 3. Paredes & Plataformas de Pedra com juntas pixeladas e variacao deterministica
       for (const w of st.walls) {
-        const stoneGrad = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
-        stoneGrad.addColorStop(0, pal.stoneTop);
-        stoneGrad.addColorStop(0.22, pal.stoneMid);
-        stoneGrad.addColorStop(1, pal.stoneBot);
-        ctx.fillStyle = stoneGrad;
-        ctx.fillRect(w.x, w.y, w.w, w.h);
-        // Subtle ashlar stone joints along horizontal ledges
-        if (w.w >= 48) {
-          ctx.strokeStyle = 'rgba(0,0,0,0.22)';
-          ctx.lineWidth = 1;
-          for (let sx = w.x + 28; sx < w.x + w.w - 10; sx += 28) {
-            ctx.beginPath();
-            ctx.moveTo(sx, w.y + 3);
-            ctx.lineTo(sx, w.y + w.h - 1);
-            ctx.stroke();
+        const wx = Math.round(w.x);
+        const wy = Math.round(w.y);
+        const ww = Math.round(w.w);
+        const wh = Math.round(w.h);
+        pxOutlineRect(ctx, wx, wy, ww, wh, pal.stoneMid, QUIME_PALETTE.inkDeep, pal.stoneTop, 1);
+        pxRect(ctx, wx + 1, wy + wh - 3, Math.max(0, ww - 2), 2, pal.stoneBot);
+        if (ww >= 48) {
+          for (let sx = wx + 28; sx < wx + ww - 8; sx += 28) {
+            pxRect(ctx, sx, wy + 3, 2, Math.max(2, wh - 5), QUIME_PALETTE.inkDeep);
+            if (hashCoordInt(sx, wy, 4, st.levelIndex + 3) === 0 && wh >= 14) {
+              pxRect(ctx, sx + 4, wy + 5, 8, 3, pal.stoneBot);
+            }
           }
         }
-        // Top highlight bevel + bottom shadow lip
-        ctx.fillStyle = 'rgba(255,255,255,0.16)';
-        ctx.fillRect(w.x, w.y, w.w, 3);
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        ctx.fillRect(w.x, w.y + w.h - 2, w.w, 2);
-        ctx.strokeStyle = '#181513';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(w.x, w.y, w.w, w.h);
       }
 
-      // 4. Moving Stone Elevators
+      // 4. Elevadores moveis em pixel art
       for (const pl of st.platforms) {
-        ctx.fillStyle = '#334155';
-        ctx.beginPath();
-        ctx.roundRect(pl.x, pl.y, pl.w, pl.h, 4);
-        ctx.fill();
-        ctx.fillStyle = pl.color;
-        ctx.fillRect(pl.x + 6, pl.y + 3, pl.w - 12, 4);
-        ctx.strokeStyle = '#0F172A';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(pl.x, pl.y, pl.w, pl.h);
+        pxOutlineRect(
+          ctx,
+          pl.x,
+          pl.y,
+          pl.w,
+          pl.h,
+          QUIME_PALETTE.stone[1],
+          QUIME_PALETTE.inkDeep,
+          QUIME_PALETTE.stone[3],
+          1
+        );
+        pxRect(ctx, Math.round(pl.x + 6), Math.round(pl.y + 4), Math.max(4, Math.round(pl.w - 12)), 4, pl.color);
       }
 
-      // 5. Elemental Hazards (Lava, Water, Acid) with dynamic glow, animated waves & bubbles
+      // 5. Lagos Elementais (Lava, Agua, Acido) com ondas em degraus e bolhas quadradas
       for (const hz of st.hazards) {
+        const hx = Math.round(hz.x);
+        const hy = Math.round(hz.y);
+        const hw = Math.round(hz.w);
+        const hh = Math.round(hz.h);
         const cTop =
-          hz.kind === 'lava' ? '#FB923C' : hz.kind === 'water' ? '#38BDF8' : '#4ADE80';
-        const cBot =
-          hz.kind === 'lava' ? '#B91C1C' : hz.kind === 'water' ? '#1D4ED8' : '#15803D';
-        const glowColor =
           hz.kind === 'lava'
-            ? 'rgba(251, 146, 60, 0.28)'
+            ? QUIME_PALETTE.fire[2]
             : hz.kind === 'water'
-              ? 'rgba(56, 189, 248, 0.26)'
-              : 'rgba(74, 222, 128, 0.26)';
+              ? QUIME_PALETTE.water[2]
+              : QUIME_PALETTE.grass[2];
+        const cHi =
+          hz.kind === 'lava'
+            ? QUIME_PALETTE.fire[4]
+            : hz.kind === 'water'
+              ? QUIME_PALETTE.water[4]
+              : QUIME_PALETTE.grass[4];
+        const cBot =
+          hz.kind === 'lava'
+            ? QUIME_PALETTE.fire[0]
+            : hz.kind === 'water'
+              ? QUIME_PALETTE.water[0]
+              : QUIME_PALETTE.grass[0];
 
-        // Dynamic upward surface glow
-        const pulse = 0.85 + Math.sin(time * 4.5 + hz.x * 0.04) * 0.15;
-        const halo = ctx.createLinearGradient(hz.x, hz.y - 26 * pulse, hz.x, hz.y + 4);
-        halo.addColorStop(0, 'rgba(0,0,0,0)');
-        halo.addColorStop(1, glowColor);
-        ctx.fillStyle = halo;
-        ctx.fillRect(hz.x - 4, hz.y - 26 * pulse, hz.w + 8, 30 * pulse);
+        // Brilho escalonado sobre a superficie
+        pxRect(ctx, hx, hy - 14, hw, 6, hexWithAlpha(cTop, 0.1));
+        pxRect(ctx, hx, hy - 8, hw, 8, hexWithAlpha(cTop, 0.22));
 
-        const hg = ctx.createLinearGradient(hz.x, hz.y, hz.x, hz.y + hz.h + 4);
-        hg.addColorStop(0, cTop);
-        hg.addColorStop(1, cBot);
-        ctx.fillStyle = hg;
-        ctx.beginPath();
-        ctx.moveTo(hz.x, hz.y + hz.h);
-        for (let px = 0; px <= hz.w; px += 10) {
-          const waveY = Math.sin(time * 5 + (hz.x + px) * 0.08) * 2.2;
-          ctx.lineTo(hz.x + px, hz.y + waveY);
+        // Colunas pixeladas de 4px criando onda em degraus
+        for (let px = 0; px < hw; px += 4) {
+          const colW = Math.min(4, hw - px);
+          const waveY = Math.round(Math.sin(time * 5 + (hx + px) * 0.08) * 2);
+          const sy = hy + waveY;
+          pxRect(ctx, hx + px, sy, colW, Math.max(2, hh - waveY), cTop);
+          pxRect(ctx, hx + px, sy + Math.floor(hh * 0.45), colW, Math.ceil(hh * 0.55) - waveY, cBot);
+          pxRect(ctx, hx + px, sy, colW, 2, cHi);
         }
-        ctx.lineTo(hz.x + hz.w, hz.y + hz.h);
-        ctx.closePath();
-        ctx.fill();
 
-        // Rising bubbles
-        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        // Bolhas quadradas 2x2 subindo
         for (let b = 0; b < 3; b++) {
-          const bx = hz.x + 14 + ((b * 37 + Math.floor(time * 18)) % Math.max(12, hz.w - 28));
-          const by = hz.y + 4 - ((time * 16 + b * 7) % 10);
-          ctx.beginPath();
-          ctx.arc(bx, by, 2, 0, Math.PI * 2);
-          ctx.fill();
+          const bx = hx + 12 + ((b * 37 + Math.floor(time * 18)) % Math.max(12, hw - 24));
+          const by = hy + 3 - (Math.floor(time * 16 + b * 7) % 10);
+          pxRect(ctx, bx, by, 2, 2, cHi);
         }
       }
 
-      // 6. Pressure Plates (with timed countdown bar) & Levers
+      // 6. Botoes de Pressao e Temporizadores
       for (const p of st.plates) {
         const lift = p.pressed ? 3 : 0;
-        ctx.fillStyle = '#1E293B';
-        ctx.fillRect(p.x - 2, p.y + 4, p.w + 4, 5);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y + lift, p.w, Math.max(3, p.h - lift));
+        pxOutlineRect(ctx, p.x - 2, p.y + 4, p.w + 4, 6, QUIME_PALETTE.stone[0], QUIME_PALETTE.inkDeep);
+        pxOutlineRect(
+          ctx,
+          p.x,
+          p.y + lift,
+          p.w,
+          Math.max(4, p.h - lift),
+          p.color,
+          coloredOutlineFor(p.color),
+          hueShiftShade(p.color, 0.3),
+          1
+        );
 
         if (p.timedHoldSec && p.timedHoldSec > 0) {
           const ratio = Math.max(0, Math.min(1, (p.holdTimer ?? 0) / p.timedHoldSec));
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-          ctx.fillRect(p.x, p.y - 10, p.w, 4);
+          pxOutlineRect(ctx, p.x, p.y - 11, p.w, 6, QUIME_PALETTE.inkDeep, QUIME_PALETTE.stone[2]);
           if (ratio > 0) {
-            ctx.fillStyle = p.color;
-            ctx.fillRect(p.x, p.y - 10, p.w * ratio, 4);
+            pxRect(ctx, p.x + 1, p.y - 10, Math.max(2, Math.round((p.w - 2) * ratio)), 4, p.color);
           }
         }
       }
 
-      // 6b. Elemental Portals (Phases 6-8)
+      // 6b. Portais Elementais Pixelados
       for (const pt of st.portals) {
-        const pcx = pt.x + pt.w / 2;
-        const pcy = pt.y + pt.h / 2;
-        const pulse = 0.88 + Math.sin(time * 6 + pt.x) * 0.12;
+        const pcx = Math.round(pt.x + pt.w / 2);
+        const pcy = Math.round(pt.y + pt.h / 2);
+        const pFrame = Math.floor(time * 6 + pt.x) % 2;
+        const pLight = hueShiftShade(pt.color, 0.35);
 
-        // Dashed destination link hint
-        ctx.save();
-        ctx.setLineDash([4, 6]);
-        ctx.strokeStyle = `${pt.color}44`;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(pcx, pcy);
-        ctx.lineTo(pt.targetX + 12, pt.targetY + 18);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        pxDashedLine(
+          ctx,
+          pcx,
+          pcy,
+          pt.targetX + 12,
+          pt.targetY + 18,
+          hexWithAlpha(pt.color, 0.32),
+          2,
+          4,
+          6
+        );
+        pxPixelCircle(ctx, pt.targetX + 12, pt.targetY + 26, 6 + pFrame, hexWithAlpha(pt.color, 0.38), 2);
+        pxStepHalo(ctx, pcx, pcy, 28 + pFrame * 2, pt.color, 2, 0.85);
 
-        // Destination landing beacon
-        ctx.fillStyle = `${pt.color}55`;
-        ctx.beginPath();
-        ctx.arc(pt.targetX + 12, pt.targetY + 26, 6 * pulse, 0, Math.PI * 2);
-        ctx.fill();
+        pxShadowOval(ctx, pcx, pcy, 13 + pFrame, 21 + pFrame, QUIME_PALETTE.inkDeep, 2);
+        pxShadowOval(ctx, pcx, pcy, 11 + pFrame, 19 + pFrame, pt.color, 2);
+        pxShadowOval(
+          ctx,
+          pcx,
+          pcy,
+          8,
+          14,
+          pt.cooldown > 0 ? QUIME_PALETTE.stone[2] : hexWithAlpha(pLight, 0.72),
+          2
+        );
 
-        // Outer portal aura
-        const aura = ctx.createRadialGradient(pcx, pcy, 4, pcx, pcy, 30 * pulse);
-        aura.addColorStop(0, `${pt.color}99`);
-        aura.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.arc(pcx, pcy, 30 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Swirling vortex ellipse
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.ellipse(pcx, pcy, 13 * pulse, 22 * pulse, 0, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = pt.cooldown > 0 ? 'rgba(255,255,255,0.2)' : `${pt.color}66`;
-        ctx.beginPath();
-        ctx.ellipse(pcx, pcy, 9, 17, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Rotating inner spark
-        const sx = pcx + Math.cos(time * 5.5) * 6;
-        const sy = pcy + Math.sin(time * 5.5) * 11;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const sx = Math.round(pcx + Math.cos(time * 5.5) * 6);
+        const sy = Math.round(pcy + Math.sin(time * 5.5) * 11);
+        pxRect(ctx, sx - 2, sy - 2, 4, 4, QUIME_PALETTE.uiCream);
       }
 
+      // Alavancas pixeladas
       for (const lv of st.levers) {
-        ctx.fillStyle = '#334155';
-        ctx.fillRect(lv.x - 10, lv.y - 6, 20, 6);
-        const angle = lv.active ? 0.55 : -0.55;
-        ctx.save();
-        ctx.translate(lv.x, lv.y - 5);
-        ctx.rotate(angle);
-        ctx.strokeStyle = '#CBD5E1';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, -22);
-        ctx.stroke();
-        ctx.fillStyle = lv.color;
-        ctx.beginPath();
-        ctx.arc(0, -22, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        pxOutlineRect(ctx, lv.x - 10, lv.y - 6, 20, 6, QUIME_PALETTE.stone[1], QUIME_PALETTE.inkDeep);
+        const tipX = Math.round(lv.x + (lv.active ? 11 : -11));
+        const tipY = Math.round(lv.y - 23);
+        pxDashedLine(ctx, lv.x, lv.y - 6, tipX, tipY, QUIME_PALETTE.stone[4], 3, 12, 0);
+        pxPixelCircle(ctx, tipX, tipY, 6, QUIME_PALETTE.inkDeep, 1);
+        pxPixelCircle(ctx, tipX, tipY, 4, lv.color, 1);
+        pxRect(ctx, tipX - 2, tipY - 2, 2, 2, QUIME_PALETTE.uiCream);
       }
 
-      // 7. Iron-Bound Pushable Wooden Crates
+      // 7. Caixas de Madeira com Sombra e Cravos Pixelados
       for (const c of st.crates) {
-        const crateGrad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-        crateGrad.addColorStop(0, '#B45309');
-        crateGrad.addColorStop(1, '#78350F');
-        ctx.fillStyle = crateGrad;
-        ctx.beginPath();
-        ctx.roundRect(c.x, c.y, c.w, c.h, 3);
-        ctx.fill();
-        ctx.strokeStyle = '#F59E0B';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(c.x + 2, c.y + 2, c.w - 4, c.h - 4);
-        ctx.beginPath();
-        ctx.moveTo(c.x + 3, c.y + 3);
-        ctx.lineTo(c.x + c.w - 3, c.y + c.h - 3);
-        ctx.moveTo(c.x + c.w - 3, c.y + 3);
-        ctx.lineTo(c.x + 3, c.y + c.h - 3);
-        ctx.stroke();
-        // Corner iron rivets
-        ctx.fillStyle = '#FDE68A';
+        const cx = Math.round(c.x);
+        const cy = Math.round(c.y);
+        const cw = Math.round(c.w);
+        const ch = Math.round(c.h);
+        pxShadowOval(ctx, cx + cw / 2, cy + ch, cw * 0.48, 2, QUIME_PALETTE.inkShadowStrong, 1);
+        pxOutlineRect(ctx, cx, cy, cw, ch, QUIME_PALETTE.dirt[2], QUIME_PALETTE.inkUmber, QUIME_PALETTE.dirt[3], 1);
+        pxRect(ctx, cx + 2, cy + 2, cw - 4, ch - 4, QUIME_PALETTE.dirt[1]);
+        pxOutlineRect(ctx, cx + 4, cy + 4, cw - 8, ch - 8, QUIME_PALETTE.dirt[2], QUIME_PALETTE.dirt[0], QUIME_PALETTE.dirt[3], 1);
+        pxDashedLine(ctx, cx + 5, cy + 5, cx + cw - 6, cy + ch - 6, QUIME_PALETTE.dirt[0], 2, 64, 0);
+        pxDashedLine(ctx, cx + cw - 6, cy + 5, cx + 5, cy + ch - 6, QUIME_PALETTE.dirt[0], 2, 64, 0);
         for (const [rx, ry] of [
-          [c.x + 5, c.y + 5],
-          [c.x + c.w - 5, c.y + 5],
-          [c.x + 5, c.y + c.h - 5],
-          [c.x + c.w - 5, c.y + c.h - 5],
+          [cx + 3, cy + 3],
+          [cx + cw - 5, cy + 3],
+          [cx + 3, cy + ch - 5],
+          [cx + cw - 5, cy + ch - 5],
         ]) {
-          ctx.beginPath();
-          ctx.arc(rx, ry, 1.5, 0, Math.PI * 2);
-          ctx.fill();
+          pxRect(ctx, rx, ry, 2, 2, QUIME_PALETTE.uiGold);
         }
       }
 
-      // 8. Ornate Carved Elemental Shrine Exit Doors
+      // 8. Portas do Templo em Degraus Pixelados + Runa Elemental
       for (const door of st.doors) {
+        const dx = Math.round(door.x);
+        const dy = Math.round(door.y);
+        const dw = Math.round(door.w);
+        const dh = Math.round(door.h);
         const isFire = door.kind === 'fire';
         const lit = isFire ? st.fire.inDoor : st.water.inDoor;
-        const dcx = door.x + door.w / 2;
-        ctx.save();
-        // Stone outer frame shadow
-        ctx.fillStyle = '#1C1917';
-        ctx.beginPath();
-        ctx.roundRect(door.x - 3, door.y - 3, door.w + 6, door.h + 3, [20, 20, 2, 2]);
-        ctx.fill();
+        const borderGlow = isFire ? QUIME_PALETTE.fire[2] : QUIME_PALETTE.water[3];
+        const dcx = Math.round(dx + dw / 2);
 
-        // Carved archway body
-        ctx.fillStyle = '#292524';
-        ctx.beginPath();
-        ctx.roundRect(door.x, door.y, door.w, door.h, [18, 18, 2, 2]);
-        ctx.fill();
-        ctx.strokeStyle = isFire ? '#F97316' : '#38BDF8';
-        ctx.lineWidth = lit ? 3.5 : 2.2;
-        ctx.stroke();
+        // Arco externo sel-out
+        pxRect(ctx, dx + 6, dy - 4, dw - 12, 4, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, dx + 2, dy, dw - 4, 6, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, dx - 2, dy + 6, dw + 4, dh - 6, QUIME_PALETTE.inkDeep);
 
-        // Inner portal luminescence
-        const portalGrad = ctx.createLinearGradient(door.x, door.y + 6, door.x, door.y + door.h);
-        if (lit) {
-          portalGrad.addColorStop(0, isFire ? 'rgba(253,224,71,0.82)' : 'rgba(186,230,253,0.82)');
-          portalGrad.addColorStop(1, isFire ? 'rgba(234,88,12,0.55)' : 'rgba(2,132,199,0.55)');
-        } else {
-          portalGrad.addColorStop(0, isFire ? 'rgba(154,52,18,0.48)' : 'rgba(12,74,110,0.48)');
-          portalGrad.addColorStop(1, 'rgba(15,12,20,0.72)');
-        }
-        ctx.fillStyle = portalGrad;
-        ctx.beginPath();
-        ctx.roundRect(door.x + 5, door.y + 6, door.w - 10, door.h - 6, [14, 14, 0, 0]);
-        ctx.fill();
+        // Moldura elemental iluminada
+        pxRect(ctx, dx + 6, dy - 2, dw - 12, 4, lit ? borderGlow : QUIME_PALETTE.stone[1]);
+        pxRect(ctx, dx + 2, dy + 2, dw - 4, dh - 2, borderGlow);
+        pxRect(ctx, dx + 5, dy + 5, dw - 10, dh - 6, lit ? borderGlow : QUIME_PALETTE.stone[0]);
 
-        // Carved Flame or Water Droplet Rune Emblem
-        ctx.fillStyle = isFire ? '#FDE047' : '#BAE6FD';
+        // Interior luminoso
+        const innerCol = lit
+          ? isFire
+            ? QUIME_PALETTE.fire[4]
+            : QUIME_PALETTE.water[4]
+          : isFire
+            ? QUIME_PALETTE.fire[0]
+            : QUIME_PALETTE.water[0];
+        pxRect(ctx, dx + 7, dy + 7, dw - 14, dh - 8, innerCol);
+
+        // Runa de Chama ou Gota em pixels
+        const runeCol = isFire ? QUIME_PALETTE.fire[4] : QUIME_PALETTE.water[4];
+        const runeDark = isFire ? QUIME_PALETTE.fire[1] : QUIME_PALETTE.water[1];
         if (isFire) {
-          ctx.beginPath();
-          ctx.moveTo(dcx, door.y + 13);
-          ctx.quadraticCurveTo(dcx + 7, door.y + 21, dcx + 4, door.y + 28);
-          ctx.quadraticCurveTo(dcx, door.y + 31, dcx - 4, door.y + 28);
-          ctx.quadraticCurveTo(dcx - 7, door.y + 21, dcx, door.y + 13);
-          ctx.closePath();
-          ctx.fill();
+          pxRect(ctx, dcx - 1, dy + 14, 2, 4, runeCol);
+          pxRect(ctx, dcx - 3, dy + 18, 6, 6, runeCol);
+          pxRect(ctx, dcx - 5, dy + 22, 10, 6, lit ? runeDark : runeCol);
+          pxRect(ctx, dcx - 3, dy + 28, 6, 2, runeCol);
         } else {
-          ctx.beginPath();
-          ctx.moveTo(dcx, door.y + 14);
-          ctx.bezierCurveTo(dcx + 7, door.y + 22, dcx + 6, door.y + 30, dcx, door.y + 30);
-          ctx.bezierCurveTo(dcx - 6, door.y + 30, dcx - 7, door.y + 22, dcx, door.y + 14);
-          ctx.closePath();
-          ctx.fill();
+          pxRect(ctx, dcx - 1, dy + 14, 2, 4, runeCol);
+          pxRect(ctx, dcx - 3, dy + 18, 6, 4, runeCol);
+          pxRect(ctx, dcx - 5, dy + 22, 10, 6, lit ? runeDark : runeCol);
+          pxRect(ctx, dcx - 3, dy + 28, 6, 2, runeCol);
         }
-        ctx.restore();
       }
 
-      // 9. Floating Faceted Elemental Gems with dynamic pulsing glow
+      // 9. Gemas Elementais Facetadas em Pixel Art
       for (const gem of st.gems) {
         if (gem.collected) continue;
-        const bob = Math.sin(time * 4.5 + gem.x * 0.05) * 4;
-        const gy = gem.y + bob;
+        const bob = Math.round(Math.sin(time * 4.5 + gem.x * 0.05) * 3);
+        const gx = Math.round(gem.x);
+        const gy = Math.round(gem.y + bob);
         const isFire = gem.kind === 'fire';
-        const gPulse = 0.85 + Math.sin(time * 6 + gem.x) * 0.15;
-        ctx.save();
-        ctx.translate(gem.x, gy);
-        const gemHalo = ctx.createRadialGradient(0, 0, 2, 0, 0, 20 * gPulse);
-        gemHalo.addColorStop(0, isFire ? 'rgba(251, 146, 60, 0.55)' : 'rgba(56, 189, 248, 0.55)');
-        gemHalo.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = gemHalo;
-        ctx.beginPath();
-        ctx.arc(0, 0, 20 * gPulse, 0, Math.PI * 2);
-        ctx.fill();
+        const gCol = isFire ? QUIME_PALETTE.fire[2] : QUIME_PALETTE.water[3];
+        const gHi = isFire ? QUIME_PALETTE.fire[4] : QUIME_PALETTE.water[4];
+        const gInk = coloredOutlineFor(gCol);
 
-        ctx.fillStyle = isFire ? '#EF4444' : '#38BDF8';
-        ctx.beginPath();
-        ctx.moveTo(0, -11);
-        ctx.lineTo(9, 0);
-        ctx.lineTo(0, 11);
-        ctx.lineTo(-9, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = isFire ? '#FCA5A5' : '#E0F2FE';
-        ctx.beginPath();
-        ctx.moveTo(0, -8);
-        ctx.lineTo(4, -1);
-        ctx.lineTo(0, 2);
-        ctx.lineTo(-4, -1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        pxStepHalo(ctx, gx, gy, 18 + (flameFrame === 0 ? 2 : 0), gCol, 2, 0.9);
+        // Contorno losango pixelado
+        pxRect(ctx, gx - 2, gy - 11, 4, 22, gInk);
+        pxRect(ctx, gx - 5, gy - 7, 10, 14, gInk);
+        pxRect(ctx, gx - 8, gy - 3, 16, 6, gInk);
+        // Facetas internas
+        pxRect(ctx, gx - 1, gy - 9, 2, 18, gCol);
+        pxRect(ctx, gx - 4, gy - 5, 8, 10, gCol);
+        pxRect(ctx, gx - 6, gy - 2, 12, 4, gCol);
+        // Brilho quente superior esquerdo
+        pxRect(ctx, gx - 3, gy - 5, 4, 4, gHi);
+        pxRect(ctx, gx - 1, gy - 8, 2, 3, gHi);
       }
 
-      // 9b. Patrolling Elemental Slimes
+      // 9b. Slimes Elementais Pixelados
       for (const slime of st.slimes) {
         drawSlimeEnemy(ctx, slime, time);
       }
 
-      // 10. Heroes (Crisp Pixel-Art Quimê Avatars)
+      // 10. Herois (Quime Avatars em Pixel Art Crisp)
       drawHeroSprite(
         ctx,
         st.water,
@@ -1186,63 +1117,40 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         soloModeRef.current && activeSoloRef.current === 'fire'
       );
 
-      // Elemental Power & Sabotage Mode overlays
+      // Overlays de Poderes Elementais & Modo Sabotagem
       const pw = powersRef.current;
       if (pw.waterBubbleTimer > 0) {
-        const bx = st.water.x + st.water.w / 2;
-        const by = st.water.y + st.water.h + 4;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(bx, by, 20, 9, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        const bx = Math.round(st.water.x + st.water.w / 2);
+        const by = Math.round(st.water.y + st.water.h + 4);
+        pxShadowOval(ctx, bx, by, 20, 8, QUIME_PALETTE.water[3], 2);
+        pxShadowOval(ctx, bx, by, 17, 6, hexWithAlpha(QUIME_PALETTE.water[4], 0.45), 2);
       }
       if (pw.sabotageSlowFire > 0) {
-        ctx.strokeStyle = '#E879F9';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(st.fire.x + st.fire.w / 2, st.fire.y + st.fire.h / 2, 22, 0, Math.PI * 2);
-        ctx.stroke();
+        pxStepHalo(ctx, st.fire.x + st.fire.w / 2, st.fire.y + st.fire.h / 2, 24, QUIME_PALETTE.uiViolet, 2, 1);
       }
       if (pw.sabotageSlowWater > 0) {
-        ctx.strokeStyle = '#E879F9';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(st.water.x + st.water.w / 2, st.water.y + st.water.h / 2, 22, 0, Math.PI * 2);
-        ctx.stroke();
+        pxStepHalo(ctx, st.water.x + st.water.w / 2, st.water.y + st.water.h / 2, 24, QUIME_PALETTE.uiViolet, 2, 1);
       }
       if (sabotageModeRef.current) {
-        const cx = pw.crystalX;
-        const cy = pw.crystalY + Math.sin(time * 4) * 5;
-        ctx.save();
-        ctx.fillStyle = '#F0ABFC';
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - 16);
-        ctx.lineTo(cx + 12, cy);
-        ctx.lineTo(cx, cy + 16);
-        ctx.lineTo(cx - 12, cy);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
+        const cx = Math.round(pw.crystalX);
+        const cy = Math.round(pw.crystalY + Math.sin(time * 4) * 4);
+        pxStepHalo(ctx, cx, cy, 22, QUIME_PALETTE.uiViolet, 2, 1);
+        pxRect(ctx, cx - 2, cy - 14, 4, 28, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, cx - 6, cy - 9, 12, 18, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, cx - 10, cy - 4, 20, 8, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, cx - 1, cy - 12, 2, 24, QUIME_PALETTE.uiViolet);
+        pxRect(ctx, cx - 5, cy - 7, 10, 14, QUIME_PALETTE.uiViolet);
+        pxRect(ctx, cx - 8, cy - 2, 16, 4, QUIME_PALETTE.uiCream);
       }
 
-      // 11. Pooled Particles
+      // 11. Particulas em Pixels Inteiros (zero subpixel / zero arc)
       for (const p of particles) {
         if (!p.active) continue;
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
+        const lifeRatio = Math.max(0, p.life / p.maxLife);
+        if (lifeRatio < 0.25 && Math.floor(time * 24) % 2 === 0) continue;
+        const sz = Math.max(2, Math.round(p.size));
+        pxRect(ctx, p.x - sz * 0.5, p.y - sz * 0.5, sz, sz, p.color);
       }
-      ctx.globalAlpha = 1;
     };
 
     const tick = (now: number) => {
@@ -1474,10 +1382,8 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
     };
 
     rafId = requestAnimationFrame(tick);
-    const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
-  const waterDisplayName = activeGuest.name;
 
-  return () => {
+    return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1499,36 +1405,55 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
   const waterDisplayName = activeGuest.name;
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center bg-[#0e0b12] p-3 select-none overflow-hidden">
-      {/* Compact Top Bar */}
+    <div
+      className="quime-pixel-ui quime-pixel-shell relative w-full h-full flex flex-col items-center justify-center p-2 sm:p-3 select-none overflow-hidden"
+      style={{
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
+      }}
+    >
+      {/* Compact Pixel Top Bar */}
       <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div className="flex items-center gap-2.5">
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <PixelBadge tone="gold">
             {randomDef ? `Aleatória #${randomCount}` : `Fase ${currentDef.id}/${ALL_FIRE_WATER_LEVELS.length}`} · {currentDef.name}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-white/10 text-xs font-mono text-zinc-200">
+          </PixelBadge>
+          <PixelBadge tone="default">
             {hudStats.time.toFixed(1)}s
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-200">
-            Gemas: <strong className="text-amber-300">{hudStats.gems}/{hudStats.totalGems}</strong>
-          </span>
+          </PixelBadge>
+          <PixelBadge tone="amber">
+            Gemas: {hudStats.gems}/{hudStats.totalGems}
+          </PixelBadge>
           <AccessibleTooltip content="Meta de estrelas: ★★★ = todas as gemas em até 60s">
-            <span className="px-2 py-1 rounded-lg bg-zinc-900 border border-white/10 text-xs flex items-center gap-0.5 text-amber-400">
+            <PixelBadge tone="default">
               {[1, 2, 3].map((n) => (
                 <Star
                   key={n}
-                  className={`w-3 h-3 ${n <= earnedStars ? 'fill-amber-400 text-amber-400' : 'text-zinc-600'}`}
+                  className="w-3 h-3"
+                  style={{
+                    color: n <= earnedStars ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                    fill: n <= earnedStars ? QUIME_PALETTE.uiGold : 'transparent',
+                  }}
                 />
               ))}
-              <span className="ml-1 text-[10px] text-zinc-400 font-mono">60s</span>
-            </span>
+              <span className="ml-1 text-[9px]" style={{ color: QUIME_PALETTE.uiMuted }}>60s</span>
+            </PixelBadge>
           </AccessibleTooltip>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <AccessibleTooltip content="Parceiro Elemental (Água)">
-            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-500/10 border border-sky-400/30 text-sky-200 text-xs">
-              <Droplets className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <label
+              className="quime-pixel-ui inline-flex items-center gap-1.5 px-2 py-1 border-2 text-[11px]"
+              style={{
+                backgroundColor: '#162742',
+                borderColor: QUIME_PALETTE.water[2],
+                color: QUIME_PALETTE.water[4],
+                boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+              }}
+            >
+              <Droplets className="w-3.5 h-3.5 shrink-0" style={{ color: QUIME_PALETTE.water[3] }} />
               <select
                 value={activeGuest.id}
                 onChange={(e) => {
@@ -1536,10 +1461,15 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                   sfxRef.current?.click();
                 }}
                 aria-label="Escolher parceiro de Água"
-                className="bg-transparent text-xs font-semibold text-sky-200 focus:outline-none cursor-pointer max-w-[130px]"
+                className="bg-transparent text-[11px] font-bold focus:outline-none cursor-pointer max-w-[130px]"
+                style={{ fontFamily: QUIME_PIXEL_FONT_STACK, color: QUIME_PALETTE.water[4] }}
               >
                 {allGuests.map((g) => (
-                  <option key={g.id} value={g.id} className="bg-[#17121e] text-zinc-100">
+                  <option
+                    key={g.id}
+                    value={g.id}
+                    style={{ backgroundColor: QUIME_PALETTE.uiSurface, color: QUIME_PALETTE.uiCream }}
+                  >
                     {g.name}
                   </option>
                 ))}
@@ -1548,81 +1478,77 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Gerar uma nova fase de templo aleatória">
-            <button
-              onClick={() => startRandomLevel()}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-emerald-500/15 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25 flex items-center gap-1.5 cursor-pointer"
-            >
+            <PixelButton tone="emerald" size="xs" onClick={() => startRandomLevel()}>
               <Shuffle className="w-3.5 h-3.5" />
               Fase Aleatória
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Alternar entre 2 Jogadores (Setas + WASD) ou 1 Jogador (Tab / Q / E alterna herói)">
-            <button
+            <PixelButton
+              tone={soloMode ? 'violet' : 'default'}
+              active={soloMode}
+              size="xs"
               onClick={() => {
                 setSoloMode((s) => !s);
                 sfxRef.current?.swap();
               }}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer ${
-                soloMode
-                  ? 'bg-violet-600 text-white border-violet-400'
-                  : 'bg-zinc-900 text-zinc-300 border-white/10 hover:bg-zinc-800'
-              }`}
             >
               {soloMode ? <User className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
               {soloMode ? `1P (${activeSoloHero === 'fire' ? fireDisplayName : waterDisplayName} · Tab)` : '2P Co-op'}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Reiniciar Fase (R)">
-            <button
-              onClick={restartCurrentLevel}
-              aria-label="Reiniciar Fase"
-              className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
-            >
+            <PixelButton tone="default" size="xs" onClick={restartCurrentLevel} aria-label="Reiniciar Fase">
               <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content={muted ? 'Ativar Som' : 'Silenciar'}>
-            <button
+            <PixelButton
+              tone={muted ? 'rose' : 'default'}
+              size="xs"
               onClick={handleToggleMute}
               aria-label={muted ? 'Ativar Som' : 'Silenciar'}
-              className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
             >
               {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           {uiPhase !== 'title' && (
             <AccessibleTooltip content="Pausar / Continuar (P)">
-              <button
+              <PixelButton
+                tone={uiPhase === 'paused' ? 'gold' : 'default'}
+                size="xs"
                 onClick={() => setUiPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
                 aria-label="Pausar ou continuar"
-                className="p-1.5 rounded-lg bg-zinc-900 text-zinc-300 border border-white/10 hover:bg-zinc-800 cursor-pointer"
               >
                 {uiPhase === 'paused' ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
 
           {onExit && (
             <AccessibleTooltip content="Sair do Jogo">
-              <button
-                onClick={handleExitGame}
-                aria-label="Sair do Jogo"
-                className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/35 hover:bg-rose-500/25 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={handleExitGame} aria-label="Sair do Jogo">
                 <LogOut className="w-3.5 h-3.5" />
                 Sair
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
         </div>
       </div>
 
       {/* Temple Canvas Container */}
-      <div className="relative w-full max-w-[880px] max-h-[calc(100%-86px)] aspect-[920/560] rounded-2xl overflow-hidden border border-amber-500/25 shadow-2xl bg-[#141118] shrink-0">
+      <div
+        className="relative w-full max-w-[880px] max-h-[calc(100%-86px)] aspect-[920/560] border-[3px] overflow-hidden shrink-0"
+        style={{
+          backgroundColor: QUIME_PALETTE.inkDeep,
+          borderColor: QUIME_PALETTE.uiAmber,
+          boxShadow: `6px 6px 0 ${QUIME_PALETTE.inkDeep}`,
+        }}
+      >
         <canvas
           ref={canvasRef}
           width={FW_WIDTH}
@@ -1633,74 +1559,98 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
 
         {/* Title Screen Overlay */}
         {uiPhase === 'title' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#0d0a12]/88 p-5 z-20">
-            <div className="w-full max-w-lg rounded-2xl bg-[#17121e] border border-amber-500/30 p-6 text-center shadow-2xl">
-              <div className="flex items-center justify-center gap-3 mb-2">
-                <div className="w-11 h-11 rounded-xl bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400">
-                  <Flame className="w-6 h-6" />
+          <div
+            className="absolute inset-0 flex items-center justify-center p-4 z-20"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88) }}
+          >
+            <PixelPanel tone="amber" className="w-full max-w-lg text-center space-y-3">
+              <div className="flex items-center justify-center gap-3">
+                <div
+                  className="w-10 h-10 border-2 flex items-center justify-center"
+                  style={{
+                    backgroundColor: QUIME_PALETTE.fire[0],
+                    borderColor: QUIME_PALETTE.fire[2],
+                    color: QUIME_PALETTE.fire[3],
+                  }}
+                >
+                  <Flame className="w-5 h-5" />
                 </div>
-                <div className="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400">
-                  <Droplets className="w-6 h-6" />
+                <div
+                  className="w-10 h-10 border-2 flex items-center justify-center"
+                  style={{
+                    backgroundColor: QUIME_PALETTE.water[0],
+                    borderColor: QUIME_PALETTE.water[2],
+                    color: QUIME_PALETTE.water[3],
+                  }}
+                >
+                  <Droplets className="w-5 h-5" />
                 </div>
               </div>
-              <h2 className="text-2xl font-black tracking-tight text-white">
+              <h2 className="text-lg sm:text-xl font-bold tracking-wider uppercase" style={{ color: QUIME_PALETTE.uiGold }}>
                 SHARKLAVA E BOYGIRL
               </h2>
-              <p className="mt-1 text-xs text-zinc-300">
+              <p className="text-[11px] leading-relaxed" style={{ color: QUIME_PALETTE.uiCream }}>
                 Templo Elemental · 8 fases cooperativas com lava, água, ácido, portais, botões temporizados e elevadores.
               </p>
 
               {/* Stage selector with earned star ratings */}
-              <div className="mt-4 flex items-center justify-center gap-1.5 flex-wrap">
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
                 {ALL_FIRE_WATER_LEVELS.map((lvl, idx) => {
                   const stars = bestStars[lvl.id] || 0;
-                  const fireDisplayName = playerAvatar?.trainerName || 'Fogo';
-  const waterDisplayName = activeGuest.name;
-
-  return (
-                    <button
+                  const active = levelIdx === idx;
+                  return (
+                    <PixelButton
                       key={lvl.id}
+                      tone={active ? 'gold' : 'default'}
+                      active={active}
+                      size="xs"
                       onClick={() => {
                         setLevelIdx(idx);
                         stateRef.current = createFireWaterState(idx);
                         sfxRef.current?.click();
                       }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex flex-col items-center gap-0.5 ${
-                        levelIdx === idx
-                          ? 'bg-amber-500 text-zinc-950 border-amber-300'
-                          : 'bg-zinc-900 text-zinc-300 border-white/10 hover:border-amber-400/50'
-                      }`}
+                      className="flex-col py-1"
                     >
                       <span>Fase {lvl.id}</span>
                       <span className="inline-flex items-center gap-0.5 text-[9px] leading-none">
                         {[1, 2, 3].map((n) => (
                           <Star
                             key={n}
-                            className={`w-2.5 h-2.5 ${
-                              n <= stars
-                                ? levelIdx === idx
-                                  ? 'fill-zinc-950 text-zinc-950'
-                                  : 'fill-amber-400 text-amber-400'
-                                : levelIdx === idx
-                                  ? 'text-zinc-950/35'
-                                  : 'text-zinc-600'
-                            }`}
+                            className="w-2.5 h-2.5"
+                            style={{
+                              color:
+                                n <= stars
+                                  ? active
+                                    ? QUIME_PALETTE.inkDeep
+                                    : QUIME_PALETTE.uiGold
+                                  : active
+                                    ? QUIME_PALETTE.inkUmber
+                                    : QUIME_PALETTE.uiBorderMid,
+                              fill:
+                                n <= stars
+                                  ? active
+                                    ? QUIME_PALETTE.inkDeep
+                                    : QUIME_PALETTE.uiGold
+                                  : 'transparent',
+                            }}
                           />
                         ))}
                       </span>
-                    </button>
+                    </PixelButton>
                   );
                 })}
               </div>
-              <p className="mt-2 text-[11px] text-amber-300/90">{currentDef.subtitle}</p>
+              <p className="text-[11px]" style={{ color: QUIME_PALETTE.uiGold }}>
+                {currentDef.subtitle}
+              </p>
 
               {/* Guest Partner Picker */}
-              <div className="mt-3 bg-black/35 rounded-xl p-2.5 border border-white/10 text-left">
+              <PixelPanel tone="sky" noPadding className="p-2.5 text-left">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-[11px] font-bold text-sky-300 flex items-center gap-1">
+                  <span className="text-[10px] font-bold flex items-center gap-1" style={{ color: QUIME_PALETTE.water[4] }}>
                     <Droplets className="w-3.5 h-3.5" /> Parceiro da Água (P2)
                   </span>
-                  <span className="text-[10px] text-orange-300/90 font-semibold">
+                  <span className="text-[10px] font-bold" style={{ color: QUIME_PALETTE.fire[3] }}>
                     P1 (Fogo): {fireDisplayName}
                   </span>
                 </div>
@@ -1708,153 +1658,151 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                   {allGuests.map((guest) => {
                     const selected = guest.id === activeGuest.id;
                     return (
-                      <button
+                      <PixelButton
                         key={guest.id}
-                        type="button"
+                        tone={selected ? 'sky' : 'default'}
+                        active={selected}
+                        size="xs"
                         onClick={() => {
                           setSelectedGuestId(guest.id);
                           sfxRef.current?.click();
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
-                          selected
-                            ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                            : 'bg-zinc-900/90 border-white/10 text-zinc-300 hover:border-sky-400/40'
-                        }`}
                       >
                         <span
-                          className="w-2.5 h-2.5 rounded-sm border border-black/40 shrink-0"
-                          style={{ backgroundColor: guest.avatar.shirtColor }}
+                          className="w-2.5 h-2.5 border shrink-0"
+                          style={{ backgroundColor: guest.avatar.shirtColor, borderColor: QUIME_PALETTE.inkDeep }}
                         />
                         <span className="truncate max-w-[110px]">{guest.name}</span>
-                      </button>
+                      </PixelButton>
                     );
                   })}
                 </div>
-              </div>
+              </PixelPanel>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 text-left text-[11px] bg-black/35 rounded-xl p-3 border border-white/10">
-                <div className="text-orange-300">
+              <PixelPanel tone="default" noPadding className="grid grid-cols-2 gap-2 text-left text-[10px] p-2.5">
+                <div style={{ color: QUIME_PALETTE.fire[3] }}>
                   <strong>{fireDisplayName} (Fogo):</strong> Setas ← → ↑ · <strong>↓ / Shift</strong> Dash Ígneo
                 </div>
-                <div className="text-sky-300">
+                <div style={{ color: QUIME_PALETTE.water[3] }}>
                   <strong>{waterDisplayName} (Água):</strong> W A D · <strong>S / E</strong> Bolha Flutuante
                 </div>
-              </div>
+              </PixelPanel>
 
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
+              <div className="flex flex-wrap gap-2 pt-1">
+                <PixelButton
                   data-start="true"
+                  tone="gold"
+                  size="md"
+                  className="flex-1"
                   onClick={() => {
                     setSabotageMode(false);
                     setSabotageWinner(null);
                     startLevel(levelIdx);
                   }}
-                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-sky-500 hover:brightness-110 text-zinc-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   JOGAR FASE {ALL_FIRE_WATER_LEVELS[levelIdx].id}
-                </button>
+                </PixelButton>
                 <AccessibleTooltip
                   title="Modo Sabotagem (2P Competitivo)"
                   content="Quem pegar o Cristal Central primeiro vence! Alavancas desaceleram o oponente."
                   side="top"
                 >
-                  <button
+                  <PixelButton
+                    tone="violet"
+                    size="md"
                     onClick={() => {
                       setSabotageMode(true);
                       setSabotageWinner(null);
                       startLevel(levelIdx);
                     }}
-                    className="px-3.5 py-3 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
                   >
                     <Swords className="w-4 h-4" />
                     Sabotagem 2P
-                  </button>
+                  </PixelButton>
                 </AccessibleTooltip>
-                <button
+                <PixelButton
+                  tone="emerald"
+                  size="md"
                   onClick={() => {
                     setSabotageMode(false);
                     setSabotageWinner(null);
                     startRandomLevel();
                   }}
-                  className="px-3.5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
                 >
                   <Shuffle className="w-4 h-4" />
                   Aleatória
-                </button>
+                </PixelButton>
               </div>
-            </div>
+            </PixelPanel>
           </div>
         )}
 
         {/* Pause Modal */}
         {uiPhase === 'paused' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/75 z-20 p-4">
-            <div className="w-full max-w-xs rounded-2xl bg-[#17121e] border border-white/15 p-6 text-center">
-              <h3 className="text-lg font-bold text-white">Templo Pausado</h3>
-              <div className="mt-4 flex flex-col gap-2">
-                <button
-                  onClick={() => setUiPhase('playing')}
-                  className="w-full py-2.5 rounded-xl bg-amber-500 text-zinc-950 font-bold text-sm cursor-pointer"
-                >
+          <div
+            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.82) }}
+          >
+            <PixelPanel tone="gold" className="w-full max-w-xs text-center space-y-3">
+              <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
+                Templo Pausado
+              </h3>
+              <div className="flex flex-col gap-2">
+                <PixelButton tone="gold" size="md" onClick={() => setUiPhase('playing')}>
                   Continuar
-                </button>
-                <button
-                  onClick={restartCurrentLevel}
-                  className="w-full py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs font-medium cursor-pointer"
-                >
+                </PixelButton>
+                <PixelButton tone="default" size="sm" onClick={restartCurrentLevel}>
                   Reiniciar Fase
-                </button>
-                <button
-                  onClick={() => setUiPhase('title')}
-                  className="w-full py-2 rounded-xl bg-zinc-900 text-zinc-400 text-xs cursor-pointer"
-                >
+                </PixelButton>
+                <PixelButton tone="default" size="sm" onClick={() => setUiPhase('title')}>
                   Escolher Fase
-                </button>
+                </PixelButton>
                 {onExit && (
-                  <button
-                    onClick={handleExitGame}
-                    className="w-full py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-rose-500/25"
-                  >
+                  <PixelButton tone="rose" size="sm" onClick={handleExitGame}>
                     <LogOut className="w-3.5 h-3.5" />
                     Sair do Jogo
-                  </button>
+                  </PixelButton>
                 )}
               </div>
-            </div>
+            </PixelPanel>
           </div>
         )}
 
         {/* Game Over Modal */}
         {uiPhase === 'gameover' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/78 z-20 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-[#1c1014] border border-rose-500/40 p-6 text-center shadow-2xl">
-              <h3 className="text-xl font-black text-rose-400">ELEMENTO DISSIPADO!</h3>
-              <p className="mt-2 text-sm text-zinc-200">{hudStats.deathReason}</p>
-              <div className="mt-5 flex gap-2">
-                <button
-                  onClick={restartCurrentLevel}
-                  className="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-sm cursor-pointer"
-                >
+          <div
+            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.84) }}
+          >
+            <PixelPanel tone="rose" className="w-full max-w-sm text-center space-y-3">
+              <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiRose }}>
+                ELEMENTO DISSIPADO!
+              </h3>
+              <p className="text-xs" style={{ color: QUIME_PALETTE.uiCream }}>
+                {hudStats.deathReason}
+              </p>
+              <div className="flex gap-2 pt-1">
+                <PixelButton tone="rose" size="md" className="flex-1" onClick={restartCurrentLevel}>
                   Tentar Novamente (R)
-                </button>
-                <button
-                  onClick={() => setUiPhase('title')}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium cursor-pointer"
-                >
+                </PixelButton>
+                <PixelButton tone="default" size="md" onClick={() => setUiPhase('title')}>
                   Fases
-                </button>
+                </PixelButton>
               </div>
-            </div>
+            </PixelPanel>
           </div>
         )}
 
-        {/* Victory Modal with Star Classification (★ / ★★ / ★★★) */}
+        {/* Victory Modal with Star Classification */}
         {uiPhase === 'victory' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/78 z-20 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-[#121c18] border border-emerald-400/40 p-6 text-center shadow-2xl">
-              <Trophy className="w-9 h-9 text-amber-400 mx-auto mb-1.5" />
-              <h3 className="text-xl font-black text-emerald-300">
+          <div
+            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.84) }}
+          >
+            <PixelPanel tone="emerald" className="w-full max-w-sm text-center space-y-3">
+              <Trophy className="w-8 h-8 mx-auto" style={{ color: QUIME_PALETTE.uiGold }} />
+              <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiEmerald }}>
                 {sabotageWinner
                   ? sabotageWinner === 'fire'
                     ? 'FOGO CONQUISTOU O CRISTAL!'
@@ -1862,20 +1810,22 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                   : 'TEMPLO CONCLUÍDO!'}
               </h3>
 
-              {/* Classificação por Estrelas (★ / ★★ / ★★★) */}
-              <div className="mt-2.5 flex items-center justify-center gap-2" aria-label={`Classificação ${earnedStars} de 3 estrelas`}>
+              <div
+                className="flex items-center justify-center gap-2"
+                aria-label={`Classificação ${earnedStars} de 3 estrelas`}
+              >
                 {[1, 2, 3].map((n) => (
                   <Star
                     key={n}
-                    className={`w-7 h-7 transition-transform ${
-                      n <= earnedStars
-                        ? 'fill-amber-400 text-amber-300 drop-shadow-[0_0_10px_rgba(251,191,36,0.65)] scale-110'
-                        : 'text-zinc-600'
-                    }`}
+                    className="w-6 h-6"
+                    style={{
+                      color: n <= earnedStars ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiBorderMid,
+                      fill: n <= earnedStars ? QUIME_PALETTE.uiGold : 'transparent',
+                    }}
                   />
                 ))}
               </div>
-              <p className="mt-1 text-[11px] font-semibold text-amber-200/90">
+              <p className="text-[10px]" style={{ color: QUIME_PALETTE.uiGold }}>
                 {earnedStars === 3
                   ? '★★★ Perfeito! Todas as gemas em tempo recorde!'
                   : earnedStars === 2
@@ -1883,81 +1833,70 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
                     : '★ Concluído! Colete mais gemas para melhorar sua nota.'}
               </p>
 
-              <div className="mt-3 grid grid-cols-3 gap-2 bg-black/35 rounded-xl p-3 border border-white/10">
+              <PixelPanel tone="default" noPadding className="grid grid-cols-3 gap-2 p-2.5">
                 <div>
-                  <div className="text-[10px] text-zinc-400">Tempo</div>
-                  <div className="text-sm font-bold text-white">{hudStats.time.toFixed(1)}s</div>
+                  <div className="text-[9px]" style={{ color: QUIME_PALETTE.uiMuted }}>Tempo</div>
+                  <div className="text-xs font-bold" style={{ color: QUIME_PALETTE.uiCream }}>{hudStats.time.toFixed(1)}s</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-zinc-400">Gemas</div>
-                  <div className="text-sm font-bold text-amber-300">
+                  <div className="text-[9px]" style={{ color: QUIME_PALETTE.uiMuted }}>Gemas</div>
+                  <div className="text-xs font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
                     {hudStats.gems}/{hudStats.totalGems}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-zinc-400">Nota</div>
-                  <div className="text-sm font-black text-emerald-400">
+                  <div className="text-[9px]" style={{ color: QUIME_PALETTE.uiMuted }}>Nota</div>
+                  <div className="text-xs font-bold" style={{ color: QUIME_PALETTE.uiEmerald }}>
                     {rank} ({'★'.repeat(earnedStars)})
                   </div>
                 </div>
-              </div>
-              <div className="mt-5 flex gap-2">
+              </PixelPanel>
+
+              <div className="flex flex-wrap gap-2 pt-1">
                 {randomDef ? (
-                  <button
-                    onClick={() => startRandomLevel()}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-1 cursor-pointer"
-                  >
+                  <PixelButton tone="emerald" size="md" className="flex-1" onClick={() => startRandomLevel()}>
                     <Shuffle className="w-4 h-4" />
                     Nova Aleatória
-                  </button>
+                  </PixelButton>
                 ) : levelIdx < ALL_FIRE_WATER_LEVELS.length - 1 ? (
-                  <button
-                    onClick={() => startLevel(levelIdx + 1)}
-                    className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-1 cursor-pointer"
-                  >
+                  <PixelButton tone="emerald" size="md" className="flex-1" onClick={() => startLevel(levelIdx + 1)}>
                     Próxima Fase
                     <ChevronRight className="w-4 h-4" />
-                  </button>
+                  </PixelButton>
                 ) : (
-                  <button
-                    onClick={() => startRandomLevel()}
-                    className="flex-1 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-sm flex items-center justify-center gap-1 cursor-pointer"
-                  >
+                  <PixelButton tone="gold" size="md" className="flex-1" onClick={() => startRandomLevel()}>
                     <Shuffle className="w-4 h-4" />
                     Fase Aleatória
-                  </button>
+                  </PixelButton>
                 )}
-                <button
-                  onClick={() => setUiPhase('title')}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs font-medium cursor-pointer"
-                >
+                <PixelButton tone="default" size="md" onClick={() => setUiPhase('title')}>
                   Menu
-                </button>
+                </PixelButton>
                 {onExit && (
-                  <button
-                    onClick={handleExitGame}
-                    className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-rose-500/25"
-                  >
+                  <PixelButton tone="rose" size="md" onClick={handleExitGame}>
                     <LogOut className="w-3.5 h-3.5" />
                     Sair
-                  </button>
+                  </PixelButton>
                 )}
               </div>
-            </div>
+            </PixelPanel>
           </div>
         )}
       </div>
 
       {/* Bottom concise controls legend */}
-      <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-[11px] text-zinc-400">
+      <div
+        className="mt-2 flex flex-wrap items-center justify-center gap-4 text-[10px]"
+        style={{ color: QUIME_PALETTE.uiMuted }}
+      >
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-orange-500" /> {fireDisplayName} (Fogo): Setas
+          <span className="w-2.5 h-2.5 inline-block" style={{ backgroundColor: QUIME_PALETTE.fire[2] }} /> {fireDisplayName} (Fogo): Setas
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> {waterDisplayName} (Água): WASD
+          <span className="w-2.5 h-2.5 inline-block" style={{ backgroundColor: QUIME_PALETTE.water[3] }} /> {waterDisplayName} (Água): WASD
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> Ácido & Slimes: Perigo
+          <span className="w-2.5 h-2.5 inline-block" style={{ backgroundColor: QUIME_PALETTE.grass[3] }} /> Ácido & Slimes: Perigo
         </span>
         <span>Tab/Q/E: Trocar (1P) · R: Reiniciar · P: Pausar</span>
       </div>

@@ -18,6 +18,12 @@ import {
 } from '../../../../shared/utils/casualGamesLogic';
 import { casualSfx } from '../../../../shared/utils/casualAudio';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  hexWithAlpha,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from '../../quime/QuimePixelUi';
 
 // ========================
 // 10. JOGO DA VELHA PREMIUM (Clássico 3x3/4x4, Infinito, Ultimate 9x9, Engole-Peça P/M/G)
@@ -189,74 +195,86 @@ function getLineSvgCoords(line: number[], size: TttGridSize): [number, number, n
 // Crisp 16x16 Pixel-Art X & O Marks (Casa de Repouso)
 // ========================
 function PixelMarkX({ className = 'w-12 h-12' }: { className?: string }) {
+  const dark = QUIME_PALETTE.water[0];
+  const mid = QUIME_PALETTE.water[3];
+  const hi = QUIME_PALETTE.water[4];
   return (
     <svg
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
-      className={`${className} pointer-events-none select-none drop-shadow-[2px_2px_0_rgba(10,6,4,0.85)]`}
-      style={{ imageRendering: 'pixelated' }}
+      className={`${className} pointer-events-none select-none`}
+      style={{
+        imageRendering: 'pixelated',
+        filter: `drop-shadow(2px 2px 0 ${hexWithAlpha(QUIME_PALETTE.inkDeep, 0.85)})`,
+      }}
       aria-hidden="true"
     >
       {/* Dark outline shadow */}
-      <rect x="2" y="2" width="3" height="3" fill="#0C4A6E" />
-      <rect x="11" y="2" width="3" height="3" fill="#0C4A6E" />
-      <rect x="4" y="4" width="3" height="3" fill="#0C4A6E" />
-      <rect x="9" y="4" width="3" height="3" fill="#0C4A6E" />
-      <rect x="6" y="6" width="4" height="4" fill="#0C4A6E" />
-      <rect x="4" y="9" width="3" height="3" fill="#0C4A6E" />
-      <rect x="9" y="9" width="3" height="3" fill="#0C4A6E" />
-      <rect x="2" y="11" width="3" height="3" fill="#0C4A6E" />
-      <rect x="11" y="11" width="3" height="3" fill="#0C4A6E" />
+      <rect x="2" y="2" width="3" height="3" fill={dark} />
+      <rect x="11" y="2" width="3" height="3" fill={dark} />
+      <rect x="4" y="4" width="3" height="3" fill={dark} />
+      <rect x="9" y="4" width="3" height="3" fill={dark} />
+      <rect x="6" y="6" width="4" height="4" fill={dark} />
+      <rect x="4" y="9" width="3" height="3" fill={dark} />
+      <rect x="9" y="9" width="3" height="3" fill={dark} />
+      <rect x="2" y="11" width="3" height="3" fill={dark} />
+      <rect x="11" y="11" width="3" height="3" fill={dark} />
       {/* Main sky pixel fill */}
-      <rect x="2" y="2" width="2" height="2" fill="#38BDF8" />
-      <rect x="12" y="2" width="2" height="2" fill="#38BDF8" />
-      <rect x="4" y="4" width="2" height="2" fill="#38BDF8" />
-      <rect x="10" y="4" width="2" height="2" fill="#38BDF8" />
-      <rect x="6" y="6" width="4" height="4" fill="#38BDF8" />
-      <rect x="4" y="10" width="2" height="2" fill="#38BDF8" />
-      <rect x="10" y="10" width="2" height="2" fill="#38BDF8" />
-      <rect x="2" y="12" width="2" height="2" fill="#38BDF8" />
-      <rect x="12" y="12" width="2" height="2" fill="#38BDF8" />
+      <rect x="2" y="2" width="2" height="2" fill={mid} />
+      <rect x="12" y="2" width="2" height="2" fill={mid} />
+      <rect x="4" y="4" width="2" height="2" fill={mid} />
+      <rect x="10" y="4" width="2" height="2" fill={mid} />
+      <rect x="6" y="6" width="4" height="4" fill={mid} />
+      <rect x="4" y="10" width="2" height="2" fill={mid} />
+      <rect x="10" y="10" width="2" height="2" fill={mid} />
+      <rect x="2" y="12" width="2" height="2" fill={mid} />
+      <rect x="12" y="12" width="2" height="2" fill={mid} />
       {/* Top-left pixel highlights */}
-      <rect x="2" y="2" width="1" height="1" fill="#BAE6FD" />
-      <rect x="4" y="4" width="1" height="1" fill="#BAE6FD" />
-      <rect x="7" y="6" width="2" height="1" fill="#BAE6FD" />
-      <rect x="12" y="2" width="1" height="1" fill="#BAE6FD" />
+      <rect x="2" y="2" width="1" height="1" fill={hi} />
+      <rect x="4" y="4" width="1" height="1" fill={hi} />
+      <rect x="7" y="6" width="2" height="1" fill={hi} />
+      <rect x="12" y="2" width="1" height="1" fill={hi} />
     </svg>
   );
 }
 
 function PixelMarkO({ className = 'w-12 h-12' }: { className?: string }) {
+  const dark = QUIME_PALETTE.inkWine;
+  const mid = QUIME_PALETTE.neon[3];
+  const hi = QUIME_PALETTE.neon[4];
   return (
     <svg
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
-      className={`${className} pointer-events-none select-none drop-shadow-[2px_2px_0_rgba(10,6,4,0.85)]`}
-      style={{ imageRendering: 'pixelated' }}
+      className={`${className} pointer-events-none select-none`}
+      style={{
+        imageRendering: 'pixelated',
+        filter: `drop-shadow(2px 2px 0 ${hexWithAlpha(QUIME_PALETTE.inkDeep, 0.85)})`,
+      }}
       aria-hidden="true"
     >
       {/* Dark outline shadow */}
-      <rect x="5" y="2" width="6" height="3" fill="#881337" />
-      <rect x="3" y="3" width="3" height="3" fill="#881337" />
-      <rect x="10" y="3" width="3" height="3" fill="#881337" />
-      <rect x="2" y="5" width="3" height="6" fill="#881337" />
-      <rect x="11" y="5" width="3" height="6" fill="#881337" />
-      <rect x="3" y="10" width="3" height="3" fill="#881337" />
-      <rect x="10" y="10" width="3" height="3" fill="#881337" />
-      <rect x="5" y="11" width="6" height="3" fill="#881337" />
+      <rect x="5" y="2" width="6" height="3" fill={dark} />
+      <rect x="3" y="3" width="3" height="3" fill={dark} />
+      <rect x="10" y="3" width="3" height="3" fill={dark} />
+      <rect x="2" y="5" width="3" height="6" fill={dark} />
+      <rect x="11" y="5" width="3" height="6" fill={dark} />
+      <rect x="3" y="10" width="3" height="3" fill={dark} />
+      <rect x="10" y="10" width="3" height="3" fill={dark} />
+      <rect x="5" y="11" width="6" height="3" fill={dark} />
       {/* Main coral pixel ring */}
-      <rect x="5" y="2" width="6" height="2" fill="#FB7185" />
-      <rect x="3" y="4" width="2" height="2" fill="#FB7185" />
-      <rect x="11" y="4" width="2" height="2" fill="#FB7185" />
-      <rect x="2" y="5" width="2" height="6" fill="#FB7185" />
-      <rect x="12" y="5" width="2" height="6" fill="#FB7185" />
-      <rect x="3" y="10" width="2" height="2" fill="#FB7185" />
-      <rect x="11" y="10" width="2" height="2" fill="#FB7185" />
-      <rect x="5" y="12" width="6" height="2" fill="#FB7185" />
+      <rect x="5" y="2" width="6" height="2" fill={mid} />
+      <rect x="3" y="4" width="2" height="2" fill={mid} />
+      <rect x="11" y="4" width="2" height="2" fill={mid} />
+      <rect x="2" y="5" width="2" height="6" fill={mid} />
+      <rect x="12" y="5" width="2" height="6" fill={mid} />
+      <rect x="3" y="10" width="2" height="2" fill={mid} />
+      <rect x="11" y="10" width="2" height="2" fill={mid} />
+      <rect x="5" y="12" width="6" height="2" fill={mid} />
       {/* Pixel highlights */}
-      <rect x="5" y="2" width="4" height="1" fill="#FECDD3" />
-      <rect x="3" y="4" width="1" height="1" fill="#FECDD3" />
-      <rect x="2" y="6" width="1" height="3" fill="#FECDD3" />
+      <rect x="5" y="2" width="4" height="1" fill={hi} />
+      <rect x="3" y="4" width="1" height="1" fill={hi} />
+      <rect x="2" y="6" width="1" height="3" fill={hi} />
     </svg>
   );
 }
@@ -578,8 +596,8 @@ export function TicTacToePanel({
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center p-4 overflow-y-auto font-mono"
-      style={{ imageRendering: 'pixelated' }}
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex items-center justify-center p-4 overflow-y-auto"
+      style={{ imageRendering: 'pixelated', fontFamily: QUIME_PIXEL_FONT_STACK }}
     >
       <style>{`
         @keyframes ttt-pixel-pop {
@@ -596,19 +614,13 @@ export function TicTacToePanel({
         }
       `}</style>
 
-      <div className="relative w-full max-w-md rounded-none bg-[#1E1510] border-2 border-[#6B4830] shadow-[6px_6px_0_0_#0A0604] p-4 text-[#F3E5D0]">
-        {/* Pixel corner rivets */}
-        <span className="pointer-events-none absolute top-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute top-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute bottom-1 left-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-        <span className="pointer-events-none absolute bottom-1 right-1 w-1.5 h-1.5 bg-[#D4A373]/70" />
-
-        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#3C281B]">
+      <PixelPanel tone="wood" className="relative w-full max-w-md">
+        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b-2 border-[#593627]">
           <div>
-            <h3 className="text-base font-bold uppercase tracking-wider text-[#FBE7C6]">
+            <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiCream }}>
               Mesa do Asilo
             </h3>
-            <p className="text-[11px] text-[#B79B80]">
+            <p className="text-[11px]" style={{ color: QUIME_PALETTE.dirt[4] }}>
               {variant === 'ultimate'
                 ? 'Ultimate 9×9: jogue no sub-tabuleiro indicado'
                 : variant === 'gobblet'
@@ -619,19 +631,12 @@ export function TicTacToePanel({
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="px-2.5 py-1 rounded-none bg-[#342318] border border-[#7A5033] text-[#FCD34D] text-xs font-bold">
-              {wins} vit. · {streak}🔥
-            </span>
+            <PixelBadge tone="gold">{wins} vit. · {streak}🔥 </PixelBadge>
             {onExit && (
-              <button
-                type="button"
-                onClick={onExit}
-                title="Voltar"
-                className="px-2 py-1 rounded-none bg-[#291C15] border-2 border-[#5D3F2A] text-[#D7BE9F] hover:text-white hover:border-rose-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={onExit} title="Voltar">
                 <LogOut className="w-3 h-3" />
                 Sair
-              </button>
+              </PixelButton>
             )}
           </div>
         </div>
@@ -639,98 +644,83 @@ export function TicTacToePanel({
         {/* Variant & Grid Controls */}
         <div className="flex flex-wrap items-center gap-1.5 mb-2">
           <AccessibleTooltip content="Asilo clássico 3×3 ou 4×4">
-            <button
-              type="button"
+            <PixelButton
+              tone="emerald"
+              size="xs"
+              active={variant === 'classic' && gridSize === 3}
               onClick={() => {
                 setVariant('classic');
                 setGridSize(3);
                 setWinLen(3);
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
-                variant === 'classic' && gridSize === 3
-                  ? 'bg-[#4ADE80] text-[#0B1E13] border-[#BBF7D0] shadow-[2px_2px_0_0_#0A0604]'
-                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-              }`}
             >
               <Grid3X3 className="w-3.5 h-3.5" />
               3×3
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Tabuleiro expandido 4×4">
-            <button
-              type="button"
+            <PixelButton
+              tone="emerald"
+              size="xs"
+              active={variant === 'classic' && gridSize === 4}
               onClick={() => {
                 setVariant('classic');
                 setGridSize(4);
                 resetRound(4);
               }}
-              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
-                variant === 'classic' && gridSize === 4
-                  ? 'bg-[#4ADE80] text-[#0B1E13] border-[#BBF7D0] shadow-[2px_2px_0_0_#0A0604]'
-                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-              }`}
             >
               <Grid2X2 className="w-3.5 h-3.5" />
               4×4
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Ultimate Tic-Tac-Toe: 9 tabuleiros internos interligados">
-            <button
-              type="button"
+            <PixelButton
+              tone="violet"
+              size="xs"
+              active={variant === 'ultimate'}
               onClick={() => {
                 setVariant('ultimate');
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
-                variant === 'ultimate'
-                  ? 'bg-fuchsia-500 text-white border-fuchsia-300 shadow-[2px_2px_0_0_#0A0604]'
-                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-              }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
               Ultimate
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Modo Engole-Peça: peças P, M e G podem cobrir peças menores">
-            <button
-              type="button"
+            <PixelButton
+              tone="gold"
+              size="xs"
+              active={variant === 'gobblet'}
               onClick={() => {
                 setVariant('gobblet');
                 resetRound(3);
               }}
-              className={`px-2 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
-                variant === 'gobblet'
-                  ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
-                  : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-              }`}
             >
               <Layers className="w-3.5 h-3.5" />
               Engole-Peça
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           {variant === 'classic' && gridSize === 4 && (
             <div className="flex items-center gap-1">
               {([3, 4] as TttWinLength[]).map((len) => (
-                <button
+                <PixelButton
                   key={len}
-                  type="button"
+                  tone="amber"
+                  size="xs"
+                  active={winLen === len}
                   onClick={() => {
                     setWinLen(len);
                     resetRound(4);
                   }}
-                  className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 cursor-pointer ${
-                    winLen === len
-                      ? 'bg-[#F59E0B] text-[#1A1008] border-[#FDE68A] shadow-[2px_2px_0_0_#0A0604]'
-                      : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                  }`}
                 >
                   {len} em linha
-                </button>
+                </PixelButton>
               ))}
             </div>
           )}
@@ -738,81 +728,75 @@ export function TicTacToePanel({
 
         {/* Mode & Difficulty Controls */}
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
-          <button
-            type="button"
+          <PixelButton
+            tone="wood"
+            size="xs"
             onClick={() => {
               setVsBot((v) => !v);
               resetRound();
             }}
-            className="px-2.5 py-1 rounded-none text-xs font-bold bg-[#291C15] border-2 border-[#5D3F2A] text-[#F3E5D0] hover:border-[#F59E0B] shadow-[2px_2px_0_0_#0A0604] cursor-pointer"
           >
             {vsBot ? 'vs IA' : '2P Local'}
-          </button>
+          </PixelButton>
 
           {variant === 'classic' && (
             <AccessibleTooltip content="Modo Infinito: peça mais antiga desaparece">
-              <button
-                type="button"
+              <PixelButton
+                tone="violet"
+                size="xs"
+                active={boltMode}
                 onClick={() => {
                   setBoltMode((b) => !b);
                   resetRound();
                 }}
-                className={`px-2.5 py-1 rounded-none text-xs font-bold border-2 flex items-center gap-1 cursor-pointer ${
-                  boltMode
-                    ? 'bg-violet-600 text-white border-violet-300 shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 <InfinityIcon className="w-3.5 h-3.5" />
                 Infinito
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
 
           {vsBot &&
             (['facil', 'medio', 'imbativel'] as TttDifficulty[]).map((d) => (
-              <button
+              <PixelButton
                 key={d}
-                type="button"
+                tone="sky"
+                size="xs"
+                active={difficulty === d}
                 onClick={() => {
                   setDifficulty(d);
                   resetRound();
                 }}
-                className={`px-2 py-1 rounded-none text-[11px] font-bold border-2 cursor-pointer ${
-                  difficulty === d
-                    ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
-                    : 'bg-[#140E0B] text-[#B79B80] border-[#4A3222] hover:text-[#F3E5D0]'
-                }`}
               >
                 {d === 'facil' ? 'Fácil' : d === 'medio' ? 'Médio' : 'Imbatível'}
-              </button>
+              </PixelButton>
             ))}
         </div>
 
         {/* Pixel Scoreboard */}
         <div className="grid grid-cols-3 gap-2 mb-3 text-center">
-          <div className="rounded-none bg-[#102230] border-2 border-[#38BDF8]/70 py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#7DD3FC] font-bold uppercase">Você (X)</div>
-            <div className="text-base font-black text-white tabular-nums">{scores.X}</div>
-          </div>
-          <div className="rounded-none bg-[#231913] border-2 border-[#5D3F2A] py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#B79B80] font-bold uppercase">Empates</div>
-            <div className="text-base font-black text-[#E8D5BD] tabular-nums">{scores.draws}</div>
-          </div>
-          <div className="rounded-none bg-[#2E131B] border-2 border-[#FB7185]/70 py-1.5 shadow-[2px_2px_0_0_#0A0604]">
-            <div className="text-[10px] text-[#FDA4AF] font-bold uppercase">{vsBot ? 'IA (O)' : 'P2 (O)'}</div>
-            <div className="text-base font-black text-white tabular-nums">{scores.O}</div>
-          </div>
+          <PixelPanel tone="sky" noPadding className="py-1.5">
+            <div className="text-[10px] font-bold uppercase" style={{ color: QUIME_PALETTE.uiSky }}>Você (X)</div>
+            <div className="text-base font-black tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>{scores.X}</div>
+          </PixelPanel>
+          <PixelPanel tone="wood" noPadding className="py-1.5">
+            <div className="text-[10px] font-bold uppercase" style={{ color: QUIME_PALETTE.dirt[4] }}>Empates</div>
+            <div className="text-base font-black tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>{scores.draws}</div>
+          </PixelPanel>
+          <PixelPanel tone="rose" noPadding className="py-1.5">
+            <div className="text-[10px] font-bold uppercase" style={{ color: QUIME_PALETTE.neon[4] }}>{vsBot ? 'IA (O)' : 'P2 (O)'}</div>
+            <div className="text-base font-black tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>{scores.O}</div>
+          </PixelPanel>
         </div>
 
         {/* Explicit Infinite Mode Vanishing Warning */}
         {variant === 'classic' && boltMode && fadingIdx !== null && !result.winner && (
-          <div className="mb-3 px-3 py-1.5 rounded-none bg-[#33220D] border-2 border-amber-400 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5">
-            <Timer className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
+          <PixelPanel tone="gold" noPadding className="mb-3 px-3 py-1.5 text-[11px] font-bold flex items-center justify-center gap-1.5">
+            <Timer className="w-3.5 h-3.5 animate-pulse" style={{ color: QUIME_PALETTE.uiGold }} />
             <span>
               A peça <strong>{turn}</strong> destacada vai sumir na próxima jogada!
             </span>
-          </div>
+          </PixelPanel>
         )}
 
         {/* Engole-Peça Size Picker */}
@@ -826,18 +810,15 @@ export function TicTacToePanel({
                   key={size}
                   content={`Peça tamanho ${GOBBLET_LABELS[size]} (${count} restantes)`}
                 >
-                  <button
-                    type="button"
+                  <PixelButton
+                    tone="sky"
+                    size="xs"
+                    active={selectedSize === size}
                     disabled={count <= 0 || (vsBot && turn === 'O')}
                     onClick={() => setSelectedSize(size)}
-                    className={`px-3 py-1.5 rounded-none border-2 text-xs font-black transition cursor-pointer disabled:opacity-35 ${
-                      selectedSize === size
-                        ? 'bg-[#38BDF8] text-[#090D14] border-[#BAE6FD] shadow-[2px_2px_0_0_#0A0604]'
-                        : 'bg-[#140E0B] text-[#F3E5D0] border-[#4A3222]'
-                    }`}
                   >
-                    {GOBBLET_LABELS[size]} <span className="opacity-75 font-mono">×{count}</span>
-                  </button>
+                    {GOBBLET_LABELS[size]} <span className="opacity-75">×{count}</span>
+                  </PixelButton>
                 </AccessibleTooltip>
               );
             })}
@@ -846,7 +827,7 @@ export function TicTacToePanel({
 
         {/* ULTIMATE 9x9 BOARD */}
         {variant === 'ultimate' && (
-          <div className="mx-auto w-full max-w-[316px] aspect-square p-2 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604] grid grid-cols-3 gap-2">
+          <div className="mx-auto w-full max-w-[316px] aspect-square p-2 bg-[#3A261E] border-2 border-[#825036] shadow-[4px_4px_0_0_#181425] grid grid-cols-3 gap-2">
             {ultBoards.map((sub, subIdx) => {
               const macroState = ultMacro[subIdx];
               const isAllowed =
@@ -858,12 +839,12 @@ export function TicTacToePanel({
                   key={subIdx}
                   className={`relative rounded-none p-1 border-2 grid grid-cols-3 gap-0.5 transition-all ${
                     macroState === 'X'
-                      ? 'bg-[#10283A] border-[#38BDF8]'
+                      ? 'bg-[#162742] border-[#5EC5F2]'
                       : macroState === 'O'
-                        ? 'bg-[#3A1420] border-[#FB7185]'
+                        ? 'bg-[#3D1523] border-[#F26470]'
                         : isAllowed
-                          ? 'bg-[#2C1A35] border-fuchsia-400 shadow-[2px_2px_0_0_#0A0604]'
-                          : 'bg-[#17100C] border-[#4A3222] opacity-60'
+                          ? 'bg-[#26183D] border-[#A875F2] shadow-[2px_2px_0_0_#181425]'
+                          : 'bg-[#181425] border-[#593627] opacity-65'
                   }`}
                 >
                   {macroState ? (
@@ -873,7 +854,7 @@ export function TicTacToePanel({
                       ) : macroState === 'O' ? (
                         <PixelMarkO className="w-11 h-11" />
                       ) : (
-                        <span className="text-2xl font-black text-[#8E755C]">—</span>
+                        <span className="text-2xl font-black" style={{ color: QUIME_PALETTE.dirt[3] }}>—</span>
                       )}
                     </div>
                   ) : (
@@ -883,7 +864,7 @@ export function TicTacToePanel({
                         type="button"
                         disabled={!isAllowed || cell !== null || (vsBot && turn === 'O')}
                         onClick={() => applyUltimateMove(subIdx, cellIdx, turn)}
-                        className="rounded-none bg-[#221711] hover:bg-[#332218] border border-[#3E2A1E] flex items-center justify-center cursor-pointer disabled:cursor-default"
+                        className="rounded-none bg-[#231F36] hover:bg-[#312B4B] border border-[#593627] flex items-center justify-center cursor-pointer disabled:cursor-default"
                       >
                         {cell === 'X' && <PixelMarkX className="w-4 h-4" />}
                         {cell === 'O' && <PixelMarkO className="w-4 h-4" />}
@@ -898,7 +879,7 @@ export function TicTacToePanel({
 
         {/* ENGOLE-PEÇA (GOBBLET) 3x3 BOARD */}
         {variant === 'gobblet' && (
-          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604] grid grid-cols-3 gap-2">
+          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#3A261E] border-2 border-[#825036] shadow-[4px_4px_0_0_#181425] grid grid-cols-3 gap-2">
             {gobbletBoard.map((piece, idx) => {
               const isWinCell = gobbletResult.line?.includes(idx);
               const activeReserve = turn === 'X' ? reserveX : reserveO;
@@ -921,18 +902,18 @@ export function TicTacToePanel({
                   onClick={() => applyGobbletMove(idx, turn, selectedSize)}
                   className={`relative rounded-none border-2 flex items-center justify-center transition-all cursor-pointer disabled:cursor-default ${
                     isWinCell
-                      ? 'bg-emerald-950/80 border-emerald-400 shadow-[inset_0_0_0_2px_rgba(52,211,153,0.4)]'
+                      ? 'bg-[#133126] border-[#4FD17B] shadow-[inset_0_0_0_2px_rgba(79,209,123,0.45)]'
                       : canPlace
-                        ? 'bg-[#231710] border-[#5D3F2A] hover:border-[#FBBF24] shadow-[inset_2px_2px_0_rgba(255,215,175,0.08)]'
-                        : 'bg-[#19110C] border-[#442D1E] opacity-80'
+                        ? 'bg-[#242038] border-[#825036] hover:border-[#F7C648]'
+                        : 'bg-[#181425] border-[#593627] opacity-80'
                   }`}
                 >
                   {piece && (
                     <div
-                      className={`ttt-anim-reduce ${sizeClass} rounded-none border-2 flex items-center justify-center font-black shadow-[3px_3px_0_0_#0A0604] ${
+                      className={`ttt-anim-reduce ${sizeClass} rounded-none border-2 flex items-center justify-center font-black shadow-[3px_3px_0_0_#181425] ${
                         piece.owner === 'X'
-                          ? 'bg-[#123146] border-[#38BDF8] text-[#BAE6FD]'
-                          : 'bg-[#421523] border-[#FB7185] text-[#FECDD3]'
+                          ? 'bg-[#162742] border-[#5EC5F2] text-[#9BE6E3]'
+                          : 'bg-[#3D1523] border-[#F26470] text-[#FFD466]'
                       }`}
                       style={{ animation: 'ttt-pixel-pop 180ms steps(4)' }}
                     >
@@ -948,7 +929,7 @@ export function TicTacToePanel({
 
         {/* CLASSIC 3x3 or 4x4 BOARD */}
         {variant === 'classic' && (
-          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#2B1B12] border-2 border-[#7A5033] shadow-[4px_4px_0_0_#0A0604]">
+          <div className="mx-auto w-full max-w-[308px] aspect-square p-2.5 bg-[#3A261E] border-2 border-[#825036] shadow-[4px_4px_0_0_#181425]">
             <div
               className={`relative w-full h-full grid ${
                 gridSize === 4 ? 'grid-cols-4 gap-2' : 'grid-cols-3 gap-2'
@@ -965,10 +946,10 @@ export function TicTacToePanel({
                     onClick={() => applyMove(idx, turn)}
                     className={`relative rounded-none border-2 flex items-center justify-center transition-colors cursor-pointer ${
                       isWinCell
-                        ? 'bg-emerald-950/85 border-emerald-400 shadow-[inset_0_0_0_2px_rgba(52,211,153,0.45)]'
+                        ? 'bg-[#133126] border-[#4FD17B] shadow-[inset_0_0_0_2px_rgba(79,209,123,0.45)]'
                         : isFading
-                          ? 'bg-[#36240E] border-dashed border-amber-400'
-                          : 'bg-[#231710] border-[#5D3F2A] hover:border-[#D99B52] shadow-[inset_2px_2px_0_rgba(255,215,175,0.08),inset_-2px_-2px_0_rgba(10,6,4,0.45)]'
+                          ? 'bg-[#3B2814] border-dashed border-[#F7C648]'
+                          : 'bg-[#242038] border-[#825036] hover:border-[#DBAB74]'
                     }`}
                   >
                     {cell === 'X' && (
@@ -993,7 +974,7 @@ export function TicTacToePanel({
                     )}
 
                     {isFading && (
-                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-none bg-amber-400 border border-[#1A1008] text-zinc-950 text-[8px] font-black uppercase tracking-wider shadow-[1px_1px_0_0_#0A0604] whitespace-nowrap">
+                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-none bg-[#F7C648] border border-[#181425] text-[#181425] text-[8px] font-black uppercase tracking-wider shadow-[1px_1px_0_0_#181425] whitespace-nowrap">
                         SUMIRÁ
                       </span>
                     )}
@@ -1006,14 +987,14 @@ export function TicTacToePanel({
                   viewBox="0 0 300 300"
                   shapeRendering="crispEdges"
                   className="pointer-events-none absolute inset-0 w-full h-full z-10"
-                  style={{ filter: 'drop-shadow(2px 2px 0px #0A0604)' }}
+                  style={{ filter: `drop-shadow(2px 2px 0px ${QUIME_PALETTE.inkDeep})` }}
                 >
                   <line
                     x1={strikeCoords[0]}
                     y1={strikeCoords[1]}
                     x2={strikeCoords[2]}
                     y2={strikeCoords[3]}
-                    stroke="#FDE047"
+                    stroke={QUIME_PALETTE.uiGold}
                     strokeWidth="8"
                     strokeDasharray="440"
                     style={{ animation: 'ttt-strike-draw 260ms steps(8) forwards' }}
@@ -1025,8 +1006,8 @@ export function TicTacToePanel({
         )}
 
         {/* Footer Status & Reset */}
-        <div className="mt-4 pt-3 border-t-2 border-[#3C281B] flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-[#FBE7C6]">
+        <div className="mt-4 pt-3 border-t-2 border-[#593627] flex items-center justify-between gap-2">
+          <span className="text-xs font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
             {result.winner === 'X'
               ? 'Vitória do X!'
               : result.winner === 'O'
@@ -1037,16 +1018,12 @@ export function TicTacToePanel({
                   ? 'Velha (Empate)!'
                   : `Vez de ${turn}`}
           </span>
-          <button
-            type="button"
-            onClick={() => resetRound()}
-            className="px-3.5 py-2 rounded-none bg-[#F59E0B] hover:bg-[#FBBF24] border-2 border-[#FEF3C7] text-[#1A1008] text-xs font-black shadow-[2px_2px_0_0_#0A0604] active:translate-x-[1px] active:translate-y-[1px] flex items-center gap-1.5 cursor-pointer"
-          >
+          <PixelButton tone="gold" active onClick={() => resetRound()}>
             <RotateCcw className="w-3.5 h-3.5" />
             Jogar Novamente
-          </button>
+          </PixelButton>
         </div>
-      </div>
+      </PixelPanel>
     </div>
   );
 }

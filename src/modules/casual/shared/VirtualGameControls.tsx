@@ -7,6 +7,7 @@ import {
   Gamepad2,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import { QUIME_PALETTE, QUIME_PIXEL_FONT_STACK } from '../quime/quimePixelSystem';
 
 export type VirtualControlLayout = 'dpad' | 'dpad_action' | 'jump' | 'dual' | 'rhythm';
 
@@ -73,7 +74,14 @@ function TouchKeyButton({
       onPointerDown={press}
       onPointerUp={release}
       onPointerCancel={release}
-      className={`select-none touch-none flex items-center justify-center rounded-xl border border-white/15 bg-zinc-900/90 text-zinc-100 active:bg-[var(--cg-accent)] active:text-white active:scale-95 transition-transform shadow-md ${className}`}
+      className={`quime-pixel-ui quime-pixel-btn select-none touch-none flex items-center justify-center rounded-none border-2 active:translate-y-[1px] ${className}`}
+      style={{
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiSurfaceElevated,
+        borderColor: QUIME_PALETTE.uiBorderMid,
+        color: QUIME_PALETTE.uiCream,
+        boxShadow: `inset 2px 2px 0 ${QUIME_PALETTE.uiBorderLight}30, 2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+      }}
     >
       {children}
     </button>
@@ -88,7 +96,14 @@ export function VirtualGameControls({ layout }: VirtualGameControlsProps) {
   const [visible, setVisible] = useState<boolean>(() => isTouchDevice());
 
   return (
-    <div className="shrink-0 border-t border-[var(--cg-border)] bg-[#11151d]/95 px-3 py-1.5 select-none">
+    <div
+      className="quime-pixel-ui shrink-0 border-t-2 px-3 py-1.5 select-none"
+      style={{
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        borderColor: QUIME_PALETTE.uiBorderMid,
+      }}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--cg-ink-muted)]">
           Controles Touch
@@ -202,7 +217,7 @@ export function VirtualGameControls({ layout }: VirtualGameControlsProps) {
                     label="Ação / Pular"
                     keyName=" "
                     code="Space"
-                    className="w-14 h-14 rounded-full text-xs font-bold"
+                    className="w-14 h-14 rounded-none text-xs font-bold"
                   >
                     A
                   </TouchKeyButton>
@@ -210,7 +225,7 @@ export function VirtualGameControls({ layout }: VirtualGameControlsProps) {
                     label="Confirmar"
                     keyName="Enter"
                     code="Enter"
-                    className="w-12 h-12 rounded-full text-xs font-bold"
+                    className="w-12 h-12 rounded-none text-xs font-bold"
                   >
                     B
                   </TouchKeyButton>

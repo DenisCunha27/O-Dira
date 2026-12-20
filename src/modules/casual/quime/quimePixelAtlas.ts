@@ -9,6 +9,13 @@ import {
   type QuimePropKind,
   type QuimeServiceSpot,
 } from './quimeMapData';
+import {
+  QUIME_PALETTE,
+  coloredOutlineFor,
+  hashCoordInt,
+  hueShiftShade,
+  pxShadowOval,
+} from './quimePixelSystem';
 
 export type AvatarAppearance = Pick<
   QuimeAvatarConfig,
@@ -57,7 +64,7 @@ export interface QuimePixelAtlas {
   buildings: Record<string, BuildingSpriteSet>;
 }
 
-const OUTLINE = '#26243B';
+const OUTLINE = QUIME_PALETTE.inkDeep;
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -70,25 +77,12 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
 
 function px(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, w = 1, h = 1): void {
   ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
-const shadeHexCache = new Map<string, string>();
-
 function shadeHex(hex: string, amount: number): string {
-  const key = `${hex}|${amount}`;
-  const cached = shadeHexCache.get(key);
-  if (cached) return cached;
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return hex;
-  const num = parseInt(clean, 16);
-  const r = Math.max(0, Math.min(255, ((num >> 16) & 0xff) + amount));
-  const g = Math.max(0, Math.min(255, ((num >> 8) & 0xff) + amount));
-  const b = Math.max(0, Math.min(255, (num & 0xff) + amount));
-  const res = `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
-  if (shadeHexCache.size > 1000) shadeHexCache.clear();
-  shadeHexCache.set(key, res);
-  return res;
+  // Hue Shifting obrigatorio (sombras frias, luzes quentes — proibido #000000/#FFFFFF puro)
+  return hueShiftShade(hex, amount / 95);
 }
 
 // ============================================================================
@@ -97,23 +91,25 @@ function shadeHex(hex: string, amount: number): string {
 
 function buildGrassTile(variant: number): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(16, 16);
-  // 4-tone lush grass palette (HGSS / Stardew inspired)
-  const gBase = '#4E9A51';
-  const gDark = '#387A3E';
-  const gMid = '#5CA85D';
-  const gLight = '#7BD476';
+  // Rampa de grama da Paleta Mestra (hue shifting: teal nas sombras -> verde-ouro nas pontas)
+  const gShadow = QUIME_PALETTE.grass[0];
+  const gDark = QUIME_PALETTE.grass[1];
+  const gBase = QUIME_PALETTE.grass[2];
+  const gMid = QUIME_PALETTE.grass[3];
+  const gLight = QUIME_PALETTE.grass[4];
   px(ctx, 0, 0, gBase, 16, 16);
 
-  // Organic dithered 4-tone patches
+  // Manchas organicas deterministas por variante (sem padrao xadrez/grade)
   const patches: Array<[number, number, string]> = [
     [1, 2, gMid], [2, 2, gMid], [9, 10, gMid], [10, 11, gMid],
     [13, 3, gDark], [4, 13, gDark], [7, 6, gMid], [14, 12, gDark],
+    [5, 3, gShadow], [12, 8, gMid],
   ];
   for (const [x, y, col] of patches) {
     px(ctx, (x + variant * 3) % 15, (y + variant * 5) % 15, col);
   }
   if (variant === 1 || variant === 4) {
-    // Layered grass tuft with shadow
+    // Tufo com sombra fria na base
     px(ctx, 4, 10, gDark, 4, 1);
     px(ctx, 5, 8, gDark);
     px(ctx, 5, 7, gLight);
@@ -121,25 +117,25 @@ function buildGrassTile(variant: number): HTMLCanvasElement {
     px(ctx, 7, 7, gLight);
     px(ctx, 8, 9, gDark);
   } else if (variant === 2) {
-    // Clover + tiny pebble
+    // Trevo + pedrinha da rampa stone
     px(ctx, 10, 5, gMid);
     px(ctx, 11, 4, gLight);
     px(ctx, 11, 6, gDark);
-    px(ctx, 3, 12, '#94A3B8', 2, 1);
-    px(ctx, 3, 13, gDark, 2, 1);
+    px(ctx, 3, 12, QUIME_PALETTE.stone[3], 2, 1);
+    px(ctx, 3, 13, gShadow, 2, 1);
   } else if (variant === 3) {
-    // Wildflower with shadow
-    px(ctx, 4, 12, gDark);
+    // Flor silvestre amarela quente + folhinhas
+    px(ctx, 4, 12, gShadow);
     px(ctx, 4, 11, gDark);
-    px(ctx, 4, 10, '#FDE047');
-    px(ctx, 3, 10, '#FEF9C3');
-    px(ctx, 5, 10, '#FACC15');
+    px(ctx, 4, 10, QUIME_PALETTE.uiGold);
+    px(ctx, 3, 10, QUIME_PALETTE.uiCream);
+    px(ctx, 5, 10, QUIME_PALETTE.uiAmber);
   } else if (variant === 5) {
-    // Blue-white wildflower + tuft
-    px(ctx, 11, 10, gDark);
+    // Brotos claros + folhagem seca
+    px(ctx, 11, 10, gShadow);
     px(ctx, 11, 9, gDark);
-    px(ctx, 11, 8, '#BAE6FD');
-    px(ctx, 12, 8, '#F8FAFC');
+    px(ctx, 11, 8, QUIME_PALETTE.uiSky);
+    px(ctx, 12, 8, QUIME_PALETTE.uiCream);
     px(ctx, 2, 5, gLight);
     px(ctx, 2, 6, gDark);
   }
@@ -221,7 +217,7 @@ function buildAutotilePath(
 
 function buildWaterAutotile(mask: number, frame: number): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(16, 16);
-  px(ctx, 0, 0, '#4E9A51', 16, 16);
+  px(ctx, 0, 0, QUIME_PALETTE.grass[2], 16, 16);
 
   const hasN = (mask & 1) !== 0;
   const hasE = (mask & 2) !== 0;
@@ -233,51 +229,68 @@ function buildWaterAutotile(mask: number, frame: number): HTMLCanvasElement {
   const left = hasW ? 0 : 2;
   const right = hasE ? 16 : 14;
 
-  // Sandy/mossy shore rim + shallow turquoise edge
-  px(ctx, left, top, '#84A98C', right - left, bottom - top);
+  // Borda arenosa/úmida + agua rasa + fundo profundo da rampa water
+  px(ctx, left, top, QUIME_PALETTE.grass[1], right - left, bottom - top);
   const wTop = hasN ? 0 : 3;
   const wBot = hasS ? 16 : 13;
   const wLeft = hasW ? 0 : 3;
   const wRight = hasE ? 16 : 13;
-  px(ctx, wLeft, wTop, '#0EA5E9', wRight - wLeft, wBot - wTop);
-  // Deep water core
-  px(ctx, wLeft + (hasW ? 0 : 1), wTop + (hasN ? 0 : 1), '#1D6FA5', Math.max(2, wRight - wLeft - (hasW ? 0 : 1) - (hasE ? 0 : 1)), Math.max(2, wBot - wTop - (hasN ? 0 : 1) - (hasS ? 0 : 1)));
+  px(ctx, wLeft, wTop, QUIME_PALETTE.water[2], wRight - wLeft, wBot - wTop);
+  px(
+    ctx,
+    wLeft + (hasW ? 0 : 1),
+    wTop + (hasN ? 0 : 1),
+    QUIME_PALETTE.water[1],
+    Math.max(2, wRight - wLeft - (hasW ? 0 : 1) - (hasE ? 0 : 1)),
+    Math.max(2, wBot - wTop - (hasN ? 0 : 1) - (hasS ? 0 : 1))
+  );
 
-  // Animated foam along non-water edges
-  const foamCol = frame === 1 ? '#F0F9FF' : '#BAE6FD';
+  // Espuma animada nas margens
+  const foamCol = frame === 1 ? QUIME_PALETTE.uiCream : QUIME_PALETTE.water[4];
   if (!hasN) px(ctx, wLeft + 1, wTop, foamCol, Math.max(2, wRight - wLeft - 2), 1);
-  if (!hasS) px(ctx, wLeft + 1, wBot - 1, '#1E4E8C', Math.max(2, wRight - wLeft - 2), 1);
+  if (!hasS) px(ctx, wLeft + 1, wBot - 1, QUIME_PALETTE.water[0], Math.max(2, wRight - wLeft - 2), 1);
   if (!hasW) px(ctx, wLeft, wTop + 1, foamCol, 1, Math.max(2, wBot - wTop - 2));
-  if (!hasE) px(ctx, wRight - 1, wTop + 1, '#1E4E8C', 1, Math.max(2, wBot - wTop - 2));
+  if (!hasE) px(ctx, wRight - 1, wTop + 1, QUIME_PALETTE.water[0], 1, Math.max(2, wBot - wTop - 2));
 
-  // Animated water ripples & specular sun glints
+  // Ondulacoes e brilhos especulares em 3 frames
   const shift = frame * 3;
-  px(ctx, 3 + (shift % 6), 5, '#38BDF8', 5, 1);
-  px(ctx, 5 + ((shift + 2) % 5), 10, '#7DD3FC', 4, 1);
+  px(ctx, 3 + (shift % 6), 5, QUIME_PALETTE.water[3], 5, 1);
+  px(ctx, 5 + ((shift + 2) % 5), 10, QUIME_PALETTE.water[4], 4, 1);
   if (frame === 0) {
-    px(ctx, 4, 4, '#E0F2FE', 2, 1);
+    px(ctx, 4, 4, QUIME_PALETTE.uiCream, 2, 1);
   } else if (frame === 1) {
-    px(ctx, 10, 7, '#FFFFFF', 1, 1);
-    px(ctx, 11, 7, '#BAE6FD', 1, 1);
+    px(ctx, 10, 7, QUIME_PALETTE.uiCream, 1, 1);
+    px(ctx, 11, 7, QUIME_PALETTE.water[4], 1, 1);
   } else {
-    px(ctx, 6, 12, '#E0F2FE', 2, 1);
+    px(ctx, 6, 12, QUIME_PALETTE.uiCream, 2, 1);
   }
   return c;
 }
 
 function buildPlazaTile(variant: number): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(16, 16);
-  px(ctx, 0, 0, '#94A3B8', 16, 16);
-  px(ctx, 0, 0, '#CBD5E1', 15, 1);
-  px(ctx, 0, 0, '#CBD5E1', 1, 15);
-  px(ctx, 1, 1, variant === 0 ? '#AEB9C9' : '#A3B1C2', 14, 14);
-  px(ctx, 0, 15, '#64748B', 16, 1);
-  px(ctx, 15, 0, '#64748B', 1, 16);
-  // Inner mosaic bevel
-  px(ctx, 3, 3, '#CBD5E1', 10, 1);
-  px(ctx, 3, 3, '#CBD5E1', 1, 10);
-  px(ctx, 4, 12, '#7E8CA0', 9, 1);
-  px(ctx, 12, 4, '#7E8CA0', 1, 9);
+  px(ctx, 0, 0, QUIME_PALETTE.stone[3], 16, 16);
+  px(ctx, 0, 0, QUIME_PALETTE.stone[4], 15, 1);
+  px(ctx, 0, 0, QUIME_PALETTE.stone[4], 1, 15);
+  const bodyColors = [QUIME_PALETTE.stone[3], '#8696AC', '#7E8FA6', '#8E9DB2'];
+  px(ctx, 1, 1, bodyColors[variant % 4], 14, 14);
+  px(ctx, 0, 15, QUIME_PALETTE.stone[2], 16, 1);
+  px(ctx, 15, 0, QUIME_PALETTE.stone[2], 1, 16);
+  // Mosaico interno + micro rachaduras/musgo determinísticos
+  px(ctx, 3, 3, QUIME_PALETTE.stone[4], 10, 1);
+  px(ctx, 3, 3, QUIME_PALETTE.stone[4], 1, 10);
+  px(ctx, 4, 12, QUIME_PALETTE.stone[2], 9, 1);
+  px(ctx, 12, 4, QUIME_PALETTE.stone[2], 1, 9);
+  if (variant === 1) {
+    px(ctx, 5, 6, QUIME_PALETTE.stone[2], 2, 1);
+    px(ctx, 7, 7, QUIME_PALETTE.stone[2], 1, 2);
+  } else if (variant === 2) {
+    px(ctx, 2, 13, QUIME_PALETTE.grass[1], 2, 1);
+    px(ctx, 10, 2, QUIME_PALETTE.stone[4], 2, 1);
+  } else if (variant === 3) {
+    px(ctx, 8, 9, QUIME_PALETTE.stone[2], 3, 1);
+    px(ctx, 6, 4, QUIME_PALETTE.stone[4], 2, 1);
+  }
   return c;
 }
 
@@ -302,10 +315,14 @@ function buildBridgeTile(): HTMLCanvasElement {
 
 function buildPlateauDirt(variant: number): HTMLCanvasElement {
   const [c, ctx] = makeCanvas(16, 16);
-  px(ctx, 0, 0, '#B4654A', 16, 16);
-  px(ctx, 0, 0, '#C97B5E', 16, 2);
-  px(ctx, (3 + variant * 4) % 13, 5, '#D99174', 3, 2);
-  px(ctx, (9 + variant * 3) % 13, 11, '#8C4A32', 3, 2);
+  px(ctx, 0, 0, QUIME_PALETTE.dirt[2], 16, 16);
+  px(ctx, 0, 0, QUIME_PALETTE.dirt[3], 16, 2);
+  px(ctx, (3 + variant * 4) % 13, 5, QUIME_PALETTE.dirt[4], 3, 2);
+  px(ctx, (9 + variant * 3) % 13, 11, QUIME_PALETTE.dirt[1], 3, 2);
+  if (variant >= 2) {
+    px(ctx, (6 + variant * 2) % 12, 8, QUIME_PALETTE.stone[3], 2, 1);
+    px(ctx, (1 + variant * 5) % 12, 13, QUIME_PALETTE.dirt[0], 2, 1);
+  }
   return c;
 }
 
@@ -476,11 +493,12 @@ function buildPropSprites(): Record<Exclude<QuimePropKind, 'fountain'> | 'pokeba
   // Street Lamp
   {
     const [c, ctx] = makeCanvas(16, 24);
-    px(ctx, 6, 20, '#334155', 4, 3);
-    px(ctx, 7, 7, '#475569', 2, 14);
-    px(ctx, 5, 2, '#1E293B', 6, 6);
-    px(ctx, 6, 3, '#FEF08A', 4, 4);
-    px(ctx, 7, 4, '#FFFFFF', 2, 2);
+    pxShadowOval(ctx, 8, 22, 4, 1, QUIME_PALETTE.inkShadow);
+    px(ctx, 6, 20, QUIME_PALETTE.stone[1], 4, 3);
+    px(ctx, 7, 7, QUIME_PALETTE.stone[2], 2, 14);
+    px(ctx, 5, 2, QUIME_PALETTE.inkDeep, 6, 6);
+    px(ctx, 6, 3, QUIME_PALETTE.uiGold, 4, 4);
+    px(ctx, 7, 4, QUIME_PALETTE.uiCream, 2, 2);
     out.lamp = c;
   }
   // Fence
@@ -555,7 +573,7 @@ function buildPropSprites(): Record<Exclude<QuimePropKind, 'fountain'> | 'pokeba
     px(ctx, 5, 5, '#EF4444', 6, 3);
     px(ctx, 5, 8, OUTLINE, 6, 1);
     px(ctx, 5, 9, '#F8FAFC', 6, 2);
-    px(ctx, 7, 7, '#FFFFFF', 2, 2);
+    px(ctx, 7, 7, QUIME_PALETTE.uiCream, 2, 2);
     out.pokeball = c;
   }
 
@@ -613,7 +631,7 @@ function drawBaseBuilding(
   const addWindow = (wx: number, wy: number, w = 10, h = 10, glass = '#BAE6FD') => {
     px(lCtx, wx, wy, OUTLINE, w, h);
     px(lCtx, wx + 1, wy + 1, glass, w - 2, h - 2);
-    px(lCtx, wx + 2, wy + 2, '#FFFFFF', 2, 3);
+    px(lCtx, wx + 2, wy + 2, QUIME_PALETTE.uiCream, 2, 3);
     px(gCtx, wx + 1, wy + 1, '#FDE047', w - 2, h - 2);
   };
 
@@ -621,7 +639,7 @@ function drawBaseBuilding(
   switch (style) {
     case 'poke_center': {
       // Rounded red roof + Poké Ball crest + sliding glass doors
-      px(uCtx, 0, 0, '#FFFFFF', wPx, 3);
+      px(uCtx, 0, 0, QUIME_PALETTE.uiCream, wPx, 3);
       px(uCtx, 2, 2, '#EF4444', wPx - 4, roofSplitY - 3);
       px(uCtx, 4, 4, '#F87171', wPx - 8, 6);
       const cx = Math.floor(wPx / 2);
@@ -653,7 +671,7 @@ function drawBaseBuilding(
       // Sky-blue Poké Mart roof + "MART" blue awning + visible shelves
       px(uCtx, 2, 4, '#0284C7', wPx - 4, roofSplitY - 5);
       px(uCtx, 4, 6, '#38BDF8', wPx - 8, 6);
-      px(uCtx, Math.floor(wPx / 2) - 8, 14, '#FFFFFF', 16, 6);
+      px(uCtx, Math.floor(wPx / 2) - 8, 14, QUIME_PALETTE.uiCream, 16, 6);
       px(uCtx, Math.floor(wPx / 2) - 6, 16, '#0284C7', 12, 2);
       addWindow(6, roofSplitY + 5, 12, 10, '#E0F2FE');
       addWindow(wPx - 18, roofSplitY + 5, 12, 10, '#E0F2FE');
@@ -871,11 +889,8 @@ export function getCharacterSprite(
   const walkBob = isMoving ? (stepKey === 1 || stepKey === 3 ? -1 : 0) : breathOffset;
   const hairSway = isMoving ? (stepKey === 0 ? -1 : stepKey === 2 ? 1 : 0) : 0;
 
-  // Soft elliptical ground shadow
-  ctx.fillStyle = 'rgba(20, 18, 38, 0.34)';
-  ctx.fillRect(6, 29, 12, 2);
-  ctx.fillRect(8, 28, 8, 1);
-  ctx.fillRect(8, 31, 8, 1);
+  // Sombra de contato oval real em scanlines de pixel (cor fria da paleta)
+  pxShadowOval(ctx, 12, 30, 6, 2, QUIME_PALETTE.inkShadow);
 
   // ---- LEGS & SHOES (4-frame stride) ----
   let leftLegY = 23;
@@ -1012,26 +1027,26 @@ export function getCharacterSprite(
       px(ctx, 8, eyeY - 1, hairDark, 3, 1);
       px(ctx, 13, eyeY - 1, hairDark, 3, 1);
       // Left eye: sclera + dark iris + 1px catchlight
-      px(ctx, 8, eyeY, '#FFFFFF', 3, 3);
-      px(ctx, 9, eyeY, '#2A2344', 2, 3);
-      px(ctx, 9, eyeY, '#FFFFFF', 1, 1);
+      px(ctx, 8, eyeY, QUIME_PALETTE.uiCream, 3, 3);
+      px(ctx, 9, eyeY, QUIME_PALETTE.inkDeep, 2, 3);
+      px(ctx, 9, eyeY, '#FFFBEB', 1, 1);
       // Right eye
-      px(ctx, 13, eyeY, '#FFFFFF', 3, 3);
-      px(ctx, 13, eyeY, '#2A2344', 2, 3);
-      px(ctx, 13, eyeY, '#FFFFFF', 1, 1);
+      px(ctx, 13, eyeY, QUIME_PALETTE.uiCream, 3, 3);
+      px(ctx, 13, eyeY, QUIME_PALETTE.inkDeep, 2, 3);
+      px(ctx, 13, eyeY, '#FFFBEB', 1, 1);
       // Soft blush
       px(ctx, 7, eyeY + 3, '#F472B6', 2, 1);
       px(ctx, 15, eyeY + 3, '#F472B6', 2, 1);
     } else if (facing === 'left') {
       px(ctx, 8, eyeY - 1, hairDark, 3, 1);
-      px(ctx, 8, eyeY, '#FFFFFF', 3, 3);
-      px(ctx, 8, eyeY, '#2A2344', 2, 3);
-      px(ctx, 8, eyeY, '#FFFFFF', 1, 1);
+      px(ctx, 8, eyeY, QUIME_PALETTE.uiCream, 3, 3);
+      px(ctx, 8, eyeY, QUIME_PALETTE.inkDeep, 2, 3);
+      px(ctx, 8, eyeY, '#FFFBEB', 1, 1);
     } else {
       px(ctx, 13, eyeY - 1, hairDark, 3, 1);
-      px(ctx, 13, eyeY, '#FFFFFF', 3, 3);
-      px(ctx, 14, eyeY, '#2A2344', 2, 3);
-      px(ctx, 14, eyeY, '#FFFFFF', 1, 1);
+      px(ctx, 13, eyeY, QUIME_PALETTE.uiCream, 3, 3);
+      px(ctx, 14, eyeY, QUIME_PALETTE.inkDeep, 2, 3);
+      px(ctx, 14, eyeY, '#FFFBEB', 1, 1);
     }
 
     // Glasses / Visor
@@ -1165,10 +1180,10 @@ export function getQuimePixelAtlas(): QuimePixelAtlas {
 
   const grass = Array.from({ length: 6 }, (_, i) => buildGrassTile(i));
   const dirtPath = Array.from({ length: 16 }, (_, mask) =>
-    buildAutotilePath(mask, '#C69C6D', '#DDB88C', '#9E7449', '#4E9A51', false)
+    buildAutotilePath(mask, QUIME_PALETTE.dirt[3], QUIME_PALETTE.dirt[4], QUIME_PALETTE.dirt[2], QUIME_PALETTE.grass[2], false)
   );
   const stonePath = Array.from({ length: 16 }, (_, mask) =>
-    buildAutotilePath(mask, '#94A3B8', '#CBD5E1', '#64748B', '#4E9A51', true)
+    buildAutotilePath(mask, QUIME_PALETTE.stone[3], QUIME_PALETTE.stone[4], QUIME_PALETTE.stone[2], QUIME_PALETTE.grass[2], true)
   );
   const water = [0, 1, 2].map((frame) =>
     Array.from({ length: 16 }, (_, mask) => buildWaterAutotile(mask, frame))
@@ -1179,9 +1194,9 @@ export function getQuimePixelAtlas(): QuimePixelAtlas {
     dirtPath,
     stonePath,
     water,
-    plaza: [buildPlazaTile(0), buildPlazaTile(1)],
+    plaza: [0, 1, 2, 3].map((v) => buildPlazaTile(v)),
     bridge: buildBridgeTile(),
-    plateauDirt: [buildPlateauDirt(0), buildPlateauDirt(1)],
+    plateauDirt: [0, 1, 2, 3].map((v) => buildPlateauDirt(v)),
     stairs: buildStairsTile(),
     flower: [buildFlowerTile(0), buildFlowerTile(1)],
     tallGrass: {
@@ -1216,64 +1231,73 @@ export function drawInteriorTile(
   y: number,
   wallColor: string,
   frame: number,
-  closedDoors?: { left: boolean; right: boolean }
+  closedDoors?: { left: boolean; right: boolean },
+  tileVariant = 0
 ): void {
   const s = QUIME_TILE_SIZE;
   const tx = Math.round(x / s);
   const ty = Math.round(y / s);
+  const v = tileVariant & 3;
   const wallLight = shadeHex(wallColor, 26);
-  const wallMid = shadeHex(wallColor, -12);
+  const wallMid = shadeHex(wallColor, -14);
   const wallDark = shadeHex(wallColor, -34);
+  const wallOutline = coloredOutlineFor(wallColor);
 
   switch (kind) {
     case 'void':
-      px(ctx, x, y, '#070910', s, s);
+      px(ctx, x, y, QUIME_PALETTE.night[0], s, s);
       break;
     case 'wall': {
       px(ctx, x, y, wallColor, s, s);
-      // Top cornice
+      // Sanca superior + textura de tijolos
       px(ctx, x, y, wallLight, s, 2);
       px(ctx, x, y + 2, wallMid, s, 1);
-      // Subtle brick/panel texture
       px(ctx, x + 2, y + 5, wallMid, 5, 2);
       px(ctx, x + 9, y + 8, wallMid, 5, 2);
-      // Baseboard (rodapé) at bottom
+      // Rodape com sombra fria
       px(ctx, x, y + s - 4, wallDark, s, 1);
-      px(ctx, x, y + s - 3, shadeHex(wallColor, -48), s, 3);
-      // Deterministic wall decor (windows / framed posters / plants)
+      px(ctx, x, y + s - 3, wallOutline, s, 3);
+      // Detalhes deterministicos nas paredes (janelas, quadros, cabos/fios)
       if (ty === 0 && tx % 5 === 2) {
-        // Window letting light in
-        px(ctx, x + 3, y + 3, wallDark, 10, 8);
-        px(ctx, x + 4, y + 4, '#7DD3FC', 8, 6);
-        px(ctx, x + 7, y + 4, wallDark, 2, 6);
-        px(ctx, x + 4, y + 7, wallDark, 8, 1);
-        px(ctx, x + 5, y + 5, '#E0F2FE', 2, 1);
+        px(ctx, x + 3, y + 3, wallOutline, 10, 8);
+        px(ctx, x + 4, y + 4, QUIME_PALETTE.water[3], 8, 6);
+        px(ctx, x + 7, y + 4, wallOutline, 2, 6);
+        px(ctx, x + 4, y + 7, wallOutline, 8, 1);
+        px(ctx, x + 5, y + 5, QUIME_PALETTE.uiCream, 2, 1);
       } else if (ty === 0 && tx % 7 === 4) {
-        // Pixel art framed poster
-        px(ctx, x + 4, y + 4, '#451A03', 8, 7);
-        px(ctx, x + 5, y + 5, '#FACC15', 6, 5);
-        px(ctx, x + 6, y + 6, '#EC4899', 4, 3);
+        px(ctx, x + 4, y + 4, QUIME_PALETTE.dirt[0], 8, 7);
+        px(ctx, x + 5, y + 5, QUIME_PALETTE.uiGold, 6, 5);
+        px(ctx, x + 6, y + 6, QUIME_PALETTE.neon[3], 4, 3);
+      } else if (v === 2) {
+        px(ctx, x + 2, y + s - 6, wallOutline, 12, 1);
+        px(ctx, x + 7, y + s - 8, QUIME_PALETTE.uiAmber, 2, 2);
       }
       break;
     }
-    case 'floor_wood':
-      px(ctx, x, y, '#85532F', s, s);
-      px(ctx, x, y + 1, '#96613A', s, 2);
-      px(ctx, x, y + 3, '#683D20', s, 1);
-      px(ctx, x, y + 7, '#683D20', s, 1);
-      px(ctx, x, y + 9, '#96613A', s, 2);
-      px(ctx, x, y + 11, '#683D20', s, 1);
-      px(ctx, x, y + 15, '#593319', s, 1);
-      px(ctx, x + 8, y, '#683D20', 1, 7);
-      px(ctx, x + 4, y + 8, '#683D20', 1, 7);
-      px(ctx, x + 2, y + 2, '#593319', 1, 1);
-      px(ctx, x + 12, y + 10, '#593319', 1, 1);
+    case 'floor_wood': {
+      const knot = QUIME_PALETTE.dirt[0];
+      const plankA = v % 2 === 0 ? QUIME_PALETTE.dirt[2] : '#7B4A31';
+      const plankB = v === 3 ? '#94603C' : QUIME_PALETTE.dirt[3];
+      const seam = QUIME_PALETTE.dirt[1];
+      px(ctx, x, y, plankA, s, s);
+      px(ctx, x, y + 1, plankB, s, 2);
+      px(ctx, x, y + 3, seam, s, 1);
+      px(ctx, x, y + 7, seam, s, 1);
+      px(ctx, x, y + 9, plankB, s, 2);
+      px(ctx, x, y + 11, seam, s, 1);
+      px(ctx, x, y + 15, knot, s, 1);
+      px(ctx, x + 8, y, seam, 1, 7);
+      px(ctx, x + 4, y + 8, seam, 1, 7);
+      px(ctx, x + 2 + v * 2, y + 2, knot, 1, 1);
+      px(ctx, x + ((12 + v * 3) % 14), y + 10, knot, v === 1 ? 2 : 1, 1);
+      if (v === 2) px(ctx, x + 6, y + 5, QUIME_PALETTE.dirt[4], 2, 1);
       break;
+    }
     case 'floor_checker': {
-      const dark = '#1E1B2E';
-      const darkHi = '#2B2742';
-      const light = '#D8D4E8';
-      const lightHi = '#EDEAF6';
+      const dark = QUIME_PALETTE.night[1];
+      const darkHi = QUIME_PALETTE.night[2];
+      const light = QUIME_PALETTE.uiCream;
+      const lightHi = '#FFF8E8';
       px(ctx, x, y, light, 8, 8);
       px(ctx, x, y, lightHi, 7, 1);
       px(ctx, x + 8, y, dark, 8, 8);
@@ -1282,155 +1306,175 @@ export function drawInteriorTile(
       px(ctx, x, y + 8, darkHi, 7, 1);
       px(ctx, x + 8, y + 8, light, 8, 8);
       px(ctx, x + 8, y + 8, lightHi, 7, 1);
+      if (v === 1) px(ctx, x + 3, y + 3, QUIME_PALETTE.stone[3], 2, 1);
+      if (v === 3) px(ctx, x + 11, y + 11, QUIME_PALETTE.stone[3], 2, 1);
       break;
     }
     case 'floor_stone':
-      px(ctx, x, y, '#334155', s, s);
-      px(ctx, x + 1, y + 1, '#475569', 6, 6);
-      px(ctx, x + 1, y + 1, '#64748B', 5, 1);
-      px(ctx, x + 9, y + 9, '#475569', 6, 6);
-      px(ctx, x + 9, y + 9, '#64748B', 5, 1);
-      px(ctx, x, y + 8, '#1E293B', s, 1);
-      px(ctx, x + 8, y, '#1E293B', 1, s);
+      px(ctx, x, y, QUIME_PALETTE.stone[1], s, s);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.stone[2], 6, 6);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.stone[3], 5, 1);
+      px(ctx, x + 9, y + 9, QUIME_PALETTE.stone[2], 6, 6);
+      px(ctx, x + 9, y + 9, QUIME_PALETTE.stone[3], 5, 1);
+      px(ctx, x, y + 8, '#282F46', s, 1);
+      px(ctx, x + 8, y, '#282F46', 1, s);
+      if (v === 1) px(ctx, x + 4, y + 4, QUIME_PALETTE.stone[1], 2, 1);
+      if (v === 2) px(ctx, x + 11, y + 12, QUIME_PALETTE.stone[3], 2, 1);
+      if (v === 3) {
+        px(ctx, x + 10, y + 3, QUIME_PALETTE.stone[3], 2, 1);
+        px(ctx, x + 2, y + 12, QUIME_PALETTE.grass[1], 1, 1);
+      }
       break;
     case 'floor_metal':
-      px(ctx, x, y, '#1E293B', s, s);
-      px(ctx, x + 1, y + 1, '#283548', s - 2, s - 2);
-      px(ctx, x + 1, y + 1, '#3B4D66', s - 2, 1);
-      px(ctx, x + 2, y + 2, '#64748B', 2, 2);
-      px(ctx, x + 12, y + 12, '#64748B', 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.stone[0], s, s);
+      px(ctx, x + 1, y + 1, v === 2 ? '#293047' : QUIME_PALETTE.stone[1], s - 2, s - 2);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.stone[2], s - 2, 1);
+      px(ctx, x + 2, y + 2, QUIME_PALETTE.stone[3], 2, 2);
+      px(ctx, x + 12, y + 12, QUIME_PALETTE.stone[3], 2, 2);
+      if (v === 1) {
+        px(ctx, x + 5, y + 5, QUIME_PALETTE.inkDeep, 6, 1);
+        px(ctx, x + 5, y + 8, QUIME_PALETTE.inkDeep, 6, 1);
+      }
       break;
     case 'floor_carpet_red':
-      px(ctx, x, y, '#7F1D1D', s, s);
-      px(ctx, x + 1, y + 1, '#991B1B', s - 2, s - 2);
-      px(ctx, x + 2, y + 2, '#B91C1C', s - 4, s - 4);
-      px(ctx, x + 6, y + 6, '#F59E0B', 4, 4);
-      px(ctx, x + 7, y + 7, '#FDE047', 2, 2);
+      // Tapete tecido continuo sem grade de caixas repetitivas
+      px(ctx, x, y, v === 2 ? '#8F2028' : QUIME_PALETTE.fire[1], s, s);
+      if ((tx + ty) % 2 === 0) {
+        px(ctx, x + 2, y + 2, '#96242C', 12, 12);
+      }
+      if (v === 0) {
+        px(ctx, x + 3, y + 7, '#6E1826', 2, 1);
+        px(ctx, x + 11, y + 12, '#BA3436', 2, 1);
+      } else if (v === 1) {
+        px(ctx, x + 7, y + 4, '#BA3436', 2, 1);
+      } else if (v === 3 && (tx + ty) % 3 === 0) {
+        px(ctx, x + 6, y + 6, QUIME_PALETTE.uiAmber, 2, 2);
+      }
       break;
     case 'floor_carpet_purple':
-      px(ctx, x, y, '#3B0764', s, s);
-      px(ctx, x + 1, y + 1, '#4C1D95', s - 2, s - 2);
-      px(ctx, x + 2, y + 2, '#5B21B6', s - 4, s - 4);
-      px(ctx, x + 6, y + 6, '#C084FC', 4, 4);
-      px(ctx, x + 7, y + 7, '#F3E8FF', 2, 2);
+      // Tapete roxo aveludado com trama discreta
+      px(ctx, x, y, v === 2 ? '#292550' : QUIME_PALETTE.night[2], s, s);
+      if ((tx + ty) % 2 === 0) {
+        px(ctx, x + 2, y + 2, '#353164', 12, 12);
+      }
+      if (v === 1) {
+        px(ctx, x + 4, y + 5, QUIME_PALETTE.night[3], 2, 1);
+        px(ctx, x + 10, y + 11, QUIME_PALETTE.neon[1], 2, 1);
+      } else if (v === 3 && (tx + ty) % 3 === 0) {
+        px(ctx, x + 7, y + 7, QUIME_PALETTE.uiViolet, 2, 2);
+      }
       break;
     case 'floor_neon':
-      px(ctx, x, y, '#07151C', s, s);
-      px(ctx, x, y + s - 1, '#0E3A4A', s, 1);
-      px(ctx, x + s - 1, y, '#0E3A4A', 1, s);
-      if ((x + y) % 32 === 0) px(ctx, x + 6, y + 6, frame % 2 === 0 ? '#22C55E' : '#38BDF8', 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.inkDeep, s, s);
+      px(ctx, x, y + s - 1, QUIME_PALETTE.night[2], s, 1);
+      px(ctx, x + s - 1, y, QUIME_PALETTE.night[2], 1, s);
+      if ((tx + ty + v) % 2 === 0) {
+        px(ctx, x + 6, y + 6, frame % 2 === 0 ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiSky, 2, 2);
+      }
       break;
     case 'floor_lava': {
       const f = frame % 3;
-      px(ctx, x, y, '#B91C1C', s, s);
-      px(ctx, x + 1, y + 1, '#DC2626', s - 2, s - 2);
-      px(ctx, x + 2 + f, y + 3, '#F97316', 6, 4);
-      px(ctx, x + 7 - f, y + 10, '#FACC15', 5, 3);
-      px(ctx, x + 3 + f, y + 4, '#FEF08A', 2, 1);
+      px(ctx, x, y, QUIME_PALETTE.fire[1], s, s);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.fire[2], s - 2, s - 2);
+      px(ctx, x + 2 + f, y + 3, QUIME_PALETTE.fire[3], 6, 4);
+      px(ctx, x + 7 - f, y + 10, QUIME_PALETTE.fire[4], 5, 3);
+      px(ctx, x + 3 + f, y + 4, QUIME_PALETTE.uiCream, 2, 1);
       break;
     }
     case 'floor_water': {
       const f = frame % 3;
-      px(ctx, x, y, '#0369A1', s, s);
-      px(ctx, x + 1, y + 1, '#0284C7', s - 2, s - 2);
-      px(ctx, x + 2 + f, y + 4, '#38BDF8', 7, 2);
-      px(ctx, x + 5 - f, y + 11, '#7DD3FC', 6, 2);
+      px(ctx, x, y, QUIME_PALETTE.water[1], s, s);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.water[2], s - 2, s - 2);
+      px(ctx, x + 2 + f, y + 4, QUIME_PALETTE.water[3], 7, 2);
+      px(ctx, x + 5 - f, y + 11, QUIME_PALETTE.water[4], 6, 2);
       break;
     }
     case 'rug_exit':
-      px(ctx, x, y, '#991B1B', s, s);
-      px(ctx, x + 1, y + 2, '#FACC15', s - 2, s - 4);
-      px(ctx, x + 3, y + 4, '#DC2626', s - 6, s - 8);
-      px(ctx, x + 6, y + 10, '#FEF08A', 4, 2);
+      px(ctx, x, y, QUIME_PALETTE.fire[0], s, s);
+      px(ctx, x + 1, y + 2, QUIME_PALETTE.uiGold, s - 2, s - 4);
+      px(ctx, x + 3, y + 4, QUIME_PALETTE.fire[1], s - 6, s - 8);
+      px(ctx, x + 6, y + 10, QUIME_PALETTE.uiCream, 4, 2);
       break;
     case 'counter':
-      // Contact shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x, y + s - 2, s, 2);
-      px(ctx, x, y, '#334155', s, s - 1);
-      px(ctx, x, y, '#E2E8F0', s, 5);
-      px(ctx, x, y, '#F8FAFC', s, 1);
-      px(ctx, x, y + 5, '#1E293B', s, 2);
-      px(ctx, x + 2, y + 8, '#64748B', s - 4, 5);
+      px(ctx, x, y + s - 2, QUIME_PALETTE.inkShadow, s, 2);
+      px(ctx, x, y, QUIME_PALETTE.stone[1], s, s - 1);
+      px(ctx, x, y, QUIME_PALETTE.stone[4], s, 5);
+      px(ctx, x, y, QUIME_PALETTE.uiCream, s, 1);
+      px(ctx, x, y + 5, QUIME_PALETTE.inkDeep, s, 2);
+      px(ctx, x + 2, y + 8, QUIME_PALETTE.stone[2], s - 4, 5);
       break;
     case 'table':
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
-      px(ctx, x, y, '#5C3A21', s, s - 1);
-      px(ctx, x + 1, y + 1, '#B45309', s - 2, s - 5);
-      px(ctx, x + 2, y + 2, '#D97706', s - 4, s - 7);
-      px(ctx, x + 3, y + 3, '#FDE68A', 4, 2);
-      px(ctx, x + 2, y + s - 4, '#3F2312', 3, 3);
-      px(ctx, x + s - 5, y + s - 4, '#3F2312', 3, 3);
+      px(ctx, x + 1, y + s - 2, QUIME_PALETTE.inkShadow, s - 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.dirt[0], s, s - 1);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.dirt[2], s - 2, s - 5);
+      px(ctx, x + 2, y + 2, QUIME_PALETTE.dirt[3], s - 4, s - 7);
+      px(ctx, x + 3, y + 3, QUIME_PALETTE.dirt[4], 4, 2);
+      px(ctx, x + 2, y + s - 4, QUIME_PALETTE.dirt[0], 3, 3);
+      px(ctx, x + s - 5, y + s - 4, QUIME_PALETTE.dirt[0], 3, 3);
       break;
     case 'stage': {
-      const glow = frame % 2 === 0 ? '#FACC15' : '#F472B6';
-      px(ctx, x, y, '#4C1D95', s, s);
-      px(ctx, x, y, '#7E22CE', s, s - 3);
+      const glow = frame % 2 === 0 ? QUIME_PALETTE.uiGold : QUIME_PALETTE.neon[3];
+      px(ctx, x, y, QUIME_PALETTE.neon[0], s, s);
+      px(ctx, x, y, QUIME_PALETTE.neon[1], s, s - 3);
       px(ctx, x + 2, y + 4, glow, 3, 2);
       px(ctx, x + 10, y + 8, glow, 3, 2);
       break;
     }
     case 'curtain_purple':
-      px(ctx, x, y, '#4C1D95', s, s);
+      px(ctx, x, y, QUIME_PALETTE.neon[0], s, s);
       for (let cx = 0; cx < s; cx += 4) {
-        px(ctx, x + cx, y, '#7E22CE', 2, s);
-        px(ctx, x + cx + 1, y, '#A855F7', 1, s - 2);
+        px(ctx, x + cx, y, QUIME_PALETTE.neon[1], 2, s);
+        px(ctx, x + cx + 1, y, QUIME_PALETTE.uiViolet, 1, s - 2);
       }
-      px(ctx, x, y + s - 2, '#FACC15', s, 2);
+      px(ctx, x, y + s - 2, QUIME_PALETTE.uiGold, s, 2);
       break;
     case 'fireplace': {
       const f = frame % 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
-      px(ctx, x, y, '#57534E', s, s - 1);
-      px(ctx, x + 1, y + 1, '#78716C', s - 2, 3);
-      px(ctx, x + 2, y + 4, '#1C1917', s - 4, s - 5);
-      px(ctx, x + 4, y + 8 - f, '#EF4444', s - 8, 6 + f);
-      px(ctx, x + 6, y + 10 - f, '#FACC15', s - 12, 4 + f);
+      px(ctx, x + 1, y + s - 2, QUIME_PALETTE.inkShadow, s - 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.stone[1], s, s - 1);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.stone[2], s - 2, 3);
+      px(ctx, x + 2, y + 4, QUIME_PALETTE.inkDeep, s - 4, s - 5);
+      px(ctx, x + 4, y + 8 - f, QUIME_PALETTE.fire[2], s - 8, 6 + f);
+      px(ctx, x + 6, y + 10 - f, QUIME_PALETTE.fire[4], s - 12, 4 + f);
       break;
     }
     case 'bookshelf':
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x, y + s - 2, s, 2);
-      px(ctx, x, y, '#78350F', s, s - 1);
-      px(ctx, x + 1, y + 1, '#92400E', s - 2, 1);
-      px(ctx, x + 2, y + 2, '#EF4444', 3, 4);
-      px(ctx, x + 6, y + 2, '#3B82F6', 3, 4);
-      px(ctx, x + 10, y + 2, '#22C55E', 4, 4);
-      px(ctx, x + 2, y + 9, '#FACC15', 4, 4);
-      px(ctx, x + 7, y + 9, '#EC4899', 3, 4);
-      px(ctx, x + 11, y + 9, '#A855F7', 3, 4);
+      px(ctx, x, y + s - 2, QUIME_PALETTE.inkShadow, s, 2);
+      px(ctx, x, y, QUIME_PALETTE.dirt[1], s, s - 1);
+      px(ctx, x + 1, y + 1, QUIME_PALETTE.dirt[2], s - 2, 1);
+      px(ctx, x + 2, y + 2, QUIME_PALETTE.fire[2], 3, 4);
+      px(ctx, x + 6, y + 2, QUIME_PALETTE.water[3], 3, 4);
+      px(ctx, x + 10, y + 2, QUIME_PALETTE.grass[3], 4, 4);
+      px(ctx, x + 2, y + 9, QUIME_PALETTE.uiGold, 4, 4);
+      px(ctx, x + 7, y + 9, QUIME_PALETTE.neon[3], 3, 4);
+      px(ctx, x + 11, y + 9, QUIME_PALETTE.uiViolet, 3, 4);
       break;
     case 'arcade_cab': {
-      const glow = frame % 2 === 0 ? '#4ADE80' : '#38BDF8';
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
-      px(ctx, x, y, '#0F172A', s, s - 1);
-      px(ctx, x + 2, y + 1, '#1E293B', s - 4, s - 3);
+      const glow = frame % 2 === 0 ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.uiSky;
+      px(ctx, x + 1, y + s - 2, QUIME_PALETTE.inkShadow, s - 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.inkDeep, s, s - 1);
+      px(ctx, x + 2, y + 1, QUIME_PALETTE.stone[1], s - 4, s - 3);
       px(ctx, x + 3, y + 3, glow, s - 6, 6);
-      px(ctx, x + 4, y + 4, '#FFFFFF', 2, 1);
-      px(ctx, x + 4, y + 11, '#EF4444', 2, 2);
-      px(ctx, x + 9, y + 11, '#FACC15', 2, 2);
+      px(ctx, x + 4, y + 4, QUIME_PALETTE.uiCream, 2, 1);
+      px(ctx, x + 4, y + 11, QUIME_PALETTE.uiRose, 2, 2);
+      px(ctx, x + 9, y + 11, QUIME_PALETTE.uiGold, 2, 2);
       break;
     }
     case 'fossil':
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
-      px(ctx, x, y, '#292524', s, s - 1);
-      px(ctx, x + 2, y + 2, '#44403C', s - 4, s - 5);
-      px(ctx, x + 4, y + 4, '#FEF3C7', 8, 3);
-      px(ctx, x + 6, y + 7, '#FEF3C7', 4, 5);
+      px(ctx, x + 1, y + s - 2, QUIME_PALETTE.inkShadow, s - 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.stone[0], s, s - 1);
+      px(ctx, x + 2, y + 2, QUIME_PALETTE.stone[1], s - 4, s - 5);
+      px(ctx, x + 4, y + 4, QUIME_PALETTE.uiCream, 8, 3);
+      px(ctx, x + 6, y + 7, QUIME_PALETTE.uiCream, 4, 5);
       break;
     case 'radar': {
-      const ping = frame % 2 === 0 ? '#4ADE80' : '#16A34A';
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.fillRect(x + 1, y + s - 2, s - 2, 2);
-      px(ctx, x, y, '#0F172A', s, s - 1);
-      px(ctx, x + 2, y + 2, '#052E16', s - 4, s - 5);
+      const ping = frame % 2 === 0 ? QUIME_PALETTE.uiEmerald : QUIME_PALETTE.grass[2];
+      px(ctx, x + 1, y + s - 2, QUIME_PALETTE.inkShadow, s - 2, 2);
+      px(ctx, x, y, QUIME_PALETTE.inkDeep, s, s - 1);
+      px(ctx, x + 2, y + 2, QUIME_PALETTE.grass[0], s - 4, s - 5);
       px(ctx, x + 4, y + 4, ping, s - 8, 1);
       px(ctx, x + 7, y + 3, ping, 2, s - 7);
-      px(ctx, x + 10, y + 6, '#FACC15', 2, 2);
+      px(ctx, x + 10, y + 6, QUIME_PALETTE.uiGold, 2, 2);
       break;
     }
     case 'security_door_left':
@@ -1438,13 +1482,13 @@ export function drawInteriorTile(
       const isClosed =
         kind === 'security_door_left' ? Boolean(closedDoors?.left) : Boolean(closedDoors?.right);
       if (isClosed) {
-        px(ctx, x, y, '#475569', s, s);
-        px(ctx, x + 1, y + 2, '#94A3B8', s - 2, 3);
-        px(ctx, x + 1, y + 8, '#FACC15', s - 2, 2);
-        px(ctx, x + 1, y + 12, '#0F172A', s - 2, 2);
+        px(ctx, x, y, QUIME_PALETTE.stone[2], s, s);
+        px(ctx, x + 1, y + 2, QUIME_PALETTE.stone[4], s - 2, 3);
+        px(ctx, x + 1, y + 8, QUIME_PALETTE.uiGold, s - 2, 2);
+        px(ctx, x + 1, y + 12, QUIME_PALETTE.inkDeep, s - 2, 2);
       } else {
-        px(ctx, x, y, '#1E293B', s, s);
-        px(ctx, x + 6, y, '#334155', 4, s);
+        px(ctx, x, y, QUIME_PALETTE.stone[0], s, s);
+        px(ctx, x + 6, y, QUIME_PALETTE.stone[1], 4, s);
       }
       break;
     }
@@ -1458,9 +1502,13 @@ export function getCachedInteriorTileCanvas(
   wallColor: string,
   frameBucket: number,
   leftDoorClosed = false,
-  rightDoorClosed = false
+  rightDoorClosed = false,
+  tx = 0,
+  ty = 0
 ): HTMLCanvasElement {
-  const bucket = kind === 'stage' ? frameBucket % 8 : 0;
+  const bucket = kind === 'stage' || kind === 'floor_lava' || kind === 'floor_water' || kind === 'arcade_cab' || kind === 'fireplace' || kind === 'radar' || kind === 'floor_neon' ? frameBucket % 8 : 0;
+  const variant = hashCoordInt(tx, ty, 4, 13);
+  const wallFlag = kind === 'wall' ? (ty === 0 && tx % 5 === 2 ? 'w' : ty === 0 && tx % 7 === 4 ? 'p' : String(variant)) : String(variant);
   const doorState =
     kind === 'security_door_left'
       ? leftDoorClosed
@@ -1471,17 +1519,29 @@ export function getCachedInteriorTileCanvas(
           ? 1
           : 0
         : 0;
-  const key = `${kind}|${wallColor}|${bucket}|${doorState}`;
+  const key = `${kind}|${wallColor}|${bucket}|${doorState}|${wallFlag}`;
   const hit = interiorTileCache.get(key);
   if (hit) return hit;
 
   const [c, ctx] = makeCanvas(QUIME_TILE_SIZE, QUIME_TILE_SIZE);
+  const syntheticX = kind === 'wall' ? tx * QUIME_TILE_SIZE : 0;
+  const syntheticY = kind === 'wall' ? ty * QUIME_TILE_SIZE : 0;
   drawInteriorTile(ctx, kind, 0, 0, wallColor, bucket, {
     left: leftDoorClosed,
     right: rightDoorClosed,
-  });
+  }, variant);
+  if (kind === 'wall' && (syntheticX !== 0 || syntheticY !== 0)) {
+    ctx.clearRect(0, 0, QUIME_TILE_SIZE, QUIME_TILE_SIZE);
+    ctx.save();
+    ctx.translate(-syntheticX, -syntheticY);
+    drawInteriorTile(ctx, kind, syntheticX, syntheticY, wallColor, bucket, {
+      left: leftDoorClosed,
+      right: rightDoorClosed,
+    }, variant);
+    ctx.restore();
+  }
 
-  if (interiorTileCache.size >= 400) {
+  if (interiorTileCache.size >= 450) {
     const oldest = interiorTileCache.keys().next().value;
     if (oldest !== undefined) interiorTileCache.delete(oldest);
   }
@@ -1530,7 +1590,7 @@ export function getAnimatronicSprite(
     mangle_react: { body: '#E2E8F0', belly: '#F472B6', accent: '#EC4899', eye: '#FACC15', ear: 'fox' },
     spring_ts: { body: '#365314', belly: '#65A30D', accent: '#1E293B', eye: '#BEF264', ear: 'tall' },
     puppet_async: { body: '#1E1B4B', belly: '#F8FAFC', accent: '#6366F1', eye: '#A855F7', ear: 'mask' },
-    golden_pdo: { body: '#B45309', belly: '#FDE047', accent: '#1E293B', eye: '#FFFFFF', ear: 'crown' },
+    golden_pdo: { body: '#B45309', belly: '#FDE047', accent: '#1E293B', eye: QUIME_PALETTE.uiCream, ear: 'crown' },
     phantom_dom: { body: '#064E3B', belly: '#10B981', accent: '#047857', eye: '#6EE7B7', ear: 'round' },
     scrap_rust: { body: '#7C2D12', belly: '#EA580C', accent: '#334155', eye: '#FDBA74', ear: 'fox' },
     music_docker: { body: '#0369A1', belly: '#38BDF8', accent: '#EC4899', eye: '#E0F2FE', ear: 'dj' },
@@ -1545,11 +1605,8 @@ export function getAnimatronicSprite(
   const endoDark = '#334155';
   const endoLight = '#94A3B8';
 
-  // Ground shadow (y = 35..38, x = 7..23)
-  ctx.fillStyle = 'rgba(15, 12, 28, 0.42)';
-  ctx.fillRect(9, 35, 12, 1);
-  ctx.fillRect(7, 36, 16, 2);
-  ctx.fillRect(9, 38, 12, 1);
+  // Ground shadow (scanlines frias da paleta)
+  pxShadowOval(ctx, 15, 36, 6, 2, QUIME_PALETTE.inkShadow);
 
   // Articulated robotic legs + endo-joints + feet (y = 26..36)
   const leftStride = walkStep === 0 ? 0 : 1;
@@ -1768,49 +1825,49 @@ export function getAnimatronicSprite(
     px(ctx, 14, 6 + bob, '#94A3B8', 2, 5);
   }
 
-  // Dark eye sockets + glowing pupils + subtle highlight
-  px(ctx, 9, 8 + bob, '#09090B', 4, 3);
-  px(ctx, 17, 8 + bob, '#09090B', 4, 3);
+  // Cavidades oculares escuras (indigo profundo) + pupilas brilhantes
+  px(ctx, 9, 8 + bob, QUIME_PALETTE.inkDeep, 4, 3);
+  px(ctx, 17, 8 + bob, QUIME_PALETTE.inkDeep, 4, 3);
   if (eyesGlowing) {
     px(ctx, 10, 8 + bob, p.eye, 2, 2);
-    px(ctx, 11, 8 + bob, '#FFFFFF', 1, 1);
+    px(ctx, 11, 8 + bob, QUIME_PALETTE.uiCream, 1, 1);
     px(ctx, 18, 8 + bob, p.eye, 2, 2);
-    px(ctx, 19, 8 + bob, '#FFFFFF', 1, 1);
+    px(ctx, 19, 8 + bob, QUIME_PALETTE.uiCream, 1, 1);
   } else {
-    px(ctx, 10, 9 + bob, '#27272A', 2, 1);
-    px(ctx, 18, 9 + bob, '#27272A', 2, 1);
+    px(ctx, 10, 9 + bob, QUIME_PALETTE.inkNight, 2, 1);
+    px(ctx, 18, 9 + bob, QUIME_PALETTE.inkNight, 2, 1);
   }
 
   if (id === 'foxy_git') {
-    px(ctx, 17, 7 + bob, '#09090B', 4, 4);
-    px(ctx, 16, 7 + bob, '#1E293B', 6, 1);
+    px(ctx, 17, 7 + bob, QUIME_PALETTE.inkDeep, 4, 4);
+    px(ctx, 16, 7 + bob, QUIME_PALETTE.stone[1], 6, 1);
   } else if (id === 'mangle_react') {
-    px(ctx, 8, 11 + bob, '#EC4899', 2, 2);
-    px(ctx, 20, 11 + bob, '#EC4899', 2, 2);
+    px(ctx, 8, 11 + bob, QUIME_PALETTE.neon[3], 2, 2);
+    px(ctx, 20, 11 + bob, QUIME_PALETTE.neon[3], 2, 2);
   }
 
-  // Snout & endo teeth (y = 11..14 + bob)
+  // Focinho & dentes do endo (y = 11..14 + bob)
   if (p.ear === 'mask') {
-    px(ctx, 11, 12 + bob, '#1E1B4B', 8, 2);
-    px(ctx, 12, 11 + bob, '#1E1B4B', 1, 1);
-    px(ctx, 17, 11 + bob, '#1E1B4B', 1, 1);
+    px(ctx, 11, 12 + bob, QUIME_PALETTE.night[1], 8, 2);
+    px(ctx, 12, 11 + bob, QUIME_PALETTE.night[1], 1, 1);
+    px(ctx, 17, 11 + bob, QUIME_PALETTE.night[1], 1, 1);
   } else if (p.ear === 'tuft') {
-    px(ctx, 11, 11 + bob, '#EA580C', 8, 3);
-    px(ctx, 12, 11 + bob, '#FB923C', 6, 2);
-    px(ctx, 12, 13 + bob, '#09090B', 6, 1);
-    px(ctx, 13, 13 + bob, '#F8FAFC', 1, 1);
-    px(ctx, 16, 13 + bob, '#F8FAFC', 1, 1);
+    px(ctx, 11, 11 + bob, QUIME_PALETTE.fire[2], 8, 3);
+    px(ctx, 12, 11 + bob, QUIME_PALETTE.fire[3], 6, 2);
+    px(ctx, 12, 13 + bob, QUIME_PALETTE.inkDeep, 6, 1);
+    px(ctx, 13, 13 + bob, QUIME_PALETTE.uiCream, 1, 1);
+    px(ctx, 16, 13 + bob, QUIME_PALETTE.uiCream, 1, 1);
   } else {
     px(ctx, 11, 11 + bob, p.belly, 8, 2);
     px(ctx, 12, 11 + bob, bellyLight, 6, 1);
-    px(ctx, 14, 11 + bob, '#09090B', 2, 1);
-    px(ctx, 11, 13 + bob, '#09090B', 8, 2);
-    px(ctx, 12, 13 + bob, '#F8FAFC', 1, 1);
-    px(ctx, 14, 13 + bob, '#F8FAFC', 2, 1);
-    px(ctx, 17, 13 + bob, '#F8FAFC', 1, 1);
+    px(ctx, 14, 11 + bob, QUIME_PALETTE.inkDeep, 2, 1);
+    px(ctx, 11, 13 + bob, QUIME_PALETTE.inkDeep, 8, 2);
+    px(ctx, 12, 13 + bob, QUIME_PALETTE.uiCream, 1, 1);
+    px(ctx, 14, 13 + bob, QUIME_PALETTE.uiCream, 2, 1);
+    px(ctx, 17, 13 + bob, QUIME_PALETTE.uiCream, 1, 1);
     px(ctx, 11, 14 + bob, bodyDark, 8, 1);
-    px(ctx, 13, 14 + bob, '#E2E8F0', 1, 1);
-    px(ctx, 16, 14 + bob, '#E2E8F0', 1, 1);
+    px(ctx, 13, 14 + bob, QUIME_PALETTE.stone[4], 1, 1);
+    px(ctx, 16, 14 + bob, QUIME_PALETTE.stone[4], 1, 1);
   }
 
   // Stage Performance Instrument Overlay (scaled for 30x40)

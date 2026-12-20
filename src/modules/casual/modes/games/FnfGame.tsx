@@ -15,6 +15,18 @@ import {
 import type { QuimeAvatarConfig } from '../../../../core/types/vault';
 import { DEFAULT_QUIME_AVATAR, QuimeAvatarSvg } from '../../quime/QuimeAvatarSvg';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  coloredOutlineFor,
+  hexWithAlpha,
+  hueShiftShade,
+  pxOutlineRect,
+  pxRect,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import { PixelBadge, PixelButton, PixelPanel } from '../../quime/QuimePixelUi';
 
 export interface FnfWorldOpponent {
   id: string;
@@ -68,7 +80,12 @@ interface FnfTrack {
 
 const CUSTOM_CHARTS_KEY = 'odira_fnf_custom_charts_v1';
 
-const LANE_COLORS: readonly string[] = ['#EC4899', '#38BDF8', '#22C55E', '#F59E0B'];
+const LANE_COLORS: readonly string[] = [
+  QUIME_PALETTE.uiRose,
+  QUIME_PALETTE.uiSky,
+  QUIME_PALETTE.uiEmerald,
+  QUIME_PALETTE.uiGold,
+];
 const LANE_ARROWS: readonly string[] = ['←', '↓', '↑', '→'];
 const LANE_KEYS_LABEL: readonly string[] = ['D / ←', 'F / ↓', 'J / ↑', 'K / →'];
 
@@ -205,11 +222,11 @@ function saveCustomCharts(charts: FnfTrack[]): void {
 function buildDefaultOpponentAvatar(name: string, accentColor: string): QuimeAvatarConfig {
   return {
     trainerName: name,
-    skinTone: '#E2E8F0',
+    skinTone: QUIME_PALETTE.skin[3],
     hairStyle: 'spiky',
-    hairColor: '#0F172A',
+    hairColor: QUIME_PALETTE.inkDeep,
     shirtColor: accentColor,
-    pantsColor: '#1E293B',
+    pantsColor: QUIME_PALETTE.night[1],
     accentColor,
   };
 }
@@ -276,12 +293,19 @@ function CharacterAvatar({
   const scaleX = 1 + bop * 0.05;
   const isMiss = pose === 'miss';
 
+  const outline = isMiss ? coloredOutlineFor(QUIME_PALETTE.uiRose) : coloredOutlineFor(color);
+
   return (
-    <div className="flex flex-col items-center gap-1.5 select-none" style={{ imageRendering: 'pixelated' }}>
+    <div
+      className="flex flex-col items-center gap-1 select-none"
+      style={{ imageRendering: 'pixelated', fontFamily: QUIME_PIXEL_FONT_STACK }}
+    >
       <div
-        className="relative w-24 h-24 flex items-center justify-center border-2 bg-[#0B0F1A] shadow-[3px_3px_0_#04060B]"
+        className="relative w-24 h-24 flex items-center justify-center border-2 rounded-none"
         style={{
-          borderColor: isMiss ? '#EF4444' : color,
+          backgroundColor: QUIME_PALETTE.uiBg,
+          borderColor: isMiss ? QUIME_PALETTE.uiRose : color,
+          boxShadow: `inset 2px 2px 0 ${hueShiftShade(color, 0.35)}30, 3px 3px 0 ${outline}`,
           transform: `translate(${offsetX}px, ${offsetY}px) scale(${scaleX}, ${scaleY})`,
           transition: 'transform 60ms steps(2, end)',
         }}
@@ -302,22 +326,41 @@ function CharacterAvatar({
           aria-hidden="true"
           className={`absolute bottom-1 ${side === 'left' ? 'right-1' : 'left-1'}`}
         >
-          <rect x="4" y="1" width="3" height="3" fill={isMiss ? '#EF4444' : '#CBD5E1'} />
-          <rect x="5" y="4" width="1" height="6" fill="#64748B" />
-          <rect x="3" y="10" width="5" height="1" fill="#475569" />
+          <rect x="3" y="0" width="5" height="5" fill={QUIME_PALETTE.inkDeep} />
+          <rect x="4" y="1" width="3" height="3" fill={isMiss ? QUIME_PALETTE.uiRose : QUIME_PALETTE.uiCream} />
+          <rect x="5" y="4" width="1" height="6" fill={QUIME_PALETTE.stone[3]} />
+          <rect x="3" y="10" width="5" height="1" fill={QUIME_PALETTE.stone[2]} />
         </svg>
       </div>
-      <span className="text-[11px] font-mono font-bold text-[var(--cg-ink)] truncate max-w-[116px]">
+      {/* Sombra de contato pixelada */}
+      <div
+        className="w-20 h-1.5"
+        style={{
+          backgroundColor: QUIME_PALETTE.inkShadowStrong,
+          boxShadow: `0 2px 0 ${QUIME_PALETTE.inkShadow}`,
+        }}
+      />
+      <span
+        className="text-[11px] font-bold truncate max-w-[120px]"
+        style={{ color: QUIME_PALETTE.uiCream }}
+      >
         {name}
       </span>
       {subtitle && (
-        <span className="text-[9px] font-mono text-[var(--cg-ink-muted)] truncate max-w-[116px]">
+        <span
+          className="text-[9px] truncate max-w-[120px]"
+          style={{ color: QUIME_PALETTE.uiMuted }}
+        >
           {subtitle}
         </span>
       )}
       <span
-        className="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 border border-white/15 bg-[#0B0F1A]"
-        style={{ color: isMiss ? '#EF4444' : color }}
+        className="text-[10px] font-bold uppercase px-1.5 py-0.5 border-2 rounded-none"
+        style={{
+          color: isMiss ? QUIME_PALETTE.uiRose : color,
+          borderColor: QUIME_PALETTE.uiBorderMid,
+          backgroundColor: QUIME_PALETTE.uiSurface,
+        }}
       >
         {pose === 'idle' ? '♪ Beat' : pose === 'miss' ? '✕ Miss' : `♪ ${pose}`}
       </span>
@@ -573,7 +616,7 @@ export function FnfGamePanel({
       healthRef.current = Math.max(0, healthRef.current - penalty);
       hitStatsRef.current.miss += 1;
       updateAccuracyState();
-      judgePopupRef.current = { text: 'MISS', color: '#EF4444', life: 1 };
+      judgePopupRef.current = { text: 'MISS', color: QUIME_PALETTE.uiRose, life: 1 };
       setCombo(0);
       setHealth(healthRef.current);
       setJudgment('Miss');
@@ -647,7 +690,12 @@ export function FnfGamePanel({
         }
         judgePopupRef.current = {
           text: j === 'Sick!!' ? `SICK!! ${comboRef.current}x` : j.toUpperCase(),
-          color: j === 'Sick!!' ? '#22C55E' : j === 'Good' ? '#38BDF8' : '#F59E0B',
+          color:
+            j === 'Sick!!'
+              ? QUIME_PALETTE.uiEmerald
+              : j === 'Good'
+                ? QUIME_PALETTE.uiSky
+                : QUIME_PALETTE.uiAmber,
           life: 1,
         };
 
@@ -746,63 +794,80 @@ export function FnfGamePanel({
         }
       }
 
-      // Render (crisp pixel-art mode)
+      // Render (crisp pixel-art mode — zero mixels / zero subpixels)
       const w = canvas.width;
       const h = canvas.height;
-      ctx.imageSmoothingEnabled = false;
+      setupCrispContext(ctx);
       ctx.clearRect(0, 0, w, h);
 
       // Background grid
-      ctx.fillStyle = '#090D16';
-      ctx.fillRect(0, 0, w, h);
-      const laneW = w / 4;
+      pxRect(ctx, 0, 0, w, h, QUIME_PALETTE.uiBg);
+      const laneW = Math.floor(w / 4);
 
       for (let i = 0; i < 4; i++) {
-        const x = Math.round(i * laneW);
+        const x = i * laneW;
         const pressed = pressedLanesRef.current.has(i as Lane);
-        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}33` : i % 2 === 0 ? '#0E1525' : '#0B111E';
-        ctx.fillRect(x, 0, Math.round(laneW), h);
+        const laneBg = pressed
+          ? hexWithAlpha(LANE_COLORS[i], 0.24)
+          : i % 2 === 0
+            ? QUIME_PALETTE.night[0]
+            : QUIME_PALETTE.night[1];
+        pxRect(ctx, x, 0, laneW, h, laneBg);
 
         // Pixel lane divider
         if (i > 0) {
-          ctx.fillStyle = 'rgba(255,255,255,0.08)';
-          ctx.fillRect(x, 0, 2, h);
+          pxRect(ctx, x, 0, 2, h, hexWithAlpha(QUIME_PALETTE.uiBorderMid, 0.55));
         }
 
-        // Pixel receptor box at hitLineY
         const cx = Math.round(x + laneW / 2);
+        if (comboRef.current >= 10) {
+          pxStepHalo(ctx, cx, hitLineY, 26, LANE_COLORS[i], 2, 0.72);
+        }
+
+        // Pixel receptor box at hitLineY (9-slice crisp rect)
         const boxSize = 40;
         const bx = cx - boxSize / 2;
         const by = hitLineY - boxSize / 2;
-        ctx.fillStyle = pressed ? `${LANE_COLORS[i]}77` : 'rgba(255,255,255,0.06)';
-        ctx.fillRect(bx, by, boxSize, boxSize);
-        ctx.lineWidth = pressed ? 3 : 2;
-        ctx.strokeStyle = LANE_COLORS[i];
-        ctx.strokeRect(bx, by, boxSize, boxSize);
+        const laneOutline = coloredOutlineFor(LANE_COLORS[i]);
+        pxOutlineRect(
+          ctx,
+          bx,
+          by,
+          boxSize,
+          boxSize,
+          pressed ? hexWithAlpha(LANE_COLORS[i], 0.45) : QUIME_PALETTE.uiSurface,
+          laneOutline,
+          pressed ? hueShiftShade(LANE_COLORS[i], 0.35) : LANE_COLORS[i],
+          2
+        );
 
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 18px monospace';
+        ctx.fillStyle = pressed ? QUIME_PALETTE.uiCream : LANE_COLORS[i];
+        ctx.font = `bold 16px ${QUIME_PIXEL_FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(LANE_ARROWS[i], cx, hitLineY);
       }
 
-      // Hit line & beat pulse
-      ctx.fillStyle = comboRef.current >= 10 ? 'rgba(236, 72, 153, 0.45)' : 'rgba(255,255,255,0.22)';
-      ctx.fillRect(0, hitLineY - 1, w, 2);
+      // Hit line & beat pulse (quantized horizontal line)
+      pxRect(
+        ctx,
+        0,
+        hitLineY - 1,
+        w,
+        2,
+        comboRef.current >= 10
+          ? hexWithAlpha(QUIME_PALETTE.uiRose, 0.75)
+          : hexWithAlpha(QUIME_PALETTE.uiBorderLight, 0.38)
+      );
 
-      // Update & draw hit splashes
+      // Update & draw integer pixel hit splashes
       const nextSplashes: Array<{ x: number; y: number; color: string; life: number }> = [];
       for (const sp of hitSplashesRef.current) {
         sp.life -= 0.07;
         if (sp.life <= 0) continue;
         sp.y -= 1.2;
-        ctx.save();
-        ctx.globalAlpha = sp.life;
-        ctx.fillStyle = sp.color;
-        const sz = Math.max(3, Math.round(sp.life * 8));
-        ctx.fillRect(Math.round(sp.x - sz / 2), Math.round(sp.y - sz / 2), sz, sz);
-        ctx.restore();
+        const sz = Math.max(4, Math.round(sp.life * 4) * 2);
+        pxRect(ctx, sp.x - sz / 2, sp.y - sz / 2, sz, sz, hexWithAlpha(sp.color, Math.min(1, sp.life)));
         nextSplashes.push(sp);
       }
       hitSplashesRef.current = nextSplashes;
@@ -814,19 +879,18 @@ export function FnfGamePanel({
         if (jp.life <= 0) {
           judgePopupRef.current = null;
         } else {
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, jp.life * 1.4);
-          ctx.fillStyle = '#090D16';
-          ctx.font = 'bold 16px monospace';
+          const py = Math.round(106 - (1 - jp.life) * 20);
+          ctx.font = `bold 14px ${QUIME_PIXEL_FONT_STACK}`;
           ctx.textAlign = 'center';
-          ctx.fillText(jp.text, w / 2 + 2, 108 - (1 - jp.life) * 20);
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = QUIME_PALETTE.inkDeep;
+          ctx.fillText(jp.text, Math.round(w / 2) + 2, py + 2);
           ctx.fillStyle = jp.color;
-          ctx.fillText(jp.text, w / 2, 106 - (1 - jp.life) * 20);
-          ctx.restore();
+          ctx.fillText(jp.text, Math.round(w / 2), py);
         }
       }
 
-      // Notes (crisp pixel blocks)
+      // Notes (crisp pixel blocks with hue-shifted highlights & colored outlines)
       for (const n of notesRef.current) {
         if (n.hit && !n.holding) continue;
         const dt = n.time - elapsed;
@@ -835,17 +899,24 @@ export function FnfGamePanel({
         if (endY < -30 || y > h + 40) continue;
 
         const cx = Math.round(n.lane * laneW + laneW / 2);
-        const color = n.kind === 'danger' ? '#EF4444' : LANE_COLORS[n.lane];
+        const color = n.kind === 'danger' ? QUIME_PALETTE.uiRose : LANE_COLORS[n.lane];
+        const noteOutline = coloredOutlineFor(color);
 
         // Hold tail
         if (n.kind === 'hold' && n.duration > 0) {
           const tailTop = Math.max(hitLineY, y);
-          if (endY > tailTop) {
-            ctx.fillStyle = `${color}77`;
-            ctx.fillRect(cx - 8, tailTop, 16, endY - tailTop);
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 2;
-            ctx.strokeRect(cx - 8, tailTop, 16, endY - tailTop);
+          if (endY > tailTop + 6) {
+            pxOutlineRect(
+              ctx,
+              cx - 8,
+              tailTop,
+              16,
+              endY - tailTop,
+              hexWithAlpha(color, 0.72),
+              noteOutline,
+              hueShiftShade(color, 0.3),
+              2
+            );
           }
         }
 
@@ -853,14 +924,20 @@ export function FnfGamePanel({
           const noteSize = 36;
           const nx = cx - noteSize / 2;
           const ny = y - noteSize / 2;
-          ctx.fillStyle = color;
-          ctx.fillRect(nx, ny, noteSize, noteSize);
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = n.kind === 'danger' ? '#FEF08A' : '#FFFFFF';
-          ctx.strokeRect(nx, ny, noteSize, noteSize);
+          pxOutlineRect(
+            ctx,
+            nx,
+            ny,
+            noteSize,
+            noteSize,
+            color,
+            n.kind === 'danger' ? QUIME_PALETTE.uiGold : noteOutline,
+            hueShiftShade(color, 0.38),
+            2
+          );
 
-          ctx.fillStyle = '#090D16';
-          ctx.font = 'bold 16px monospace';
+          ctx.fillStyle = QUIME_PALETTE.inkDeep;
+          ctx.font = `bold 15px ${QUIME_PIXEL_FONT_STACK}`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(n.kind === 'danger' ? '☠' : LANE_ARROWS[n.lane], cx, y);
@@ -1048,27 +1125,29 @@ export function FnfGamePanel({
 
   return (
     <div
-      className="h-full flex flex-col gap-2.5 p-3 max-w-5xl mx-auto"
-      style={{ imageRendering: 'pixelated' }}
+      className="quime-pixel-ui quime-pixel-shell h-full flex flex-col gap-2.5 p-3 max-w-5xl mx-auto"
+      style={{
+        imageRendering: 'pixelated',
+        fontFamily: QUIME_PIXEL_FONT_STACK,
+        backgroundColor: QUIME_PALETTE.uiBg,
+        color: QUIME_PALETTE.uiCream,
+      }}
     >
       {/* Top Bar */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-2 bg-[var(--cg-surface)] shadow-[3px_3px_0_#05070e]"
-        style={{ borderColor: worldOpponent ? stageAccent : 'var(--cg-border)' }}
+      <PixelPanel
+        noPadding
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+        style={{ borderColor: worldOpponent ? stageAccent : QUIME_PALETTE.uiBorderMid }}
       >
         <div className="flex items-center gap-2 flex-wrap">
           {onExit && (
-            <button
-              type="button"
-              onClick={onExit}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 border-2 border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-mono font-bold cursor-pointer"
-            >
+            <PixelButton tone="amber" size="xs" onClick={onExit}>
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Voltar ao Mapa de Quimê</span>
-            </button>
+            </PixelButton>
           )}
-          <Music className="w-4 h-4 text-pink-400" />
-          <span className="text-sm font-mono font-bold text-[var(--cg-ink)]">
+          <Music className="w-4 h-4 shrink-0" style={{ color: QUIME_PALETTE.uiRose }} />
+          <span className="text-xs sm:text-sm font-bold" style={{ color: QUIME_PALETTE.uiCream }}>
             {worldOpponent ? `Clube FNF · ${worldOpponent.name}` : 'Five Night Fucking Slá'}
           </span>
           <select
@@ -1078,7 +1157,13 @@ export function FnfGamePanel({
               setSelectedTrackId(e.target.value);
             }}
             aria-label="Selecionar faixa"
-            className="text-xs font-mono px-2 py-1 border-2 border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
+            className="text-xs px-2 py-1 border-2 rounded-none cursor-pointer"
+            style={{
+              fontFamily: QUIME_PIXEL_FONT_STACK,
+              borderColor: QUIME_PALETTE.uiBorderMid,
+              backgroundColor: QUIME_PALETTE.uiBg,
+              color: QUIME_PALETTE.uiCream,
+            }}
           >
             {allTracks.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1088,21 +1173,29 @@ export function FnfGamePanel({
           </select>
           {selectedTrack.isCustom && selectedTrack.id !== 'imported_audio' && (
             <AccessibleTooltip content="Remover chart customizado" side="bottom">
-              <button
-                type="button"
+              <PixelButton
+                tone="rose"
+                size="xs"
                 onClick={() => handleDeleteCustomChart(selectedTrack.id)}
-                className="p-1 rounded-lg text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                 aria-label="Remover chart"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 flex-wrap">
           <AccessibleTooltip content="Importar .mp3/.ogg/.wav com detecção automática de batidas" side="bottom">
-            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer">
+            <label
+              className="quime-pixel-ui quime-pixel-btn inline-flex items-center gap-1 px-2.5 py-1 border-2 rounded-none text-[11px] font-bold uppercase cursor-pointer"
+              style={{
+                borderColor: QUIME_PALETTE.uiBorderMid,
+                backgroundColor: QUIME_PALETTE.uiSurfaceElevated,
+                color: QUIME_PALETTE.uiCream,
+                boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+              }}
+            >
               <Upload className="w-3.5 h-3.5" />
               <span>{importedTrackName ? 'Trocar Áudio' : 'Importar Áudio'}</span>
               <input
@@ -1118,42 +1211,37 @@ export function FnfGamePanel({
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Alternar entre Jogar e Editor de Chart" side="bottom">
-            <button
-              type="button"
+            <PixelButton
+              tone={mode === 'editor' ? 'amber' : 'default'}
+              active={mode === 'editor'}
+              size="xs"
               onClick={() => {
                 stopGame();
                 setMode((m) => (m === 'play' ? 'editor' : 'play'));
               }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer ${
-                mode === 'editor'
-                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>{mode === 'editor' ? 'Voltar ao Jogo' : 'Chart Editor'}</span>
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
           <AccessibleTooltip content={muted ? 'Ativar som' : 'Silenciar'} side="bottom">
-            <button
-              type="button"
+            <PixelButton
+              tone="default"
+              size="xs"
               onClick={() => setMuted((m) => !m)}
-              className="p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
               aria-label="Alternar som"
             >
               {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            </button>
+            </PixelButton>
           </AccessibleTooltip>
 
-          <span className="text-xs font-mono px-2 py-1 rounded-lg bg-[var(--cg-bg)] text-amber-300">
-            Recorde: {bestScore}
-          </span>
+          <PixelBadge tone="gold">Recorde: {bestScore}</PixelBadge>
         </div>
-      </div>
+      </PixelPanel>
 
       {mode === 'editor' ? (
-        <div className="flex-1 min-h-0 flex flex-col gap-2.5 p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
+        <PixelPanel className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <input
@@ -1161,9 +1249,15 @@ export function FnfGamePanel({
                 value={edName}
                 onChange={(e) => setEdName(e.target.value)}
                 placeholder="Nome do Chart"
-                className="text-xs px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
+                className="text-xs px-2.5 py-1 border-2 rounded-none"
+                style={{
+                  fontFamily: QUIME_PIXEL_FONT_STACK,
+                  borderColor: QUIME_PALETTE.uiBorderMid,
+                  backgroundColor: QUIME_PALETTE.uiBg,
+                  color: QUIME_PALETTE.uiCream,
+                }}
               />
-              <label className="text-xs text-[var(--cg-ink-muted)] flex items-center gap-1">
+              <label className="text-xs flex items-center gap-1" style={{ color: QUIME_PALETTE.uiMuted }}>
                 BPM:
                 <input
                   type="number"
@@ -1171,47 +1265,42 @@ export function FnfGamePanel({
                   max={200}
                   value={edBpm}
                   onChange={(e) => setEdBpm(Math.max(80, Math.min(200, Number(e.target.value) || 120)))}
-                  className="w-16 text-xs px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink)]"
+                  className="w-16 text-xs px-2 py-1 border-2 rounded-none"
+                  style={{
+                    fontFamily: QUIME_PIXEL_FONT_STACK,
+                    borderColor: QUIME_PALETTE.uiBorderMid,
+                    backgroundColor: QUIME_PALETTE.uiBg,
+                    color: QUIME_PALETTE.uiCream,
+                  }}
                 />
               </label>
               <div className="flex items-center gap-1">
                 {(['normal', 'hold', 'danger'] as NoteKind[]).map((k) => (
-                  <button
+                  <PixelButton
                     key={k}
-                    type="button"
+                    size="xs"
+                    tone={k === 'danger' ? 'rose' : 'violet'}
+                    active={edNoteKind === k}
                     onClick={() => setEdNoteKind(k)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
-                      edNoteKind === k
-                        ? 'bg-[var(--cg-accent)] text-white'
-                        : 'bg-[var(--cg-bg)] text-[var(--cg-ink-muted)]'
-                    }`}
                   >
                     {k === 'normal' ? 'Normal' : k === 'hold' ? 'Hold' : 'Perigo ☠'}
-                  </button>
+                  </PixelButton>
                 ))}
               </div>
             </div>
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setEdNotes([])}
-                className="px-2.5 py-1 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-              >
+              <PixelButton tone="default" size="xs" onClick={() => setEdNotes([])}>
                 Limpar
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveEditorChart}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
-              >
+              </PixelButton>
+              <PixelButton tone="emerald" size="xs" onClick={handleSaveEditorChart}>
                 <Save className="w-3.5 h-3.5" />
                 Salvar Chart ({edNotes.length} notas)
-              </button>
+              </PixelButton>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto grid grid-cols-5 gap-1 text-center text-[11px] font-mono">
-            <div className="text-[var(--cg-ink-muted)]">Step</div>
+          <div className="flex-1 overflow-y-auto grid grid-cols-5 gap-1 text-center text-[11px]">
+            <div style={{ color: QUIME_PALETTE.uiMuted }}>Step</div>
             {LANE_ARROWS.map((a, idx) => (
               <div key={a} style={{ color: LANE_COLORS[idx] }} className="font-bold">
                 {a}
@@ -1222,7 +1311,14 @@ export function FnfGamePanel({
               const time = Number((step * stepSec).toFixed(3));
               return (
                 <div key={step} className="contents">
-                  <div className="py-1 text-[var(--cg-ink-muted)] bg-[var(--cg-bg)] rounded">
+                  <div
+                    className="py-1 border"
+                    style={{
+                      color: QUIME_PALETTE.uiMuted,
+                      backgroundColor: QUIME_PALETTE.uiBg,
+                      borderColor: QUIME_PALETTE.uiBorderDark,
+                    }}
+                  >
                     {step + 1}
                   </div>
                   {([0, 1, 2, 3] as Lane[]).map((lane) => {
@@ -1234,17 +1330,18 @@ export function FnfGamePanel({
                         key={lane}
                         type="button"
                         onClick={() => toggleEditorCell(step, lane)}
-                        className="py-1 rounded border border-[var(--cg-border)] transition-colors cursor-pointer"
+                        className="py-1 border-2 rounded-none cursor-pointer"
                         style={{
+                          borderColor: note ? coloredOutlineFor(LANE_COLORS[lane]) : QUIME_PALETTE.uiBorderMid,
                           backgroundColor: note
                             ? note.kind === 'danger'
-                              ? '#EF4444'
+                              ? QUIME_PALETTE.uiRose
                               : LANE_COLORS[lane]
-                            : 'transparent',
-                          color: note ? '#090D16' : 'var(--cg-ink-muted)',
+                            : QUIME_PALETTE.uiBg,
+                          color: note ? QUIME_PALETTE.inkDeep : QUIME_PALETTE.uiMuted,
                         }}
                       >
-                        {note ? (note.kind === 'danger' ? '☠' : note.kind === 'hold' ? '║' : LANE_ARROWS[lane]) : <Plus className="w-3 h-3 mx-auto opacity-30" />}
+                        {note ? (note.kind === 'danger' ? '☠' : note.kind === 'hold' ? '║' : LANE_ARROWS[lane]) : <Plus className="w-3 h-3 mx-auto opacity-40" />}
                       </button>
                     );
                   })}
@@ -1252,72 +1349,99 @@ export function FnfGamePanel({
               );
             })}
           </div>
-        </div>
+        </PixelPanel>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col gap-2.5">
           {/* Tug-of-war Health Bar & Score */}
-          <div className="px-3 py-2 border-2 border-[var(--cg-border)] bg-[var(--cg-surface)] space-y-1.5 shadow-[3px_3px_0_#05070e]">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-              <span className="text-pink-300 font-bold">Pontos: {score}</span>
-              <span className="text-emerald-300 font-bold">Precisão: {accuracy}%</span>
-              <span className="text-amber-300 font-bold">
+          <PixelPanel noPadding className="px-3 py-2 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold" style={{ color: QUIME_PALETTE.uiRose }}>Pontos: {score}</span>
+              <span className="font-bold" style={{ color: QUIME_PALETTE.uiEmerald }}>Precisão: {accuracy}%</span>
+              <span className="font-bold" style={{ color: QUIME_PALETTE.uiGold }}>
                 {judgment && `${judgment} · `}Combo: {combo}x (Max {maxCombo}x)
               </span>
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>
                 S:{hitCounts.sick} G:{hitCounts.good} B:{hitCounts.bad} M:{hitCounts.miss}
               </span>
-              <span className="text-[var(--cg-ink-muted)]">{Math.round(progress * 100)}%</span>
+              <span style={{ color: QUIME_PALETTE.uiMuted }}>{Math.round(progress * 100)}%</span>
             </div>
-            <div className="relative h-4 overflow-visible bg-rose-500/80 border-2 border-white/25 rounded-sm">
+            <div
+              className="relative h-4 overflow-visible border-2 rounded-none"
+              style={{
+                backgroundColor: QUIME_PALETTE.uiRose,
+                borderColor: QUIME_PALETTE.uiBorderLight,
+                boxShadow: `inset 0 2px 0 ${QUIME_PALETTE.inkWine}`,
+              }}
+            >
               <div
-                className="absolute right-0 top-0 bottom-0 bg-emerald-500 transition-all duration-100"
-                style={{ width: `${health}%` }}
+                className="absolute right-0 top-0 bottom-0"
+                style={{
+                  width: `${health}%`,
+                  backgroundColor: QUIME_PALETTE.uiEmerald,
+                  transition: 'width 90ms steps(4, end)',
+                }}
               />
               <div
-                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center gap-0.5 bg-slate-950/90 px-1 py-0.5 rounded-full border border-white/30 shadow select-none"
-                style={{ left: `${100 - health}%` }}
+                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 flex items-center gap-0.5 px-1.5 py-0.5 border-2 rounded-none select-none"
+                style={{
+                  left: `${100 - health}%`,
+                  backgroundColor: QUIME_PALETTE.inkDeep,
+                  borderColor: QUIME_PALETTE.uiCream,
+                  boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                }}
               >
                 <QuimeAvatarSvg avatar={opponentAvatar} facing="right" size={16} />
                 <span className="text-[10px]">{health < 25 ? '😰' : health > 75 ? '😎' : '🎤'}</span>
                 <QuimeAvatarSvg avatar={activePlayerAvatar} facing="left" size={16} />
               </div>
             </div>
-          </div>
+          </PixelPanel>
 
           {/* Mobile Compact Battle Header */}
-          <div className="flex md:hidden items-center justify-between px-3 py-1.5 border-2 border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-mono">
+          <PixelPanel noPadding className="flex md:hidden items-center justify-between px-3 py-1.5 text-xs">
             <div className="flex items-center gap-2">
               <QuimeAvatarSvg avatar={opponentAvatar} facing="right" size={28} />
               <span className="font-bold truncate max-w-[110px]" style={{ color: stageAccent }}>
                 {selectedTrack.opponentName}
               </span>
             </div>
-            <span className="text-[10px] text-[var(--cg-ink-muted)]">VS</span>
+            <span className="text-[10px]" style={{ color: QUIME_PALETTE.uiMuted }}>VS</span>
             <div className="flex items-center gap-2">
-              <span className="font-bold text-sky-300 truncate max-w-[110px]">
+              <span className="font-bold truncate max-w-[110px]" style={{ color: QUIME_PALETTE.uiSky }}>
                 {activePlayerAvatar.trainerName || 'Você (MC)'}
               </span>
               <QuimeAvatarSvg avatar={activePlayerAvatar} facing="left" size={28} />
             </div>
-          </div>
+          </PixelPanel>
 
           {/* Stage: Opponent + Rhythm Canvas + Player */}
-          <div
-            className="relative overflow-hidden flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[150px_1fr_150px] gap-2.5 items-center border-2 bg-gradient-to-b from-[#0b0f1d] via-[#131129] to-[#1a0e24] p-2.5 shadow-[4px_4px_0_#05070e]"
+          <PixelPanel
+            noPadding
+            className="relative overflow-hidden flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[150px_1fr_150px] gap-2.5 items-center p-2.5"
             style={{
-              borderColor: combo >= 10 ? '#EC4899' : worldOpponent ? stageAccent : 'var(--cg-border)',
+              backgroundColor: QUIME_PALETTE.night[0],
+              backgroundImage: `repeating-linear-gradient(180deg, ${QUIME_PALETTE.night[0]} 0px, ${QUIME_PALETTE.night[0]} 12px, ${QUIME_PALETTE.night[1]} 12px, ${QUIME_PALETTE.night[1]} 24px)`,
+              borderColor: combo >= 10 ? QUIME_PALETTE.uiRose : worldOpponent ? stageAccent : QUIME_PALETTE.uiBorderMid,
               transform: `scale(${1 + beatBop * 0.008})`,
               transition: 'transform 60ms steps(2, end)',
             }}
           >
-            {/* Pulsing Concert Spotlights */}
+            {/* Pixel Stepped Concert Stage Beams (zero blur) */}
             <div
-              className="pointer-events-none absolute -top-12 left-8 w-44 h-44 rounded-full blur-2xl transition-opacity"
-              style={{ backgroundColor: stageAccent, opacity: 0.14 + beatBop * 0.14 }}
+              className="pointer-events-none absolute top-0 left-8 w-24 h-28"
+              style={{
+                backgroundColor: stageAccent,
+                opacity: 0.09 + beatBop * 0.1,
+                clipPath: 'polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%)',
+              }}
             />
             <div
-              className="pointer-events-none absolute -top-12 right-8 w-44 h-44 rounded-full blur-2xl transition-opacity"
-              style={{ backgroundColor: '#38BDF8', opacity: 0.14 + beatBop * 0.14 }}
+              className="pointer-events-none absolute top-0 right-8 w-24 h-28"
+              style={{
+                backgroundColor: QUIME_PALETTE.uiSky,
+                opacity: 0.09 + beatBop * 0.1,
+                clipPath: 'polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%)',
+              }}
             />
             <div className="hidden md:flex flex-col items-center gap-2 z-10">
               <CharacterAvatar
@@ -1329,21 +1453,25 @@ export function FnfGamePanel({
                 bop={beatBop}
                 side="left"
               />
-              <div
-                className="px-2 py-0.5 rounded border border-white/15 bg-black/50 text-[10px] font-mono text-pink-200 transition-transform"
-                style={{ transform: `scale(${1 + beatBop * 0.1})` }}
+              <PixelBadge
+                tone="rose"
+                style={{ transform: `scale(${1 + beatBop * 0.08})` }}
               >
-                🔊 {selectedTrack.bpm} BPM
-              </div>
+                ♪ {selectedTrack.bpm} BPM
+              </PixelBadge>
             </div>
 
-            <div className="relative flex flex-col items-center justify-center h-full">
+            <div className="relative flex flex-col items-center justify-center h-full z-10">
               <canvas
                 ref={canvasRef}
                 width={320}
                 height={360}
-                className="w-full max-w-[340px] h-[340px] border-2 border-white/20"
-                style={{ imageRendering: 'pixelated' }}
+                className="w-full max-w-[340px] h-[340px] border-2 rounded-none"
+                style={{
+                  imageRendering: 'pixelated',
+                  borderColor: QUIME_PALETTE.uiBorderLight,
+                  boxShadow: `4px 4px 0 ${QUIME_PALETTE.inkDeep}`,
+                }}
               />
 
               {/* Touch / Mouse Lane Buttons */}
@@ -1359,8 +1487,14 @@ export function FnfGamePanel({
                       handleLanePress(lane);
                     }}
                     onTouchEnd={() => handleLaneRelease(lane)}
-                    className="py-1.5 font-mono font-bold text-xs border-2 border-white/20 text-white cursor-pointer active:scale-95"
-                    style={{ backgroundColor: `${LANE_COLORS[lane]}33` }}
+                    className="py-1.5 font-bold text-xs border-2 rounded-none cursor-pointer active:translate-y-[1px]"
+                    style={{
+                      fontFamily: QUIME_PIXEL_FONT_STACK,
+                      borderColor: LANE_COLORS[lane],
+                      backgroundColor: hexWithAlpha(LANE_COLORS[lane], 0.26),
+                      color: QUIME_PALETTE.uiCream,
+                      boxShadow: `2px 2px 0 ${QUIME_PALETTE.inkDeep}`,
+                    }}
                   >
                     {LANE_KEYS_LABEL[lane]}
                   </button>
@@ -1368,35 +1502,36 @@ export function FnfGamePanel({
               </div>
 
               {!isPlaying && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 p-4 text-center gap-2.5 border-2 border-white/15">
+                <div
+                  className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center gap-2.5 border-2 rounded-none"
+                  style={{
+                    backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88),
+                    borderColor: QUIME_PALETTE.uiBorderMid,
+                  }}
+                >
                   {worldOpponent && (
-                    <div
-                      className="text-[11px] font-mono font-bold uppercase px-2 py-0.5 border"
+                    <PixelBadge
                       style={{ borderColor: worldOpponent.accentColor, color: worldOpponent.accentColor }}
                     >
                       {worldOpponent.name} · {worldOpponent.title}
-                    </div>
+                    </PixelBadge>
                   )}
                   {gameResult === 'win' && (
-                    <div className="text-emerald-300 font-mono font-bold text-base">
-                      🎉 Faixa Concluída! {score} pts
+                    <div className="font-bold text-base" style={{ color: QUIME_PALETTE.uiEmerald }}>
+                      ★ Faixa Concluída! {score} pts
                     </div>
                   )}
                   {gameResult === 'lose' && (
-                    <div className="text-rose-400 font-mono font-bold text-base">
-                      💀 Sem Fôlego! Tente novamente
+                    <div className="font-bold text-base" style={{ color: QUIME_PALETTE.uiRose }}>
+                      ✕ Sem Fôlego! Tente novamente
                     </div>
                   )}
-                  <p className="text-xs font-mono text-zinc-300 max-w-[260px]">
+                  <p className="text-xs max-w-[260px]" style={{ color: QUIME_PALETTE.uiCream }}>
                     Use <strong>← ↓ ↑ →</strong> ou <strong>D F J K</strong> no ritmo. Evite notas{' '}
-                    <span className="text-rose-400 font-bold">☠</span>!
+                    <span className="font-bold" style={{ color: QUIME_PALETTE.uiRose }}>☠</span>!
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={startGame}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 border-2 border-pink-300 bg-pink-600 hover:bg-pink-500 text-white text-xs font-mono font-bold shadow-[2px_2px_0_#000] cursor-pointer"
-                    >
+                    <PixelButton tone="rose" size="md" onClick={startGame}>
                       {gameResult === 'none' ? (
                         <>
                           <Play className="w-4 h-4" /> Iniciar Batalha Musical
@@ -1406,34 +1541,30 @@ export function FnfGamePanel({
                           <RotateCcw className="w-4 h-4" /> Jogar Novamente
                         </>
                       )}
-                    </button>
+                    </PixelButton>
                     {onExit && (
-                      <button
-                        type="button"
-                        onClick={onExit}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 border-2 border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-mono font-bold cursor-pointer"
-                      >
+                      <PixelButton tone="amber" size="md" onClick={onExit}>
                         <ArrowLeft className="w-3.5 h-3.5" />
                         <span>Voltar ao Mapa de Quimê</span>
-                      </button>
+                      </PixelButton>
                     )}
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="hidden md:flex justify-center">
+            <div className="hidden md:flex justify-center z-10">
               <CharacterAvatar
                 name={activePlayerAvatar.trainerName || 'Você (MC)'}
                 subtitle="Desafiante"
                 avatar={activePlayerAvatar}
-                color="#38BDF8"
+                color={QUIME_PALETTE.uiSky}
                 pose={playerPose}
                 bop={beatBop}
                 side="right"
               />
             </div>
-          </div>
+          </PixelPanel>
         </div>
       )}
     </div>

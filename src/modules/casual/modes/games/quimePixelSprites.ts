@@ -1,30 +1,21 @@
 import type { QuimeAvatarConfig } from '../../../../core/types/vault';
 import { DEFAULT_QUIME_AVATAR } from '../../quime/QuimeAvatarSvg';
+import {
+  QUIME_PALETTE,
+  coloredOutlineFor,
+  hexWithAlpha,
+  hueShiftShade,
+  pxRect,
+  pxShadowOval,
+} from '../../quime/quimePixelSystem';
 
-export { DEFAULT_QUIME_AVATAR };
+export { DEFAULT_QUIME_AVATAR, pxRect };
 
-const PIXEL_OUTLINE = '#141524';
+const PIXEL_OUTLINE = QUIME_PALETTE.inkDeep;
 
 export function shadeHex(hex: string, amount: number): string {
-  const clean = hex.replace('#', '').trim();
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return hex;
-  const num = parseInt(clean, 16);
-  const r = Math.max(0, Math.min(255, ((num >> 16) & 0xff) + amount));
-  const g = Math.max(0, Math.min(255, ((num >> 8) & 0xff) + amount));
-  const b = Math.max(0, Math.min(255, (num & 0xff) + amount));
-  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-}
-
-export function pxRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  color: string
-): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  // Converte delta legado (-100..100) em hue shifting coerente (-0.8..0.8)
+  return hueShiftShade(hex, Math.max(-0.85, Math.min(0.85, amount / 90)));
 }
 
 function drawHeadHair(
@@ -37,26 +28,27 @@ function drawHeadHair(
   dirY: number
 ): void {
   const hair = avatar.hairColor;
-  const hairLight = shadeHex(hair, 24);
-  const hairDark = shadeHex(hair, -22);
+  const hairLight = hueShiftShade(hair, 0.28);
+  const hairDark = hueShiftShade(hair, -0.32);
+  const hairInk = coloredOutlineFor(hair);
   const accent = avatar.accentColor;
-  const accentLight = shadeHex(accent, 24);
+  const accentLight = hueShiftShade(accent, 0.28);
 
   if (avatar.hairStyle === 'cap') {
     pxRect(ctx, ox + 2 * p, oy + 0 * p, 8 * p, 2 * p, accent);
     pxRect(ctx, ox + 1 * p, oy + 1 * p, 10 * p, 2 * p, accent);
     pxRect(ctx, ox + 3 * p, oy + 1 * p, 5 * p, 1 * p, accentLight);
     if (dirX > 0) {
-      pxRect(ctx, ox + 6 * p, oy + 3 * p, 6 * p, 1 * p, PIXEL_OUTLINE);
+      pxRect(ctx, ox + 6 * p, oy + 3 * p, 6 * p, 1 * p, coloredOutlineFor(accent));
       pxRect(ctx, ox + 2 * p, oy + 3 * p, 3 * p, 1 * p, hair);
     } else if (dirX < 0) {
-      pxRect(ctx, ox + 0 * p, oy + 3 * p, 6 * p, 1 * p, PIXEL_OUTLINE);
+      pxRect(ctx, ox + 0 * p, oy + 3 * p, 6 * p, 1 * p, coloredOutlineFor(accent));
       pxRect(ctx, ox + 7 * p, oy + 3 * p, 3 * p, 1 * p, hair);
     } else if (dirY < 0) {
-      pxRect(ctx, ox + 2 * p, oy + 0 * p, 8 * p, 1 * p, PIXEL_OUTLINE);
+      pxRect(ctx, ox + 2 * p, oy + 0 * p, 8 * p, 1 * p, hairInk);
       pxRect(ctx, ox + 2 * p, oy + 3 * p, 8 * p, 1 * p, accent);
     } else {
-      pxRect(ctx, ox + 2 * p, oy + 3 * p, 8 * p, 1 * p, PIXEL_OUTLINE);
+      pxRect(ctx, ox + 2 * p, oy + 3 * p, 8 * p, 1 * p, hairInk);
     }
     return;
   }
@@ -231,62 +223,63 @@ export function drawQuimePixelTempleHero(
   const bob = isMoving && !isAirborne && Math.abs(Math.sin(walkPhase)) > 0.7 ? -1 : 0;
 
   const skin = avatar.skinTone;
-  const skinDark = shadeHex(skin, -22);
+  const skinDark = hueShiftShade(skin, -0.26);
   const shirt = avatar.shirtColor;
-  const shirtDark = shadeHex(shirt, -24);
+  const shirtDark = hueShiftShade(shirt, -0.28);
   const pants = avatar.pantsColor;
-  const pantsDark = shadeHex(pants, -20);
+  const pantsDark = hueShiftShade(pants, -0.24);
   const hair = avatar.hairColor;
-  const hairLight = shadeHex(hair, 22);
+  const hairLight = hueShiftShade(hair, 0.25);
   const accent = avatar.accentColor;
+  const outlineShirt = coloredOutlineFor(shirt);
 
   // Elemental Pixel Aura behind hero (stepped pixel embers or water droplets)
   if (elementKind === 'fire') {
     const flick = Math.floor(time * 12) % 3;
     const auraPixels: Array<[number, number, number, string]> = [
-      [-12, -26 - flick * 2, 2, '#FB923C'],
-      [10, -30 - ((flick + 1) % 3) * 2, 2, '#FDE047'],
-      [-14, -14 + flick, 2, '#EF4444'],
-      [12, -18 - flick, 2, '#FB923C'],
-      [-6, -42 - flick * 2, 2, '#FDE047'],
-      [4, -44 - ((flick + 2) % 3) * 2, 2, '#F97316'],
+      [-12, -26 - flick * 2, 2, QUIME_PALETTE.fire[2]],
+      [10, -30 - ((flick + 1) % 3) * 2, 2, QUIME_PALETTE.fire[4]],
+      [-14, -14 + flick, 2, QUIME_PALETTE.fire[1]],
+      [12, -18 - flick, 2, QUIME_PALETTE.fire[3]],
+      [-6, -42 - flick * 2, 2, QUIME_PALETTE.fire[4]],
+      [4, -44 - ((flick + 2) % 3) * 2, 2, QUIME_PALETTE.fire[2]],
     ];
-    pxRect(ctx, -11, -34, 22, 26, 'rgba(249, 115, 22, 0.16)');
-    pxRect(ctx, -9, -38, 18, 32, 'rgba(253, 224, 71, 0.1)');
+    pxRect(ctx, -11, -34, 22, 26, hexWithAlpha(QUIME_PALETTE.fire[2], 0.16));
+    pxRect(ctx, -9, -38, 18, 32, hexWithAlpha(QUIME_PALETTE.fire[4], 0.12));
     for (const [ax, ay, sz, col] of auraPixels) {
       pxRect(ctx, ax, ay, sz, sz, col);
     }
   } else {
     const wave = Math.floor(time * 8) % 4;
     const dropPixels: Array<[number, number, number, string]> = [
-      [-13, -24 + (wave % 2) * 2, 2, '#38BDF8'],
-      [11, -28 - (wave % 2) * 2, 2, '#BAE6FD'],
-      [-12, -10 - (wave % 3), 2, '#0EA5E9'],
-      [11, -12 + (wave % 3), 2, '#E0F2FE'],
-      [-4, -42 - (wave % 2) * 2, 2, '#7DD3FC'],
-      [6, -40 + (wave % 2) * 2, 2, '#38BDF8'],
+      [-13, -24 + (wave % 2) * 2, 2, QUIME_PALETTE.water[3]],
+      [11, -28 - (wave % 2) * 2, 2, QUIME_PALETTE.water[4]],
+      [-12, -10 - (wave % 3), 2, QUIME_PALETTE.water[2]],
+      [11, -12 + (wave % 3), 2, QUIME_PALETTE.water[4]],
+      [-4, -42 - (wave % 2) * 2, 2, QUIME_PALETTE.water[3]],
+      [6, -40 + (wave % 2) * 2, 2, QUIME_PALETTE.water[2]],
     ];
-    pxRect(ctx, -11, -34, 22, 26, 'rgba(56, 189, 248, 0.16)');
-    pxRect(ctx, -9, -38, 18, 32, 'rgba(186, 230, 253, 0.12)');
+    pxRect(ctx, -11, -34, 22, 26, hexWithAlpha(QUIME_PALETTE.water[3], 0.16));
+    pxRect(ctx, -9, -38, 18, 32, hexWithAlpha(QUIME_PALETTE.water[4], 0.12));
     for (const [ax, ay, sz, col] of dropPixels) {
       pxRect(ctx, ax, ay, sz, sz, col);
     }
   }
 
   // Pixel ground contact shadow
-  pxRect(ctx, -10, -2, 20, 2, 'rgba(0, 0, 0, 0.45)');
+  pxShadowOval(ctx, 0, -1, 11, 2, QUIME_PALETTE.inkShadowStrong, 1);
 
   // Legs & boots
   const leftLegOff = isAirborne ? -2 : step * 2;
   const rightLegOff = isAirborne ? 2 : -step * 2;
   pxRect(ctx, -6 + leftLegOff, -12, 5, 10, pants);
   pxRect(ctx, 1 + rightLegOff, -12, 5, 10, pantsDark);
-  pxRect(ctx, -6 + leftLegOff, -4, 5, 4, elementKind === 'fire' ? '#EA580C' : '#0284C7');
-  pxRect(ctx, 1 + rightLegOff, -4, 5, 4, PIXEL_OUTLINE);
+  pxRect(ctx, -6 + leftLegOff, -4, 5, 4, elementKind === 'fire' ? QUIME_PALETTE.fire[2] : QUIME_PALETTE.water[2]);
+  pxRect(ctx, 1 + rightLegOff, -4, 5, 4, outlineShirt);
 
   // Torso + accent stripe
   const by = bob * p;
-  pxRect(ctx, -8, -26 + by, 16, 15, PIXEL_OUTLINE);
+  pxRect(ctx, -8, -26 + by, 16, 15, outlineShirt);
   pxRect(ctx, -6, -24 + by, 12, 11, shirt);
   pxRect(ctx, -6, -16 + by, 12, 3, shirtDark);
   pxRect(ctx, facing > 0 ? 0 : -4, -24 + by, 4, 8, accent);
@@ -301,15 +294,15 @@ export function drawQuimePixelTempleHero(
   // Head
   const hx = -10;
   const hy = -40 + by;
-  pxRect(ctx, hx, hy, 20, 16, PIXEL_OUTLINE);
+  pxRect(ctx, hx, hy, 20, 16, coloredOutlineFor(skin));
   pxRect(ctx, hx + 2, hy + 2, 16, 12, skin);
   pxRect(ctx, hx + 2, hy + 12, 16, 2, skinDark);
 
-  // Eyes facing hero.facing
+  // Eyes facing hero.facing (sclera em creme quente da paleta)
   const eyeShift = facing > 0 ? 2 : -2;
-  pxRect(ctx, -4 + eyeShift, hy + 6, 3, 4, '#FFFFFF');
+  pxRect(ctx, -4 + eyeShift, hy + 6, 3, 4, QUIME_PALETTE.uiCream);
   pxRect(ctx, -3 + eyeShift + (facing > 0 ? 1 : 0), hy + 6, 2, 4, PIXEL_OUTLINE);
-  pxRect(ctx, 3 + eyeShift, hy + 6, 3, 4, '#FFFFFF');
+  pxRect(ctx, 3 + eyeShift, hy + 6, 3, 4, QUIME_PALETTE.uiCream);
   pxRect(ctx, 4 + eyeShift + (facing > 0 ? 1 : 0), hy + 6, 2, 4, PIXEL_OUTLINE);
 
   // Hair / Cap

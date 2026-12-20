@@ -48,7 +48,7 @@ export function GameShell({
   const showHeader = Boolean(onOpenP2pLobby || onRestart || onBack || statusText || controlsHint);
 
   return (
-    <div className="relative h-full w-full flex flex-col min-h-0 bg-[var(--bg-app)]">
+    <div className="quime-pixel-ui relative h-full w-full flex flex-col min-h-0 bg-[#191528] text-[#F4ECD8]">
       {showHeader && (
         <GameStageHeader
           title={title}
@@ -65,14 +65,14 @@ export function GameShell({
         {children}
 
         {pausedByVisibility && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 text-center space-y-3 max-w-xs shadow-2xl">
-              <div className="w-10 h-10 mx-auto rounded-xl bg-[var(--accent-primary)]/15 border border-[var(--accent-primary)]/40 flex items-center justify-center text-[var(--accent-primary)]">
+          <div className="quime-pixel-backdrop absolute inset-0 z-40 flex items-center justify-center p-4">
+            <div className="quime-pixel-panel p-5 text-center space-y-3 max-w-xs">
+              <div className="w-10 h-10 mx-auto border-2 border-[#181425] bg-[#312B4B] flex items-center justify-center text-[#F7C648]">
                 <Pause className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">Jogo pausado</h3>
-                <p className="text-xs text-[var(--text-secondary)]">
+                <h3 className="text-sm font-bold text-[#F4ECD8]">Jogo pausado</h3>
+                <p className="text-xs text-[#A8AFC9]">
                   {title} foi pausado automaticamente ao trocar de aba.
                 </p>
               </div>

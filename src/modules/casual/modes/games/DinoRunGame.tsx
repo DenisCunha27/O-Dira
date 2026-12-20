@@ -9,26 +9,42 @@ import {
   drawQuimePixelRider,
   pxRect,
 } from './quimePixelSprites';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  coloredOutlineFor,
+  hexWithAlpha,
+  hueShiftShade,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from '../../quime/quimePixelSystem';
+import {
+  PixelBadge,
+  PixelButton,
+  PixelPanel,
+  type PixelTone,
+} from '../../quime/QuimePixelUi';
 
 // ========================
 // 9. DINO RUN PREMIUM (Biomas Dinâmicos: Deserto/Floresta Neon/Espaço + Chefes a cada 1000m + Escudo & Ímã)
 // ========================
 type BiomeId = 'deserto' | 'floresta_neon' | 'espaco';
 
-const BIOME_META: Record<BiomeId, { label: string; badgeClass: string; desc: string }> = {
+const BIOME_META: Record<BiomeId, { label: string; tone: PixelTone; desc: string }> = {
   deserto: {
     label: 'Deserto',
-    badgeClass: 'bg-amber-500/20 border-amber-400/40 text-amber-200',
+    tone: 'gold',
     desc: 'Gravidade padrão · Dunas escaldantes',
   },
   floresta_neon: {
     label: 'Floresta Neon',
-    badgeClass: 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200',
+    tone: 'emerald',
     desc: 'Selva cibernética com flora luminosa',
   },
   espaco: {
     label: 'Espaço Sideral',
-    badgeClass: 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200',
+    tone: 'violet',
     desc: 'Gravidade reduzida no pulo!',
   },
 };
@@ -557,14 +573,14 @@ export function DinoRunPanel({
       });
 
       // === CRISP PIXEL-ART MULTI-LAYER PARALLAX SKY ===
-      ctx.imageSmoothingEnabled = false;
+      setupCrispContext(ctx);
       const cyclePos = (distScore / 260) % 3; // 0..1 Day, 1..2 Sunset, 2..3 Night
-      const dayTop: [number, number, number] = [28, 78, 128];
-      const dayBot: [number, number, number] = [56, 132, 178];
-      const sunsetTop: [number, number, number] = [66, 26, 62];
-      const sunsetBot: [number, number, number] = [180, 74, 34];
-      const nightTop: [number, number, number] = [6, 10, 24];
-      const nightBot: [number, number, number] = [23, 37, 84];
+      const dayTop: [number, number, number] = [30, 50, 102];
+      const dayBot: [number, number, number] = [49, 132, 189];
+      const sunsetTop: [number, number, number] = [74, 25, 44];
+      const sunsetBot: [number, number, number] = [227, 87, 35];
+      const nightTop: [number, number, number] = [18, 15, 36];
+      const nightBot: [number, number, number] = [47, 45, 92];
 
       let topRgb: [number, number, number] = dayTop;
       let botRgb: [number, number, number] = dayBot;
@@ -606,7 +622,7 @@ export function DinoRunPanel({
         ctx.fillStyle = lerpColor(topRgb, botRgb, b / (SKY_BANDS - 1));
         ctx.fillRect(0, b * bandH, W, bandH + 1);
       }
-      ctx.fillStyle = '#0F172A';
+      ctx.fillStyle = QUIME_PALETTE.inkDeep;
       ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
 
       // Twinkling pixel stars during dusk & night
@@ -614,7 +630,7 @@ export function DinoRunPanel({
         for (const st of stars) {
           const twinkle = Math.sin(now / 320 + st.phase) > 0 ? 1 : 0.4;
           const sz = st.r > 1.4 ? 4 : 2;
-          ctx.fillStyle = `rgba(248, 250, 252, ${(nightFactor * twinkle).toFixed(2)})`;
+          ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.uiCream, nightFactor * twinkle);
           ctx.fillRect(Math.round(st.x / 2) * 2, Math.round(st.y / 2) * 2, sz, sz);
         }
       }
@@ -623,22 +639,28 @@ export function DinoRunPanel({
       const celestialY = Math.round((52 + Math.sin(cyclePos * Math.PI) * 14) / 2) * 2;
       const celX = 640;
       if (nightFactor > 0.5) {
-        pxRect(ctx, celX - 18, celestialY - 18, 36, 36, 'rgba(226, 232, 240, 0.16)');
-        pxRect(ctx, celX - 14, celestialY - 14, 28, 28, '#F1F5F9');
-        pxRect(ctx, celX - 10, celestialY - 18, 20, 4, '#F1F5F9');
-        pxRect(ctx, celX - 10, celestialY + 14, 20, 4, '#F1F5F9');
+        pxStepHalo(ctx, celX, celestialY, 26, QUIME_PALETTE.uiCream, 2, 0.55);
+        pxRect(ctx, celX - 14, celestialY - 14, 28, 28, QUIME_PALETTE.uiCream);
+        pxRect(ctx, celX - 10, celestialY - 18, 20, 4, QUIME_PALETTE.uiCream);
+        pxRect(ctx, celX - 10, celestialY + 14, 20, 4, QUIME_PALETTE.uiCream);
         pxRect(ctx, celX - 2, celestialY - 14, 16, 20, topCol);
       } else {
-        pxRect(ctx, celX - 20, celestialY - 20, 40, 40, 'rgba(253, 224, 71, 0.2)');
-        pxRect(ctx, celX - 14, celestialY - 14, 28, 28, '#FDE68A');
-        pxRect(ctx, celX - 10, celestialY - 18, 20, 4, '#FDE68A');
-        pxRect(ctx, celX - 10, celestialY + 14, 20, 4, '#FDE68A');
-        pxRect(ctx, celX - 10, celestialY - 10, 8, 8, '#FEF9C3');
+        pxStepHalo(ctx, celX, celestialY, 28, QUIME_PALETTE.fire[4], 2, 0.7);
+        pxRect(ctx, celX - 14, celestialY - 14, 28, 28, QUIME_PALETTE.uiGold);
+        pxRect(ctx, celX - 10, celestialY - 18, 20, 4, QUIME_PALETTE.uiGold);
+        pxRect(ctx, celX - 10, celestialY + 14, 20, 4, QUIME_PALETTE.uiGold);
+        pxRect(ctx, celX - 10, celestialY - 10, 8, 8, QUIME_PALETTE.fire[4]);
       }
 
       // Parallax Layer 2: Crisp Pixel-Art Clouds
-      const cloudMain = nightFactor > 0.5 ? 'rgba(148, 163, 184, 0.24)' : 'rgba(248, 250, 252, 0.36)';
-      const cloudShadow = nightFactor > 0.5 ? 'rgba(100, 116, 139, 0.2)' : 'rgba(203, 213, 225, 0.28)';
+      const cloudMain =
+        nightFactor > 0.5
+          ? hexWithAlpha(QUIME_PALETTE.stone[3], 0.28)
+          : hexWithAlpha(QUIME_PALETTE.uiCream, 0.42);
+      const cloudShadow =
+        nightFactor > 0.5
+          ? hexWithAlpha(QUIME_PALETTE.stone[2], 0.24)
+          : hexWithAlpha(QUIME_PALETTE.stone[4], 0.32);
       for (const cl of clouds) {
         const cx = Math.round(cl.x / 2) * 2;
         const cy = Math.round(cl.y / 2) * 2;
@@ -652,31 +674,34 @@ export function DinoRunPanel({
       if (curBiome === 'espaco') {
         const px = 180;
         const py = 74;
-        pxRect(ctx, px - 22, py - 14, 44, 28, '#4F46E5');
-        pxRect(ctx, px - 16, py - 20, 32, 40, '#6366F1');
-        pxRect(ctx, px - 10, py - 12, 12, 12, '#A5B4FC');
-        pxRect(ctx, px - 38, py + 2, 76, 6, 'rgba(196, 181, 253, 0.65)');
-        pxRect(ctx, px - 32, py - 2, 22, 4, 'rgba(196, 181, 253, 0.45)');
-        pxRect(ctx, px + 10, py + 6, 22, 4, 'rgba(196, 181, 253, 0.45)');
+        pxRect(ctx, px - 22, py - 14, 44, 28, QUIME_PALETTE.night[2]);
+        pxRect(ctx, px - 16, py - 20, 32, 40, QUIME_PALETTE.night[3]);
+        pxRect(ctx, px - 10, py - 12, 12, 12, QUIME_PALETTE.night[4]);
+        pxRect(ctx, px - 38, py + 2, 76, 6, hexWithAlpha(QUIME_PALETTE.uiViolet, 0.72));
+        pxRect(ctx, px - 32, py - 2, 22, 4, hexWithAlpha(QUIME_PALETTE.uiViolet, 0.45));
+        pxRect(ctx, px + 10, py + 6, 22, 4, hexWithAlpha(QUIME_PALETTE.uiViolet, 0.45));
       } else if (curBiome === 'floresta_neon') {
         const stepOff = Math.round(farMountainOffset / 2) * 2;
         for (let mx = -stepOff; mx < W + 280; mx += 280) {
           for (let s = 0; s < 5; s++) {
             const w = 120 - s * 24;
             const h = 18;
-            pxRect(ctx, mx + s * 12, GROUND_Y - (s + 1) * h, w, h, 'rgba(6, 78, 59, 0.68)');
+            pxRect(ctx, mx + s * 12, GROUND_Y - (s + 1) * h, w, h, hexWithAlpha(QUIME_PALETTE.grass[0], 0.8));
           }
-          pxRect(ctx, mx + 58, GROUND_Y - 96, 4, 96, 'rgba(52, 211, 153, 0.5)');
+          pxRect(ctx, mx + 58, GROUND_Y - 96, 4, 96, hexWithAlpha(QUIME_PALETTE.uiEmerald, 0.55));
           for (let s = 0; s < 6; s++) {
             const w = 120 - s * 20;
             const h = 19;
-            pxRect(ctx, mx + 120 + s * 10, GROUND_Y - (s + 1) * h, w, h, 'rgba(6, 78, 59, 0.68)');
+            pxRect(ctx, mx + 120 + s * 10, GROUND_Y - (s + 1) * h, w, h, hexWithAlpha(QUIME_PALETTE.grass[0], 0.8));
           }
-          pxRect(ctx, mx + 178, GROUND_Y - 118, 4, 118, 'rgba(52, 211, 153, 0.55)');
+          pxRect(ctx, mx + 178, GROUND_Y - 118, 4, 118, hexWithAlpha(QUIME_PALETTE.uiEmerald, 0.6));
         }
       } else {
         const stepOff = Math.round(farMountainOffset / 2) * 2;
-        const mCol = nightFactor > 0.5 ? 'rgba(15, 23, 42, 0.72)' : 'rgba(15, 23, 42, 0.28)';
+        const mCol =
+          nightFactor > 0.5
+            ? hexWithAlpha(QUIME_PALETTE.night[0], 0.72)
+            : hexWithAlpha(QUIME_PALETTE.stone[1], 0.35);
         for (let mx = -stepOff; mx < W + 280; mx += 280) {
           for (let s = 0; s < 5; s++) {
             pxRect(ctx, mx + 16 + s * 14, GROUND_Y - (s + 1) * 18, 136 - s * 28, 18, mCol);
@@ -690,12 +715,12 @@ export function DinoRunPanel({
       // Parallax Layer 3B: Near Pixel Mesas / Dunes
       const hillCol =
         curBiome === 'floresta_neon'
-          ? 'rgba(4, 47, 46, 0.76)'
+          ? hexWithAlpha(QUIME_PALETTE.grass[0], 0.85)
           : curBiome === 'espaco'
-            ? 'rgba(30, 27, 75, 0.66)'
+            ? hexWithAlpha(QUIME_PALETTE.night[1], 0.75)
             : nightFactor > 0.5
-              ? 'rgba(30, 41, 59, 0.78)'
-              : 'rgba(30, 41, 59, 0.42)';
+              ? hexWithAlpha(QUIME_PALETTE.stone[0], 0.8)
+              : hexWithAlpha(QUIME_PALETTE.dirt[1], 0.48);
       const hillStepOff = Math.round(nearHillOffset / 2) * 2;
       for (let hx = -hillStepOff; hx < W + 220; hx += 220) {
         pxRect(ctx, hx + 12, GROUND_Y - 22, 196, 22, hillCol);
@@ -704,10 +729,30 @@ export function DinoRunPanel({
       }
 
       // Parallax Layer 4: Pixel-Art Desert / Biome Track
-      const trackBg = curBiome === 'floresta_neon' ? '#0C2522' : curBiome === 'espaco' ? '#1E1B3A' : '#1E293B';
-      const trackEdge = curBiome === 'floresta_neon' ? '#10B981' : curBiome === 'espaco' ? '#818CF8' : '#D97706';
-      const trackTrim = curBiome === 'floresta_neon' ? '#34D399' : curBiome === 'espaco' ? '#A5B4FC' : '#FBBF24';
-      const trackPebble = curBiome === 'floresta_neon' ? '#115E59' : curBiome === 'espaco' ? '#312E81' : '#334155';
+      const trackBg =
+        curBiome === 'floresta_neon'
+          ? QUIME_PALETTE.grass[0]
+          : curBiome === 'espaco'
+            ? QUIME_PALETTE.night[1]
+            : QUIME_PALETTE.dirt[0];
+      const trackEdge =
+        curBiome === 'floresta_neon'
+          ? QUIME_PALETTE.grass[3]
+          : curBiome === 'espaco'
+            ? QUIME_PALETTE.night[4]
+            : QUIME_PALETTE.dirt[3];
+      const trackTrim =
+        curBiome === 'floresta_neon'
+          ? QUIME_PALETTE.uiEmerald
+          : curBiome === 'espaco'
+            ? QUIME_PALETTE.uiSky
+            : QUIME_PALETTE.uiGold;
+      const trackPebble =
+        curBiome === 'floresta_neon'
+          ? QUIME_PALETTE.grass[1]
+          : curBiome === 'espaco'
+            ? QUIME_PALETTE.night[2]
+            : QUIME_PALETTE.dirt[1];
       pxRect(ctx, 0, GROUND_Y, W, H - GROUND_Y, trackBg);
       pxRect(ctx, 0, GROUND_Y, W, 4, trackEdge);
       pxRect(ctx, 0, GROUND_Y, W, 2, trackTrim);
@@ -722,25 +767,30 @@ export function DinoRunPanel({
       for (const pk of pickups) {
         const px = Math.round(pk.x / 2) * 2;
         const py = Math.round((pk.y + Math.sin(now / 150) * 4) / 2) * 2;
-        const mainCol = pk.kind === 'shield' ? '#38BDF8' : pk.kind === 'magnet' ? '#F472B6' : '#FACC15';
-        pxRect(ctx, px - 12, py - 12, 24, 24, 'rgba(15, 23, 42, 0.45)');
+        const mainCol =
+          pk.kind === 'shield'
+            ? QUIME_PALETTE.uiSky
+            : pk.kind === 'magnet'
+              ? QUIME_PALETTE.neon[3]
+              : QUIME_PALETTE.uiGold;
+        pxStepHalo(ctx, px, py, 16, mainCol, 2, 0.72);
         pxRect(ctx, px - 10, py - 10, 20, 20, mainCol);
-        pxRect(ctx, px - 8, py - 8, 16, 16, '#0F172A');
+        pxRect(ctx, px - 8, py - 8, 16, 16, QUIME_PALETTE.inkDeep);
 
         if (pk.kind === 'shield') {
-          pxRect(ctx, px - 4, py - 5, 8, 6, '#BAE6FD');
-          pxRect(ctx, px - 3, py + 1, 6, 3, '#38BDF8');
-          pxRect(ctx, px - 1, py + 4, 2, 2, '#38BDF8');
+          pxRect(ctx, px - 4, py - 5, 8, 6, QUIME_PALETTE.water[4]);
+          pxRect(ctx, px - 3, py + 1, 6, 3, QUIME_PALETTE.uiSky);
+          pxRect(ctx, px - 1, py + 4, 2, 2, QUIME_PALETTE.uiSky);
         } else if (pk.kind === 'magnet') {
-          pxRect(ctx, px - 5, py - 5, 3, 8, '#F472B6');
-          pxRect(ctx, px + 2, py - 5, 3, 8, '#F472B6');
-          pxRect(ctx, px - 5, py + 2, 10, 3, '#F472B6');
-          pxRect(ctx, px - 5, py - 5, 3, 2, '#FFFFFF');
-          pxRect(ctx, px + 2, py - 5, 3, 2, '#FFFFFF');
+          pxRect(ctx, px - 5, py - 5, 3, 8, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px + 2, py - 5, 3, 8, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px - 5, py + 2, 10, 3, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, px - 5, py - 5, 3, 2, QUIME_PALETTE.uiCream);
+          pxRect(ctx, px + 2, py - 5, 3, 2, QUIME_PALETTE.uiCream);
         } else {
-          pxRect(ctx, px - 2, py - 6, 4, 12, '#FEF08A');
-          pxRect(ctx, px - 6, py - 2, 12, 4, '#FEF08A');
-          pxRect(ctx, px - 4, py - 4, 8, 8, '#FACC15');
+          pxRect(ctx, px - 2, py - 6, 4, 12, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, px - 6, py - 2, 12, 4, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, px - 4, py - 4, 8, 8, QUIME_PALETTE.uiGold);
         }
       }
 
@@ -753,27 +803,26 @@ export function DinoRunPanel({
         const trunkW = Math.max(10, cw - 16);
         const trunkX = cx + 8;
 
-        pxRect(ctx, cx + 2, GROUND_Y, cw - 4, 4, 'rgba(0,0,0,0.32)');
-        // Dark pixel outline
-        pxRect(ctx, trunkX - 2, cy - 2, trunkW + 4, ch + 2, '#052E16');
-        // Left & right pixel arms
-        pxRect(ctx, cx - 2, cy + 4, 8, 16, '#052E16');
-        pxRect(ctx, cx, cy + 12, 10, 8, '#052E16');
-        pxRect(ctx, cx + cw - 6, cy + 10, 8, 16, '#052E16');
-        pxRect(ctx, cx + cw - 10, cy + 18, 10, 8, '#052E16');
+        pxShadowOval(ctx, Math.round(cx + cw / 2), GROUND_Y + 2, Math.max(6, Math.round(cw * 0.45)), 2, QUIME_PALETTE.inkShadowStrong, 2);
+        // Dark colored pixel outline
+        pxRect(ctx, trunkX - 2, cy - 2, trunkW + 4, ch + 2, QUIME_PALETTE.grass[0]);
+        pxRect(ctx, cx - 2, cy + 4, 8, 16, QUIME_PALETTE.grass[0]);
+        pxRect(ctx, cx, cy + 12, 10, 8, QUIME_PALETTE.grass[0]);
+        pxRect(ctx, cx + cw - 6, cy + 10, 8, 16, QUIME_PALETTE.grass[0]);
+        pxRect(ctx, cx + cw - 10, cy + 18, 10, 8, QUIME_PALETTE.grass[0]);
 
-        // Green body fill
-        pxRect(ctx, trunkX, cy, trunkW, ch, '#16A34A');
-        pxRect(ctx, cx, cy + 6, 4, 12, '#4ADE80');
-        pxRect(ctx, cx, cy + 14, 8, 4, '#16A34A');
-        pxRect(ctx, cx + cw - 4, cy + 12, 4, 12, '#15803D');
-        pxRect(ctx, cx + cw - 8, cy + 20, 8, 4, '#16A34A');
+        // Hue-shifted green body fill
+        pxRect(ctx, trunkX, cy, trunkW, ch, QUIME_PALETTE.grass[2]);
+        pxRect(ctx, cx, cy + 6, 4, 12, QUIME_PALETTE.grass[3]);
+        pxRect(ctx, cx, cy + 14, 8, 4, QUIME_PALETTE.grass[2]);
+        pxRect(ctx, cx + cw - 4, cy + 12, 4, 12, QUIME_PALETTE.grass[1]);
+        pxRect(ctx, cx + cw - 8, cy + 20, 8, 4, QUIME_PALETTE.grass[2]);
 
-        // Light highlight & spines
-        pxRect(ctx, trunkX + 2, cy + 2, 4, ch - 4, '#4ADE80');
-        pxRect(ctx, trunkX + trunkW - 4, cy + 2, 4, ch - 4, '#14532D');
-        pxRect(ctx, trunkX - 2, cy + 8, 2, 2, '#BBF7D0');
-        pxRect(ctx, trunkX + trunkW, cy + 16, 2, 2, '#BBF7D0');
+        // Warm highlight & spines
+        pxRect(ctx, trunkX + 2, cy + 2, 4, ch - 4, QUIME_PALETTE.grass[3]);
+        pxRect(ctx, trunkX + trunkW - 4, cy + 2, 4, ch - 4, QUIME_PALETTE.grass[1]);
+        pxRect(ctx, trunkX - 2, cy + 8, 2, 2, QUIME_PALETTE.grass[4]);
+        pxRect(ctx, trunkX + trunkW, cy + 16, 2, 2, QUIME_PALETTE.grass[4]);
       };
 
       for (const o of obstacles) {
@@ -781,26 +830,26 @@ export function DinoRunPanel({
           const ox = Math.round(o.x / 2) * 2;
           const oy = Math.round(o.y / 2) * 2;
           const wingUp = Math.sin(o.wing) >= 0;
-          pxRect(ctx, ox + 8, GROUND_Y, 24, 4, 'rgba(0,0,0,0.24)');
+          pxShadowOval(ctx, ox + 20, GROUND_Y + 2, 12, 2, QUIME_PALETTE.inkShadow, 2);
 
           // Body + pointed beak + crest
-          pxRect(ctx, ox + 10, oy + 8, 24, 10, '#BE123C');
-          pxRect(ctx, ox, oy + 10, 12, 6, '#FB7185');
-          pxRect(ctx, ox - 4, oy + 12, 6, 2, '#FDA4AF');
-          pxRect(ctx, ox + 16, oy + 4, 10, 4, '#881337');
+          pxRect(ctx, ox + 10, oy + 8, 24, 10, QUIME_PALETTE.neon[2]);
+          pxRect(ctx, ox, oy + 10, 12, 6, QUIME_PALETTE.neon[3]);
+          pxRect(ctx, ox - 4, oy + 12, 6, 2, QUIME_PALETTE.neon[4]);
+          pxRect(ctx, ox + 16, oy + 4, 10, 4, QUIME_PALETTE.inkWine);
           // Tail
-          pxRect(ctx, ox + 32, oy + 10, 10, 4, '#9F1239');
+          pxRect(ctx, ox + 32, oy + 10, 10, 4, QUIME_PALETTE.neon[1]);
           // Stepped wing flap
           if (wingUp) {
-            pxRect(ctx, ox + 16, oy - 8, 12, 16, '#FB7185');
-            pxRect(ctx, ox + 20, oy - 12, 8, 4, '#FDA4AF');
+            pxRect(ctx, ox + 16, oy - 8, 12, 16, QUIME_PALETTE.neon[3]);
+            pxRect(ctx, ox + 20, oy - 12, 8, 4, QUIME_PALETTE.neon[4]);
           } else {
-            pxRect(ctx, ox + 16, oy + 14, 12, 14, '#9F1239');
-            pxRect(ctx, ox + 20, oy + 26, 8, 4, '#881337');
+            pxRect(ctx, ox + 16, oy + 14, 12, 14, QUIME_PALETTE.neon[1]);
+            pxRect(ctx, ox + 20, oy + 26, 8, 4, QUIME_PALETTE.inkWine);
           }
           // Pixel eye
-          pxRect(ctx, ox + 8, oy + 10, 4, 4, '#FEF08A');
-          pxRect(ctx, ox + 8, oy + 12, 2, 2, '#0F172A');
+          pxRect(ctx, ox + 8, oy + 10, 4, 4, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, ox + 8, oy + 12, 2, 2, QUIME_PALETTE.inkDeep);
         } else if (o.kind === 'cactus_double') {
           drawPixelCactus(o.x, o.y, 26, o.h);
           drawPixelCactus(o.x + 20, o.y + 10, 24, o.h - 10);
@@ -818,21 +867,20 @@ export function DinoRunPanel({
       const strideFrame: 0 | 1 =
         phaseRef.current === 'playing' && jumpsLeft === 2 && Math.floor(now / 75) % 2 === 1 ? 1 : 0;
       const dinoBob = phaseRef.current === 'playing' && jumpsLeft === 2 ? (strideFrame === 1 ? -2 : 0) : 0;
-      // Lively vertical riding bob synced to Jurassir's stride and jump
       const riderJumpBob =
         jumpsLeft < 2 ? Math.max(-4, Math.min(2, Math.round(dinoVy * 0.005))) : strideFrame === 1 ? -4 : 0;
 
       ctx.save();
       if (invuln > 0 && Math.floor(now / 70) % 2 === 0) ctx.globalAlpha = 0.5;
 
-      // Pixel ground contact shadow
-      const shadowW = Math.max(14, Math.round((34 - (GROUND_Y - (dinoY + dinoH)) * 0.16) / 2) * 2);
-      pxRect(ctx, 84 + Math.round((dinoW - shadowW) / 2), GROUND_Y, shadowW, 4, 'rgba(0,0,0,0.36)');
+      // Stepped pixel ground contact shadow
+      const shadowRx = Math.max(8, Math.round((18 - (GROUND_Y - (dinoY + dinoH)) * 0.09) / 2) * 2);
+      pxShadowOval(ctx, Math.round(84 + dinoW / 2), GROUND_Y + 2, shadowRx, 3, QUIME_PALETTE.inkShadowStrong, 2);
 
       // Pixel Magnet Aura
       if (magnetTimer > 0) {
         const pulseStep = Math.floor(now / 120) % 2 === 0 ? 2 : 0;
-        const mCol = '#F472B6';
+        const mCol = QUIME_PALETTE.neon[3];
         const mx = 80 - pulseStep;
         const my = Math.round(dinoY) - 18 - pulseStep;
         const mw = dinoW + 12 + pulseStep * 2;
@@ -849,11 +897,11 @@ export function DinoRunPanel({
         const sy = Math.round(dinoY) - 20;
         const sw = dinoW + 18;
         const sh = dinoH + 24;
-        pxRect(ctx, sx, sy, sw, sh, 'rgba(56, 189, 248, 0.14)');
-        pxRect(ctx, sx, sy, sw, 2, '#38BDF8');
-        pxRect(ctx, sx, sy + sh - 2, sw, 2, '#38BDF8');
-        pxRect(ctx, sx, sy, 2, sh, '#38BDF8');
-        pxRect(ctx, sx + sw - 2, sy, 2, sh, '#38BDF8');
+        pxRect(ctx, sx, sy, sw, sh, hexWithAlpha(QUIME_PALETTE.uiSky, 0.14));
+        pxRect(ctx, sx, sy, sw, 2, QUIME_PALETTE.uiSky);
+        pxRect(ctx, sx, sy + sh - 2, sw, 2, QUIME_PALETTE.uiSky);
+        pxRect(ctx, sx, sy, 2, sh, QUIME_PALETTE.uiSky);
+        pxRect(ctx, sx + sw - 2, sy, 2, sh, QUIME_PALETTE.uiSky);
       }
 
       if (skin.id === 'tung_sahur') {
@@ -864,89 +912,68 @@ export function DinoRunPanel({
         const leftLegOff = strideFrame === 0 ? -2 : 4;
         const rightLegOff = strideFrame === 0 ? 4 : -2;
 
-        // Pixel legs
-        pxRect(ctx, cx - 6 + leftLegOff, bodyTop + bodyH - 2, 4, 8, '#5C3415');
-        pxRect(ctx, cx + 2 + rightLegOff, bodyTop + bodyH - 2, 4, 8, '#5C3415');
-        // Pixel wooden log body
-        pxRect(ctx, cx - bodyW / 2 - 2, bodyTop - 2, bodyW + 4, bodyH + 4, '#3F220B');
-        pxRect(ctx, cx - bodyW / 2, bodyTop, bodyW, bodyH, '#C98E55');
-        pxRect(ctx, cx - bodyW / 2 + 2, bodyTop + 2, 4, bodyH - 4, '#E3B079');
-        pxRect(ctx, cx + bodyW / 2 - 4, bodyTop + 2, 4, bodyH - 4, '#7C4A1D');
-        // Eyes & smile
-        pxRect(ctx, cx + 1, bodyTop + 8, 6, 6, '#FFFFFF');
-        pxRect(ctx, cx + 8, bodyTop + 8, 5, 6, '#FFFFFF');
-        pxRect(ctx, cx + 3, bodyTop + 10, 3, 3, '#0F172A');
-        pxRect(ctx, cx + 9, bodyTop + 10, 2, 3, '#0F172A');
-        pxRect(ctx, cx + 2, bodyTop + 18, 8, 2, '#3F220B');
-        // Pixel bat
+        pxRect(ctx, cx - 6 + leftLegOff, bodyTop + bodyH - 2, 4, 8, QUIME_PALETTE.dirt[1]);
+        pxRect(ctx, cx + 2 + rightLegOff, bodyTop + bodyH - 2, 4, 8, QUIME_PALETTE.dirt[1]);
+        pxRect(ctx, cx - bodyW / 2 - 2, bodyTop - 2, bodyW + 4, bodyH + 4, QUIME_PALETTE.inkUmber);
+        pxRect(ctx, cx - bodyW / 2, bodyTop, bodyW, bodyH, QUIME_PALETTE.dirt[3]);
+        pxRect(ctx, cx - bodyW / 2 + 2, bodyTop + 2, 4, bodyH - 4, QUIME_PALETTE.dirt[4]);
+        pxRect(ctx, cx + bodyW / 2 - 4, bodyTop + 2, 4, bodyH - 4, QUIME_PALETTE.dirt[2]);
+        pxRect(ctx, cx + 1, bodyTop + 8, 6, 6, QUIME_PALETTE.uiCream);
+        pxRect(ctx, cx + 8, bodyTop + 8, 5, 6, QUIME_PALETTE.uiCream);
+        pxRect(ctx, cx + 3, bodyTop + 10, 3, 3, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, cx + 9, bodyTop + 10, 2, 3, QUIME_PALETTE.inkDeep);
+        pxRect(ctx, cx + 2, bodyTop + 18, 8, 2, QUIME_PALETTE.inkUmber);
         const batSwing = strideFrame === 1 ? -2 : 0;
-        pxRect(ctx, cx + 8, bodyTop + 12 + batSwing, 4, 14, '#FDE68A');
-        pxRect(ctx, cx + 8, bodyTop + 24 + batSwing, 4, 4, '#92400E');
+        pxRect(ctx, cx + 8, bodyTop + 12 + batSwing, 4, 14, QUIME_PALETTE.dirt[4]);
+        pxRect(ctx, cx + 8, bodyTop + 24 + batSwing, 4, 4, QUIME_PALETTE.dirt[2]);
 
-        // Player Quimê rider perched on top!
         drawQuimePixelRider(ctx, curAvatar, cx - 10, bodyTop - 22 + riderJumpBob, 2, strideFrame, isDuck);
       } else {
         const bx = 84;
         const by = Math.round(dinoY) + dinoBob;
-        const dinoOutline = '#0F172A';
         const bodyCol = skin.bodyColor;
-        const darkCol = skin.accentColor;
+        const darkCol = hueShiftShade(bodyCol, -0.32);
         const bellyCol = skin.bellyColor;
+        const dinoOutline = coloredOutlineFor(bodyCol);
         const tailWag = strideFrame === 1 ? -2 : 0;
         const legA = strideFrame === 0 ? 0 : -4;
         const legB = strideFrame === 0 ? -4 : 0;
 
         if (isDuck) {
-          // Pixel tail
           pxRect(ctx, bx - 14, by + 10 + tailWag, 16, 8, dinoOutline);
           pxRect(ctx, bx - 12, by + 12 + tailWag, 14, 4, bodyCol);
-          // Far leg
           pxRect(ctx, bx + 10 + legA, by + dinoH - 10, 6, 10, darkCol);
-          // Crouched torso
           pxRect(ctx, bx + 2, by + 4, 32, 18, dinoOutline);
           pxRect(ctx, bx + 4, by + 6, 28, 14, bodyCol);
           pxRect(ctx, bx + 8, by + 14, 20, 6, bellyCol);
-          // Forward head
           pxRect(ctx, bx + 28, by + 2, 18, 14, dinoOutline);
           pxRect(ctx, bx + 30, by + 4, 14, 10, bodyCol);
-          pxRect(ctx, bx + 36, by + 6, 4, 4, '#FFFFFF');
-          pxRect(ctx, bx + 38, by + 7, 2, 2, '#0F172A');
-          // Near leg
+          pxRect(ctx, bx + 36, by + 6, 4, 4, QUIME_PALETTE.uiCream);
+          pxRect(ctx, bx + 38, by + 7, 2, 2, QUIME_PALETTE.inkDeep);
           pxRect(ctx, bx + 18 + legB, by + dinoH - 10, 6, 10, bodyCol);
 
-          // Mounted Quimê Rider crouching on Jurassir's back!
           drawQuimePixelRider(ctx, curAvatar, bx + 8, by - 14 + riderJumpBob, 2, strideFrame, true);
         } else {
-          // Pixel tail
           pxRect(ctx, bx - 14, by + 20 + tailWag, 18, 10, dinoOutline);
           pxRect(ctx, bx - 12, by + 22 + tailWag, 16, 6, bodyCol);
           pxRect(ctx, bx - 16, by + 16 + tailWag, 6, 6, darkCol);
-          // Far leg
           pxRect(ctx, bx + 8, by + dinoH - 12 + legA, 6, 12, darkCol);
-          // Dorsal spines
           pxRect(ctx, bx + 2, by + 16, 4, 4, darkCol);
           pxRect(ctx, bx + 4, by + 22, 4, 4, darkCol);
           pxRect(ctx, bx + 6, by + 28, 4, 4, darkCol);
-          // Torso
           pxRect(ctx, bx + 4, by + 14, 24, 22, dinoOutline);
           pxRect(ctx, bx + 6, by + 16, 20, 18, bodyCol);
           pxRect(ctx, bx + 16, by + 18, 10, 14, bellyCol);
-          // Tiny T-Rex arm
           pxRect(ctx, bx + 26, by + 22, 6, 4, darkCol);
-          // Head & jaw
           pxRect(ctx, bx + 12, by, 24, 16, dinoOutline);
           pxRect(ctx, bx + 14, by + 2, 20, 12, bodyCol);
           pxRect(ctx, bx + 20, by + 12, 14, 4, darkCol);
-          // Pixel teeth
-          pxRect(ctx, bx + 24, by + 12, 2, 2, '#FFFFFF');
-          pxRect(ctx, bx + 29, by + 12, 2, 2, '#FFFFFF');
-          // Pixel eye
-          pxRect(ctx, bx + 22, by + 4, 4, 4, '#FFFFFF');
-          pxRect(ctx, bx + 24, by + 5, 2, 2, '#0F172A');
-          // Near leg
+          pxRect(ctx, bx + 24, by + 12, 2, 2, QUIME_PALETTE.uiCream);
+          pxRect(ctx, bx + 29, by + 12, 2, 2, QUIME_PALETTE.uiCream);
+          pxRect(ctx, bx + 22, by + 4, 4, 4, QUIME_PALETTE.uiCream);
+          pxRect(ctx, bx + 24, by + 5, 2, 2, QUIME_PALETTE.inkDeep);
           pxRect(ctx, bx + 18, by + dinoH - 12 + legB, 6, 12, bodyCol);
 
-          // Mounted Quimê Rider seated on Jurassir's back!
           drawQuimePixelRider(ctx, curAvatar, bx + 2, by - 6 + riderJumpBob, 2, strideFrame, false);
         }
       }
@@ -954,10 +981,10 @@ export function DinoRunPanel({
 
       // Dynamic Biome atmosphere overlay & 1000m Boss rendering
       if (curBiome === 'floresta_neon') {
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+        ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.uiEmerald, 0.1);
         ctx.fillRect(0, 0, W, H);
       } else if (curBiome === 'espaco') {
-        ctx.fillStyle = 'rgba(30, 27, 75, 0.32)';
+        ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.night[1], 0.28);
         ctx.fillRect(0, 0, W, H);
       }
 
@@ -969,34 +996,31 @@ export function DinoRunPanel({
 
         if (bossType === 'mecha_rex') {
           const hoverFlame = Math.floor(now / 80) % 2 === 0 ? 12 : 18;
-          pxRect(ctx, 18, 4, hoverFlame, 10, '#F97316');
-          pxRect(ctx, 18, 6, hoverFlame - 6, 6, '#FDE047');
-          // Armored Cranium & Jaw
-          pxRect(ctx, -28, -20, 48, 26, '#0F172A');
-          pxRect(ctx, -26, -18, 44, 22, '#475569');
-          pxRect(ctx, -26, -18, 44, 6, '#94A3B8');
-          pxRect(ctx, -24, 6, 36, 10, '#1E293B');
+          pxRect(ctx, 18, 4, hoverFlame, 10, QUIME_PALETTE.fire[2]);
+          pxRect(ctx, 18, 6, hoverFlame - 6, 6, QUIME_PALETTE.fire[4]);
+          pxRect(ctx, -28, -20, 48, 26, QUIME_PALETTE.inkDeep);
+          pxRect(ctx, -26, -18, 44, 22, QUIME_PALETTE.stone[2]);
+          pxRect(ctx, -26, -18, 44, 6, QUIME_PALETTE.stone[3]);
+          pxRect(ctx, -24, 6, 36, 10, QUIME_PALETTE.stone[0]);
           for (let tx = -20; tx <= 2; tx += 8) {
-            pxRect(ctx, tx, 6, 4, 5, '#E2E8F0');
+            pxRect(ctx, tx, 6, 4, 5, QUIME_PALETTE.uiCream);
           }
-          // Glowing crimson visor
-          pxRect(ctx, -22, -12, 18, 6, '#F43F5E');
-          pxRect(ctx, -18, -10, 8, 2, '#FFE4E6');
-          // Antenna
-          pxRect(ctx, 12, -30, 4, 10, '#CBD5E1');
-          pxRect(ctx, 11, -34, 6, 4, '#FB7185');
+          pxRect(ctx, -22, -12, 18, 6, QUIME_PALETTE.uiRose);
+          pxRect(ctx, -18, -10, 8, 2, QUIME_PALETTE.neon[4]);
+          pxRect(ctx, 12, -30, 4, 10, QUIME_PALETTE.stone[4]);
+          pxRect(ctx, 11, -34, 6, 4, QUIME_PALETTE.uiRose);
         } else {
           const flameLen = Math.floor(now / 90) % 2 === 0 ? 28 : 36;
-          pxRect(ctx, 10, -24, flameLen, 14, 'rgba(249, 115, 22, 0.72)');
-          pxRect(ctx, 12, -18, flameLen - 8, 8, 'rgba(253, 224, 71, 0.85)');
-          pxRect(ctx, -22, -18, 40, 36, '#451A03');
-          pxRect(ctx, -18, -14, 32, 28, '#EA580C');
-          pxRect(ctx, -12, -8, 12, 12, '#FDE047');
-          pxRect(ctx, 2, -2, 8, 8, '#FEF08A');
+          pxRect(ctx, 10, -24, flameLen, 14, hexWithAlpha(QUIME_PALETTE.fire[2], 0.72));
+          pxRect(ctx, 12, -18, flameLen - 8, 8, hexWithAlpha(QUIME_PALETTE.fire[4], 0.85));
+          pxRect(ctx, -22, -18, 40, 36, QUIME_PALETTE.dirt[0]);
+          pxRect(ctx, -18, -14, 32, 28, QUIME_PALETTE.fire[2]);
+          pxRect(ctx, -12, -8, 12, 12, QUIME_PALETTE.fire[3]);
+          pxRect(ctx, 2, -2, 8, 8, QUIME_PALETTE.fire[4]);
         }
 
-        ctx.font = 'bold 10px monospace';
-        ctx.fillStyle = '#FB7185';
+        ctx.font = `bold 10px ${QUIME_PIXEL_FONT_STACK}`;
+        ctx.fillStyle = QUIME_PALETTE.uiRose;
         ctx.textAlign = 'center';
         ctx.fillText(bossType === 'mecha_rex' ? 'MECHA-REX' : 'METEOROS', 0, 34);
         ctx.restore();
@@ -1006,21 +1030,21 @@ export function DinoRunPanel({
         const laneY = ba.lane === 'high' ? GROUND_Y - 58 : GROUND_Y - 26;
         ctx.save();
         if (ba.telegraph > 0) {
-          ctx.fillStyle = 'rgba(251, 113, 133, 0.25)';
+          ctx.fillStyle = hexWithAlpha(QUIME_PALETTE.uiRose, 0.25);
           ctx.fillRect(0, laneY, W, 22);
-          ctx.fillStyle = '#FB7185';
+          ctx.fillStyle = QUIME_PALETTE.uiRose;
           for (let dx = 0; dx < W; dx += 16) {
             ctx.fillRect(dx, laneY, 8, 2);
             ctx.fillRect(dx, laneY + 20, 8, 2);
           }
-          ctx.font = 'bold 11px monospace';
-          ctx.fillStyle = '#FFE4E6';
+          ctx.font = `bold 10px ${QUIME_PIXEL_FONT_STACK}`;
+          ctx.fillStyle = QUIME_PALETTE.uiCream;
           ctx.textAlign = 'left';
           ctx.fillText(ba.lane === 'high' ? 'ABAIXE! (v)' : 'PULE! (^)', 16, laneY + 15);
         } else {
-          ctx.fillStyle = '#F43F5E';
+          ctx.fillStyle = QUIME_PALETTE.uiRose;
           ctx.fillRect(0, laneY + 2, W, 18);
-          ctx.fillStyle = '#FEF08A';
+          ctx.fillStyle = QUIME_PALETTE.fire[4];
           ctx.fillRect(0, laneY + 6, W, 10);
         }
         ctx.restore();
@@ -1035,11 +1059,11 @@ export function DinoRunPanel({
       ctx.globalAlpha = 1;
 
       // Floating pixel popups
-      ctx.font = 'bold 12px monospace';
+      ctx.font = `bold 11px ${QUIME_PIXEL_FONT_STACK}`;
       ctx.textAlign = 'center';
       for (const pp of popups) {
         ctx.globalAlpha = Math.min(1, pp.life * 1.5);
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = QUIME_PALETTE.inkDeep;
         ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
         ctx.fillStyle = pp.color;
         ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
@@ -1049,23 +1073,23 @@ export function DinoRunPanel({
       // Crisp Pixel-Art In-Canvas Retro HUD
       const hiVal = String(Math.max(bestScoreRef.current, Math.floor(distScore))).padStart(5, '0');
       const curVal = String(Math.floor(distScore)).padStart(5, '0');
-      pxRect(ctx, W - 188, 10, 178, 24, 'rgba(15, 23, 42, 0.72)');
-      pxRect(ctx, W - 188, 10, 178, 2, 'rgba(251, 191, 36, 0.45)');
-      ctx.font = 'bold 12px monospace';
+      pxRect(ctx, W - 188, 10, 178, 24, hexWithAlpha(QUIME_PALETTE.inkDeep, 0.78));
+      pxRect(ctx, W - 188, 10, 178, 2, hexWithAlpha(QUIME_PALETTE.uiGold, 0.55));
+      ctx.font = `bold 11px ${QUIME_PIXEL_FONT_STACK}`;
       ctx.textAlign = 'right';
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = QUIME_PALETTE.uiMuted;
       ctx.fillText(`HI ${hiVal}`, W - 76, 26);
-      ctx.fillStyle = '#FDE047';
+      ctx.fillStyle = QUIME_PALETTE.uiGold;
       ctx.fillText(curVal, W - 16, 26);
 
       // Rider name tag in pixel HUD top-left
       const riderName = (curAvatar.trainerName || 'VIAJANTE').toUpperCase().slice(0, 14);
-      pxRect(ctx, 10, 10, 140, 22, 'rgba(15, 23, 42, 0.72)');
+      pxRect(ctx, 10, 10, 148, 22, hexWithAlpha(QUIME_PALETTE.inkDeep, 0.78));
       pxRect(ctx, 14, 15, 10, 10, curAvatar.shirtColor);
       pxRect(ctx, 16, 17, 6, 6, curAvatar.skinTone);
       ctx.textAlign = 'left';
-      ctx.font = 'bold 11px monospace';
-      ctx.fillStyle = '#F8FAFC';
+      ctx.font = `bold 10px ${QUIME_PIXEL_FONT_STACK}`;
+      ctx.fillStyle = QUIME_PALETTE.uiCream;
       ctx.fillText(riderName, 30, 25);
 
       rafId = requestAnimationFrame(tick);
@@ -1080,57 +1104,56 @@ export function DinoRunPanel({
   }, []);
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto">
+    <div
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto"
+      style={{ fontFamily: QUIME_PIXEL_FONT_STACK }}
+    >
       <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-2 mb-2.5">
         <div className="flex items-center gap-2 text-xs flex-wrap">
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold font-mono">
-            {score} pts
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)]">
-            Recorde: <strong className="text-emerald-400">{Math.max(bestScore, score)}</strong>
-          </span>
+          <PixelBadge tone="gold">{score} pts</PixelBadge>
+          <PixelBadge tone="emerald">Recorde: {Math.max(bestScore, score)}</PixelBadge>
           <AccessibleTooltip content={BIOME_META[biome].desc}>
-            <span className={`px-2 py-1 rounded-lg border font-semibold text-[11px] ${BIOME_META[biome].badgeClass}`}>
-              {BIOME_META[biome].label}
-            </span>
+            <PixelBadge tone={BIOME_META[biome].tone}>{BIOME_META[biome].label}</PixelBadge>
           </AccessibleTooltip>
           {bossName && (
-            <span className="px-2 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 font-black text-[11px] flex items-center gap-1 animate-pulse">
+            <PixelBadge tone="rose" className="animate-pulse">
               <Flame className="w-3 h-3" /> {bossName}
-            </span>
+            </PixelBadge>
           )}
           {hasShield && (
-            <span className="px-2 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-semibold flex items-center gap-1">
+            <PixelBadge tone="sky">
               <Shield className="w-3 h-3" /> Escudo
-            </span>
+            </PixelBadge>
           )}
           {magnetSec > 0 && (
-            <span className="px-2 py-1 rounded-lg bg-pink-500/20 border border-pink-400/40 text-pink-300 font-semibold flex items-center gap-1">
+            <PixelBadge tone="violet">
               <Magnet className="w-3 h-3" /> Ímã {magnetSec}s
-            </span>
+            </PixelBadge>
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-[var(--cg-ink-muted)]">
+          <span className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
             Espaço / ↑: Pulo Duplo · ↓: Abaixar
           </span>
           {onExit && (
             <AccessibleTooltip content="Sair do Jogo">
-              <button
-                type="button"
-                onClick={onExit}
-                aria-label="Sair do Jogo"
-                className="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-              >
+              <PixelButton tone="rose" size="xs" onClick={onExit} aria-label="Sair do Jogo">
                 <LogOut className="w-3.5 h-3.5" />
                 Sair
-              </button>
+              </PixelButton>
             </AccessibleTooltip>
           )}
         </div>
       </div>
 
-      <div className="relative w-full max-w-[760px] aspect-[760/290] rounded-2xl overflow-hidden border border-[var(--cg-border)] shadow-2xl bg-[#0F172A]">
+      <div
+        className="relative w-full max-w-[760px] aspect-[760/290] border-[3px] rounded-none overflow-hidden"
+        style={{
+          borderColor: QUIME_PALETTE.uiGold,
+          backgroundColor: QUIME_PALETTE.inkDeep,
+          boxShadow: `6px 6px 0 ${QUIME_PALETTE.inkDeep}`,
+        }}
+      >
         <canvas
           ref={canvasRef}
           width={760}
@@ -1140,31 +1163,36 @@ export function DinoRunPanel({
         />
 
         {phase !== 'playing' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/72 p-4">
-            <div className="rounded-2xl bg-[#111827] border border-amber-400/35 px-7 py-5 text-center shadow-2xl">
-              <h3 className="text-xl font-black text-white">
+          <div
+            className="absolute inset-0 flex items-center justify-center p-4"
+            style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.8) }}
+          >
+            <PixelPanel tone="gold" elevated className="px-7 py-5 text-center max-w-md">
+              <h3 className="text-lg font-black uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
                 {phase === 'gameover' ? `FIM DA CORRIDA · ${score} PTS` : 'JURASSIR: PROJETO VERÃO'}
               </h3>
-              <p className="mt-1 text-xs text-zinc-300">
+              <p className="mt-1 text-[11px]" style={{ color: QUIME_PALETTE.uiCream }}>
                 Paralaxe dia/noite com estrelas, pterodáctilos, Escudo Protetor e Ímã de Pontos!
               </p>
-              <button
-                type="button"
+              <PixelButton
+                tone="gold"
+                active
+                size="md"
                 data-start="true"
                 onClick={() => startRef.current?.()}
-                className="mt-4 px-6 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-black text-xs cursor-pointer"
+                className="mt-4"
               >
                 {phase === 'gameover' ? 'CORRER NOVAMENTE' : 'COMEÇAR CORRIDA'}
-              </button>
-            </div>
+              </PixelButton>
+            </PixelPanel>
           </div>
         )}
       </div>
 
       {/* Unlockable Skin Selector */}
-      <div className="w-full max-w-[760px] mt-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-3.5">
-        <div className="text-xs font-bold text-[var(--cg-ink)] mb-2 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+      <PixelPanel tone="default" className="w-full max-w-[760px] mt-4">
+        <div className="text-xs font-bold mb-2 flex items-center gap-1.5" style={{ color: QUIME_PALETTE.uiCream }}>
+          <Sparkles className="w-3.5 h-3.5" style={{ color: QUIME_PALETTE.uiGold }} />
           Skins do Dino (desbloqueie batendo recordes)
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
@@ -1172,41 +1200,37 @@ export function DinoRunPanel({
             const unlocked = unlockedSkins.includes(skin.id) || bestScore >= skin.unlockScore;
             const active = selectedSkinId === skin.id;
             return (
-              <button
+              <PixelButton
                 key={skin.id}
-                type="button"
+                tone="gold"
+                size="xs"
+                active={active}
                 disabled={!unlocked}
                 onClick={() => {
                   onSelectSkin(skin.id);
                   casualSfx.click();
                 }}
-                className={`rounded-xl p-2 border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                  active
-                    ? 'border-amber-400 bg-amber-500/15'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-white/30'
-                }`}
+                className="!flex-col !items-start !text-left p-2"
               >
                 <div className="flex items-center gap-1.5 mb-1">
                   <span
-                    className="w-4 h-4 rounded-md border border-black/30"
+                    className="w-4 h-4 border border-[#181425]"
                     style={{ backgroundColor: skin.bodyColor }}
                   />
                   <span
-                    className="w-2.5 h-2.5 rounded-full"
+                    className="w-2.5 h-2.5 border border-[#181425]"
                     style={{ backgroundColor: skin.accentColor }}
                   />
                 </div>
-                <div className="text-[11px] font-bold text-[var(--cg-ink)] truncate">
-                  {skin.name}
-                </div>
-                <div className="text-[10px] text-[var(--cg-ink-muted)]">
+                <div className="text-[11px] font-bold truncate w-full">{skin.name}</div>
+                <div className="text-[9px] font-normal normal-case opacity-80">
                   {unlocked ? (active ? 'Equipada' : 'Liberada') : `${skin.unlockScore} pts`}
                 </div>
-              </button>
+              </PixelButton>
             );
           })}
         </div>
-      </div>
+      </PixelPanel>
     </div>
   );
 }

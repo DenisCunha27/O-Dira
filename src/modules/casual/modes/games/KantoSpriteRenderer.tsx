@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { MonsterSpecies } from '../../../../core/data/kanto151';
+import { QUIME_PALETTE } from '../../quime/quimePixelSystem';
 
 export interface KantoSpriteProps {
   species: MonsterSpecies;
@@ -21,11 +22,11 @@ function buildPrimarySpriteUrl(dexNumber: number, back: boolean, shiny: boolean)
 }
 
 function buildFallbackArtworkUrl(dexNumber: number): string {
-  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNumber}.png`;
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dexNumber}.png`;
 }
 
 /**
- * Renders a classic Pokéball, Superball, or Ultraball SVG icon.
+ * Icone de Poké Bola 16x16 100% pixel art (shapeRendering crispEdges, contorno sel-out #181425).
  */
 export function PokeballIconSvg({
   variant = 'pokeball',
@@ -35,29 +36,68 @@ export function PokeballIconSvg({
   size?: number;
 }) {
   const topColor =
-    variant === 'ultraball' ? '#1E293B' : variant === 'superball' ? '#2563EB' : '#EF4444';
-  const accentColor =
-    variant === 'ultraball' ? '#FACC15' : variant === 'superball' ? '#EF4444' : '#FCA5A5';
+    variant === 'ultraball'
+      ? QUIME_PALETTE.inkNight
+      : variant === 'superball'
+        ? QUIME_PALETTE.water[2]
+        : QUIME_PALETTE.fire[2];
+  const topHighlight =
+    variant === 'ultraball'
+      ? QUIME_PALETTE.uiGold
+      : variant === 'superball'
+        ? QUIME_PALETTE.uiRose
+        : QUIME_PALETTE.fire[4];
 
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
-      <circle cx="16" cy="16" r="13" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2.4" />
-      <path d="M 3 16 A 13 13 0 0 1 29 16 Z" fill={topColor} stroke="#0F172A" strokeWidth="2.2" />
-      {variant === 'superball' && (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className="shrink-0"
+      style={{ imageRendering: 'pixelated' }}
+    >
+      {/* Contorno octogonal escuro (#181425) */}
+      <rect x="5" y="1" width="6" height="1" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="3" y="2" width="10" height="1" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="2" y="3" width="12" height="2" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="1" y="5" width="14" height="6" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="2" y="11" width="12" height="2" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="3" y="13" width="10" height="1" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="5" y="14" width="6" height="1" fill={QUIME_PALETTE.inkDeep} />
+
+      {/* Metade superior colorida */}
+      <rect x="5" y="2" width="6" height="1" fill={topColor} />
+      <rect x="3" y="3" width="10" height="2" fill={topColor} />
+      <rect x="2" y="5" width="12" height="2" fill={topColor} />
+      {variant === 'ultraball' ? (
         <>
-          <path d="M 7 8 L 12 13" stroke={accentColor} strokeWidth="2.8" strokeLinecap="round" />
-          <path d="M 25 8 L 20 13" stroke={accentColor} strokeWidth="2.8" strokeLinecap="round" />
+          <rect x="5" y="2" width="6" height="1" fill={topHighlight} />
+          <rect x="4" y="3" width="2" height="3" fill={topHighlight} />
+          <rect x="10" y="3" width="2" height="3" fill={topHighlight} />
         </>
+      ) : variant === 'superball' ? (
+        <>
+          <rect x="3" y="4" width="2" height="2" fill={topHighlight} />
+          <rect x="11" y="4" width="2" height="2" fill={topHighlight} />
+          <rect x="5" y="3" width="2" height="1" fill={QUIME_PALETTE.water[4]} />
+        </>
+      ) : (
+        <rect x="4" y="3" width="3" height="2" fill={QUIME_PALETTE.uiCream} />
       )}
-      {variant === 'ultraball' && (
-        <path d="M 10 5 H 22 V 11 H 18 V 8 H 14 V 11 H 10 Z" fill={accentColor} />
-      )}
-      {variant === 'pokeball' && (
-        <ellipse cx="11" cy="9" rx="3.2" ry="1.8" fill={accentColor} opacity="0.6" transform="rotate(-25 11 9)" />
-      )}
-      <line x1="3" y1="16" x2="29" y2="16" stroke="#0F172A" strokeWidth="2.8" />
-      <circle cx="16" cy="16" r="4.5" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2.2" />
-      <circle cx="16" cy="16" r="1.8" fill="#CBD5E1" />
+
+      {/* Faixa central escura */}
+      <rect x="2" y="7" width="12" height="2" fill={QUIME_PALETTE.inkDeep} />
+
+      {/* Metade inferior creme + sombra fria */}
+      <rect x="2" y="9" width="12" height="2" fill={QUIME_PALETTE.uiCream} />
+      <rect x="3" y="11" width="10" height="2" fill={QUIME_PALETTE.stone[4]} />
+      <rect x="5" y="13" width="6" height="1" fill={QUIME_PALETTE.stone[3]} />
+
+      {/* Botao central */}
+      <rect x="6" y="6" width="4" height="4" fill={QUIME_PALETTE.inkDeep} />
+      <rect x="7" y="7" width="2" height="2" fill={QUIME_PALETTE.uiCream} />
     </svg>
   );
 }
@@ -97,10 +137,10 @@ export function KantoSpriteRenderer({
     ? 'brightness(2.2) contrast(1.2)'
     : silhouetteOnly
       ? 'brightness(0) saturate(100%) opacity(0.75)'
-      : 'drop-shadow(0 4px 6px rgba(0,0,0,0.34))';
+      : 'drop-shadow(2px 2px 0 #181425)';
 
   const sharedClassName = `shrink-0 select-none transition-transform duration-150 ${
-    animateIdle ? 'animate-[bounce_2.6s_ease-in-out_infinite] motion-reduce:animate-none' : ''
+    animateIdle ? 'animate-[bounce_2.6s_steps(2)_infinite] motion-reduce:animate-none' : ''
   }`;
 
   if (!activeUrl) {
@@ -113,7 +153,7 @@ export function KantoSpriteRenderer({
       <div
         role="img"
         aria-label={silhouetteOnly ? 'Pokémon desconhecido' : species.name}
-        className={`${sharedClassName} flex flex-col items-center justify-center rounded-xl border border-white/20 font-bold text-white shadow-inner`}
+        className={`${sharedClassName} flex flex-col items-center justify-center border-2 border-[#181425] font-bold text-[#F4ECD8]`}
         style={{
           width: size,
           height: size,
@@ -124,7 +164,7 @@ export function KantoSpriteRenderer({
       >
         <span style={{ fontSize: badgeFontSize, lineHeight: 1 }}>{initial}</span>
         <span
-          className="mt-0.5 rounded bg-black/35 px-1 font-mono text-white/90"
+          className="mt-0.5 bg-[#181425] px-1 text-[#F4ECD8]"
           style={{ fontSize: dexFontSize, lineHeight: 1.2 }}
         >
           {dexLabel}
@@ -147,7 +187,7 @@ export function KantoSpriteRenderer({
         width: size,
         height: size,
         objectFit: 'contain',
-        imageRendering: isClassicPixelSprite ? 'pixelated' : 'auto',
+        imageRendering: isClassicPixelSprite ? 'pixelated' : 'pixelated',
         transform: flip ? 'scaleX(-1)' : undefined,
         filter: filterValue,
       }}

@@ -295,12 +295,12 @@ export function CasualGamesView({
   };
 
   return (
-    <div className="flex flex-col h-full bg-transparent">
+    <div className="quime-pixel-ui quime-pixel-shell flex flex-col h-full bg-[#191528] text-[#F4ECD8]">
       {/* Desktop Header Bar (Mobile uses unified top header mode/game shortcuts) */}
       <div
         data-custom-id="cas:header"
         data-custom-label="Cabeçalho Casual"
-        className="hidden md:flex h-12 items-center justify-between gap-2 px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] shrink-0"
+        className="hidden md:flex h-12 items-center justify-between gap-2 px-4 border-b-2 border-[#181425] bg-[#242038] shrink-0"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {!isShowingQuimeWorld ? (
@@ -309,23 +309,23 @@ export function CasualGamesView({
                 type="button"
                 onClick={() => setShowHub(true)}
                 aria-label="Voltar a Quimê"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[#EC4899]/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="quime-pixel-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span className="cg-legend">Voltar a Quimê</span>
               </button>
             </AccessibleTooltip>
           ) : (
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
-              <Home className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
-              <span className="tabular-nums">Mundo Quimê · Cidade Expandida, Interiores & Poké Sabor</span>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#F4ECD8] min-w-0 truncate">
+              <Home className="w-3.5 h-3.5 text-[#E84A63] shrink-0" />
+              <span className="tabular-nums truncate">Mundo Quimê · Cidade, Interiores & Poké Sabor</span>
             </div>
           )}
 
           {!isShowingQuimeWorld && (
-            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--cg-ink)] whitespace-nowrap shrink-0">
-              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#EC4899] shrink-0" />
-              <span>{activeGameMeta.label}</span>
+            <div className="flex items-center gap-2 text-xs font-bold text-[#F7C648] min-w-0 truncate">
+              <activeGameMeta.icon className="w-3.5 h-3.5 text-[#E84A63] shrink-0" />
+              <span className="truncate">{activeGameMeta.label}</span>
             </div>
           )}
         </div>
@@ -339,9 +339,9 @@ export function CasualGamesView({
               data-custom-id="cas:invite"
               data-custom-label="Convidar"
               data-custom-icon="message-circle"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[#EC4899] hover:border-[#EC4899]/60 whitespace-nowrap shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
+              className="quime-pixel-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#F4ECD8] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <MessageCircle className="w-3.5 h-3.5 shrink-0 text-[#5EC5F2]" />
               <span className="cg-legend">Desafiar no Chat</span>
             </button>
           </AccessibleTooltip>

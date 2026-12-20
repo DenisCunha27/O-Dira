@@ -1,4 +1,5 @@
 import type { QuimeAvatarConfig } from '../../../core/types/vault';
+import { QUIME_PALETTE } from './quimePixelSystem';
 
 export const DEFAULT_QUIME_AVATAR: QuimeAvatarConfig = {
   trainerName: 'Viajante',
@@ -63,9 +64,9 @@ export function QuimeAvatarSvg({
       className={`shrink-0 select-none ${className}`}
       aria-hidden="true"
     >
-      {/* Soft elliptical ground shadow */}
-      <rect x="6" y="29" width="12" height="2" fill="rgba(20,18,38,0.36)" />
-      <rect x="8" y="28" width="8" height="1" fill="rgba(20,18,38,0.24)" />
+      {/* Sombra de contato fria da paleta */}
+      <rect x="6" y="29" width="12" height="2" fill={QUIME_PALETTE.inkShadow} />
+      <rect x="8" y="28" width="8" height="1" fill={QUIME_PALETTE.inkShadow} />
 
       {/* Legs & Shoes */}
       <rect x="8" y={23 - legOffset} width="3" height="5" fill={avatar.pantsColor} />
@@ -101,24 +102,24 @@ export function QuimeAvatarSvg({
         <>
           {isLeft ? (
             <>
-              <rect x="8" y="10" width="3" height="3" fill="#FFFFFF" />
-              <rect x="8" y="10" width="2" height="3" fill="#2A2344" />
-              <rect x="8" y="10" width="1" height="1" fill="#FFFFFF" />
+              <rect x="8" y="10" width="3" height="3" fill={QUIME_PALETTE.uiCream} />
+              <rect x="8" y="10" width="2" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="8" y="10" width="1" height="1" fill={QUIME_PALETTE.uiCream} />
             </>
           ) : isRight ? (
             <>
-              <rect x="13" y="10" width="3" height="3" fill="#FFFFFF" />
-              <rect x="14" y="10" width="2" height="3" fill="#2A2344" />
-              <rect x="14" y="10" width="1" height="1" fill="#FFFFFF" />
+              <rect x="13" y="10" width="3" height="3" fill={QUIME_PALETTE.uiCream} />
+              <rect x="14" y="10" width="2" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="14" y="10" width="1" height="1" fill={QUIME_PALETTE.uiCream} />
             </>
           ) : (
             <>
-              <rect x="8" y="10" width="3" height="3" fill="#FFFFFF" />
-              <rect x="9" y="10" width="2" height="3" fill="#2A2344" />
-              <rect x="9" y="10" width="1" height="1" fill="#FFFFFF" />
-              <rect x="13" y="10" width="3" height="3" fill="#FFFFFF" />
-              <rect x="13" y="10" width="2" height="3" fill="#2A2344" />
-              <rect x="13" y="10" width="1" height="1" fill="#FFFFFF" />
+              <rect x="8" y="10" width="3" height="3" fill={QUIME_PALETTE.uiCream} />
+              <rect x="9" y="10" width="2" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="9" y="10" width="1" height="1" fill={QUIME_PALETTE.uiCream} />
+              <rect x="13" y="10" width="3" height="3" fill={QUIME_PALETTE.uiCream} />
+              <rect x="13" y="10" width="2" height="3" fill={QUIME_PALETTE.inkDeep} />
+              <rect x="13" y="10" width="1" height="1" fill={QUIME_PALETTE.uiCream} />
             </>
           )}
           {glasses === 'visor' && (

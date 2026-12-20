@@ -88,6 +88,7 @@ import {
   createP2pRoomCode,
   P2pSessionRoom,
 } from '../../../services/p2pSessionService';
+import { PixelBadge, PixelButton, PixelModal, PixelPanel } from './QuimePixelUi';
 import { auth } from '../../../services/firebaseClient';
 import { publishLocalQuimeInvite, sendGameInvite } from '../../../services/chatService';
 import {
@@ -1151,91 +1152,92 @@ export function QuimeWorldView({
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="quime-pixel-ui relative w-full h-full flex flex-col bg-[#191528] text-[#F4ECD8] overflow-hidden">
       {/* Compact Single-Line Top HUD */}
-      <header className="h-12 px-3 bg-slate-950/95 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-20">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
+      <header className="h-12 px-3 bg-[#191528] border-b-2 border-[#181425] flex items-center justify-between gap-2 shrink-0 z-20 overflow-hidden">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <PixelButton
             onClick={() => setShowAvatarModal(true)}
-            className="inline-flex items-center gap-2 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-colors"
+            size="xs"
+            className="!px-2 !py-1 shrink-0"
             title="Personalizar Avatar"
           >
-            <QuimeAvatarSvg avatar={savedQuime.avatar} size={22} />
-            <span className="text-xs font-bold truncate max-w-[100px]">
+            <QuimeAvatarSvg avatar={savedQuime.avatar} size={20} />
+            <span className="truncate max-w-[84px] normal-case">
               {savedQuime.avatar.trainerName}
             </span>
-          </button>
+          </PixelButton>
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-semibold text-emerald-200 truncate">
+          <PixelBadge tone="emerald" className="hidden md:inline-flex max-w-[180px] min-w-0">
             <Compass className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{locationLabel}</span>
-          </div>
+            <span className="truncate normal-case">{locationLabel}</span>
+          </PixelBadge>
 
           {activeInterior && (
-            <button
-              type="button"
+            <PixelButton
+              tone="amber"
+              size="xs"
               onClick={exitInterior}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-bold text-amber-200 whitespace-nowrap shrink-0"
+              className="whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sair à Rua</span>
-            </button>
+            </PixelButton>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {/* OCs Scope Toggle or Notice */}
           {npcs.length === 0 ? (
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
+              size="xs"
               onClick={() => onOpenCharacters?.()}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/35 text-[11px] font-semibold text-pink-200"
+              className="hidden lg:inline-flex"
               title="Ative fichas na seção Quimê (Cidade) para povoar a cidade com seus personagens"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>Sem OCs em Quimê · Abrir Fichas</span>
-            </button>
+              <span>Fichas OCs</span>
+            </PixelButton>
           ) : (
-            <button
-              type="button"
+            <PixelButton
+              size="xs"
               onClick={() => setIncludeAllSpaces((v) => !v)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[11px] text-slate-300"
+              className="hidden lg:inline-flex"
               title="Alternar entre OCs deste espaço ou de todos os espaços"
             >
-              {includeAllSpaces ? <Globe className="w-3.5 h-3.5 text-sky-400" /> : <Users className="w-3.5 h-3.5 text-emerald-400" />}
+              {includeAllSpaces ? <Globe className="w-3.5 h-3.5 text-[#5EC5F2]" /> : <Users className="w-3.5 h-3.5 text-[#4FD17B]" />}
               <span>
-                {npcs.length} OC{npcs.length === 1 ? '' : 's'} ({includeAllSpaces ? 'Todos' : 'Espaço'})
+                {npcs.length} OC{npcs.length === 1 ? '' : 's'}
               </span>
-            </button>
+            </PixelButton>
           )}
 
-          <button
-            type="button"
+          <PixelButton
+            tone="gold"
+            size="xs"
             onClick={() => setPokeMenuTab('shop')}
             title="Quimê Coins (Q$) — Clique para abrir a Loja"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-xs font-mono font-bold text-amber-300 cursor-pointer"
           >
             <Coins className="w-3.5 h-3.5" />
             <span>{economy.coins} Q$</span>
-          </button>
+          </PixelButton>
 
-          <div
+          <PixelBadge
+            tone="emerald"
             title="Fichas Arcade (ganhas em Lúcia, A Cobra e trocáveis no Fliperama)"
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-xs font-mono font-bold text-emerald-300"
+            className="hidden sm:inline-flex"
           >
             <Ticket className="w-3.5 h-3.5" />
             <span>{economy.arcadeTokens}</span>
-          </div>
+          </PixelBadge>
 
           {activeBuffs.map((b) => (
-            <div
+            <PixelBadge
               key={b.id}
               title={`${b.label}: ${b.tooltip} (${Math.ceil(b.remainingSec / 60)}m)`}
-              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg border text-[10px] font-bold"
               style={{
-                borderColor: `${b.color}66`,
-                backgroundColor: `${b.color}22`,
+                borderColor: b.color,
                 color: b.color,
               }}
             >
@@ -1247,11 +1249,12 @@ export function QuimeWorldView({
                 <Sparkles className="w-3 h-3" />
               )}
               <span className="hidden md:inline">{b.label}</span>
-            </div>
+            </PixelBadge>
           ))}
 
-          <button
-            type="button"
+          <PixelButton
+            size="xs"
+            tone={savedQuime.pocket.badges >= 2 ? 'sky' : 'default'}
             onClick={() => {
               if (savedQuime.pocket.badges < 2) {
                 onNotify('Teleporte (Voo) desbloqueia após conquistar 2 Insígnias de Ginásio!');
@@ -1264,18 +1267,14 @@ export function QuimeWorldView({
                 ? 'Viagem Rápida (Voo) entre biomas e ginásios'
                 : 'Conquiste 2 Insígnias para desbloquear Viagem Rápida (Voo)'
             }
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
-              savedQuime.pocket.badges >= 2
-                ? 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-400/40 text-sky-200'
-                : 'bg-white/[0.04] border-white/10 text-slate-400'
-            }`}
           >
             <Plane className="w-3.5 h-3.5" />
             <span className="hidden md:inline">Voo</span>
-          </button>
+          </PixelButton>
 
-          <button
-            type="button"
+          <PixelButton
+            size="xs"
+            tone={p2pRoomCode ? 'emerald' : 'default'}
             onClick={() => {
               if (!p2pRoomCode) {
                 const newCode = createP2pRoomCode();
@@ -1286,42 +1285,37 @@ export function QuimeWorldView({
               }
             }}
             title={p2pRoomCode ? `Sala P2P ${p2pRoomCode} (${onlineCount}/4 online)` : 'Convidar para Quimê (Multiplayer P2P)'}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
-              p2pRoomCode
-                ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
-                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/10 text-slate-200'
-            }`}
           >
             <Users className="w-3.5 h-3.5" />
             <span className="hidden md:inline">
               {p2pRoomCode ? `Online • ${onlineCount}/4` : 'Convidar'}
             </span>
-          </button>
+          </PixelButton>
 
-          <button
-            type="button"
+          <PixelButton
+            size="xs"
             onClick={() => setPokeMenuTab('party')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-semibold text-slate-100"
             title="Equipe, PC Box, Pokédex e Loja"
           >
-            <Backpack className="w-3.5 h-3.5 text-pink-400" />
+            <Backpack className="w-3.5 h-3.5 text-[#E84A63]" />
             <span className="hidden sm:inline">Poké</span>
-            <span className="font-mono text-[10px] text-amber-300">
+            <span className="text-[10px] text-[#F7C648]">
               {savedQuime.pocket.party.length}/6
             </span>
-          </button>
+          </PixelButton>
 
-          <button
-            type="button"
+          <PixelButton
+            size="xs"
+            tone="gold"
             onClick={() =>
               setDayPhase((p) => (p === 'manha' ? 'tarde' : p === 'tarde' ? 'noite' : 'manha'))
             }
             aria-label="Alternar horário do dia"
             title={`Horário: ${dayPhase}`}
-            className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-amber-300"
+            className="!px-2"
           >
             <Sun className="w-3.5 h-3.5" />
-          </button>
+          </PixelButton>
         </div>
       </header>
 
@@ -1357,36 +1351,35 @@ export function QuimeWorldView({
 
         {/* Smooth Fast Fade Transition Overlay */}
         <div
-          className={`pointer-events-none absolute inset-0 bg-black transition-opacity duration-150 z-30 ${
+          className={`pointer-events-none absolute inset-0 bg-[#181425] transition-opacity duration-150 z-30 ${
             fadeOverlay ? 'opacity-100' : 'opacity-0'
           }`}
         />
 
         {/* RPG Dialogue Box with OC (Streaming + Battle Button) */}
         {activeNpc && (
-          <div className="absolute bottom-3 left-3 right-3 max-w-2xl mx-auto rounded-2xl bg-slate-950/95 border-2 border-pink-500/60 shadow-2xl p-3.5 z-30 space-y-2.5">
+          <PixelPanel tone="rose" className="absolute bottom-3 left-3 right-3 max-w-2xl mx-auto z-30 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeNpc.portraitUrl ? (
                   <img
                     src={activeNpc.portraitUrl}
                     alt={activeNpc.name}
-                    className="w-11 h-11 rounded-xl object-cover border border-pink-400/50 shrink-0"
+                    className="w-11 h-11 object-cover border-2 border-[#181425] shrink-0"
+                    style={{ imageRendering: 'pixelated' }}
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-xl bg-slate-900 border border-white/15 flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 bg-[#191528] border-2 border-[#181425] flex items-center justify-center shrink-0">
                     <QuimeAvatarSvg avatar={activeNpc.avatar} size={36} />
                   </div>
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-bold text-white truncate">{activeNpc.name}</span>
+                    <span className="text-sm font-bold text-[#F4ECD8] truncate">{activeNpc.name}</span>
                     {activeNpc.role && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
-                        {activeNpc.role}
-                      </span>
+                      <PixelBadge>{activeNpc.role}</PixelBadge>
                     )}
-                    <span className="text-[10px] font-mono text-pink-300">
+                    <span className="text-[10px] text-[#FFE0E6]">
                       {dialogueSource === 'gemma' ? 'IA Rápida' : 'Offline'}
                     </span>
                   </div>
@@ -1395,50 +1388,50 @@ export function QuimeWorldView({
                     <div className="flex items-center gap-2 mt-1">
                       <div className="flex items-center gap-0.5">
                         {activeNpc.pokemonTeam.map((slot, i) => (
-                          <PokeballIconSvg key={`${slot.speciesId}-${i}`} variant="pokeball" size={13} />
+                          <PokeballIconSvg key={`${slot.speciesId}-${i}`} variant="pokeball" size={14} />
                         ))}
                       </div>
-                      <button
-                        type="button"
+                      <PixelButton
+                        size="xs"
+                        tone="rose"
                         onClick={() => handleBattleOc(activeNpc)}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold shadow"
                       >
                         <Swords className="w-3 h-3" />
                         <span>Batalhar ({activeNpc.pokemonTeam.length})</span>
-                      </button>
+                      </PixelButton>
                     </div>
                   )}
                 </div>
               </div>
 
-              <button
-                type="button"
+              <PixelButton
+                size="xs"
                 onClick={() => setActiveNpcId(null)}
                 aria-label="Fechar diálogo"
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+                className="!p-1.5"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <X className="w-3.5 h-3.5" />
+              </PixelButton>
             </div>
 
             {/* Dialogue History + Live Streaming Bubble */}
-            <div className="max-h-32 overflow-y-auto space-y-1.5 text-xs pr-1">
+            <div className="max-h-32 overflow-y-auto quime-pixel-scroll space-y-1.5 text-xs pr-1">
               {dialogueHistory.slice(-4).map((turn, idx) => (
                 <div
                   key={idx}
-                  className={`px-2.5 py-1.5 rounded-lg ${
+                  className={`px-2.5 py-1.5 border-2 ${
                     turn.role === 'user'
-                      ? 'bg-white/10 text-slate-200 ml-8 text-right'
-                      : 'bg-pink-500/15 border border-pink-500/30 text-slate-100 mr-8'
+                      ? 'bg-[#312B4B] border-[#565078] text-[#F4ECD8] ml-8 text-right'
+                      : 'bg-[#191528] border-[#E84A63] text-[#F4ECD8] mr-8'
                   }`}
                 >
                   {turn.text}
                 </div>
               ))}
               {dialogueBusy && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-pink-500/15 border border-pink-500/30 text-pink-100 mr-8">
+                <div className="px-2.5 py-1.5 border-2 bg-[#191528] border-[#E84A63] text-[#FFE0E6] mr-8">
                   {streamingText || (
-                    <span className="inline-flex items-center gap-1.5 text-pink-300">
+                    <span className="inline-flex items-center gap-1.5 text-[#F7C648]">
                       <MessageSquare className="w-3 h-3 animate-pulse" />
                       <span>...</span>
                     </span>
@@ -1461,36 +1454,36 @@ export function QuimeWorldView({
                 onChange={(e) => setDialogueInput(e.target.value)}
                 placeholder={`Falar com ${activeNpc.name}...`}
                 disabled={dialogueBusy}
-                className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white focus:outline-none focus:border-pink-400"
+                className="flex-1 px-3 py-1.5 bg-[#191528] border-2 border-[#565078] text-xs text-[#F4ECD8] focus:outline-none focus:border-[#F7C648]"
               />
-              <button
+              <PixelButton
                 type="submit"
+                tone="rose"
                 disabled={dialogueBusy || !dialogueInput.trim()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 disabled:opacity-40 text-white text-xs font-bold"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Enviar</span>
-              </button>
+              </PixelButton>
             </form>
-          </div>
+          </PixelPanel>
         )}
         {/* P2P Multiplayer Popover */}
         {showMpMenu && p2pRoomCode && (
-          <div className="absolute top-3 right-3 z-40 w-72 rounded-2xl border border-emerald-500/40 bg-slate-950/95 p-3.5 shadow-2xl space-y-2.5">
+          <PixelPanel tone="emerald" className="absolute top-3 right-3 z-40 w-72 space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-emerald-300">
+              <div className="text-xs font-bold text-[#4FD17B]">
                 Sala P2P · {p2pRoomCode} ({onlineCount}/4)
               </div>
-              <button
-                type="button"
+              <PixelButton
+                size="xs"
                 onClick={() => setShowMpMenu(false)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="!p-1"
               >
                 <X className="w-3.5 h-3.5" />
-              </button>
+              </PixelButton>
             </div>
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
               onClick={async () => {
                 const hostName = savedQuime.avatar.trainerName || 'Viajante';
                 publishLocalQuimeInvite({
@@ -1517,62 +1510,61 @@ export function QuimeWorldView({
                 }
                 onNotify('Convite de Quimê enviado no Chat do O-Dirã!');
               }}
-              className="w-full py-2 rounded-xl bg-[#EC4899] hover:brightness-110 text-white text-xs font-bold cursor-pointer"
+              className="w-full"
             >
               Enviar convite no Chat
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
               onClick={() => {
                 const url = `${window.location.origin}${window.location.pathname}?quimeRoom=${p2pRoomCode}`;
                 void navigator.clipboard?.writeText(url);
                 onNotify(`Link da sala ${p2pRoomCode} copiado!`);
               }}
-              className="w-full py-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200 cursor-pointer"
+              className="w-full"
             >
               Copiar código/link da sala
-            </button>
-            <div className="flex gap-1.5 pt-1 border-t border-white/10">
+            </PixelButton>
+            <div className="flex gap-1.5 pt-1 border-t-2 border-[#181425]">
               <input
                 type="text"
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(e.target.value)}
                 placeholder="Entrar por código..."
-                className="flex-1 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/15 text-xs text-white focus:outline-none"
+                className="flex-1 px-2.5 py-1 bg-[#191528] border-2 border-[#565078] text-xs text-[#F4ECD8] focus:outline-none"
               />
-              <button
-                type="button"
+              <PixelButton
+                tone="sky"
+                size="xs"
                 onClick={() => {
                   if (!joinCodeInput.trim()) return;
                   void connectP2pRoom(joinCodeInput, false);
                   setJoinCodeInput('');
                 }}
-                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-bold text-white cursor-pointer"
               >
                 Ir
-              </button>
+              </PixelButton>
             </div>
-            <button
-              type="button"
+            <PixelButton
+              tone="rose"
               onClick={() => {
                 disconnectP2pRoom();
                 setShowMpMenu(false);
                 onNotify('Você saiu da sala P2P.');
               }}
-              className="w-full py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-bold text-rose-200 cursor-pointer"
+              className="w-full"
             >
               Sair da Sala
-            </button>
-          </div>
+            </PixelButton>
+          </PixelPanel>
         )}
 
         {/* P2P Mini-Chat & Emote Bar */}
         {p2pRoomCode && !activeNpc && (
-          <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/90 border border-white/15 shadow-lg">
+          <PixelPanel className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 !px-2.5 !py-1.5">
             {(['👋', '♥', '♪', '✨'] as const).map((emo) => (
-              <button
+              <PixelButton
                 key={emo}
-                type="button"
+                size="xs"
                 onClick={() => {
                   setPlayerEmote({ symbol: emo, expiresAt: Date.now() + 2500 });
                   p2pRoomRef.current?.send({
@@ -1584,10 +1576,10 @@ export function QuimeWorldView({
                     sentAt: Date.now(),
                   });
                 }}
-                className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-xs cursor-pointer"
+                className="w-6 h-6 !p-0"
               >
                 {emo}
-              </button>
+              </PixelButton>
             ))}
             <form
               onSubmit={(e) => {
@@ -1612,35 +1604,28 @@ export function QuimeWorldView({
                 onChange={(e) => setP2pChatInput(e.target.value)}
                 placeholder="Chat rápido..."
                 maxLength={40}
-                className="w-28 sm:w-36 px-2 py-1 rounded-lg bg-slate-900 border border-white/10 text-xs text-white focus:outline-none focus:border-pink-400"
+                className="w-28 sm:w-36 px-2 py-1 bg-[#191528] border-2 border-[#565078] text-xs text-[#F4ECD8] focus:outline-none focus:border-[#F7C648]"
               />
-              <button
-                type="submit"
-                className="p-1.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white cursor-pointer"
-              >
+              <PixelButton type="submit" tone="rose" size="xs" className="!p-1.5">
                 <Send className="w-3 h-3" />
-              </button>
+              </PixelButton>
             </form>
-          </div>
+          </PixelPanel>
         )}
       </div>
 
       {/* Friend Interaction Modal */}
       {selectedFriendPeer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3">
-          <div className="w-full max-w-xs rounded-2xl border border-sky-500/40 bg-slate-900 p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-bold text-white">{selectedFriendPeer.name}</div>
-              <button
-                type="button"
-                onClick={() => setSelectedFriendPeer(null)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <button
-              type="button"
+        <PixelModal
+          open
+          onClose={() => setSelectedFriendPeer(null)}
+          title={selectedFriendPeer.name}
+          tone="sky"
+          maxWidthClass="max-w-xs"
+        >
+          <div className="space-y-3">
+            <PixelButton
+              tone="sky"
               onClick={() => {
                 setPlayerEmote({ symbol: '👋', expiresAt: Date.now() + 2500 });
                 p2pRoomRef.current?.send({
@@ -1653,12 +1638,12 @@ export function QuimeWorldView({
                 });
                 setSelectedFriendPeer(null);
               }}
-              className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+              className="w-full"
             >
               Acenar / Emote 👋
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              tone="rose"
               onClick={() => {
                 if (!p2pRoomRef.current || savedQuime.pocket.party.length === 0) {
                   onNotify('Você precisa de pelo menos 1 Pokémon na equipe para batalhar PvP!');
@@ -1674,33 +1659,37 @@ export function QuimeWorldView({
                 onNotify(`Desafio PvP enviado para ${selectedFriendPeer.name}!`);
                 setSelectedFriendPeer(null);
               }}
-              className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full"
             >
               <Swords className="w-3.5 h-3.5" />
-              <span>Desafiar para Batalha Pokémon PvP</span>
-            </button>
+              <span>Desafiar Batalha PvP</span>
+            </PixelButton>
           </div>
-        </div>
+        </PixelModal>
       )}
 
       {/* Incoming PvP Challenge Popup */}
       {incomingPvp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
-          <div className="w-full max-w-sm rounded-2xl border border-rose-500/50 bg-slate-900 p-4 space-y-3 shadow-2xl text-center">
-            <Swords className="w-8 h-8 text-rose-400 mx-auto" />
-            <div className="text-sm font-bold text-white">
+        <PixelModal
+          open
+          title="Desafio Pokémon PvP!"
+          tone="rose"
+          maxWidthClass="max-w-sm"
+        >
+          <div className="space-y-3 text-center">
+            <Swords className="w-8 h-8 text-[#E84A63] mx-auto" />
+            <div className="text-sm font-bold text-[#F4ECD8]">
               {incomingPvp.fromName} desafiou você para uma Batalha Pokémon PvP!
             </div>
             <div className="flex gap-2">
-              <button
-                type="button"
+              <PixelButton
                 onClick={() => setIncomingPvp(null)}
-                className="flex-1 py-2 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+                className="flex-1"
               >
                 Recusar
-              </button>
-              <button
-                type="button"
+              </PixelButton>
+              <PixelButton
+                tone="rose"
                 onClick={() => {
                   if (!p2pRoomRef.current || savedQuime.pocket.party.length === 0) {
                     onNotify('Você precisa de pelo menos 1 Pokémon na equipe!');
@@ -1721,13 +1710,13 @@ export function QuimeWorldView({
                   });
                   setIncomingPvp(null);
                 }}
-                className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+                className="flex-1"
               >
                 Aceitar PvP
-              </button>
+              </PixelButton>
             </div>
           </div>
-        </div>
+        </PixelModal>
       )}
 
       {/* P2P Pokemon PvP Battle Modal */}
@@ -1762,13 +1751,15 @@ export function QuimeWorldView({
 
       {/* Starter Picker Modal */}
       {showStarterModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-slate-900 border border-pink-500/40 p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-2 text-base font-bold text-white">
-              <Sparkles className="w-5 h-5 text-amber-400" />
-              <span>Escolha seu Pokémon Inicial em Quimê!</span>
-            </div>
-            <p className="text-xs text-slate-300">
+        <PixelModal
+          open
+          title="Escolha seu Pokémon Inicial em Quimê!"
+          tone="gold"
+          maxWidthClass="max-w-lg"
+          headerRight={<Sparkles className="w-4 h-4 text-[#F7C648]" />}
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-[#A8AFC9]">
               Ele vai andar atrás de você por toda a cidade e interiores, e lutar ao seu lado nas zonas selvagens!
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1796,7 +1787,7 @@ export function QuimeWorldView({
                         setPendingWildEncounter(null);
                       }
                     }}
-                    className="p-3 rounded-xl bg-slate-950 hover:bg-pink-500/20 border border-white/10 hover:border-pink-400 flex flex-col items-center gap-2 transition-colors"
+                    className="quime-pixel-btn p-3 bg-[#191528] hover:border-[#F7C648] border-2 border-[#565078] flex flex-col items-center gap-2 cursor-pointer"
                   >
                     <img
                       src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${sp.dexNumber}.png`}
@@ -1804,57 +1795,49 @@ export function QuimeWorldView({
                       className="w-14 h-14 object-contain"
                       style={{ imageRendering: 'pixelated' }}
                     />
-                    <span className="text-xs font-bold text-white">{sp.name}</span>
+                    <span className="text-xs font-bold text-[#F4ECD8]">{sp.name}</span>
                   </button>
                 );
               })}
             </div>
           </div>
-        </div>
+        </PixelModal>
       )}
 
       {/* Fast Travel / Voo Modal */}
       {showTeleportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
-          <div className="w-full max-w-md rounded-2xl border border-sky-500/40 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-slate-950">
-              <div className="flex items-center gap-2 text-sm font-bold text-sky-200">
-                <Plane className="w-4 h-4 text-sky-400" />
-                <span>Viagem Rápida · Voo de Quimê</span>
-              </div>
+        <PixelModal
+          open
+          onClose={() => setShowTeleportModal(false)}
+          title="Viagem Rápida · Voo de Quimê"
+          tone="sky"
+          maxWidthClass="max-w-md"
+          headerRight={<Plane className="w-4 h-4 text-[#5EC5F2]" />}
+        >
+          <div className="space-y-2">
+            {QUIME_TELEPORT_SPOTS.map((tp) => (
               <button
+                key={tp.id}
                 type="button"
-                onClick={() => setShowTeleportModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                onClick={() => {
+                  setActiveInteriorId(null);
+                  setPlayerX(tp.x);
+                  setPlayerY(tp.y);
+                  setPlayerTrail([{ x: tp.x, y: tp.y + 1, dir: 'down' }]);
+                  persistQuime({ playerX: tp.x, playerY: tp.y, facing: 'down' });
+                  setShowTeleportModal(false);
+                  onNotify(`Voou para ${tp.label}!`);
+                }}
+                className="quime-pixel-btn w-full p-2.5 border-2 border-[#565078] bg-[#191528] hover:border-[#5EC5F2] flex items-center justify-between text-xs font-bold text-[#F4ECD8] cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <span>{tp.label}</span>
+                <span className="px-2 py-0.5 border border-[#181425] text-[10px] font-bold text-[#181425]" style={{ backgroundColor: tp.color }}>
+                  Ir
+                </span>
               </button>
-            </div>
-            <div className="p-4 space-y-2">
-              {QUIME_TELEPORT_SPOTS.map((tp) => (
-                <button
-                  key={tp.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveInteriorId(null);
-                    setPlayerX(tp.x);
-                    setPlayerY(tp.y);
-                    setPlayerTrail([{ x: tp.x, y: tp.y + 1, dir: 'down' }]);
-                    persistQuime({ playerX: tp.x, playerY: tp.y, facing: 'down' });
-                    setShowTeleportModal(false);
-                    onNotify(`Voou para ${tp.label}!`);
-                  }}
-                  className="w-full p-2.5 rounded-xl border border-white/10 bg-slate-950 hover:border-sky-400/60 flex items-center justify-between text-xs font-bold text-white cursor-pointer"
-                >
-                  <span>{tp.label}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px]" style={{ backgroundColor: `${tp.color}28`, color: tp.color }}>
-                    Ir
-                  </span>
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
-        </div>
+        </PixelModal>
       )}
 
       {/* Avatar Customizer Modal */}
@@ -1945,19 +1928,18 @@ export function QuimeWorldView({
         multiPhaseEncounter.phase === 2 &&
         multiPhaseEncounter.shrine &&
         !activeBattle && (
-          <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col p-2 sm:p-4 overflow-y-auto">
+          <div
+            className="fixed inset-0 z-50 flex flex-col p-2 sm:p-4 overflow-y-auto"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.92)' }}
+          >
             <div className="max-w-3xl w-full mx-auto flex-1 flex flex-col justify-center">
-              <div className="mb-2 flex items-center justify-between text-xs text-purple-200 font-bold px-2">
+              <div className="mb-2 flex items-center justify-between text-xs font-bold px-2" style={{ color: '#EFE3FF' }}>
                 <span>
                   Fase 2/3 · Batalha de Alma contra {multiPhaseEncounter.shrine.name}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setMultiPhaseEncounter(null)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer"
-                >
+                <PixelButton size="xs" tone="amber" onClick={() => setMultiPhaseEncounter(null)}>
                   Recuar
-                </button>
+                </PixelButton>
               </div>
               <SoulBattleGamePanel
                 wins={0}
@@ -2001,19 +1983,18 @@ export function QuimeWorldView({
         multiPhaseEncounter.phase === 2 &&
         multiPhaseEncounter.trainer &&
         !activeBattle && (
-          <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-md flex flex-col p-2 sm:p-4 overflow-y-auto">
+          <div
+            className="fixed inset-0 z-50 flex flex-col p-2 sm:p-4 overflow-y-auto"
+            style={{ backgroundColor: 'rgba(18, 15, 36, 0.92)' }}
+          >
             <div className="max-w-4xl w-full mx-auto flex-1 flex flex-col justify-center">
-              <div className="mb-2 flex items-center justify-between text-xs text-pink-200 font-bold px-2">
+              <div className="mb-2 flex items-center justify-between text-xs font-bold px-2" style={{ color: '#FFE0E6' }}>
                 <span>
                   Fase 2/3 · Duelo Musical FNF contra {multiPhaseEncounter.trainer.name}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setMultiPhaseEncounter(null)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 cursor-pointer"
-                >
+                <PixelButton size="xs" tone="amber" onClick={() => setMultiPhaseEncounter(null)}>
                   Recuar
-                </button>
+                </PixelButton>
               </div>
               <FnfGamePanel
                 bestScore={0}

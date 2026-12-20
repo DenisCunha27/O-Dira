@@ -16,6 +16,8 @@ import {
 } from '../../../shared/utils/pokeredEngine';
 import { KantoSpriteRenderer, PokeballIconSvg } from '../modes/games/KantoSpriteRenderer';
 import { casualSfx } from '../../../shared/utils/casualAudio';
+import { QUIME_PALETTE } from './quimePixelSystem';
+import { PixelBadge, PixelButton, PixelModal, PixelPanel, PixelProgressBar } from './QuimePixelUi';
 
 export interface ActiveBattleEncounter {
   kind: 'wild' | 'trainer';
@@ -487,193 +489,207 @@ export function QuimePokeBattleModal({
   const eStatus = STATUS_BADGE[enemyMon.status];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-4">
-      <div className="w-full max-w-2xl rounded-2xl border border-[var(--cg-border)] bg-[#0F172A] text-slate-100 shadow-2xl overflow-hidden flex flex-col">
-        {/* Arena Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 bg-slate-900 border-b border-slate-800 text-xs">
-          <div className="flex items-center gap-2 font-bold">
-            {encounter.trainerPortraitUrl ? (
-              <img
-                src={encounter.trainerPortraitUrl}
-                alt={encounter.trainerName || 'Treinador'}
-                className="w-6 h-6 rounded-full object-cover border border-pink-400/60"
-              />
-            ) : (
-              <Swords className="w-4 h-4 text-[#EC4899]" />
-            )}
-            <span>
-              {encounter.kind === 'trainer'
-                ? `Batalha vs ${encounter.trainerName}`
-                : 'Encontro Selvagem em Quimê'}
-            </span>
-            {encounter.phaseLabel && (
-              <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-pink-500/20 text-pink-300 border border-pink-400/40">
-                {encounter.phaseLabel}
-              </span>
-            )}
-          </div>
-          <span className="font-mono text-[11px] text-slate-400">
-            Poké Bolas: {inventory.pokeball + inventory.superball + inventory.ultraball}
-          </span>
+    <PixelModal
+      open
+      title={
+        encounter.kind === 'trainer'
+          ? `Batalha vs ${encounter.trainerName}`
+          : 'Encontro Selvagem em Quimê'
+      }
+      subtitle={encounter.phaseLabel}
+      tone="default"
+      maxWidthClass="max-w-2xl"
+      headerRight={
+        <div className="flex items-center gap-2">
+          {encounter.trainerPortraitUrl && (
+            <img
+              src={encounter.trainerPortraitUrl}
+              alt={encounter.trainerName || 'Treinador'}
+              className="w-6 h-6 object-cover border-2 border-[#181425]"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          )}
+          <PixelBadge tone="gold">
+            Bolas: {inventory.pokeball + inventory.superball + inventory.ultraball}
+          </PixelBadge>
         </div>
-
-        {/* Battle Stage */}
-        <div className="relative p-4 sm:p-6 bg-gradient-to-b from-slate-900 via-slate-900 to-emerald-950/60 border-b border-slate-800 space-y-4">
+      }
+    >
+      <div className="flex flex-col">
+        {/* Cenario de Batalha em Bandas Pixeladas + Plataformas de Grama */}
+        <div
+          className="relative p-4 sm:p-6 border-b-2 border-[#181425] space-y-5 overflow-hidden"
+          style={{
+            backgroundColor: '#1E1A3B',
+            backgroundImage:
+              'linear-gradient(180deg, #1E1A3B 0%, #1E1A3B 32%, #2F2D5C 32%, #2F2D5C 58%, #296E52 58%, #296E52 78%, #1E4D45 78%, #1E4D45 100%)',
+          }}
+        >
           {/* Enemy Row */}
-          <div className="flex items-center justify-between gap-4">
-            <div className="w-52 sm:w-64 rounded-xl bg-slate-950/85 border border-slate-800 p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-4 relative z-10">
+            <PixelPanel className="w-52 sm:w-64 !p-2.5 space-y-1.5" elevated>
               <div className="flex items-center justify-between text-xs font-bold">
-                <span className="truncate flex items-center gap-1.5">
+                <span className="truncate flex items-center gap-1.5 text-[#F4ECD8]">
                   {enemyMon.nickname}
-                  {enemyMon.isShiny && <Sparkles className="w-3 h-3 text-amber-400" />}
+                  {enemyMon.isShiny && <Sparkles className="w-3 h-3 text-[#F7C648]" />}
                 </span>
-                <span className="font-mono text-amber-300">Nv.{enemyMon.level}</span>
+                <span className="text-[#F7C648]">Nv.{enemyMon.level}</span>
               </div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full transition-all duration-300"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (enemyMon.hp / enemyMon.maxHp) * 100))}%`,
-                    backgroundColor:
-                      enemyMon.hp / enemyMon.maxHp > 0.5
-                        ? '#22C55E'
-                        : enemyMon.hp / enemyMon.maxHp > 0.2
-                          ? '#EAB308'
-                          : '#EF4444',
-                  }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+              <PixelProgressBar
+                value={enemyMon.hp}
+                max={enemyMon.maxHp}
+                tone={
+                  enemyMon.hp / enemyMon.maxHp > 0.5
+                    ? 'emerald'
+                    : enemyMon.hp / enemyMon.maxHp > 0.2
+                      ? 'gold'
+                      : 'rose'
+                }
+                segments={12}
+                height={10}
+              />
+              <div className="flex items-center justify-between text-[10px] text-[#A8AFC9]">
                 <span>
                   {enemySpecies.type}
                   {enemySpecies.secondaryType ? `/${enemySpecies.secondaryType}` : ''}
                 </span>
                 {eStatus && (
                   <span
-                    className="px-1.5 py-0.5 rounded font-bold text-black"
+                    className="px-1.5 py-0.5 border border-[#181425] font-bold text-[#181425]"
                     style={{ backgroundColor: eStatus.color }}
                   >
                     {eStatus.label}
                   </span>
                 )}
               </div>
-            </div>
+            </PixelPanel>
 
-            <div className="flex items-center justify-center pr-2 sm:pr-6">
-              <KantoSpriteRenderer
-                species={enemySpecies}
-                size={104}
-                hit={hitTarget === 'enemy'}
-                shiny={enemyMon.isShiny}
-                animateIdle
-              />
+            <div className="relative flex flex-col items-center justify-center pr-2 sm:pr-6">
+              <div
+                className="relative z-10 -mb-3"
+              >
+                <KantoSpriteRenderer
+                  species={enemySpecies}
+                  size={104}
+                  hit={hitTarget === 'enemy'}
+                  shiny={enemyMon.isShiny}
+                  animateIdle
+                />
+              </div>
+              {/* Plataforma pixelada em degraus (grama + borda de terra + sombra de contato) */}
+              <div className="relative flex flex-col items-center">
+                <div className="w-16 h-1.5 bg-[#181425]/45 -mb-1 relative z-10" />
+                <div className="w-28 h-2.5 border-x-2 border-t-2 border-[#181425] bg-[#67BD52] shadow-[inset_0_2px_0_#A8E05F]" />
+                <div className="w-32 h-2 border-2 border-[#181425] bg-[#593627] shadow-[inset_0_2px_0_#3D9455]" />
+              </div>
             </div>
           </div>
 
           {/* Player Row */}
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center justify-center pl-2 sm:pl-6">
-              <KantoSpriteRenderer
-                species={playerSpecies}
-                size={104}
-                back
-                hit={hitTarget === 'player'}
-                shiny={playerMon.isShiny}
-              />
-            </div>
-
-            <div className="w-56 sm:w-68 rounded-xl bg-slate-950/85 border border-slate-800 p-2.5 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span className="truncate">{playerMon.nickname}</span>
-                <span className="font-mono text-sky-300">Nv.{playerMon.level}</span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full transition-all duration-300"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, (playerMon.hp / playerMon.maxHp) * 100))}%`,
-                    backgroundColor:
-                      playerMon.hp / playerMon.maxHp > 0.5
-                        ? '#22C55E'
-                        : playerMon.hp / playerMon.maxHp > 0.2
-                          ? '#EAB308'
-                          : '#EF4444',
-                  }}
+          <div className="flex items-center justify-between gap-4 relative z-10">
+            <div className="relative flex flex-col items-center justify-center pl-2 sm:pl-6">
+              <div className="relative z-10 -mb-3">
+                <KantoSpriteRenderer
+                  species={playerSpecies}
+                  size={104}
+                  back
+                  hit={hitTarget === 'player'}
+                  shiny={playerMon.isShiny}
                 />
               </div>
-              <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+              {/* Plataforma do jogador em degraus de grama e terra */}
+              <div className="relative flex flex-col items-center">
+                <div className="w-20 h-1.5 bg-[#181425]/45 -mb-1 relative z-10" />
+                <div className="w-32 h-2.5 border-x-2 border-t-2 border-[#181425] bg-[#3D9455] shadow-[inset_0_2px_0_#67BD52]" />
+                <div className="w-36 h-2 border-2 border-[#181425] bg-[#3A261E] shadow-[inset_0_2px_0_#296E52]" />
+              </div>
+            </div>
+
+            <PixelPanel className="w-56 sm:w-68 !p-2.5 space-y-1.5" elevated>
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="truncate text-[#F4ECD8]">{playerMon.nickname}</span>
+                <span className="text-[#5EC5F2]">Nv.{playerMon.level}</span>
+              </div>
+              <PixelProgressBar
+                value={playerMon.hp}
+                max={playerMon.maxHp}
+                tone={
+                  playerMon.hp / playerMon.maxHp > 0.5
+                    ? 'emerald'
+                    : playerMon.hp / playerMon.maxHp > 0.2
+                      ? 'gold'
+                      : 'rose'
+                }
+                segments={12}
+                height={10}
+              />
+              <div className="flex items-center justify-between text-[10px] text-[#F4ECD8]">
                 <span>
                   HP {playerMon.hp}/{playerMon.maxHp}
                 </span>
                 {pStatus && (
                   <span
-                    className="px-1.5 py-0.5 rounded font-bold text-black"
+                    className="px-1.5 py-0.5 border border-[#181425] font-bold text-[#181425]"
                     style={{ backgroundColor: pStatus.color }}
                   >
                     {pStatus.label}
                   </span>
                 )}
               </div>
-              {/* XP Bar */}
-              <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-sky-400 transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, (playerMon.xp / Math.max(1, playerMon.xpToNext)) * 100)}%`,
-                  }}
-                />
-              </div>
-            </div>
+              <PixelProgressBar
+                value={playerMon.xp}
+                max={Math.max(1, playerMon.xpToNext)}
+                tone="sky"
+                segments={16}
+                height={7}
+              />
+            </PixelPanel>
           </div>
         </div>
 
-        {/* Battle Log */}
-        <div className="px-4 py-2.5 bg-slate-950 border-b border-slate-800 text-xs text-slate-200 min-h-[42px] flex items-center">
+        {/* Caixa de Dialogo RPG */}
+        <div
+          className="px-4 py-3 border-b-2 border-[#181425] text-xs min-h-[48px] flex items-center"
+          style={{ backgroundColor: QUIME_PALETTE.uiBg, color: QUIME_PALETTE.uiCream }}
+        >
           {log}
         </div>
 
         {/* Action Tabs + Controls */}
-        <div className="p-3 bg-slate-900 space-y-3">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
+        <div className="p-3 bg-[#242038] space-y-3">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <PixelButton
+              active={tab === 'moves'}
+              tone={tab === 'moves' ? 'rose' : 'default'}
               onClick={() => setTab('moves')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tab === 'moves' ? 'bg-[#EC4899] text-white' : 'bg-slate-800 text-slate-300'
-              }`}
             >
               <Swords className="w-3.5 h-3.5" />
               <span>Golpes</span>
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              active={tab === 'bag'}
+              tone={tab === 'bag' ? 'rose' : 'default'}
               onClick={() => setTab('bag')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tab === 'bag' ? 'bg-[#EC4899] text-white' : 'bg-slate-800 text-slate-300'
-              }`}
             >
               <Backpack className="w-3.5 h-3.5" />
               <span>Mochila</span>
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
+              active={tab === 'party'}
+              tone={tab === 'party' ? 'rose' : 'default'}
               onClick={() => setTab('party')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
-                tab === 'party' ? 'bg-[#EC4899] text-white' : 'bg-slate-800 text-slate-300'
-              }`}
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Equipe ({party.length})</span>
-            </button>
-            <button
-              type="button"
+            </PixelButton>
+            <PixelButton
               disabled={busy}
               onClick={handleFlee}
-              className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer disabled:opacity-50"
+              className="ml-auto"
             >
               <Footprints className="w-3.5 h-3.5" />
               <span>Fugir</span>
-            </button>
+            </PixelButton>
           </div>
 
           {tab === 'moves' && (
@@ -688,18 +704,18 @@ export function QuimePokeBattleModal({
                     type="button"
                     disabled={busy || pp <= 0}
                     onClick={() => handleUseMove(idx)}
-                    className="p-2.5 rounded-xl border border-slate-700 bg-slate-800/80 hover:border-[#EC4899] text-left transition cursor-pointer disabled:opacity-45"
+                    className="quime-pixel-btn p-2.5 border-2 border-[#565078] bg-[#191528] hover:border-[#F7C648] text-left cursor-pointer disabled:opacity-45"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">{move.name}</span>
+                      <span className="text-xs font-bold text-[#F4ECD8] truncate">{move.name}</span>
                       <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-950"
+                        className="px-1.5 py-0.5 border border-[#181425] text-[10px] font-bold text-[#181425]"
                         style={{ backgroundColor: TYPE_COLORS[move.type] }}
                       >
                         {move.type}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 font-mono">
+                    <div className="flex items-center justify-between text-[10px] text-[#A8AFC9] mt-1">
                       <span>
                         {cat === 'physical' ? 'Físico' : cat === 'special' ? 'Especial' : 'Status'} ·{' '}
                         {move.power > 0 ? `Pwr ${move.power}` : 'Cura'}
@@ -722,14 +738,14 @@ export function QuimePokeBattleModal({
                   type="button"
                   disabled={busy || inventory[bId] <= 0 || encounter.kind === 'trainer'}
                   onClick={() => handleThrowBall(bId)}
-                  className="flex items-center gap-2 p-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:border-[#EC4899] text-left text-xs cursor-pointer disabled:opacity-40"
+                  className="quime-pixel-btn flex items-center gap-2 p-2 border-2 border-[#565078] bg-[#191528] hover:border-[#E84A63] text-left text-xs cursor-pointer disabled:opacity-40"
                 >
                   <PokeballIconSvg variant={bId} size={20} />
                   <div>
-                    <div className="font-semibold">
+                    <div className="font-bold text-[#F4ECD8]">
                       {bId === 'pokeball' ? 'Poké Bola' : bId === 'superball' ? 'Great Ball' : 'Ultra Ball'}
                     </div>
-                    <div className="text-[10px] text-slate-400">x{inventory[bId]}</div>
+                    <div className="text-[10px] text-[#A8AFC9]">x{inventory[bId]}</div>
                   </div>
                 </button>
               ))}
@@ -746,10 +762,10 @@ export function QuimePokeBattleModal({
                   type="button"
                   disabled={busy || inventory[it.id] <= 0}
                   onClick={() => handleUseHealingItem(it.id)}
-                  className="p-2 rounded-xl border border-slate-700 bg-slate-800/80 hover:border-emerald-400 text-left text-xs cursor-pointer disabled:opacity-40"
+                  className="quime-pixel-btn p-2 border-2 border-[#565078] bg-[#191528] hover:border-[#4FD17B] text-left text-xs cursor-pointer disabled:opacity-40"
                 >
-                  <div className="font-semibold">{it.label}</div>
-                  <div className="text-[10px] text-slate-400">x{inventory[it.id]}</div>
+                  <div className="font-bold text-[#F4ECD8]">{it.label}</div>
+                  <div className="text-[10px] text-[#A8AFC9]">x{inventory[it.id]}</div>
                 </button>
               ))}
             </div>
@@ -765,16 +781,16 @@ export function QuimePokeBattleModal({
                     type="button"
                     disabled={busy || idx === activeIdx || mon.hp <= 0}
                     onClick={() => handleSwitchParty(idx)}
-                    className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs cursor-pointer disabled:opacity-45 ${
+                    className={`quime-pixel-btn flex items-center gap-2 p-2 border-2 text-left text-xs cursor-pointer disabled:opacity-45 ${
                       idx === activeIdx
-                        ? 'border-[#EC4899] bg-[#EC4899]/15'
-                        : 'border-slate-700 bg-slate-800/80 hover:border-sky-400'
+                        ? 'border-[#E84A63] bg-[#3D1523]'
+                        : 'border-[#565078] bg-[#191528] hover:border-[#5EC5F2]'
                     }`}
                   >
                     <KantoSpriteRenderer species={sp} size={32} />
                     <div className="min-w-0 flex-1">
-                      <div className="font-bold truncate">{mon.nickname}</div>
-                      <div className="text-[10px] font-mono text-slate-300">
+                      <div className="font-bold truncate text-[#F4ECD8]">{mon.nickname}</div>
+                      <div className="text-[10px] text-[#A8AFC9]">
                         Nv.{mon.level} · {mon.hp}/{mon.maxHp}
                       </div>
                     </div>
@@ -785,7 +801,7 @@ export function QuimePokeBattleModal({
           )}
         </div>
       </div>
-    </div>
+    </PixelModal>
   );
 }
 
@@ -799,13 +815,15 @@ export function QuimeStarterPickerModal({ onSelectStarter }: StarterPickerModalP
     .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-5 space-y-4 shadow-2xl">
-        <div className="flex items-center gap-2 text-base font-bold text-[var(--cg-ink)]">
-          <ShieldAlert className="w-5 h-5 text-[#EC4899]" />
-          <span>Bem-vindo ao Poké Sabor em Quimê!</span>
-        </div>
-        <p className="text-xs text-[var(--cg-ink-muted)]">
+    <PixelModal
+      open
+      title="Bem-vindo ao Poké Sabor em Quimê!"
+      tone="gold"
+      maxWidthClass="max-w-xl"
+      headerRight={<ShieldAlert className="w-4 h-4 text-[#F7C648]" />}
+    >
+      <div className="space-y-4">
+        <p className="text-xs text-[#A8AFC9]">
           Antes de explorar os gramados selvagens e desafiar treinadores no mapa de Quimê, escolha seu primeiro parceiro de Kanto:
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -814,14 +832,14 @@ export function QuimeStarterPickerModal({ onSelectStarter }: StarterPickerModalP
               key={sp.id}
               type="button"
               onClick={() => onSelectStarter(sp.id)}
-              className="group p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#EC4899] flex flex-col items-center gap-2 transition cursor-pointer"
+              className="quime-pixel-btn group p-3 border-2 border-[#565078] bg-[#191528] hover:border-[#F7C648] flex flex-col items-center gap-2 cursor-pointer"
             >
               <KantoSpriteRenderer species={sp} size={72} animateIdle />
-              <div className="text-xs font-bold text-[var(--cg-ink)] group-hover:text-[#EC4899]">
+              <div className="text-xs font-bold text-[#F4ECD8] group-hover:text-[#F7C648]">
                 {sp.name}
               </div>
               <span
-                className="px-2 py-0.5 rounded text-[10px] font-bold text-slate-950"
+                className="px-2 py-0.5 border border-[#181425] text-[10px] font-bold text-[#181425]"
                 style={{ backgroundColor: TYPE_COLORS[sp.type] }}
               >
                 {sp.type}
@@ -830,6 +848,6 @@ export function QuimeStarterPickerModal({ onSelectStarter }: StarterPickerModalP
           ))}
         </div>
       </div>
-    </div>
+    </PixelModal>
   );
 }

@@ -10,6 +10,7 @@ import {
   type QuimeMartExtendedItem,
 } from '../../../shared/utils/quimeEconomy';
 import { KantoSpriteRenderer } from '../modes/games/KantoSpriteRenderer';
+import { PixelBadge, PixelButton, PixelModal, PixelPanel } from './QuimePixelUi';
 
 interface QuimePokeMenuModalProps {
   initialTab?: 'party' | 'box' | 'pokedex' | 'shop';
@@ -247,29 +248,22 @@ export function QuimePokeMenuModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
-      <div className="w-full max-w-3xl rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
-          <div className="flex items-center gap-3 text-sm font-bold text-[var(--cg-ink)]">
-            <span>Poké Sabor · Kanto ({pocket.caughtIds.length}/151)</span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-mono">
-              <Coins className="w-3.5 h-3.5" />
-              {pocket.inventory.coins}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar menu Poké Sabor"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <PixelModal
+      open
+      onClose={onClose}
+      title={`Poké Sabor · Kanto (${pocket.caughtIds.length}/151)`}
+      tone="default"
+      maxWidthClass="max-w-3xl"
+      headerRight={
+        <PixelBadge tone="gold">
+          <Coins className="w-3.5 h-3.5" />
+          <span>{pocket.inventory.coins}</span>
+        </PixelBadge>
+      }
+    >
+      <div className="flex flex-col -m-4 max-h-[76vh]">
         {/* Tabs */}
-        <div className="flex items-center gap-1.5 px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-x-auto">
+        <div className="flex items-center gap-1.5 px-4 py-2 border-b-2 border-[#181425] bg-[#191528] overflow-x-auto">
           {(
             [
               { id: 'party', label: `Equipe (${pocket.party.length}/6)`, icon: Sparkles },
@@ -280,41 +274,40 @@ export function QuimePokeMenuModal({
           ).map((t) => {
             const Icon = t.icon;
             return (
-              <button
+              <PixelButton
                 key={t.id}
-                type="button"
+                active={tab === t.id}
+                tone={tab === t.id ? 'rose' : 'default'}
                 onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                  tab === t.id
-                    ? 'bg-[#EC4899] text-white'
-                    : 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
+                className="whitespace-nowrap"
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{t.label}</span>
-              </button>
+              </PixelButton>
             );
           })}
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-4 quime-pixel-scroll bg-[#242038]">
           {tab === 'party' && (
             <div className="space-y-3">
               {/* Modo de Seguidor */}
-              <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center justify-between gap-2">
+              <div className="p-2.5 rounded-none border-2 border-[#565078] bg-[#191528] flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-[11px] font-bold text-[var(--cg-ink)]">
+                  <div className="text-[11px] font-bold text-[#F4ECD8]">
                     Seguidores no Mapa
                   </div>
-                  <div className="text-[10px] text-[var(--cg-ink-muted)]">
+                  <div className="text-[10px] text-[#A8AFC9]">
                     {pocket.followerUid === 'ALL'
                       ? `Todos os ${pocket.party.filter((m) => m.hp > 0).length} Pokémon vivos da Equipe estão te seguindo em fila!`
                       : 'Apenas 1 Pokémon selecionado segue atrás de você.'}
                   </div>
                 </div>
-                <button
-                  type="button"
+                <PixelButton
+                  size="xs"
+                  tone={pocket.followerUid === 'ALL' ? 'emerald' : 'sky'}
+                  active={pocket.followerUid === 'ALL'}
                   onClick={() =>
                     onUpdatePocket({
                       ...pocket,
@@ -324,19 +317,14 @@ export function QuimePokeMenuModal({
                           : 'ALL',
                     })
                   }
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold border transition cursor-pointer ${
-                    pocket.followerUid === 'ALL'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50 hover:bg-emerald-500/30'
-                      : 'bg-sky-500/15 text-sky-300 border-sky-400/40 hover:bg-sky-500/25'
-                  }`}
                 >
                   {pocket.followerUid === 'ALL' ? '✓ Seguindo: Todos (6)' : 'Seguir: Todos (6)'}
-                </button>
+                </PixelButton>
               </div>
 
               {/* Porta-Insígnias */}
-              <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[var(--cg-ink)]">
+              <div className="p-2.5 rounded-none border-2 border-[#565078] bg-[#191528] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#F4ECD8]">
                   Porta-Insígnias ({pocket.badges}/6)
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -346,11 +334,11 @@ export function QuimePokeMenuModal({
                       <span
                         key={b.name}
                         title={earned ? `${b.name} (Conquistada)` : `${b.name} (Bloqueada)`}
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold border transition"
+                        className="px-2 py-0.5 rounded-none text-[10px] font-bold border-2"
                         style={{
-                          borderColor: earned ? b.color : 'rgba(148,163,184,0.25)',
-                          backgroundColor: earned ? `${b.color}26` : 'transparent',
-                          color: earned ? b.color : '#64748B',
+                          borderColor: earned ? b.color : '#565078',
+                          backgroundColor: earned ? `${b.color}26` : '#181425',
+                          color: earned ? b.color : '#A8AFC9',
                         }}
                       >
                         {earned ? `★ ${b.label}` : b.label}
@@ -362,7 +350,7 @@ export function QuimePokeMenuModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {pocket.party.length === 0 ? (
-                <div className="col-span-full text-xs text-[var(--cg-ink-muted)] text-center py-8">
+                <div className="col-span-full text-xs text-[#A8AFC9] text-center py-8">
                   Nenhum Pokémon na equipe ainda. Entre no gramado para escolher seu inicial!
                 </div>
               ) : (
@@ -374,10 +362,10 @@ export function QuimePokeMenuModal({
                   return (
                     <div
                       key={mon.uid}
-                      className={`p-3 rounded-xl border flex items-center gap-3 ${
+                      className={`p-3 rounded-none border-2 flex items-center gap-3 ${
                         isFollower
-                          ? 'border-pink-400/60 bg-pink-500/10'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)]'
+                          ? 'border-[#E84A63] bg-[#3D1523]'
+                          : 'border-[#565078] bg-[#191528]'
                       }`}
                     >
                       <KantoSpriteRenderer species={sp} size={56} shiny={mon.isShiny} />
@@ -496,22 +484,23 @@ export function QuimePokeMenuModal({
                   return (
                     <div
                       key={mon.uid}
-                      className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex flex-col items-center gap-1.5 text-center"
+                      className="p-2.5 rounded-none border-2 border-[#565078] bg-[#191528] flex flex-col items-center gap-1.5 text-center"
                     >
                       <KantoSpriteRenderer species={sp} size={48} shiny={mon.isShiny} />
-                      <div className="text-xs font-bold text-[var(--cg-ink)] truncate w-full">
+                      <div className="text-xs font-bold text-[#F4ECD8] truncate w-full">
                         {mon.nickname}
                       </div>
-                      <div className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
+                      <div className="text-[10px] text-[#A8AFC9]">
                         Nv.{mon.level}
                       </div>
-                      <button
-                        type="button"
+                      <PixelButton
+                        size="xs"
+                        tone="rose"
+                        className="w-full"
                         onClick={() => handleMoveToParty(idx)}
-                        className="w-full py-1 rounded-lg bg-[#EC4899]/20 border border-[#EC4899]/40 text-[11px] font-semibold text-[#F472B6] hover:bg-[#EC4899] hover:text-white transition cursor-pointer"
                       >
                         Mover p/ Equipe
-                      </button>
+                      </PixelButton>
                     </div>
                   );
                 })
@@ -552,10 +541,10 @@ export function QuimePokeMenuModal({
                   return (
                     <div
                       key={sp.id}
-                      className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1 ${
+                      className={`p-2 rounded-none border-2 text-center flex flex-col items-center gap-1 ${
                         caught
-                          ? 'border-[#EC4899]/60 bg-[var(--cg-surface-soft)]'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] opacity-70'
+                          ? 'border-[#E84A63] bg-[#191528]'
+                          : 'border-[#565078] bg-[#181425] opacity-70'
                       }`}
                     >
                       <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
@@ -615,13 +604,13 @@ export function QuimePokeMenuModal({
 
               {shopCategory === 'exchange' ? (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-[var(--cg-ink)]">
+                  <div className="p-3 rounded-none border-2 border-[#565078] bg-[#191528] space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#F4ECD8]">
                       <span className="inline-flex items-center gap-1.5">
-                        <Compass className="w-3.5 h-3.5 text-amber-400" />
+                        <Compass className="w-3.5 h-3.5 text-[#F7C648]" />
                         Restaurar Fósseis (Jurassir: Projeto Verão)
                       </span>
-                      <span className="font-mono text-amber-300">
+                      <span className="text-[#F7C648]">
                         Fósseis: {economy?.resources.fossils ?? 0}
                       </span>
                     </div>
@@ -634,29 +623,30 @@ export function QuimePokeMenuModal({
                             key={spId}
                             type="button"
                             onClick={() => handleExchangeFossil(spId)}
-                            className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-amber-400/60 flex flex-col items-center gap-1 cursor-pointer"
+                            className="p-2 rounded-none border-2 border-[#565078] bg-[#242038] hover:border-[#F7C648] flex flex-col items-center gap-1 cursor-pointer"
                           >
                             <KantoSpriteRenderer species={sp} size={42} />
-                            <span className="text-[11px] font-bold text-[var(--cg-ink)]">{sp.name}</span>
-                            <span className="text-[10px] text-amber-300 font-semibold">1 Fóssil</span>
+                            <span className="text-[11px] font-bold text-[#F4ECD8]">{sp.name}</span>
+                            <span className="text-[10px] text-[#F7C648] font-bold">1 Fóssil</span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-3">
+                  <div className="p-3 rounded-none border-2 border-[#565078] bg-[#191528] flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-bold text-[var(--cg-ink)] flex items-center gap-1.5">
-                        <Flame className="w-3.5 h-3.5 text-orange-400" />
+                      <div className="text-xs font-bold text-[#F4ECD8] flex items-center gap-1.5">
+                        <Flame className="w-3.5 h-3.5 text-[#E88B38]" />
                         Cristais Elementais (SharkLava e BoyGirl)
                       </div>
-                      <div className="text-[11px] text-[var(--cg-ink-muted)]">
+                      <div className="text-[11px] text-[#A8AFC9]">
                         Fogo: {economy?.resources.fireCrystals ?? 0} · Água: {economy?.resources.waterCrystals ?? 0} · Fragmentos de Alma: {economy?.resources.soulFragments ?? 0}
                       </div>
                     </div>
-                    <button
-                      type="button"
+                    <PixelButton
+                      size="xs"
+                      tone="amber"
                       onClick={() => {
                         if (!economy || !onUpdateEconomy || !pocket.party[0]) return;
                         if (economy.resources.fireCrystals < 1 && economy.resources.waterCrystals < 1) {
@@ -683,10 +673,10 @@ export function QuimePokeMenuModal({
                         }));
                         onNotify(`${nextParty[0].nickname} absorveu 1 Cristal ${useFire ? 'de Fogo' : 'de Água'}!`);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-bold hover:bg-amber-500/30 cursor-pointer shrink-0"
+                      className="shrink-0"
                     >
                       Fundir no Líder
-                    </button>
+                    </PixelButton>
                   </div>
                 </div>
               ) : (
@@ -715,31 +705,26 @@ export function QuimePokeMenuModal({
                     return (
                       <div
                         key={item.id}
-                        className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-3"
+                        className="p-3 rounded-none border-2 border-[#565078] bg-[#191528] flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[var(--cg-ink)]">
+                          <div className="text-xs font-bold text-[#F4ECD8]">
                             {item.name}{' '}
-                            <span className="text-[10px] font-mono text-[var(--cg-ink-muted)]">
+                            <span className="text-[10px] text-[#A8AFC9]">
                               ({item.upgradeKey === 'repelSteps' ? `Passos: ${ownedCount}` : `Possui: ${ownedCount}`})
                             </span>
                           </div>
-                          <div className="text-[11px] text-[var(--cg-ink-muted)]">{item.description}</div>
+                          <div className="text-[11px] text-[#A8AFC9]">{item.description}</div>
                         </div>
-                        <button
-                          type="button"
+                        <PixelButton
+                          size="xs"
+                          tone={isMaxed ? 'emerald' : badgeLocked ? 'default' : 'rose'}
                           disabled={isMaxed || badgeLocked}
                           onClick={() => handleBuyExtendedItem(item)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${
-                            isMaxed
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 cursor-default'
-                              : badgeLocked
-                                ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed'
-                                : 'bg-[#EC4899] text-white hover:brightness-110 cursor-pointer'
-                          }`}
+                          className="shrink-0"
                         >
                           {isMaxed ? 'Adquirido' : badgeLocked ? `${reqBadges}★ Insíg.` : `${item.priceQ} Q$`}
-                        </button>
+                        </PixelButton>
                       </div>
                     );
                   })}
@@ -749,6 +734,6 @@ export function QuimePokeMenuModal({
           )}
         </div>
       </div>
-    </div>
+    </PixelModal>
   );
 }

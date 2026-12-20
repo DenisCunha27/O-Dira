@@ -37,6 +37,19 @@ import {
   type QuimePixelAtlas,
 } from './quimePixelAtlas';
 import type { TrailStep } from './quimeNpcEngine';
+import {
+  QUIME_PALETTE,
+  QUIME_PIXEL_FONT_STACK,
+  getDayCycleAtmosphere,
+  hashCoordInt,
+  hexWithAlpha,
+  pxOutlineRect,
+  pxRect,
+  pxShadowOval,
+  pxStepHalo,
+  setupCrispContext,
+} from './quimePixelSystem';
+import { PixelButton, PixelPanel } from './QuimePixelUi';
 
 export interface QuimeNpcRenderItem {
   id: string;
@@ -127,11 +140,8 @@ function drawPokemonFollower(
   const pxY = Math.round(tileY * QUIME_TILE_SIZE);
   const hop = emoteSymbol ? -4 : Math.sin(bobPhase) > 0.25 ? -1 : 0;
 
-  // Oval shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
-  ctx.beginPath();
-  ctx.ellipse(pxX + 8, pxY + 14, 6, 2.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Sombra de contato pixelada fria (sem ellipse anti-aliased)
+  pxShadowOval(ctx, pxX + 8, pxY + 14, 6, 2, QUIME_PALETTE.inkShadow);
 
   const img = getFollowerImage(dexNumber);
   if (img) {
@@ -142,27 +152,24 @@ function drawPokemonFollower(
     if (dir === 'right') {
       ctx.translate(pxX + 8, pxY - 4 + hop);
       ctx.scale(-1, 1);
-      ctx.drawImage(img, -drawW / 2, 0, drawW, drawH);
+      ctx.drawImage(img, -Math.round(drawW / 2), 0, drawW, drawH);
     } else {
       ctx.drawImage(img, pxX - 2, pxY - 4 + hop, drawW, drawH);
     }
     ctx.restore();
   } else {
-    // Crisp pixel fallback dot while image loads
-    ctx.fillStyle = '#FACC15';
-    ctx.fillRect(pxX + 4, pxY + 4 + hop, 8, 8);
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(pxX + 6, pxY + 6 + hop, 1, 2);
-    ctx.fillRect(pxX + 9, pxY + 6 + hop, 1, 2);
+    // Placeholder crisp com contorno sel-out
+    pxOutlineRect(ctx, pxX + 3, pxY + 3 + hop, 10, 10, QUIME_PALETTE.uiGold, QUIME_PALETTE.inkDeep, QUIME_PALETTE.uiCream);
+    pxRect(ctx, pxX + 6, pxY + 6 + hop, 1, 2, QUIME_PALETTE.inkDeep);
+    pxRect(ctx, pxX + 9, pxY + 6 + hop, 1, 2, QUIME_PALETTE.inkDeep);
   }
 
   if (emoteSymbol) {
-    ctx.fillStyle = 'rgba(15,23,42,0.88)';
-    ctx.fillRect(pxX + 2, pxY - 14, 12, 10);
-    ctx.fillStyle = '#F472B6';
-    ctx.font = 'bold 8px monospace';
+    pxOutlineRect(ctx, pxX + 2, pxY - 14, 12, 10, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep, QUIME_PALETTE.neon[3]);
+    ctx.fillStyle = QUIME_PALETTE.neon[3];
+    ctx.font = `bold 7px ${QUIME_PIXEL_FONT_STACK}`;
     ctx.textAlign = 'center';
-    ctx.fillText(emoteSymbol, pxX + 8, pxY - 6);
+    ctx.fillText(emoteSymbol, pxX + 8, pxY - 7);
   }
 }
 
@@ -190,7 +197,9 @@ function drawGroundTile(
 ): void {
   const px = x * QUIME_TILE_SIZE;
   const py = y * QUIME_TILE_SIZE;
-  const hash = (x * 13 + y * 29) % 6;
+  // Hash deterministico por coordenada para eliminar repeticao de grade sem piscar
+  const hash6 = hashCoordInt(x, y, 6, 7);
+  const hash4 = hashCoordInt(x, y, 4, 19);
 
   switch (tile) {
     case 'dirt_path': {
@@ -200,6 +209,9 @@ function drawGroundTile(
         (t) => t === 'dirt_path' || t === 'stone_path' || t === 'plaza' || t === 'stairs' || t === 'ruin_stone'
       );
       ctx.drawImage(atlas.dirtPath[mask], px, py);
+      if (hash4 === 3) {
+        pxRect(ctx, px + 5, py + 9, 2, 1, QUIME_PALETTE.dirt[4]);
+      }
       break;
     }
     case 'stone_path': {
@@ -209,17 +221,19 @@ function drawGroundTile(
         (t) => t === 'stone_path' || t === 'plaza' || t === 'door' || t === 'dirt_path'
       );
       ctx.drawImage(atlas.stonePath[mask], px, py);
+      if (hash4 === 2) {
+        pxRect(ctx, px + 10, py + 6, 1, 2, QUIME_PALETTE.stone[1]);
+      }
       break;
     }
     case 'plaza':
-      ctx.drawImage(atlas.plaza[(x + y) % 2], px, py);
+      ctx.drawImage(atlas.plaza[hash4 % atlas.plaza.length], px, py);
       break;
     case 'ruin_stone':
-      ctx.fillStyle = (x + y) % 2 === 0 ? '#475569' : '#334155';
-      ctx.fillRect(px, py, 16, 16);
-      ctx.fillStyle = '#64748B';
-      ctx.fillRect(px + 1, py + 1, 6, 6);
-      ctx.fillRect(px + 9, py + 9, 6, 6);
+      pxRect(ctx, px, py, 16, 16, hash4 % 2 === 0 ? QUIME_PALETTE.stone[1] : QUIME_PALETTE.stone[0]);
+      pxRect(ctx, px + 1, py + 1, 6, 6, QUIME_PALETTE.stone[2]);
+      pxRect(ctx, px + 9, py + 9, 6, 6, QUIME_PALETTE.stone[2]);
+      if (hash4 === 3) pxRect(ctx, px + 4, py + 11, 2, 1, QUIME_PALETTE.uiViolet);
       break;
     case 'water': {
       const mask = computeCardinalMask(x, y, (t) => t === 'water' || t === 'bridge');
@@ -230,7 +244,7 @@ function drawGroundTile(
       ctx.drawImage(atlas.bridge, px, py);
       break;
     case 'plateau_dirt':
-      ctx.drawImage(atlas.plateauDirt[(x + y) % 2], px, py);
+      ctx.drawImage(atlas.plateauDirt[hash4 % atlas.plateauDirt.length], px, py);
       break;
     case 'stairs':
       ctx.drawImage(atlas.stairs, px, py);
@@ -239,42 +253,36 @@ function drawGroundTile(
       ctx.drawImage(atlas.flower[animFrame % 2], px, py);
       break;
     case 'golden_flower':
-      ctx.drawImage(atlas.grass[hash], px, py);
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(px + 3, py + 4 + (animFrame % 2), 4, 4);
-      ctx.fillRect(px + 9, py + 9 - (animFrame % 2), 4, 4);
-      ctx.fillStyle = '#FEF08A';
-      ctx.fillRect(px + 4, py + 5 + (animFrame % 2), 2, 2);
-      ctx.fillRect(px + 10, py + 10 - (animFrame % 2), 2, 2);
+      ctx.drawImage(atlas.grass[hash6], px, py);
+      pxRect(ctx, px + 3, py + 4 + (animFrame % 2), 4, 4, QUIME_PALETTE.uiGold);
+      pxRect(ctx, px + 9, py + 9 - (animFrame % 2), 4, 4, QUIME_PALETTE.uiGold);
+      pxRect(ctx, px + 4, py + 5 + (animFrame % 2), 2, 2, QUIME_PALETTE.fire[4]);
+      pxRect(ctx, px + 10, py + 10 - (animFrame % 2), 2, 2, QUIME_PALETTE.fire[4]);
       break;
     case 'tall_grass':
       ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
       break;
     case 'tall_grass_meadow':
       ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-      ctx.fillRect(px, py, 16, 16);
+      pxRect(ctx, px, py, 16, 16, hexWithAlpha(QUIME_PALETTE.uiGold, 0.2));
       break;
     case 'tall_grass_coast':
       ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
       break;
     case 'tall_grass_ruins':
       ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
-      ctx.fillRect(px, py, 16, 16);
+      pxRect(ctx, px, py, 16, 16, hexWithAlpha(QUIME_PALETTE.uiViolet, 0.24));
       break;
     case 'tall_grass_volcano':
       ctx.drawImage(atlas.tallGrass.volcano[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
       break;
     case 'tall_grass_neon':
       ctx.drawImage(atlas.tallGrass.coast[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
-      ctx.fillRect(px, py, 16, 16);
+      pxRect(ctx, px, py, 16, 16, hexWithAlpha(QUIME_PALETTE.uiGold, 0.22));
       break;
     case 'tall_grass_celestial':
       ctx.drawImage(atlas.tallGrass.bosque[(animFrame + (isRustled ? 1 : 0)) % 3], px, py);
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.25)';
-      ctx.fillRect(px, py, 16, 16);
+      pxRect(ctx, px, py, 16, 16, hexWithAlpha(QUIME_PALETTE.neon[3], 0.24));
       break;
     case 'door':
     case 'wall':
@@ -282,7 +290,7 @@ function drawGroundTile(
       ctx.drawImage(atlas.plaza[0], px, py);
       break;
     default:
-      ctx.drawImage(atlas.grass[hash], px, py);
+      ctx.drawImage(atlas.grass[hash6], px, py);
       break;
   }
 }
@@ -290,12 +298,13 @@ function drawGroundTile(
 interface CachedInteriorBg {
   canvas: HTMLCanvasElement;
   stageTiles: Array<{ tx: number; ty: number }>;
+  glowTiles: Array<{ tx: number; ty: number; kind: string }>;
 }
 
 const interiorBgCache = new Map<string, CachedInteriorBg>();
 
 function getOrBuildInteriorBg(interior: QuimeInteriorMap): CachedInteriorBg {
-  const key = `${interior.id}|${interior.wallColor}`;
+  const key = `${interior.id}|${interior.wallColor}|v2`;
   const hit = interiorBgCache.get(key);
   if (hit) return hit;
 
@@ -303,22 +312,33 @@ function getOrBuildInteriorBg(interior: QuimeInteriorMap): CachedInteriorBg {
   canvas.width = interior.width * QUIME_TILE_SIZE;
   canvas.height = interior.height * QUIME_TILE_SIZE;
   const offCtx = canvas.getContext('2d')!;
-  offCtx.imageSmoothingEnabled = false;
+  setupCrispContext(offCtx);
 
   const stageTiles: Array<{ tx: number; ty: number }> = [];
+  const glowTiles: Array<{ tx: number; ty: number; kind: string }> = [];
   for (let ty = 0; ty < interior.height; ty++) {
     for (let tx = 0; tx < interior.width; tx++) {
       const kind = interior.grid[ty][tx];
       if (kind === 'stage') {
         stageTiles.push({ tx, ty });
+        glowTiles.push({ tx, ty, kind });
         continue;
       }
-      const tileCanvas = getCachedInteriorTileCanvas(kind, interior.wallColor, 0);
+      if (
+        kind === 'fireplace' ||
+        kind === 'arcade_cab' ||
+        kind === 'floor_lava' ||
+        kind === 'radar' ||
+        kind === 'floor_neon'
+      ) {
+        glowTiles.push({ tx, ty, kind });
+      }
+      const tileCanvas = getCachedInteriorTileCanvas(kind, interior.wallColor, 0, false, false, tx, ty);
       offCtx.drawImage(tileCanvas, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
     }
   }
 
-  const entry: CachedInteriorBg = { canvas, stageTiles };
+  const entry: CachedInteriorBg = { canvas, stageTiles, glowTiles };
   if (interiorBgCache.size >= 32) {
     const oldest = interiorBgCache.keys().next().value;
     if (oldest !== undefined) interiorBgCache.delete(oldest);
@@ -357,10 +377,11 @@ export function QuimeWorldRenderer({
 }: QuimeWorldRendererProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const logicalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
 
   const [viewportSize, setViewportSize] = useState({ w: 800, h: 520 });
-  const [zoom, setZoom] = useState(3.25);
+  const [zoom, setZoom] = useState(3); // Escala estritamente inteira (2x, 3x, 4x) — zero mixels
   const [showMinimap, setShowMinimap] = useState(true);
 
   const custom = useCustomization();
@@ -505,18 +526,34 @@ export function QuimeWorldRenderer({
     let rafId = 0;
 
     const render = (now: number) => {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
+      const screenCanvas = canvasRef.current;
+      if (screenCanvas) {
+        const mainCtx = screenCanvas.getContext('2d');
+        if (mainCtx) {
           const st = propsRef.current;
           const viewW = st.viewportSize.w;
           const viewH = st.viewportSize.h;
-          if (canvas.width !== viewW || canvas.height !== viewH) {
-            canvas.width = viewW;
-            canvas.height = viewH;
+          const intZoom = Math.max(2, Math.min(4, Math.round(st.zoom)));
+          const logicalW = Math.max(160, Math.ceil(viewW / intZoom));
+          const logicalH = Math.max(120, Math.ceil(viewH / intZoom));
+
+          if (screenCanvas.width !== viewW || screenCanvas.height !== viewH) {
+            screenCanvas.width = viewW;
+            screenCanvas.height = viewH;
           }
-          ctx.imageSmoothingEnabled = false;
+          setupCrispContext(mainCtx);
+
+          let logicalCanvas = logicalCanvasRef.current;
+          if (!logicalCanvas) {
+            logicalCanvas = document.createElement('canvas');
+            logicalCanvasRef.current = logicalCanvas;
+          }
+          if (logicalCanvas.width !== logicalW || logicalCanvas.height !== logicalH) {
+            logicalCanvas.width = logicalW;
+            logicalCanvas.height = logicalH;
+          }
+          const ctx = logicalCanvas.getContext('2d')!;
+          setupCrispContext(ctx);
 
           // Smooth lerp player & up to 6 party followers
           const vp = visualPlayerRef.current;
@@ -559,8 +596,8 @@ export function QuimeWorldRenderer({
           vp.camX += (targetCamX - vp.camX) * 0.16;
           vp.camY += (targetCamY - vp.camY) * 0.16;
 
-          const visibleW = viewW / st.zoom;
-          const visibleH = viewH / st.zoom;
+          const visibleW = logicalW;
+          const visibleH = logicalH;
 
           let camLeft = vp.camX - visibleW / 2;
           let camTop = vp.camY - visibleH / 2;
@@ -575,12 +612,13 @@ export function QuimeWorldRenderer({
             camTop = Math.max(0, Math.min(worldH - visibleH, camTop));
           }
 
-          ctx.fillStyle = st.activeInterior ? st.activeInterior.ambientBg : '#0F172A';
-          ctx.fillRect(0, 0, viewW, viewH);
+          const snappedCamX = Math.round(camLeft);
+          const snappedCamY = Math.round(camTop);
+
+          pxRect(ctx, 0, 0, logicalW, logicalH, st.activeInterior ? st.activeInterior.ambientBg : QUIME_PALETTE.inkDeep);
 
           ctx.save();
-          ctx.scale(st.zoom, st.zoom);
-          ctx.translate(-Math.round(camLeft), -Math.round(camTop));
+          ctx.translate(-snappedCamX, -snappedCamY);
 
           const animFrame = Math.floor(now / 360);
           const blink = Math.floor(now / 3200) % 7 === 0 && now % 3200 < 140;
@@ -592,38 +630,46 @@ export function QuimeWorldRenderer({
             const cachedBg = getOrBuildInteriorBg(interior);
             ctx.drawImage(cachedBg.canvas, 0, 0);
             if (cachedBg.stageTiles.length > 0) {
-              const stageTile = getCachedInteriorTileCanvas(
-                'stage',
-                interior.wallColor,
-                animFrame % 8
-              );
               for (const { tx, ty } of cachedBg.stageTiles) {
+                const stageTile = getCachedInteriorTileCanvas(
+                  'stage',
+                  interior.wallColor,
+                  animFrame % 8,
+                  false,
+                  false,
+                  tx,
+                  ty
+                );
                 ctx.drawImage(stageTile, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
               }
             }
 
             // Interactive station markers
             for (const station of interior.stations) {
-              const sx = station.x * QUIME_TILE_SIZE;
-              const sy = station.y * QUIME_TILE_SIZE;
-              const sw = (station.w ?? 1) * QUIME_TILE_SIZE;
-              const pulse = Math.sin(now / 280) * 1.5;
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-              ctx.fillRect(sx - 2, sy - 13 + pulse, Math.max(sw + 4, 34), 10);
-              ctx.strokeStyle = station.accentColor;
-              ctx.lineWidth = 1;
-              ctx.strokeRect(sx - 2, sy - 13 + pulse, Math.max(sw + 4, 34), 10);
+              const sx = Math.round(station.x * QUIME_TILE_SIZE);
+              const sy = Math.round(station.y * QUIME_TILE_SIZE);
+              const sw = Math.round((station.w ?? 1) * QUIME_TILE_SIZE);
+              const pulse = Math.round(Math.sin(now / 280) * 1.5);
+              pxOutlineRect(
+                ctx,
+                sx - 2,
+                sy - 13 + pulse,
+                Math.max(sw + 4, 34),
+                10,
+                QUIME_PALETTE.uiBg,
+                station.accentColor
+              );
               ctx.fillStyle = station.accentColor;
-              ctx.font = 'bold 6px monospace';
+              ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
               ctx.textAlign = 'center';
-              ctx.fillText(station.iconLabel, sx + Math.max(sw, 30) / 2, sy - 6 + pulse);
+              ctx.fillText(station.iconLabel, Math.round(sx + Math.max(sw, 30) / 2), sy - 6 + pulse);
             }
 
             // Exit rug label
             const firstExit = interior.exitTiles[0];
             if (firstExit) {
-              ctx.fillStyle = '#FEF08A';
-              ctx.font = 'bold 5px monospace';
+              ctx.fillStyle = QUIME_PALETTE.uiGold;
+              ctx.font = `bold 5px ${QUIME_PIXEL_FONT_STACK}`;
               ctx.textAlign = 'center';
               ctx.fillText('SAÍDA', (firstExit.x + 1) * QUIME_TILE_SIZE, firstExit.y * QUIME_TILE_SIZE + 14);
             }
@@ -666,13 +712,14 @@ export function QuimeWorldRenderer({
                 // Running dust puffs
                 if (st.isRunning && isPlayerMoving) {
                   const dustPhase = (now % 260) / 260;
-                  ctx.fillStyle = `rgba(226, 232, 240, ${(1 - dustPhase) * 0.55})`;
                   const dx = st.facing === 'left' ? 14 : st.facing === 'right' ? -4 : 5;
-                  ctx.fillRect(
+                  pxRect(
+                    ctx,
                     Math.round(vp.x * QUIME_TILE_SIZE + dx - dustPhase * 3),
                     Math.round(vp.y * QUIME_TILE_SIZE + 12 - dustPhase * 3),
                     3,
-                    2
+                    2,
+                    hexWithAlpha(QUIME_PALETTE.uiCream, (1 - dustPhase) * 0.55)
                   );
                 }
                 const sprite = getCharacterSprite(
@@ -686,13 +733,12 @@ export function QuimeWorldRenderer({
                 );
                 ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE - 4), Math.round(vp.y * QUIME_TILE_SIZE - 16));
                 if (st.playerEmote && now < st.playerEmote.expiresAt) {
-                  const hop = Math.sin(now / 150) * 1.5;
-                  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-                  ctx.fillRect(Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10);
-                  ctx.fillStyle = '#FACC15';
-                  ctx.font = 'bold 7px monospace';
+                  const hop = Math.round(Math.sin(now / 150) * 1.5);
+                  pxOutlineRect(ctx, Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep, QUIME_PALETTE.uiGold);
+                  ctx.fillStyle = QUIME_PALETTE.uiGold;
+                  ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
-                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 18 + hop));
+                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 19 + hop));
                 }
               },
             });
@@ -740,23 +786,17 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sp = getCharacterSprite(peer.avatar, peer.facing, peerWalk, peerMoving, blink, peer.state === 'run', idleBreath);
                   ctx.drawImage(sp, Math.round(vpPeer.x * QUIME_TILE_SIZE - 4), Math.round(vpPeer.y * QUIME_TILE_SIZE - 16));
-                  // Name tag
-                  ctx.font = 'bold 5px sans-serif';
+                  ctx.font = `bold 5px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
-                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
-                  const nw = ctx.measureText(peer.name).width + 6;
-                  ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8);
-                  ctx.fillStyle = '#38BDF8';
+                  const nw = Math.round(ctx.measureText(peer.name).width) + 6;
+                  pxOutlineRect(ctx, Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep);
+                  ctx.fillStyle = QUIME_PALETTE.uiSky;
                   ctx.fillText(peer.name, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 18));
                   if (peer.bubbleText && (!peer.bubbleExpiresAt || now < peer.bubbleExpiresAt)) {
                     const msg = peer.bubbleText.slice(0, 32);
-                    const bw = Math.min(110, ctx.measureText(msg).width + 8);
-                    ctx.fillStyle = 'rgba(15,23,42,0.95)';
-                    ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
-                    ctx.strokeStyle = '#EC4899';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
-                    ctx.fillStyle = '#FFFFFF';
+                    const bw = Math.min(110, Math.round(ctx.measureText(msg).width) + 8);
+                    pxOutlineRect(ctx, Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10, QUIME_PALETTE.uiBg, QUIME_PALETTE.neon[3]);
+                    ctx.fillStyle = QUIME_PALETTE.uiCream;
                     ctx.fillText(msg, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 28));
                   }
                 },
@@ -771,12 +811,12 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sp = getCharacterSprite(
                     {
-                      skinTone: '#F4C29F',
+                      skinTone: QUIME_PALETTE.skin[3],
                       hairStyle: 'spiky',
                       hairColor: tr.hairColor,
                       shirtColor: tr.shirtColor,
-                      pantsColor: '#1E293B',
-                      accentColor: tr.badgeName ? '#FACC15' : '#FFFFFF',
+                      pantsColor: QUIME_PALETTE.night[1],
+                      accentColor: tr.badgeName ? QUIME_PALETTE.uiGold : QUIME_PALETTE.uiCream,
                       outfitStyle: tr.badgeName ? 'coat' : 'jacket',
                       hatStyle: tr.badgeName ? 'crown' : 'none',
                     },
@@ -789,11 +829,10 @@ export function QuimeWorldRenderer({
                   );
                   ctx.drawImage(sp, Math.round(tr.x * QUIME_TILE_SIZE - 4), Math.round(tr.y * QUIME_TILE_SIZE - 16));
                   if (!defeated) {
-                    const hop = Math.sin(now / 220) * 1.5;
-                    ctx.fillStyle = tr.badgeName ? '#F59E0B' : '#EF4444';
-                    ctx.fillRect(tr.x * 16 + 5, tr.y * 16 - 24 + hop, 6, 8);
-                    ctx.fillStyle = '#FFFFFF';
-                    ctx.font = 'bold 7px monospace';
+                    const hop = Math.round(Math.sin(now / 220) * 1.5);
+                    pxOutlineRect(ctx, tr.x * 16 + 4, tr.y * 16 - 25 + hop, 8, 9, tr.badgeName ? QUIME_PALETTE.uiAmber : QUIME_PALETTE.uiRose, QUIME_PALETTE.inkDeep);
+                    ctx.fillStyle = QUIME_PALETTE.uiCream;
+                    ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                     ctx.textAlign = 'center';
                     ctx.fillText('!', tr.x * 16 + 8, tr.y * 16 - 18 + hop);
                   }
@@ -804,50 +843,78 @@ export function QuimeWorldRenderer({
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
 
-            // Diagonal window light beams + warm interior glow
+            // Feixes de luz das janelas em degraus pixelados (sem gradiente liso) + halos de brilho nos props
             if (st.dayPhase !== 'noite') {
-              ctx.save();
-              ctx.globalCompositeOperation = 'lighter';
+              const beamCol = hexWithAlpha(
+                st.dayPhase === 'tarde' ? QUIME_PALETTE.fire[3] : QUIME_PALETTE.uiSky,
+                0.12
+              );
               for (let tx = 2; tx < interior.width - 2; tx += 5) {
                 const wx = tx * QUIME_TILE_SIZE + 4;
-                const grad = ctx.createLinearGradient(wx, 12, wx + 28, 76);
-                grad.addColorStop(0, st.dayPhase === 'tarde' ? 'rgba(251, 146, 60, 0.16)' : 'rgba(186, 230, 253, 0.16)');
-                grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.moveTo(wx, 12);
-                ctx.lineTo(wx + 10, 12);
-                ctx.lineTo(wx + 36, 76);
-                ctx.lineTo(wx + 18, 76);
-                ctx.closePath();
-                ctx.fill();
+                for (let step = 0; step < 10; step++) {
+                  const sliceY = 14 + step * 5;
+                  const sliceX = wx + step * 2;
+                  pxRect(ctx, sliceX, sliceY, 10 + Math.floor(step / 2), 4, beamCol);
+                }
+              }
+            }
+            if (cachedBg.glowTiles.length > 0) {
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              for (const g of cachedBg.glowTiles) {
+                const gx = g.tx * QUIME_TILE_SIZE + 8;
+                const gy = g.ty * QUIME_TILE_SIZE + 8;
+                const glowCol =
+                  g.kind === 'fireplace' || g.kind === 'floor_lava'
+                    ? QUIME_PALETTE.fire[2]
+                    : g.kind === 'arcade_cab' || g.kind === 'radar'
+                      ? QUIME_PALETTE.uiEmerald
+                      : QUIME_PALETTE.neon[3];
+                pxStepHalo(ctx, gx, gy, 16 + (animFrame % 2) * 2, glowCol, 1, 0.72);
               }
               ctx.restore();
             }
 
-            // Speech bubbles in interior
+            // Particulas finas de interior (poeira / brasas na lareira ou lava)
+            for (let ip = 0; ip < 10; ip++) {
+              const pxSeed = ((ip * 83 + 17) % (interior.width * 16));
+              const pySeed = ((ip * 61 + 29) % (interior.height * 16));
+              const driftX = Math.round(pxSeed + Math.sin(now / 1100 + ip) * 4);
+              const driftY = Math.round(pySeed - ((now / 180 + ip * 9) % 10));
+              const particleCol =
+                interior.id === 'fogo_agua' || interior.id === 'fnaf1' || interior.id === 'gym_rubi'
+                  ? QUIME_PALETTE.fire[4]
+                  : QUIME_PALETTE.uiCream;
+              pxRect(ctx, driftX, driftY, 1, 1, hexWithAlpha(particleCol, 0.52));
+            }
+
+            // Baloes de fala no interior (moldura 9-slice pixelada)
             for (const npc of st.npcs) {
               if (!npc.bubbleText) continue;
               const bx = Math.round(npc.x * QUIME_TILE_SIZE + 8);
               const by = Math.round(npc.y * QUIME_TILE_SIZE - 22);
               const text = npc.bubbleText.slice(0, 44);
-              ctx.font = 'bold 6px sans-serif';
-              const tw = Math.min(130, ctx.measureText(text).width + 10);
-              ctx.fillStyle = 'rgba(15,23,42,0.92)';
-              ctx.fillRect(bx - tw / 2, by - 10, tw, 12);
-              ctx.strokeStyle = npc.bubbleIsAi ? '#EC4899' : '#64748B';
-              ctx.lineWidth = 1;
-              ctx.strokeRect(bx - tw / 2, by - 10, tw, 12);
-              ctx.fillStyle = '#F8FAFC';
+              ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
+              const tw = Math.min(130, Math.round(ctx.measureText(text).width) + 10);
+              pxOutlineRect(
+                ctx,
+                Math.round(bx - tw / 2),
+                by - 10,
+                tw,
+                12,
+                QUIME_PALETTE.uiBg,
+                npc.bubbleIsAi ? QUIME_PALETTE.neon[3] : QUIME_PALETTE.uiBorderMid
+              );
+              ctx.fillStyle = QUIME_PALETTE.uiCream;
               ctx.textAlign = 'center';
               ctx.fillText(text, bx, by - 2);
             }
           } else {
             // ================= OVERWORLD 84x62 RENDER =================
-            const minTx = Math.max(0, Math.floor(camLeft / QUIME_TILE_SIZE) - 2);
-            const maxTx = Math.min(QUIME_MAP_WIDTH - 1, Math.ceil((camLeft + visibleW) / QUIME_TILE_SIZE) + 2);
-            const minTy = Math.max(0, Math.floor(camTop / QUIME_TILE_SIZE) - 2);
-            const maxTy = Math.min(QUIME_MAP_HEIGHT - 1, Math.ceil((camTop + visibleH) / QUIME_TILE_SIZE) + 2);
+            const minTx = Math.max(0, Math.floor(snappedCamX / QUIME_TILE_SIZE) - 2);
+            const maxTx = Math.min(QUIME_MAP_WIDTH - 1, Math.ceil((snappedCamX + visibleW) / QUIME_TILE_SIZE) + 2);
+            const minTy = Math.max(0, Math.floor(snappedCamY / QUIME_TILE_SIZE) - 2);
+            const maxTy = Math.min(QUIME_MAP_HEIGHT - 1, Math.ceil((snappedCamY + visibleH) / QUIME_TILE_SIZE) + 2);
 
             // Layer 1: Ground tiles
             for (let ty = minTy; ty <= maxTy; ty++) {
@@ -865,9 +932,8 @@ export function QuimeWorldRenderer({
               ctx.drawImage(atlas.props.pokeball, item.x * QUIME_TILE_SIZE, item.y * QUIME_TILE_SIZE);
               if (st.treasureDetectorActive) {
                 const pulse = 0.4 + Math.abs(Math.sin(now / 260 + item.x)) * 0.6;
-                ctx.fillStyle = `rgba(250, 204, 21, ${pulse})`;
-                ctx.fillRect(item.x * 16 + 2, item.y * 16 - 2, 2, 2);
-                ctx.fillRect(item.x * 16 + 12, item.y * 16 + 1, 2, 2);
+                pxRect(ctx, item.x * 16 + 2, item.y * 16 - 2, 2, 2, hexWithAlpha(QUIME_PALETTE.uiGold, pulse));
+                pxRect(ctx, item.x * 16 + 12, item.y * 16 + 1, 2, 2, hexWithAlpha(QUIME_PALETTE.uiGold, pulse));
               }
             }
 
@@ -880,23 +946,28 @@ export function QuimeWorldRenderer({
               drawables.push({
                 sortY: b.y + b.h - 0.1,
                 draw: () => {
-                  // Projected ground shadow (shifts by dayPhase)
+                  // Sombra projetada fria da paleta (desloca pelo ciclo solar)
                   const shadowDx = st.dayPhase === 'manha' ? -4 : st.dayPhase === 'tarde' ? 5 : 2;
-                  ctx.fillStyle = st.dayPhase === 'noite' ? 'rgba(6, 10, 28, 0.35)' : 'rgba(15, 23, 42, 0.24)';
-                  ctx.fillRect(b.x * 16 + shadowDx, (b.y + b.h) * 16 - 3, b.w * 16, 6);
+                  pxRect(
+                    ctx,
+                    b.x * 16 + shadowDx,
+                    (b.y + b.h) * 16 - 3,
+                    b.w * 16,
+                    5,
+                    st.dayPhase === 'noite' ? QUIME_PALETTE.inkShadowStrong : QUIME_PALETTE.inkShadow
+                  );
                   ctx.drawImage(sprite.lower, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
                   ctx.drawImage(sprite.upper, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
                   if (st.dayPhase === 'noite') {
                     ctx.drawImage(sprite.nightGlow, b.x * QUIME_TILE_SIZE, b.y * QUIME_TILE_SIZE);
                   }
-                  // Building nameplate
-                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
-                  const labelW = Math.min(b.w * 16 + 12, b.shortLabel.length * 4.6 + 8);
-                  const lx = b.x * 16 + (b.w * 16 - labelW) / 2;
-                  const ly = b.y * 16 - 9;
-                  ctx.fillRect(lx, ly, labelW, 9);
+                  // Placa do predio pixelada
+                  const labelW = Math.min(b.w * 16 + 12, Math.round(b.shortLabel.length * 4.6) + 8);
+                  const lx = Math.round(b.x * 16 + (b.w * 16 - labelW) / 2);
+                  const ly = b.y * 16 - 10;
+                  pxOutlineRect(ctx, lx, ly, labelW, 9, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep, b.accentColor);
                   ctx.fillStyle = b.accentColor;
-                  ctx.font = 'bold 6px monospace';
+                  ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
                   ctx.fillText(b.shortLabel, b.x * 16 + (b.w * 16) / 2, ly + 7);
                 },
@@ -915,7 +986,7 @@ export function QuimeWorldRenderer({
               });
             }
 
-            // Trees
+            // Trees (sombras de contato em scanlines frias)
             for (let ty = minTy; ty <= maxTy; ty++) {
               for (let tx = minTx; tx <= maxTx; tx++) {
                 const tile = QUIME_MAP_GRID[ty][tx];
@@ -931,12 +1002,8 @@ export function QuimeWorldRenderer({
                   drawables.push({
                     sortY: ty + 0.4,
                     draw: () => {
-                      // Projected tree shadow
-                      const sdx = st.dayPhase === 'manha' ? -3 : st.dayPhase === 'tarde' ? 4 : 1;
-                      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-                      ctx.beginPath();
-                      ctx.ellipse(tx * 16 + 8 + sdx, ty * 16 + 13, 7, 3, 0, 0, Math.PI * 2);
-                      ctx.fill();
+                      const sdx = st.dayPhase === 'manha' ? -3 : st.dayPhase === 'tarde' ? 3 : 1;
+                      pxShadowOval(ctx, tx * 16 + 8 + sdx, ty * 16 + 13, 7, 3, QUIME_PALETTE.inkShadow);
                       ctx.drawImage(tSet.trunk, tx * QUIME_TILE_SIZE, ty * QUIME_TILE_SIZE);
                       ctx.drawImage(
                         tSet.canopy,
@@ -972,12 +1039,12 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sp = getCharacterSprite(
                     {
-                      skinTone: '#F4C29F',
+                      skinTone: QUIME_PALETTE.skin[3],
                       hairStyle: 'spiky',
                       hairColor: tr.hairColor,
                       shirtColor: tr.shirtColor,
-                      pantsColor: '#1E293B',
-                      accentColor: '#FACC15',
+                      pantsColor: QUIME_PALETTE.night[1],
+                      accentColor: QUIME_PALETTE.uiGold,
                     },
                     tr.facing,
                     0,
@@ -988,11 +1055,10 @@ export function QuimeWorldRenderer({
                   );
                   ctx.drawImage(sp, tr.x * QUIME_TILE_SIZE - 4, tr.y * QUIME_TILE_SIZE - 16);
                   if (!defeated) {
-                    const hop = Math.sin(now / 220) * 1.5;
-                    ctx.fillStyle = '#EF4444';
-                    ctx.fillRect(tr.x * 16 + 5, tr.y * 16 - 17 + hop, 6, 8);
-                    ctx.fillStyle = '#FFFFFF';
-                    ctx.font = 'bold 7px monospace';
+                    const hop = Math.round(Math.sin(now / 220) * 1.5);
+                    pxOutlineRect(ctx, tr.x * 16 + 4, tr.y * 16 - 18 + hop, 8, 9, QUIME_PALETTE.uiRose, QUIME_PALETTE.inkDeep);
+                    ctx.fillStyle = QUIME_PALETTE.uiCream;
+                    ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                     ctx.textAlign = 'center';
                     ctx.fillText('!', tr.x * 16 + 8, tr.y * 16 - 11 + hop);
                   }
@@ -1000,7 +1066,7 @@ export function QuimeWorldRenderer({
               });
             }
 
-            // Legendary Shrines (Static overworld sprites with glowing aura!)
+            // Legendary Shrines (Halo pixelado em degraus — zero arco liso/radial gradient)
             const LEGEND_DEX: Record<string, number> = {
               articuno: 144,
               zapdos: 145,
@@ -1016,25 +1082,19 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sx = sh.x * QUIME_TILE_SIZE + 8;
                   const sy = sh.y * QUIME_TILE_SIZE + 8;
-                  const pulse = 10 + Math.sin(now / 260) * 3;
+                  const pulse = 11 + Math.round(Math.sin(now / 260) * 2);
                   ctx.save();
                   ctx.globalCompositeOperation = 'lighter';
-                  const grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, pulse);
-                  grad.addColorStop(0, `${sh.auraColor}88`);
-                  grad.addColorStop(1, `${sh.auraColor}00`);
-                  ctx.fillStyle = grad;
-                  ctx.beginPath();
-                  ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
-                  ctx.fill();
+                  pxStepHalo(ctx, sx, sy, pulse, sh.auraColor, 1, 1.05);
                   ctx.restore();
 
                   const dex = LEGEND_DEX[sh.speciesId] ?? 150;
                   const img = getFollowerImage(dex);
                   if (img) {
-                    ctx.drawImage(img, sh.x * 16 - 4, sh.y * 16 - 10 + Math.sin(now / 320) * 1.5, 24, 24);
+                    const floatY = Math.round(Math.sin(now / 320) * 1.5);
+                    ctx.drawImage(img, sh.x * 16 - 4, sh.y * 16 - 10 + floatY, 24, 24);
                   } else {
-                    ctx.fillStyle = sh.auraColor;
-                    ctx.fillRect(sh.x * 16 + 3, sh.y * 16 + 2, 10, 10);
+                    pxOutlineRect(ctx, sh.x * 16 + 3, sh.y * 16 + 2, 10, 10, sh.auraColor, QUIME_PALETTE.inkDeep);
                   }
                 },
               });
@@ -1045,10 +1105,11 @@ export function QuimeWorldRenderer({
               drawables.push({
                 sortY: enc.y,
                 draw: () => {
-                  // Subtle glowing ground ring
-                  ctx.strokeStyle = enc.accentColor;
-                  ctx.lineWidth = 1;
-                  ctx.strokeRect(enc.x * 16 - 2, enc.y * 16 + 2, 20, 14);
+                  // Marcacao pixelada no chao com cantos marcados
+                  pxRect(ctx, enc.x * 16 - 2, enc.y * 16 + 2, 20, 1, enc.accentColor);
+                  pxRect(ctx, enc.x * 16 - 2, enc.y * 16 + 15, 20, 1, enc.accentColor);
+                  pxRect(ctx, enc.x * 16 - 2, enc.y * 16 + 2, 1, 14, enc.accentColor);
+                  pxRect(ctx, enc.x * 16 + 17, enc.y * 16 + 2, 1, 14, enc.accentColor);
 
                   const sp = getCharacterSprite(
                     enc.avatar,
@@ -1059,13 +1120,12 @@ export function QuimeWorldRenderer({
                   );
                   ctx.drawImage(sp, enc.x * QUIME_TILE_SIZE - 4, enc.y * QUIME_TILE_SIZE - 16);
 
-                  const hop = Math.sin(now / 250 + enc.x) * 1.5;
-                  ctx.fillStyle = 'rgba(15,23,42,0.9)';
-                  ctx.fillRect(enc.x * 16 - 6, enc.y * 16 - 19 + hop, 28, 9);
-                  ctx.fillStyle = enc.accentColor;
-                  ctx.font = 'bold 6px monospace';
+                  const hop = Math.round(Math.sin(now / 250 + enc.x) * 1.5);
+                  pxOutlineRect(ctx, enc.x * 16 - 9, enc.y * 16 - 21 + hop, 34, 11, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep, enc.accentColor);
+                  ctx.fillStyle = QUIME_PALETTE.uiCream;
+                  ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
-                  ctx.fillText(enc.kind === 'fnf' ? '♪ FNF' : '♥ ALMA', enc.x * 16 + 8, enc.y * 16 - 12 + hop);
+                  ctx.fillText(enc.kind === 'fnf' ? '♪ FNF' : '♥ ALMA', enc.x * 16 + 8, enc.y * 16 - 13 + hop);
                 },
               });
             }
@@ -1106,13 +1166,14 @@ export function QuimeWorldRenderer({
               draw: () => {
                 if (st.isRunning && isOverworldMoving) {
                   const dustPhase = (now % 260) / 260;
-                  ctx.fillStyle = `rgba(241, 245, 249, ${(1 - dustPhase) * 0.6})`;
                   const dx = st.facing === 'left' ? 14 : st.facing === 'right' ? -4 : 5;
-                  ctx.fillRect(
+                  pxRect(
+                    ctx,
                     Math.round(vp.x * QUIME_TILE_SIZE + dx - dustPhase * 3),
                     Math.round(vp.y * QUIME_TILE_SIZE + 12 - dustPhase * 3),
                     3,
-                    2
+                    2,
+                    hexWithAlpha(QUIME_PALETTE.uiCream, (1 - dustPhase) * 0.6)
                   );
                 }
                 const sprite = getCharacterSprite(
@@ -1126,13 +1187,12 @@ export function QuimeWorldRenderer({
                 );
                 ctx.drawImage(sprite, Math.round(vp.x * QUIME_TILE_SIZE - 4), Math.round(vp.y * QUIME_TILE_SIZE - 16));
                 if (st.playerEmote && now < st.playerEmote.expiresAt) {
-                  const hop = Math.sin(now / 150) * 1.5;
-                  ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-                  ctx.fillRect(Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10);
-                  ctx.fillStyle = '#FACC15';
-                  ctx.font = 'bold 7px monospace';
+                  const hop = Math.round(Math.sin(now / 150) * 1.5);
+                  pxOutlineRect(ctx, Math.round(vp.x * 16 + 2), Math.round(vp.y * 16 - 26 + hop), 12, 10, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep, QUIME_PALETTE.uiGold);
+                  ctx.fillStyle = QUIME_PALETTE.uiGold;
+                  ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
-                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 18 + hop));
+                  ctx.fillText(st.playerEmote.symbol, Math.round(vp.x * 16 + 8), Math.round(vp.y * 16 - 19 + hop));
                 }
               },
             });
@@ -1180,22 +1240,17 @@ export function QuimeWorldRenderer({
                 draw: () => {
                   const sp = getCharacterSprite(peer.avatar, peer.facing, peerWalk, peerMoving, blink, peer.state === 'run', owIdleBreath);
                   ctx.drawImage(sp, Math.round(vpPeer.x * QUIME_TILE_SIZE - 4), Math.round(vpPeer.y * QUIME_TILE_SIZE - 16));
-                  ctx.font = 'bold 5px sans-serif';
+                  ctx.font = `bold 5px ${QUIME_PIXEL_FONT_STACK}`;
                   ctx.textAlign = 'center';
-                  ctx.fillStyle = 'rgba(15,23,42,0.85)';
-                  const nw = ctx.measureText(peer.name).width + 6;
-                  ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8);
-                  ctx.fillStyle = '#38BDF8';
+                  const nw = Math.round(ctx.measureText(peer.name).width) + 6;
+                  pxOutlineRect(ctx, Math.round(vpPeer.x * 16 + 8 - nw / 2), Math.round(vpPeer.y * 16 - 24), nw, 8, QUIME_PALETTE.uiBg, QUIME_PALETTE.inkDeep);
+                  ctx.fillStyle = QUIME_PALETTE.uiSky;
                   ctx.fillText(peer.name, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 18));
                   if (peer.bubbleText && (!peer.bubbleExpiresAt || now < peer.bubbleExpiresAt)) {
                     const msg = peer.bubbleText.slice(0, 32);
-                    const bw = Math.min(110, ctx.measureText(msg).width + 8);
-                    ctx.fillStyle = 'rgba(15,23,42,0.95)';
-                    ctx.fillRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
-                    ctx.strokeStyle = '#EC4899';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10);
-                    ctx.fillStyle = '#FFFFFF';
+                    const bw = Math.min(110, Math.round(ctx.measureText(msg).width) + 8);
+                    pxOutlineRect(ctx, Math.round(vpPeer.x * 16 + 8 - bw / 2), Math.round(vpPeer.y * 16 - 35), bw, 10, QUIME_PALETTE.uiBg, QUIME_PALETTE.neon[3]);
+                    ctx.fillStyle = QUIME_PALETTE.uiCream;
                     ctx.fillText(msg, Math.round(vpPeer.x * 16 + 8), Math.round(vpPeer.y * 16 - 28));
                   }
                 },
@@ -1205,7 +1260,7 @@ export function QuimeWorldRenderer({
             drawables.sort((a, b) => a.sortY - b.sortY);
             for (const d of drawables) d.draw();
 
-            // Streetlamp warm halos (tarde/noite) & ambient particles (leaves/butterflies/fireflies)
+            // Halos quentes dos postes e lanternas em degraus pixelados (zero createRadialGradient)
             if (st.dayPhase === 'tarde' || st.dayPhase === 'noite') {
               ctx.save();
               ctx.globalCompositeOperation = 'lighter';
@@ -1214,39 +1269,35 @@ export function QuimeWorldRenderer({
                 if (prop.x < minTx - 3 || prop.x > maxTx + 3 || prop.y < minTy - 3 || prop.y > maxTy + 3) continue;
                 const lx = prop.x * QUIME_TILE_SIZE + 8;
                 const ly = prop.y * QUIME_TILE_SIZE + 2;
-                const radius = st.dayPhase === 'noite' ? 32 : 20;
-                const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, radius);
-                grad.addColorStop(0, st.dayPhase === 'noite' ? 'rgba(253, 224, 71, 0.42)' : 'rgba(251, 191, 36, 0.22)');
-                grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.arc(lx, ly, radius, 0, Math.PI * 2);
-                ctx.fill();
+                const radius = (st.dayPhase === 'noite' ? 28 : 18) + (animFrame % 2);
+                pxStepHalo(
+                  ctx,
+                  lx,
+                  ly,
+                  radius,
+                  QUIME_PALETTE.uiGold,
+                  1,
+                  st.dayPhase === 'noite' ? 1.1 : 0.6
+                );
               }
               ctx.restore();
             }
 
-            // Ambient particles in world space
+            // Ambient particles in world space (1-2px inteiros)
             for (let pIdx = 0; pIdx < 16; pIdx++) {
               const seedX = ((pIdx * 173) % QUIME_MAP_WIDTH) * 16;
               const seedY = ((pIdx * 97) % QUIME_MAP_HEIGHT) * 16;
-              const pxPos = seedX + Math.sin(now / 1200 + pIdx * 1.7) * 18 + (st.dayPhase !== 'noite' ? ((now / 60 + pIdx * 23) % 48) : 0);
-              const pyPos = seedY + Math.cos(now / 1400 + pIdx * 2.3) * 12;
-              if (pxPos < camLeft - 16 || pxPos > camLeft + visibleW + 16 || pyPos < camTop - 16 || pyPos > camTop + visibleH + 16) continue;
+              const pxPos = Math.round(seedX + Math.sin(now / 1200 + pIdx * 1.7) * 18 + (st.dayPhase !== 'noite' ? ((now / 60 + pIdx * 23) % 48) : 0));
+              const pyPos = Math.round(seedY + Math.cos(now / 1400 + pIdx * 2.3) * 12);
+              if (pxPos < snappedCamX - 16 || pxPos > snappedCamX + visibleW + 16 || pyPos < snappedCamY - 16 || pyPos > snappedCamY + visibleH + 16) continue;
               if (st.dayPhase === 'noite') {
-                // Glowing fireflies
                 const alpha = 0.35 + Math.abs(Math.sin(now / 380 + pIdx)) * 0.65;
-                ctx.fillStyle = `rgba(190, 242, 100, ${alpha})`;
-                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2, 2);
+                pxRect(ctx, pxPos, pyPos, 2, 2, hexWithAlpha(QUIME_PALETTE.grass[4], alpha));
               } else if (pIdx % 3 === 0) {
-                // Butterflies
                 const wing = Math.floor(now / 140 + pIdx) % 2;
-                ctx.fillStyle = pIdx % 2 === 0 ? '#F472B6' : '#FACC15';
-                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2 + wing, 2);
+                pxRect(ctx, pxPos, pyPos, 2 + wing, 2, pIdx % 2 === 0 ? QUIME_PALETTE.neon[3] : QUIME_PALETTE.uiGold);
               } else {
-                // Drifting leaves
-                ctx.fillStyle = pIdx % 4 === 1 ? '#FB923C' : '#86EFAC';
-                ctx.fillRect(Math.round(pxPos), Math.round(pyPos), 2, 1);
+                pxRect(ctx, pxPos, pyPos, 2, 1, pIdx % 4 === 1 ? QUIME_PALETTE.fire[3] : QUIME_PALETTE.grass[3]);
               }
             }
 
@@ -1256,14 +1307,18 @@ export function QuimeWorldRenderer({
               const bx = Math.round(npc.x * QUIME_TILE_SIZE + 8);
               const by = Math.round(npc.y * QUIME_TILE_SIZE - 16);
               const text = npc.bubbleText.slice(0, 44);
-              ctx.font = 'bold 6px sans-serif';
-              const tw = Math.min(130, ctx.measureText(text).width + 10);
-              ctx.fillStyle = 'rgba(15,23,42,0.92)';
-              ctx.fillRect(bx - tw / 2, by - 10, tw, 12);
-              ctx.strokeStyle = npc.bubbleIsAi ? '#EC4899' : '#64748B';
-              ctx.lineWidth = 1;
-              ctx.strokeRect(bx - tw / 2, by - 10, tw, 12);
-              ctx.fillStyle = '#F8FAFC';
+              ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
+              const tw = Math.min(130, Math.round(ctx.measureText(text).width) + 10);
+              pxOutlineRect(
+                ctx,
+                Math.round(bx - tw / 2),
+                by - 10,
+                tw,
+                12,
+                QUIME_PALETTE.uiBg,
+                npc.bubbleIsAi ? QUIME_PALETTE.neon[3] : QUIME_PALETTE.uiBorderMid
+              );
+              ctx.fillStyle = QUIME_PALETTE.uiCream;
               ctx.textAlign = 'center';
               ctx.fillText(text, bx, by - 2);
             }
@@ -1271,16 +1326,48 @@ export function QuimeWorldRenderer({
 
           ctx.restore();
 
-          // Day/night atmosphere overlay (only on overworld)
+          // Camada de Atmosfera (Dia/Entardecer/Noite + Vinheta em degraus pixelados)
           if (!st.activeInterior) {
-            if (st.dayPhase === 'tarde') {
-              ctx.fillStyle = 'rgba(249, 115, 22, 0.12)';
-              ctx.fillRect(0, 0, viewW, viewH);
-            } else if (st.dayPhase === 'noite') {
-              ctx.fillStyle = 'rgba(15, 23, 56, 0.34)';
-              ctx.fillRect(0, 0, viewW, viewH);
-            }
+            const phaseMap =
+              st.dayPhase === 'noite' ? 'night' : st.dayPhase === 'tarde' ? 'afternoon' : 'morning';
+            const atm = getDayCycleAtmosphere(phaseMap);
+            pxRect(ctx, 0, 0, logicalW, logicalH, hexWithAlpha(atm.tintHex, atm.tintAlpha));
+            // Vinheta sutil em 2 degraus nas bordas
+            const vigCol = hexWithAlpha(QUIME_PALETTE.night[0], atm.vignetteAlpha);
+            const band = 8;
+            pxRect(ctx, 0, 0, logicalW, band, vigCol);
+            pxRect(ctx, 0, logicalH - band, logicalW, band, vigCol);
+            pxRect(ctx, 0, band, band, logicalH - band * 2, vigCol);
+            pxRect(ctx, logicalW - band, band, band, logicalH - band * 2, vigCol);
+          } else {
+            // Vinheta atmosferica em interiores sombrios (Pizzaria / Quartinho / Templo / Arena)
+            const darkInterior =
+              st.activeInterior.id === 'fnaf1' ||
+              st.activeInterior.id === 'vizinho' ||
+              st.activeInterior.id === 'fogo_agua' ||
+              st.activeInterior.id === 'campo_minado' ||
+              st.activeInterior.id === 'gym_eclipse';
+            const vigAlpha = darkInterior ? 0.42 : 0.14;
+            const vigCol = hexWithAlpha(QUIME_PALETTE.night[0], vigAlpha);
+            const band = darkInterior ? 12 : 6;
+            pxRect(ctx, 0, 0, logicalW, band, vigCol);
+            pxRect(ctx, 0, logicalH - band, logicalW, band, vigCol);
+            pxRect(ctx, 0, band, band, logicalH - band * 2, vigCol);
+            pxRect(ctx, logicalW - band, band, band, logicalH - band * 2, vigCol);
           }
+
+          // Blit do buffer logico para a tela com escala inteira uniforme (ZERO MIXELS!)
+          mainCtx.drawImage(
+            logicalCanvas,
+            0,
+            0,
+            logicalW,
+            logicalH,
+            0,
+            0,
+            logicalW * intZoom,
+            logicalH * intZoom
+          );
         }
       }
 
@@ -1346,9 +1433,9 @@ export function QuimeWorldRenderer({
       ctx.fillRect(Math.round(peer.x) * scale - 1, Math.round(peer.y) * scale - 1, 4, 4);
     }
     // Player
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = QUIME_PALETTE.uiCream;
     ctx.fillRect(playerX * scale - 1, playerY * scale - 1, 4, 4);
-    ctx.fillStyle = '#EF4444';
+    ctx.fillStyle = QUIME_PALETTE.uiRose;
     ctx.fillRect(playerX * scale, playerY * scale, 2, 2);
 
     // Highlight beacon from Global Search
@@ -1392,123 +1479,126 @@ export function QuimeWorldRenderer({
       />
 
       {/* Top-right Controls: Zoom + Minimap Toggle */}
-      <div className="absolute top-3 right-3 flex flex-col items-end gap-2 z-20">
-        <div className="flex items-center gap-1 rounded-lg bg-slate-950/85 border border-white/15 p-1 backdrop-blur-sm">
-          <button
+      <div className="quime-pixel-ui absolute top-3 right-3 flex flex-col items-end gap-2 z-20">
+        <PixelPanel className="flex items-center gap-1 p-1">
+          <PixelButton
             type="button"
-            onClick={() => setZoom((z) => Math.max(2, Number((z - 0.5).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.max(2, z - 1))}
             aria-label="Diminuir zoom"
-            className="p-1 rounded hover:bg-white/10 text-slate-200"
+            className="!px-1.5 !py-1"
           >
             <Minus className="w-3.5 h-3.5" />
-          </button>
-          <span className="px-1.5 text-[10px] font-mono text-slate-300">{zoom.toFixed(1)}x</span>
-          <button
+          </PixelButton>
+          <span className="px-1.5 text-[10px] font-bold text-[#F4ECD8]">{zoom}x</span>
+          <PixelButton
             type="button"
-            onClick={() => setZoom((z) => Math.min(4.5, Number((z + 0.5).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(4, z + 1))}
             aria-label="Aumentar zoom"
-            className="p-1 rounded hover:bg-white/10 text-slate-200"
+            className="!px-1.5 !py-1"
           >
             <Plus className="w-3.5 h-3.5" />
-          </button>
+          </PixelButton>
           {!activeInterior && (
-            <button
+            <PixelButton
               type="button"
+              tone={showMinimap ? 'rose' : 'default'}
               onClick={() => setShowMinimap((v) => !v)}
               aria-label="Alternar minimapa"
-              className={`p-1 rounded ${showMinimap ? 'bg-pink-500/30 text-pink-200' : 'hover:bg-white/10 text-slate-300'}`}
+              className="!px-1.5 !py-1"
             >
               <MapIcon className="w-3.5 h-3.5" />
-            </button>
+            </PixelButton>
           )}
-        </div>
+        </PixelPanel>
 
         {/* Collapsible Minimap */}
         {showMinimap && !activeInterior && (
-          <div className="rounded-xl bg-slate-950/90 border border-white/15 p-1.5 shadow-xl space-y-1">
+          <PixelPanel className="p-1.5 space-y-1">
             <canvas
               ref={minimapRef}
-              className="block rounded-md border border-white/10"
+              className="block border-2 border-[#181425]"
               style={{ width: 168, height: 124, imageRendering: 'pixelated' }}
             />
             {resolvedHighlight && (
-              <div className="flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] text-amber-200 font-semibold max-w-[168px]">
+              <PixelPanel tone="gold" className="flex items-center justify-between gap-1.5 px-1.5 py-0.5 text-[10px] font-bold max-w-[168px]">
                 <span className="truncate">{resolvedHighlight.label}</span>
                 {onClearHighlight && (
                   <button
                     type="button"
                     onClick={onClearHighlight}
                     aria-label="Limpar marcação"
-                    className="hover:text-white shrink-0"
+                    className="hover:text-[#F4ECD8] shrink-0"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 )}
-              </div>
+              </PixelPanel>
             )}
-          </div>
+          </PixelPanel>
         )}
       </div>
 
       {/* Proximity Action Prompt */}
       {interactionLabel && (
-        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
-          <button
+        <div className="quime-pixel-ui absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
+          <PixelButton
             type="button"
+            tone="rose"
             onClick={onInteract}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-950/92 hover:bg-slate-900 border-2 border-pink-400/80 text-xs font-bold text-white shadow-2xl transition-transform active:scale-95"
+            className="inline-flex items-center gap-2 !px-4 !py-2 text-xs font-bold"
           >
-            <span className="px-1.5 py-0.5 rounded bg-pink-500 text-[10px] font-mono">E</span>
+            <span className="px-1.5 py-0.5 bg-[#181425] text-[#F7C648] border border-[#F7C648] text-[10px]">E</span>
             <span>{interactionLabel}</span>
-          </button>
+          </PixelButton>
         </div>
       )}
 
       {/* Touch D-Pad (Mobile < md) */}
-      <div className="md:hidden absolute bottom-4 left-3 z-20 grid grid-cols-3 gap-1 w-28">
+      <div className="quime-pixel-ui md:hidden absolute bottom-4 left-3 z-20 grid grid-cols-3 gap-1 w-28">
         <div />
-        <button
+        <PixelButton
           type="button"
           onClick={() => onMoveDir('up')}
           aria-label="Cima"
-          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
+          className="h-9 !p-0 flex items-center justify-center"
         >
           <ArrowUp className="w-4 h-4" />
-        </button>
+        </PixelButton>
         <div />
-        <button
+        <PixelButton
           type="button"
           onClick={() => onMoveDir('left')}
           aria-label="Esquerda"
-          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
+          className="h-9 !p-0 flex items-center justify-center"
         >
           <ArrowLeft className="w-4 h-4" />
-        </button>
-        <button
+        </PixelButton>
+        <PixelButton
           type="button"
+          tone="rose"
           onClick={onInteract}
           aria-label="Interagir"
-          className="h-9 rounded-lg bg-pink-600/90 border border-pink-300 flex items-center justify-center text-white"
+          className="h-9 !p-0 flex items-center justify-center"
         >
           <Hand className="w-4 h-4" />
-        </button>
-        <button
+        </PixelButton>
+        <PixelButton
           type="button"
           onClick={() => onMoveDir('right')}
           aria-label="Direita"
-          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
+          className="h-9 !p-0 flex items-center justify-center"
         >
           <ArrowRight className="w-4 h-4" />
-        </button>
+        </PixelButton>
         <div />
-        <button
+        <PixelButton
           type="button"
           onClick={() => onMoveDir('down')}
           aria-label="Baixo"
-          className="h-9 rounded-lg bg-slate-900/85 border border-white/15 flex items-center justify-center text-white"
+          className="h-9 !p-0 flex items-center justify-center"
         >
           <ArrowDown className="w-4 h-4" />
-        </button>
+        </PixelButton>
         <div />
       </div>
     </div>
