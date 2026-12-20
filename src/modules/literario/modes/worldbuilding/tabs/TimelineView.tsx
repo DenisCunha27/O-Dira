@@ -727,6 +727,46 @@ export function TimelineView({
       {/* Body + Detail Panel */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <div onContextMenu={openTimelineBgMenu} className="flex-1 overflow-auto p-4 sm:p-6">
+          {/* Character / Entity Lifespan Banner */}
+          {selectedEntityNote && sortedEvents.length > 0 && (
+            <div className="wb-surface-card rounded-2xl p-4 mb-5 max-w-4xl mx-auto space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
+                    Linha de Vida · {selectedEntityNote.type === 'personagem' ? 'Personagem' : 'Local'}
+                  </div>
+                  <h2 className="font-editorial text-lg font-semibold text-[var(--text-primary)]">
+                    {selectedEntityNote.title}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[var(--text-secondary)]">
+                  <span>{sortedEvents[0]?.dateLabel}</span>
+                  <span>→</span>
+                  <span>{sortedEvents[sortedEvents.length - 1]?.dateLabel}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] text-[10px] font-semibold">
+                    {sortedEvents.length} {sortedEvents.length === 1 ? 'marco' : 'marcos'}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                {sortedEvents.slice(0, 10).map((ev) => (
+                  <button
+                    key={ev.id}
+                    type="button"
+                    onClick={() => handleSelectEvent(ev.id)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] whitespace-nowrap border transition cursor-pointer ${
+                      ev.id === selectedEventId
+                        ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)] font-medium'
+                        : 'bg-[var(--bg-app)]/70 border-[var(--wb-border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="font-mono text-[10px] opacity-75 mr-1.5">{ev.dateLabel}</span>
+                    <span>{ev.title}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {sortedEvents.length === 0 ? (
             <div className="h-full flex items-center justify-center">
               <WbEmptyState

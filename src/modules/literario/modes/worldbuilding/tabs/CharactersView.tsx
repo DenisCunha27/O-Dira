@@ -68,6 +68,7 @@ import {
 } from '../WorldBuildingPrimitives';
 import {
   CHARACTER_TEMPLATES,
+  collectWritingMentions,
   type CharacterTemplatePreset,
   type WorldBuildingTargetKind,
 } from '../worldBuildingWave1Utils';
@@ -210,6 +211,14 @@ export function CharactersView({
   const profile: CharacterProfileData = useMemo(
     () => active?.characterProfile || {},
     [active?.characterProfile]
+  );
+
+  const writingMentions = useMemo(
+    () =>
+      active
+        ? collectWritingMentions(active.title, active.aliases || [], notes, active.id)
+        : [],
+    [active, notes]
   );
 
   const patchProfile = (patch: Partial<CharacterProfileData>) => {
@@ -1867,6 +1876,40 @@ export function CharactersView({
                   <span>Novo tópico</span>
                 </button>
               </WbSectionCard>
+
+              {/* Aparições na Escrita */}
+              {writingMentions.length > 0 && (
+                <WbSectionCard
+                  title="Aparições na Escrita"
+                  icon={<BookOpen className="w-3.5 h-3.5" />}
+                  count={writingMentions.length}
+                  collapsible
+                  defaultOpen={false}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {writingMentions.map((m) => (
+                      <button
+                        key={m.noteId}
+                        type="button"
+                        onClick={() => onSelectNote?.(m.noteId)}
+                        className="wb-surface-card wb-surface-card-interactive group text-left p-3 rounded-xl space-y-1 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] truncate">
+                            {m.title}
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] shrink-0">
+                            {m.count}×
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
+                          {m.snippet}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </WbSectionCard>
+              )}
 
               {/* Collapsible Backlinks */}
               <WbSectionCard

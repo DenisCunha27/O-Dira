@@ -56,6 +56,7 @@ import {
 import {
   BIBLE_TEMPLATES,
   collectBacklinksForBibleEntry,
+  collectWritingMentions,
   type BibleTemplatePreset,
   type WorldBuildingTargetKind,
 } from '../worldBuildingWave1Utils';
@@ -194,6 +195,11 @@ export function WorldBibleView({
   const entryBacklinks = useMemo(
     () => (active ? collectBacklinksForBibleEntry(active, entries, notes, events) : []),
     [active, entries, notes, events]
+  );
+
+  const writingMentions = useMemo(
+    () => (active ? collectWritingMentions(active.title, [], notes) : []),
+    [active, notes]
   );
 
   const handleCreateFromTemplate = (preset: BibleTemplatePreset) => {
@@ -1396,6 +1402,38 @@ export function WorldBibleView({
                           </div>
                         </div>
                         <ArrowUpRight className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </WbSectionCard>
+              )}
+
+              {/* Aparições na Escrita (Ponte WorldBuilding <-> WordCraft) */}
+              {writingMentions.length > 0 && (
+                <WbSectionCard
+                  title="Aparições na Escrita"
+                  icon={<BookOpen className="w-3.5 h-3.5" />}
+                  count={writingMentions.length}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {writingMentions.map((m) => (
+                      <button
+                        key={m.noteId}
+                        type="button"
+                        onClick={() => onNavigateTarget?.('note', m.noteId)}
+                        className="wb-surface-card wb-surface-card-interactive rounded-xl px-3 py-2.5 text-left space-y-1 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                            {m.title}
+                          </span>
+                          <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-full bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] shrink-0">
+                            {m.count}×
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
+                          {m.snippet}
+                        </p>
                       </button>
                     ))}
                   </div>

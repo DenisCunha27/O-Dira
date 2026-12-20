@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Activity, BookOpen, Clock, Languages, Map as MapIcon, Users } from 'lucide-react';
+import { Activity, BookOpen, Clock, Languages, Map as MapIcon, Network, Users } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -27,6 +27,7 @@ import { CharactersView } from './tabs/CharactersView';
 import { DEFAULT_SETTINGS } from '../../../../core/data/settingsDefaults';
 import { WbToolbarIconBtn } from './WorldBuildingPrimitives';
 import { UniverseHealthDrawer } from './UniverseHealthDrawer';
+import { UniverseGraphModal } from './UniverseGraphModal';
 import {
   loadUniverseIdentity,
   saveUniverseIdentity,
@@ -134,6 +135,7 @@ export function WorldBuildingView({
   const [internalFocusedCharacterId, setInternalFocusedCharacterId] = useState<string | null>(null);
   const [internalFocusedEventId, setInternalFocusedEventId] = useState<string | null>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [graphOpen, setGraphOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [universeIdentity, setUniverseIdentity] = useState<UniverseIdentityConfig>(() =>
     loadUniverseIdentity(universe.id)
@@ -244,6 +246,14 @@ export function WorldBuildingView({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <WbToolbarIconBtn
+            label="Teia Geral do Universo (Grafo)"
+            variant="secondary"
+            active={graphOpen}
+            onClick={() => setGraphOpen(true)}
+          >
+            <Network className="w-3.5 h-3.5" />
+          </WbToolbarIconBtn>
           <WbToolbarIconBtn
             label="Saúde do Universo"
             variant="secondary"
@@ -391,6 +401,16 @@ export function WorldBuildingView({
           />
         )}
       </div>
+      <UniverseGraphModal
+        open={graphOpen}
+        onClose={() => setGraphOpen(false)}
+        universeName={universe.name}
+        bibleEntries={bibleEntries}
+        notes={notes}
+        events={events}
+        maps={maps}
+        onNavigateTarget={handleNavigateTarget}
+      />
       <UniverseHealthDrawer
         open={healthOpen}
         onClose={() => setHealthOpen(false)}

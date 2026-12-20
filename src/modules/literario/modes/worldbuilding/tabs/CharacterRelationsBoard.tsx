@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Compass,
+  GitBranch,
   Heart,
   List,
   Network,
@@ -16,8 +17,11 @@ import {
 import type {
   CharacterAvatar,
   CharacterRelationItem,
+  GenealogyMember,
+  GenealogyRelation,
   VaultNote,
 } from '../../../../../core/types/vault';
+import { computeAutoFamilyTreeLayout } from '../../../../../shared/utils/familyTreeLayout';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
 import { AccessibleTooltip, Button } from '../../../../../shared/ui';
 import { WbEmptyState, WbToolbarIconBtn } from '../WorldBuildingPrimitives';
@@ -80,7 +84,7 @@ export function CharacterRelationsBoard({
   onSyncReciprocal?: (rel: CharacterRelationItem) => void;
   onSelectCharacter: (charId: string) => void;
 }) {
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
+  const [viewMode, setViewMode] = useState<'board' | 'tree' | 'list'>('board');
   const [scopeMode, setScopeMode] = useState<'focus' | 'cast'>('focus');
   const [selectedRelId, setSelectedRelId] = useState<string | null>(
     active.characterProfile?.relations?.[0]?.id || null
@@ -293,6 +297,18 @@ export function CharacterRelationsBoard({
               <Network className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Quadro Visual</span>
               <span className="sm:hidden">Quadro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tree')}
+              className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'tree'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Linhagens</span>
             </button>
             <button
               type="button"
@@ -791,6 +807,152 @@ export function CharacterRelationsBoard({
           )}
         </div>
       )}
+
+      {/* FAMILY TREE / LINEAGES MODE */}
+      {viewMode === 'tree' && (() => {
+        const familyRels: GenealogyRelation[] = [];
+        const includedIds = new Set<string>([active.id]);
+        const activeHouse = (active.properties.linhagem || '').trim().toLowerCase();
+
+        characters.forEach((c) => {
+          if (activeHouse && (c.properties.linhagem || '').trim().toLowerCase() === activeHouse) {
+            includedIds.add(c.id);
+          }
+          (c.characterProfile?.relations || []).forEach((r) => {
+            if (!r.targetNoteId) return;
+            const k = (r.kind || '').toLowerCase();
+            const isFam = k.includes('fam') || k.includes('pai') || k.includes('mãe') || k.includes('filh') || k.includes('irm');
+            const isUnion = k.includes('rom') || k.includes('cônjug') || k.includes('espos') || k.includes('uni');
+            if (isFam || isUnion) {
+              includedIds.add(c.id);
+              includedIds.add(r.targetNoteId);
+              familyRels.push({
+                id: `${c.id}-${r.id}`,
+                fromId: c.id,
+                toId: r.targetNoteId,
+                kind: isUnion ? 'uniao' : 'filiacao',
+                label: r.kind,
+              });
+            }
+          });
+        });
+
+        const treePeople: GenealogyMember[] = characters
+          .filter((c) => includedIds.has(c.id))
+          .map((c) => ({
+            id: c.id,
+            name: c.title,
+            epithet: c.properties.papel || '',
+            house: c.properties.linhagem || '',
+            birthYear: '',
+            deathYear: '',
+            status: 'vivo',
+            generation: 0,
+            x: 0,
+            y: 0,
+            color: '#F59E0B',
+            notes: c.summary || '',
+            linkedNoteId: c.id,
+          }));
+
+        const layout = computeAutoFamilyTreeLayout(treePeople, familyRels);
+
+        return (
+          <div className="space-y-3">
+            <div className="wb-surface-card rounded-2xl overflow-auto p-4 min-h-[340px]">
+              {layout.nodes.length <= 1 && familyRels.length === 0 ? (
+                <WbEmptyState
+                  icon={<GitBranch className="w-6 h-6" />}
+                  title="Sem vínculos familiares ainda"
+                  secondary={
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Adicione relações do tipo <strong>Família</strong> ou <strong>Romance</strong> (ou preencha o campo <strong>Linhagem</strong>) para montar a árvore automaticamente.
+                    </p>
+                  }
+                />
+              ) : (
+                <svg
+                  viewBox={`0 0 ${Math.max(layout.width, 720)} ${Math.max(layout.height, 360)}`}
+                  className="w-full h-auto min-w-[640px]"
+                >
+                  {layout.generations.map((band) => (
+                    <g key={band.generation}>
+                      <line
+                        x1={16}
+                        y1={band.y}
+                        x2={Math.max(layout.width, 720) - 16}
+                        y2={band.y}
+                        stroke="var(--border-subtle)"
+                        strokeDasharray="4 4"
+                        strokeOpacity={0.45}
+                      />
+                      <text
+                        x={20}
+                        y={band.y + 16}
+                        fill="var(--text-secondary)"
+                        fontSize="10"
+                        fontWeight={600}
+                      >
+                        {band.label}
+                      </text>
+                    </g>
+                  ))}
+                  {layout.edges.map((edge) => (
+                    <path
+                      key={edge.id}
+                      d={edge.pathD}
+                      fill="none"
+                      stroke={edge.kind === 'uniao' ? '#EC4899' : 'var(--accent-primary)'}
+                      strokeWidth={1.8}
+                      strokeOpacity={0.75}
+                    />
+                  ))}
+                  {layout.nodes.map((node) => {
+                    const ch = characters.find((c) => c.id === node.member.id);
+                    const isSelf = node.member.id === active.id;
+                    return (
+                      <g
+                        key={node.member.id}
+                        transform={`translate(${node.x}, ${node.y})`}
+                        onClick={() => ch && onSelectCharacter(ch.id)}
+                        className="cursor-pointer"
+                      >
+                        <rect
+                          width={node.width}
+                          height={node.height}
+                          rx={14}
+                          fill="var(--bg-surface)"
+                          stroke={isSelf ? 'var(--accent-primary)' : 'var(--border-subtle)'}
+                          strokeWidth={isSelf ? 2 : 1}
+                        />
+                        <text
+                          x={14}
+                          y={30}
+                          fill="var(--text-primary)"
+                          fontSize="12.5"
+                          fontWeight={600}
+                        >
+                          {node.member.name.length > 20
+                            ? `${node.member.name.slice(0, 18)}…`
+                            : node.member.name}
+                        </text>
+                        <text x={14} y={48} fill="var(--text-secondary)" fontSize="10">
+                          {node.member.house || node.member.epithet || 'Sem linhagem'}
+                        </text>
+                        {isSelf && (
+                          <text x={14} y={66} fill="var(--accent-primary)" fontSize="9.5" fontWeight={600}>
+                            Ficha atual
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* LIST MODE */}
       {viewMode === 'list' && (

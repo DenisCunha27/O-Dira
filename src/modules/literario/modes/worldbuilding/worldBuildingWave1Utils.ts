@@ -547,3 +547,70 @@ export function analyzeUniverseHealth(input: {
     emptyMaps,
   };
 }
+
+export interface WritingMentionMatch {
+  noteId: string;
+  title: string;
+  snippet: string;
+  count: number;
+}
+
+/**
+ * Finds occurrences of an entity (title or aliases) inside non-character writing documents/notes.
+ */
+export function collectWritingMentions(
+  targetTitle: string,
+  aliases: string[],
+  notes: VaultNote[],
+  excludeNoteId?: string
+): WritingMentionMatch[] {
+  const terms = [targetTitle, ...aliases]
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+  if (terms.length === 0) return [];
+
+  const lowerTerms = terms.map((t) => t.toLowerCase());
+  const matches: WritingMentionMatch[] = [];
+
+  for (const doc of notes) {
+    if (doc.id === excludeNoteId) continue;
+    if (doc.type === 'personagem') continue;
+
+    const fullText = [doc.summary || '', ...(doc.blocks || []).map((b) => b.content || '')]
+      .filter(Boolean)
+      .join('\n');
+    if (!fullText.trim()) continue;
+    const lowerText = fullText.toLowerCase();
+
+    let count = 0;
+    let firstIdx = -1;
+    let matchedLen = 0;
+
+    for (const term of lowerTerms) {
+      let pos = lowerText.indexOf(term);
+      while (pos !== -1) {
+        count += 1;
+        if (firstIdx === -1 || pos < firstIdx) {
+          firstIdx = pos;
+          matchedLen = term.length;
+        }
+        pos = lowerText.indexOf(term, pos + term.length);
+      }
+    }
+
+    if (count > 0 && firstIdx !== -1) {
+      const start = Math.max(0, firstIdx - 42);
+      const end = Math.min(fullText.length, firstIdx + matchedLen + 68);
+      const snippet = `${start > 0 ? '…' : ''}${fullText.slice(start, end).replace(/\s+/g, ' ').trim()}${end < fullText.length ? '…' : ''}`;
+      matches.push({
+        noteId: doc.id,
+        title: doc.title || 'Documento sem título',
+        snippet,
+        count,
+      });
+    }
+  }
+
+  return matches.sort((a, b) => b.count - a.count);
+}
+
