@@ -35,11 +35,19 @@ const ANIM_RADIUS = 0.25;
 const LIGHT_STAMP_SIZE = 176;
 const LIGHT_STAMP_HALF = LIGHT_STAMP_SIZE / 2;
 
-const DOOR_OUTSIDE_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
+const DOOR_LEFT_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
   { col: 10, row: 18 },
   { col: 10, row: 19 },
+];
+
+const DOOR_RIGHT_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
   { col: 23, row: 18 },
   { col: 23, row: 19 },
+];
+
+const DOOR_OUTSIDE_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
+  ...DOOR_LEFT_SEEDS,
+  ...DOOR_RIGHT_SEEDS,
 ];
 
 const LURE_ROOM_TARGETS: Readonly<Record<string, { col: number; row: number }>> = {
@@ -378,6 +386,11 @@ export interface AnimatronicRuntimeEntity {
   lastCheckX: number;
   lastCheckY: number;
   currentCamId: string;
+  phaseTimer: number;
+  chargeState: number;
+  stalledByCam: boolean;
+  sprinting: boolean;
+  kitchenRattling: boolean;
 }
 
 export interface PhpExtremeHudSnapshot {
@@ -404,6 +417,12 @@ export interface PhpExtremeHudSnapshot {
   blackoutApplied: boolean;
   camRadarCounts: Record<string, number>;
   activeAnimatronicCount: number;
+  ventAlert: boolean;
+  foxySprintAlert: boolean;
+  kitchenRattleAlert: boolean;
+  toreadorAlert: boolean;
+  camJammed: boolean;
+  goldenAlert: boolean;
 }
 
 interface SortEntry {
@@ -419,6 +438,8 @@ export class PhpExtremeNightController {
   readonly walkGrid: Uint8Array;
   readonly playerFlow: Int16Array;
   readonly doorOutsideFlow: Int16Array;
+  readonly leftDoorFlow: Int16Array;
+  readonly rightDoorFlow: Int16Array;
   readonly lureFlow: Int16Array;
   readonly bfsQueue: Int16Array;
 
@@ -455,6 +476,8 @@ export class PhpExtremeNightController {
   lureUntilMs = 0;
   blackoutApplied = false;
   flickerAlpha = 0;
+  camJamTimer = 0;
+  toreadorTimer = 0;
   status: NightStatus = 'running';
   jumpscareBy: UcnAnimatronicId | null = null;
 
@@ -483,6 +506,8 @@ export class PhpExtremeNightController {
     this.walkGrid = new Uint8Array(gridLen);
     this.playerFlow = new Int16Array(gridLen);
     this.doorOutsideFlow = new Int16Array(gridLen);
+    this.leftDoorFlow = new Int16Array(gridLen);
+    this.rightDoorFlow = new Int16Array(gridLen);
     this.lureFlow = new Int16Array(gridLen);
     this.bfsQueue = new Int16Array(gridLen);
 
@@ -539,6 +564,11 @@ export class PhpExtremeNightController {
         lastCheckX: spawnX,
         lastCheckY: spawnY,
         currentCamId: def.spawnCamId,
+        phaseTimer: 0,
+        chargeState: 0,
+        stalledByCam: false,
+        sprinting: false,
+        kitchenRattling: false,
       });
       idx++;
     }
@@ -775,8 +805,17 @@ export class PhpExtremeNightController {
       const animSprite = getAnimatronicSprite(entity.id, entity.walkStep, true);
       const drawX = Math.round(ex - ANIMATRONIC_WORLD_W / 2);
       const drawY = Math.round(ey - 35);
+
+      // UCN Aura Cues: Scrap Rust (thermal glow) & DJ Docker (noise pulses)
+      if (entity.id === 'scrap_rust' && this.temperature > 30) {
+        pxPixelCircle(ctx, ex, ey - 14, 17, hexWithAlpha(QUIME_PALETTE.fire[2], 0.34), 2);
+      } else if (entity.id === 'music_docker' && this.noiseLevel >= 3) {
+        pxPixelCircle(ctx, ex, ey - 14, 17, hexWithAlpha(QUIME_PALETTE.uiSky, 0.32), 2);
+      }
+
       ctx.drawImage(animSprite, drawX, drawY, ANIMATRONIC_WORLD_W, ANIMATRONIC_WORLD_H);
 
+      // Status tags for individual UCN cues
       if (
         (entity.archetype === 'mask_invader' || entity.archetype === 'flashlight_invader') &&
         entity.invaderActiveTimer > 0
@@ -796,10 +835,42 @@ export class PhpExtremeNightController {
         ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
         ctx.textAlign = 'center';
         ctx.fillText(
-          entity.archetype === 'mask_invader' ? 'MÁSCARA!' : 'LANTERNA!',
+          entity.archetype === 'mask_invader' ? "IT'S ME!" : 'LANTERNA!',
           Math.round(drawX + ANIMATRONIC_WORLD_W / 2),
           Math.round(drawY - 5)
         );
+      } else if (entity.sprinting) {
+        pxOutlineRect(
+          ctx,
+          drawX - 4,
+          drawY - 12,
+          ANIMATRONIC_WORLD_W + 8,
+          10,
+          QUIME_PALETTE.fire[1],
+          QUIME_PALETTE.inkDeep,
+          QUIME_PALETTE.uiGold,
+          1
+        );
+        ctx.fillStyle = QUIME_PALETTE.uiCream;
+        ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.fillText('SPRINT!', Math.round(drawX + ANIMATRONIC_WORLD_W / 2), Math.round(drawY - 5));
+      } else if (entity.stalledByCam) {
+        pxOutlineRect(
+          ctx,
+          drawX - 4,
+          drawY - 12,
+          ANIMATRONIC_WORLD_W + 8,
+          10,
+          QUIME_PALETTE.water[0],
+          QUIME_PALETTE.inkDeep,
+          QUIME_PALETTE.uiSky,
+          1
+        );
+        ctx.fillStyle = QUIME_PALETTE.uiCream;
+        ctx.font = `bold 6px ${QUIME_PIXEL_FONT_STACK}`;
+        ctx.textAlign = 'center';
+        ctx.fillText('TRAVADO', Math.round(drawX + ANIMATRONIC_WORLD_W / 2), Math.round(drawY - 5));
       }
     }
   }
@@ -815,10 +886,21 @@ export class PhpExtremeNightController {
       office: 0,
     };
 
+    let ventAlert = false;
+    let foxySprintAlert = false;
+    let kitchenRattleAlert = false;
+    let goldenAlert = false;
+
     for (let i = 0; i < this.entities.length; i++) {
       const e = this.entities[i];
       if (!e.visible) continue;
       camRadarCounts[e.currentCamId] = (camRadarCounts[e.currentCamId] ?? 0) + 1;
+      if ((e.archetype === 'vent_crawler' || e.archetype === 'vent_lure') && e.y >= 12.2) {
+        ventAlert = true;
+      }
+      if (e.sprinting) foxySprintAlert = true;
+      if (e.kitchenRattling) kitchenRattleAlert = true;
+      if (e.archetype === 'mask_invader' && e.invaderActiveTimer > 0) goldenAlert = true;
     }
 
     return {
@@ -845,11 +927,18 @@ export class PhpExtremeNightController {
       blackoutApplied: this.blackoutApplied,
       camRadarCounts,
       activeAnimatronicCount: this.entities.length,
+      ventAlert,
+      foxySprintAlert,
+      kitchenRattleAlert,
+      toreadorAlert: this.blackoutApplied && this.toreadorTimer > 0,
+      camJammed: this.camJamTimer > 0,
+      goldenAlert,
     };
   }
 
   private stepOfficeSystems(dt: number): void {
     this.flickerAlpha = Math.max(0, this.flickerAlpha - dt * 0.7);
+    this.camJamTimer = Math.max(0, this.camJamTimer - dt);
 
     if (this.power > 0) {
       let positiveDrain = 0.22;
@@ -868,9 +957,10 @@ export class PhpExtremeNightController {
       this.power = Math.max(0, Math.min(100, this.power - netDrain * dt));
     }
 
-    // Strict ONE-SHOT blackout guard
+    // Strict ONE-SHOT blackout guard + Freddy Toreador March countdown
     if (this.power <= 0 && !this.blackoutApplied) {
       this.blackoutApplied = true;
+      this.toreadorTimer = 4.2;
       this.leftDoorClosed = false;
       this.rightDoorClosed = false;
       this.ventClosed = false;
@@ -882,6 +972,13 @@ export class PhpExtremeNightController {
       this.silentVentOn = false;
       this.generatorOn = false;
       this.refreshFlowFieldsIfNeeded(true);
+    }
+
+    if (this.blackoutApplied && this.toreadorTimer > 0) {
+      this.toreadorTimer = Math.max(0, this.toreadorTimer - dt);
+      if (Math.floor(this.toreadorTimer * 5) % 2 === 0) {
+        this.flickerAlpha = Math.max(this.flickerAlpha, 0.22);
+      }
     }
 
     // Temperature [18, 44]
@@ -902,6 +999,7 @@ export class PhpExtremeNightController {
     if (this.leftDoorClosed) noise += 0.45;
     if (this.rightDoorClosed) noise += 0.45;
     if (this.camsOpen) noise += 0.35;
+    if (this.entities.some((e) => e.kitchenRattling)) noise += 0.85;
     if (this.silentVentOn) noise -= 0.85;
     if (this.maskOn) noise -= 0.25;
     this.noiseLevel = Math.max(1, Math.min(5, noise));
@@ -992,6 +1090,22 @@ export class PhpExtremeNightController {
       this.doorOutsideFlow,
       this.bfsQueue
     );
+    computeBfsFlowField(
+      this.cols,
+      this.rows,
+      this.walkGrid,
+      DOOR_LEFT_SEEDS,
+      this.leftDoorFlow,
+      this.bfsQueue
+    );
+    computeBfsFlowField(
+      this.cols,
+      this.rows,
+      this.walkGrid,
+      DOOR_RIGHT_SEEDS,
+      this.rightDoorFlow,
+      this.bfsQueue
+    );
 
     if (this.lureCamId !== null) {
       this.lastLureCamId = null;
@@ -1057,6 +1171,10 @@ export class PhpExtremeNightController {
       const entity = this.entities[i];
       if (this.status !== 'running') return;
 
+      entity.stalledByCam = false;
+      entity.sprinting = false;
+      entity.kitchenRattling = false;
+
       if (entity.archetype === 'mask_invader') {
         this.stepMaskInvader(entity, dt);
         continue;
@@ -1070,7 +1188,8 @@ export class PhpExtremeNightController {
       if (entity.archetype === 'music_box') {
         entity.currentCamId = resolvePizzeriaCamId(entity.x, entity.y);
         if (this.musicBox > 0) continue;
-        this.stepChaserMovement(entity, dt, 4.6 * buffSlow, false);
+        // Puppet Livre ignora portas! Vai direto pelo playerFlow em alta velocidade
+        this.stepChaserMovement(entity, dt, 4.8 * buffSlow, false, this.playerFlow);
         continue;
       }
 
@@ -1080,8 +1199,9 @@ export class PhpExtremeNightController {
       }
 
       entity.currentCamId = resolvePizzeriaCamId(entity.x, entity.y);
+      const watchedOnCam = this.camsOpen && this.activeCam === entity.currentCamId;
 
-      // Vent counterplay
+      // Vent counterplay (Mangle React & Spring TS)
       if (
         (entity.archetype === 'vent_crawler' || entity.archetype === 'vent_lure') &&
         entity.y >= 13.5 &&
@@ -1089,7 +1209,7 @@ export class PhpExtremeNightController {
         this.power > 0
       ) {
         entity.blockedTimer += dt;
-        if (entity.blockedTimer >= 1.2) {
+        if (entity.blockedTimer >= 1.1) {
           this.repelToSpawn(entity);
         }
         continue;
@@ -1104,8 +1224,17 @@ export class PhpExtremeNightController {
         curCol === 23 && (curRow === 18 || curRow === 19) && this.rightDoorClosed;
 
       if (blockedAtLeftDoor || blockedAtRightDoor) {
+        // Foxy Git bate com força na porta esquerda fechada (-3% energia) e recua imediatamente!
+        if (entity.id === 'foxy_git' && blockedAtLeftDoor) {
+          this.power = Math.max(0, this.power - 3);
+          this.flickerAlpha = 0.35;
+          entity.chargeState = 0;
+          entity.phaseTimer = 0;
+          this.repelToSpawn(entity);
+          continue;
+        }
         entity.blockedTimer += dt;
-        if (entity.blockedTimer >= 1.5) {
+        if (entity.blockedTimer >= 1.45) {
           this.repelToSpawn(entity);
         }
         continue;
@@ -1115,44 +1244,109 @@ export class PhpExtremeNightController {
       const levelFactor = 0.52 + (entity.level / 20) * 0.68;
       let archMult = 1;
 
-      if (entity.archetype === 'thermal_stalker' && this.temperature > 30) {
-        archMult = 1 + Math.min(1.6, (this.temperature - 30) * 0.14);
-      } else if (entity.archetype === 'noise_stalker' && this.noiseLevel >= 3) {
-        archMult = 1 + (this.noiseLevel - 2) * 0.35;
-      } else if (
-        entity.archetype === 'sprinter_left' &&
-        hasTileLineOfSight(
-          entity.x,
-          entity.y,
-          this.player.x,
-          this.player.y,
-          this.cols,
-          this.rows,
-          this.walkGrid
-        )
-      ) {
-        archMult = 1.55;
-      } else if (
-        entity.archetype === 'camera_shy' &&
-        this.camsOpen &&
-        this.activeCam === entity.currentCamId
-      ) {
-        archMult = 0;
-      } else if (
-        entity.id === 'freddy_php' &&
-        this.camsOpen &&
-        this.activeCam === entity.currentCamId
-      ) {
-        archMult = 0.3;
+      // 1. Freddy PHP: congela totalmente quando vigiado na câmera; avança no escuro; Toreador no blackout
+      if (entity.id === 'freddy_php') {
+        if (this.blackoutApplied && this.toreadorTimer > 0) {
+          archMult = 0;
+        } else if (watchedOnCam) {
+          entity.stalledByCam = true;
+          archMult = 0;
+        } else if (!this.hallLightsOn) {
+          archMult = 1.25;
+        }
+      }
+      // 2. Bonnie SQL: passos em rajadas, trava câmera oeste brevemente ao ser observado, desacelera com Luz (L)
+      else if (entity.id === 'bonnie_sql') {
+        entity.phaseTimer += dt;
+        const burst = entity.phaseTimer % 2.2 < 1.35 ? 1.28 : 0.45;
+        archMult = burst;
+        if (watchedOnCam && entity.currentCamId === 'cam_west') {
+          this.camJamTimer = Math.max(this.camJamTimer, 1.3);
+        }
+        if (this.hallLightsOn && curCol <= 11 && curRow >= 15) {
+          archMult *= 0.45;
+        }
+      }
+      // 3. Chica CSS: faz barulho de panelas na Cozinha (+Ruído) antes de marchar pela direita
+      else if (entity.id === 'chica_css') {
+        entity.phaseTimer += dt;
+        const cycle = entity.phaseTimer % 12;
+        if (entity.currentCamId === 'cam_kitchen' && cycle < 4.5 && !this.silentVentOn && !watchedOnCam) {
+          entity.kitchenRattling = true;
+          archMult = 0.25;
+        } else {
+          archMult = 1.05;
+        }
+      }
+      // 4. Foxy Git: acumula carga fora das câmeras -> SPRINT pelo Corredor Oeste!
+      else if (entity.id === 'foxy_git') {
+        if (entity.chargeState < 1) {
+          if (watchedOnCam && entity.currentCamId === 'cam_backstage') {
+            entity.phaseTimer = Math.max(0, entity.phaseTimer - dt * 18);
+            entity.stalledByCam = true;
+          } else {
+            entity.phaseTimer += dt * (8 + entity.level * 0.75);
+          }
+          if (entity.phaseTimer >= 100) {
+            entity.chargeState = 1;
+          }
+          archMult = 0;
+        } else {
+          entity.sprinting = true;
+          archMult = 2.35;
+        }
+      }
+      // 5. Scrap Rust: quase dormente < 27°C; dispara em chamas > 30°C
+      else if (entity.archetype === 'thermal_stalker') {
+        if (this.temperature < 27) {
+          archMult = 0.32;
+        } else if (this.temperature > 30) {
+          archMult = 1.15 + Math.min(1.65, (this.temperature - 30) * 0.18);
+        } else {
+          archMult = 0.75;
+        }
+      }
+      // 6. DJ Docker: calmo com Ruído <= 2.5; furioso quando Ruído >= 3
+      else if (entity.archetype === 'noise_stalker') {
+        if (this.noiseLevel < 2.5) {
+          archMult = 0.32;
+        } else {
+          archMult = 1.1 + (this.noiseLevel - 2) * 0.42;
+        }
+      }
+      // 7. Endo JWT: congela sólido na câmera ativa; acelera se ignorado > 9s
+      else if (entity.archetype === 'camera_shy') {
+        if (watchedOnCam) {
+          entity.stalledByCam = true;
+          entity.phaseTimer = 0;
+          archMult = 0;
+        } else {
+          entity.phaseTimer += dt;
+          archMult = entity.phaseTimer > 9 ? 1.35 : 0.95;
+        }
       }
 
+      const lureActive = this.lureCamId !== null && nowMs < this.lureUntilMs;
       const useLure =
-        this.lureCamId !== null &&
-        nowMs < this.lureUntilMs &&
+        lureActive &&
         (entity.archetype === 'vent_lure' || entity.archetype === 'camera_shy');
+      if (useLure && entity.archetype === 'vent_lure') {
+        archMult *= 1.35;
+      }
+
+      // Roteamento dedicado por corredor (Direito vs Esquerdo) fora do escritório
+      const insideOffice = entity.x >= 11 && entity.x <= 22 && entity.y >= 16;
+      let preferredFlow = this.playerFlow;
+      if (!insideOffice) {
+        if (entity.archetype === 'corridor_left' || entity.archetype === 'sprinter_left') {
+          preferredFlow = this.leftDoorFlow;
+        } else if (entity.archetype === 'corridor_right') {
+          preferredFlow = this.rightDoorFlow;
+        }
+      }
 
       const speed = entity.baseSpeed * levelFactor * archMult * buffSlow;
-      this.stepChaserMovement(entity, dt, speed, useLure);
+      this.stepChaserMovement(entity, dt, speed, useLure, preferredFlow);
     }
   }
 
@@ -1167,14 +1361,15 @@ export class PhpExtremeNightController {
         entity.invaderActiveTimer = 0;
         entity.invaderCounterTimer = 0;
         entity.currentCamId = resolvePizzeriaCamId(entity.x, entity.y);
-        this.flickerAlpha = 0.28;
+        this.flickerAlpha = 0.34;
       }
       return;
     }
 
-    if (this.maskOn) {
+    // Golden PDO: Máscara (M) ou abrir Câmeras (C) bane a aparição (fiel ao UCN!)
+    if (this.maskOn || this.camsOpen) {
       entity.invaderCounterTimer += dt;
-      if (entity.invaderCounterTimer >= 0.75) {
+      if (entity.invaderCounterTimer >= 0.65) {
         entity.visible = false;
         entity.invaderActiveTimer = 0;
         entity.invaderCounterTimer = 0;
@@ -1224,14 +1419,15 @@ export class PhpExtremeNightController {
 
     entity.invaderCounterTimer = Math.max(0, entity.invaderCounterTimer - dt * 0.4);
     const creepSpeed = 1.65 + entity.level * 0.06;
-    this.stepChaserMovement(entity, dt, creepSpeed, false);
+    this.stepChaserMovement(entity, dt, creepSpeed, false, this.playerFlow);
   }
 
   private stepChaserMovement(
     entity: AnimatronicRuntimeEntity,
     dt: number,
     speed: number,
-    useLure: boolean
+    useLure: boolean,
+    preferredFlow: Int16Array = this.playerFlow
   ): void {
     if (speed <= 0.001) return;
 
@@ -1243,9 +1439,11 @@ export class PhpExtremeNightController {
 
     const flow = useLure
       ? this.lureFlow
-      : this.playerFlow[curIdx] < UNREACHABLE_DIST
-        ? this.playerFlow
-        : this.doorOutsideFlow;
+      : preferredFlow[curIdx] < UNREACHABLE_DIST
+        ? preferredFlow
+        : this.playerFlow[curIdx] < UNREACHABLE_DIST
+          ? this.playerFlow
+          : this.doorOutsideFlow;
 
     const distToPlayer = Math.hypot(this.player.x - entity.x, this.player.y - entity.y);
     const hasDirectLos = hasTileLineOfSight(

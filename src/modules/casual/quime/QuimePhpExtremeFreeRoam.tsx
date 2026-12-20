@@ -137,6 +137,12 @@ function createInitialHudSnapshot(): PhpExtremeHudSnapshot {
       office: 0,
     },
     activeAnimatronicCount: 0,
+    ventAlert: false,
+    foxySprintAlert: false,
+    kitchenRattleAlert: false,
+    toreadorAlert: false,
+    camJammed: false,
+    goldenAlert: false,
   };
 }
 
@@ -675,7 +681,12 @@ function NightTopHud({ hud, targetScore, puppetActive, onExit }: NightTopHudProp
           {targetScore} pts · {hud.activeAnimatronicCount} ativos
         </span>
         {hud.blackoutApplied && (
-          <PixelBadge tone="rose">BLACKOUT</PixelBadge>
+          <PixelBadge tone="rose">{hud.toreadorAlert ? '♪ TOREADOR' : 'BLACKOUT'}</PixelBadge>
+        )}
+        {hud.ventAlert && <PixelBadge tone="amber">DUTO!</PixelBadge>}
+        {hud.foxySprintAlert && <PixelBadge tone="rose">FOXY!</PixelBadge>}
+        {hud.kitchenRattleAlert && (
+          <PixelBadge tone="gold" className="hidden sm:inline-flex">COZINHA!</PixelBadge>
         )}
       </div>
 
@@ -1027,6 +1038,18 @@ function NightCameraModal({
         </div>
 
         {/* Active Room Feed + Actions */}
+        {hud.camJammed && hud.activeCam === 'cam_west' && (
+          <div
+            className="border-2 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-center"
+            style={{
+              backgroundColor: '#3D1523',
+              borderColor: QUIME_PALETTE.uiRose,
+              color: QUIME_PALETTE.uiGold,
+            }}
+          >
+            ⚠ SINAL INTERROMPIDO POR BONNIE SQL — CHEQUE A PORTA ESQUERDA (Q)!
+          </div>
+        )}
         <div
           className="flex flex-wrap items-center justify-between gap-2 border-2 px-3 py-2"
           style={{
@@ -1034,13 +1057,18 @@ function NightCameraModal({
             borderColor: QUIME_PALETTE.uiBorderMid,
           }}
         >
-          <div className="flex items-center gap-2 text-[11px]">
+          <div className="flex items-center gap-2 text-[11px] flex-wrap">
             <span style={{ color: QUIME_PALETTE.uiMuted }}>Detectados:</span>
             <span className="font-bold tabular-nums" style={{ color: QUIME_PALETTE.uiCream }}>
-              {activeIds.length > 0
-                ? activeIds.map((id) => UCN_ANIMATRONIC_MAP.get(id)?.name ?? id).join(', ')
-                : 'Nenhum'}
+              {hud.camJammed && hud.activeCam === 'cam_west'
+                ? 'ESTÁTICA / SINAL PERDIDO'
+                : activeIds.length > 0
+                  ? activeIds.map((id) => UCN_ANIMATRONIC_MAP.get(id)?.name ?? id).join(', ')
+                  : 'Nenhum'}
             </span>
+            {hud.kitchenRattleAlert && hud.activeCam === 'cam_kitchen' && (
+              <PixelBadge tone="amber">Panelas (+Ruído)</PixelBadge>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -1871,6 +1899,27 @@ export function QuimePhpExtremeFreeRoam({
             style={{ imageRendering: 'pixelated' }}
           />
         </div>
+
+        {/* Golden PDO "IT'S ME" Pixel Flicker */}
+        {hudState.snapshot.goldenAlert && !hudState.snapshot.maskOn && !hudState.snapshot.camsOpen && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+            style={{ backgroundColor: 'rgba(18, 15, 32, 0.36)' }}
+          >
+            <div
+              className="border-2 px-4 py-1.5 text-sm sm:text-base font-black uppercase tracking-widest"
+              style={{
+                backgroundColor: QUIME_PALETTE.inkDeep,
+                borderColor: QUIME_PALETTE.uiGold,
+                color: QUIME_PALETTE.uiGold,
+                boxShadow: `4px 4px 0 ${QUIME_PALETTE.inkDeep}`,
+              }}
+            >
+              IT&apos;S ME · USE MÁSCARA (M) OU CÂMERA (C)
+            </div>
+          </div>
+        )}
 
         {/* Mask Visual Overlay — Pixel Art Stepped Visor */}
         {hudState.snapshot.maskOn && (
