@@ -31,7 +31,7 @@ export const ANIMATRONIC_WORLD_H = 40;
 const HOUR_DURATION_MS = 13_000;
 const PLAYER_SPEED = 5.2;
 const PLAYER_RADIUS = 0.28;
-const ANIM_RADIUS = 0.25;
+const ANIM_RADIUS = 0.20;
 const LIGHT_STAMP_SIZE = 176;
 const LIGHT_STAMP_HALF = LIGHT_STAMP_SIZE / 2;
 
@@ -43,6 +43,16 @@ const DOOR_LEFT_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
 const DOOR_RIGHT_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
   { col: 23, row: 18 },
   { col: 23, row: 19 },
+];
+
+const DOOR_LEFT_INSIDE_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
+  { col: 12, row: 18 },
+  { col: 12, row: 19 },
+];
+
+const DOOR_RIGHT_INSIDE_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
+  { col: 21, row: 18 },
+  { col: 21, row: 19 },
 ];
 
 const DOOR_OUTSIDE_SEEDS: ReadonlyArray<{ col: number; row: number }> = [
@@ -1094,7 +1104,7 @@ export class PhpExtremeNightController {
       this.cols,
       this.rows,
       this.walkGrid,
-      DOOR_LEFT_SEEDS,
+      this.leftDoorClosed ? DOOR_LEFT_SEEDS : DOOR_LEFT_INSIDE_SEEDS,
       this.leftDoorFlow,
       this.bfsQueue
     );
@@ -1102,7 +1112,7 @@ export class PhpExtremeNightController {
       this.cols,
       this.rows,
       this.walkGrid,
-      DOOR_RIGHT_SEEDS,
+      this.rightDoorClosed ? DOOR_RIGHT_SEEDS : DOOR_RIGHT_INSIDE_SEEDS,
       this.rightDoorFlow,
       this.bfsQueue
     );
@@ -1335,7 +1345,7 @@ export class PhpExtremeNightController {
       }
 
       // Roteamento dedicado por corredor (Direito vs Esquerdo) fora do escritório
-      const insideOffice = entity.x >= 11 && entity.x <= 22 && entity.y >= 16;
+      const insideOffice = entity.x >= 11.8 && entity.x <= 21.2 && entity.y >= 16;
       let preferredFlow = this.playerFlow;
       if (!insideOffice) {
         if (entity.archetype === 'corridor_left' || entity.archetype === 'sprinter_left') {
@@ -1497,11 +1507,11 @@ export class PhpExtremeNightController {
       dirY = 0;
     }
 
-    // Gentle centering nudge on the perpendicular axis so hallways/doors never snag
+    // Alinha suavemente ao centro da célula de destino (targetY/targetX) para atravessar portas de 1 tile sem enganchar
     if (Math.abs(dirX) >= Math.abs(dirY)) {
-      dirY += (tileCenterY - entity.y) * 1.4;
+      dirY += (targetY - entity.y) * 1.4;
     } else {
-      dirX += (tileCenterX - entity.x) * 1.4;
+      dirX += (targetX - entity.x) * 1.4;
     }
 
     const normLen = Math.hypot(dirX, dirY);
