@@ -277,6 +277,7 @@ export function SoulBattleGamePanel({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const soulRef = useRef({ x: 220, y: 120, invuln: 0 });
+  const pointerTargetRef = useRef<{ x: number; y: number } | null>(null);
   const trailRef = useRef<Array<{ x: number; y: number }>>([]);
   const sparksRef = useRef<GrazeSpark[]>([]);
   const keysRef = useRef<Set<string>>(new Set());
@@ -578,6 +579,15 @@ export function SoulBattleGamePanel({
               const len = Math.hypot(vx, vy);
               soulRef.current.x = Math.max(boxX + 10, Math.min(boxX + boxW - 10, soulRef.current.x + (vx / len) * spd * dt));
               soulRef.current.y = Math.max(boxY + 10, Math.min(boxY + boxH - 10, soulRef.current.y + (vy / len) * spd * dt));
+            } else if (pointerTargetRef.current) {
+              const dx = pointerTargetRef.current.x - soulRef.current.x;
+              const dy = pointerTargetRef.current.y - soulRef.current.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist > 2) {
+                const step = Math.min(dist, spd * 1.35 * dt);
+                soulRef.current.x = Math.max(boxX + 10, Math.min(boxX + boxW - 10, soulRef.current.x + (dx / dist) * step));
+                soulRef.current.y = Math.max(boxY + 10, Math.min(boxY + boxH - 10, soulRef.current.y + (dy / dist) * step));
+              }
             }
             if (soulRef.current.invuln > 0) soulRef.current.invuln -= dt;
 
@@ -919,7 +929,32 @@ export function SoulBattleGamePanel({
             ref={canvasRef}
             width={420}
             height={230}
-            className="border-2 rounded-none w-full max-w-[440px]"
+            onPointerDown={(e) => {
+              if (phase !== 'enemy_dodge') return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              pointerTargetRef.current = {
+                x: ((e.clientX - rect.left) / rect.width) * 420,
+                y: ((e.clientY - rect.top) / rect.height) * 230,
+              };
+            }}
+            onPointerMove={(e) => {
+              if (phase !== 'enemy_dodge' || !pointerTargetRef.current) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (!rect.width || !rect.height) return;
+              pointerTargetRef.current = {
+                x: ((e.clientX - rect.left) / rect.width) * 420,
+                y: ((e.clientY - rect.top) / rect.height) * 230,
+              };
+            }}
+            onPointerUp={() => {
+              pointerTargetRef.current = null;
+            }}
+            onPointerCancel={() => {
+              pointerTargetRef.current = null;
+            }}
+            className={`border-2 rounded-none w-full max-w-[440px] ${phase === 'enemy_dodge' ? 'touch-none' : ''}`}
             style={{
               imageRendering: 'pixelated',
               backgroundColor: QUIME_PALETTE.inkDeep,

@@ -261,9 +261,9 @@ export function QuimePokeMenuModal({
         </PixelBadge>
       }
     >
-      <div className="flex flex-col -m-4 max-h-[76vh]">
+      <div className="flex flex-col max-h-[78vh]">
         {/* Tabs */}
-        <div className="flex items-center gap-1.5 px-4 py-2 border-b-2 border-[#181425] bg-[#191528] overflow-x-auto">
+        <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 border-b-2 border-[#181425] bg-[#191528] overflow-x-auto touch-pan-x">
           {(
             [
               { id: 'party', label: `Equipe (${pocket.party.length}/6)`, icon: Sparkles },
@@ -510,29 +510,23 @@ export function QuimePokeMenuModal({
 
           {tab === 'pokedex' && (
             <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
+              <div className="flex items-center gap-2 flex-wrap">
+                <PixelButton
+                  size="xs"
+                  tone={dexFilter === 'all' ? 'rose' : 'default'}
+                  active={dexFilter === 'all'}
                   onClick={() => setDexFilter('all')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                    dexFilter === 'all'
-                      ? 'bg-[#EC4899] text-white'
-                      : 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
-                  }`}
                 >
                   Todos (151)
-                </button>
-                <button
-                  type="button"
+                </PixelButton>
+                <PixelButton
+                  size="xs"
+                  tone={dexFilter === 'caught' ? 'rose' : 'default'}
+                  active={dexFilter === 'caught'}
                   onClick={() => setDexFilter('caught')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                    dexFilter === 'caught'
-                      ? 'bg-[#EC4899] text-white'
-                      : 'bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
-                  }`}
                 >
                   Capturados ({pocket.caughtIds.length})
-                </button>
+                </PixelButton>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                 {filteredDex.map((sp) => {

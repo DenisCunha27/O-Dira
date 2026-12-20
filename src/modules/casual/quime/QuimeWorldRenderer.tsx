@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -382,7 +382,30 @@ export function QuimeWorldRenderer({
 
   const [viewportSize, setViewportSize] = useState({ w: 800, h: 520 });
   const [zoom, setZoom] = useState(3); // Escala estritamente inteira (2x, 3x, 4x) — zero mixels
-  const [showMinimap, setShowMinimap] = useState(true);
+  const [showMinimap, setShowMinimap] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 768
+  );
+  const holdMoveTimerRef = useRef<number | null>(null);
+
+  const stopHoldMove = useCallback(() => {
+    if (holdMoveTimerRef.current !== null) {
+      window.clearInterval(holdMoveTimerRef.current);
+      holdMoveTimerRef.current = null;
+    }
+  }, []);
+
+  const startHoldMove = useCallback(
+    (dir: 'up' | 'down' | 'left' | 'right') => {
+      stopHoldMove();
+      onMoveDir(dir);
+      holdMoveTimerRef.current = window.setInterval(() => {
+        onMoveDir(dir);
+      }, 135);
+    },
+    [onMoveDir, stopHoldMove]
+  );
+
+  useEffect(() => () => stopHoldMove(), [stopHoldMove]);
 
   const custom = useCustomization();
   const movementScheme = custom?.settings.casual?.movementScheme || 'both';
@@ -1538,69 +1561,119 @@ export function QuimeWorldRenderer({
         )}
       </div>
 
-      {/* Proximity Action Prompt */}
+      {/* Proximity Action Prompt (raised above D-Pad on mobile) */}
       {interactionLabel && (
-        <div className="quime-pixel-ui absolute bottom-4 left-1/2 -translate-x-1/2 z-20">
+        <div className="quime-pixel-ui absolute bottom-44 md:bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-1.5rem)]">
           <PixelButton
             type="button"
             tone="rose"
             onClick={onInteract}
-            className="inline-flex items-center gap-2 !px-4 !py-2 text-xs font-bold"
+            className="inline-flex items-center gap-2 !px-3.5 sm:!px-4 !py-2 text-xs font-bold whitespace-nowrap"
           >
             <span className="px-1.5 py-0.5 bg-[#181425] text-[#F7C648] border border-[#F7C648] text-[10px]">E</span>
-            <span>{interactionLabel}</span>
+            <span className="truncate max-w-[210px] sm:max-w-none">{interactionLabel}</span>
           </PixelButton>
         </div>
       )}
 
-      {/* Touch D-Pad (Mobile < md) */}
-      <div className="quime-pixel-ui md:hidden absolute bottom-4 left-3 z-20 grid grid-cols-3 gap-1 w-28">
+      {/* Touch D-Pad (Mobile < md) — Hold-to-walk continuous repeat */}
+      <div
+        className="quime-pixel-ui md:hidden absolute bottom-3 left-3 z-20 grid grid-cols-3 gap-1.5 w-36 touch-none select-none"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      >
         <div />
         <PixelButton
           type="button"
-          onClick={() => onMoveDir('up')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            startHoldMove('up');
+          }}
+          onPointerUp={stopHoldMove}
+          onPointerCancel={stopHoldMove}
+          onPointerLeave={stopHoldMove}
           aria-label="Cima"
-          className="h-9 !p-0 flex items-center justify-center"
+          className="h-11 !p-0 flex items-center justify-center touch-none"
         >
-          <ArrowUp className="w-4 h-4" />
+          <ArrowUp className="w-5 h-5" />
         </PixelButton>
         <div />
         <PixelButton
           type="button"
-          onClick={() => onMoveDir('left')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            startHoldMove('left');
+          }}
+          onPointerUp={stopHoldMove}
+          onPointerCancel={stopHoldMove}
+          onPointerLeave={stopHoldMove}
           aria-label="Esquerda"
-          className="h-9 !p-0 flex items-center justify-center"
+          className="h-11 !p-0 flex items-center justify-center touch-none"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-5 h-5" />
         </PixelButton>
         <PixelButton
           type="button"
           tone="rose"
           onClick={onInteract}
           aria-label="Interagir"
-          className="h-9 !p-0 flex items-center justify-center"
+          className="h-11 !p-0 flex items-center justify-center touch-none"
         >
-          <Hand className="w-4 h-4" />
+          <Hand className="w-5 h-5" />
         </PixelButton>
         <PixelButton
           type="button"
-          onClick={() => onMoveDir('right')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            startHoldMove('right');
+          }}
+          onPointerUp={stopHoldMove}
+          onPointerCancel={stopHoldMove}
+          onPointerLeave={stopHoldMove}
           aria-label="Direita"
-          className="h-9 !p-0 flex items-center justify-center"
+          className="h-11 !p-0 flex items-center justify-center touch-none"
         >
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-5 h-5" />
         </PixelButton>
         <div />
         <PixelButton
           type="button"
-          onClick={() => onMoveDir('down')}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            startHoldMove('down');
+          }}
+          onPointerUp={stopHoldMove}
+          onPointerCancel={stopHoldMove}
+          onPointerLeave={stopHoldMove}
           aria-label="Baixo"
-          className="h-9 !p-0 flex items-center justify-center"
+          className="h-11 !p-0 flex items-center justify-center touch-none"
         >
-          <ArrowDown className="w-4 h-4" />
+          <ArrowDown className="w-5 h-5" />
         </PixelButton>
         <div />
       </div>
+
+      {/* Dedicated Right-Hand Mobile Action Pill when interaction is available */}
+      {interactionLabel && (
+        <div
+          className="quime-pixel-ui md:hidden absolute bottom-4 right-3 z-20"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          <PixelButton
+            type="button"
+            tone="gold"
+            onClick={onInteract}
+            aria-label={interactionLabel}
+            className="h-14 w-14 !p-0 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold touch-none"
+          >
+            <Hand className="w-5 h-5" />
+            <span>A</span>
+          </PixelButton>
+        </div>
+      )}
     </div>
   );
 }

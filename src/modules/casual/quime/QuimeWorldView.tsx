@@ -1154,16 +1154,16 @@ export function QuimeWorldView({
   return (
     <div className="quime-pixel-ui relative w-full h-full flex flex-col bg-[#191528] text-[#F4ECD8] overflow-hidden">
       {/* Compact Single-Line Top HUD */}
-      <header className="h-12 px-3 bg-[#191528] border-b-2 border-[#181425] flex items-center justify-between gap-2 shrink-0 z-20 overflow-hidden">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+      <header className="h-12 px-2 sm:px-3 bg-[#191528] border-b-2 border-[#181425] flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 overflow-hidden">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1 overflow-hidden">
           <PixelButton
             onClick={() => setShowAvatarModal(true)}
             size="xs"
-            className="!px-2 !py-1 shrink-0"
+            className="!px-1.5 sm:!px-2 !py-1 shrink-0"
             title="Personalizar Avatar"
           >
             <QuimeAvatarSvg avatar={savedQuime.avatar} size={20} />
-            <span className="truncate max-w-[84px] normal-case">
+            <span className="truncate max-w-[54px] sm:max-w-[84px] normal-case">
               {savedQuime.avatar.trainerName}
             </span>
           </PixelButton>
@@ -1178,15 +1178,16 @@ export function QuimeWorldView({
               tone="amber"
               size="xs"
               onClick={exitInterior}
-              className="whitespace-nowrap shrink-0"
+              className="whitespace-nowrap shrink-0 !px-2"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Sair à Rua</span>
+              <span className="sm:hidden">Sair</span>
+              <span className="hidden sm:inline">Sair à Rua</span>
             </PixelButton>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* OCs Scope Toggle or Notice */}
           {npcs.length === 0 ? (
             <PixelButton
@@ -1217,10 +1218,12 @@ export function QuimeWorldView({
             tone="gold"
             size="xs"
             onClick={() => setPokeMenuTab('shop')}
+            className="!px-2"
             title="Quimê Coins (Q$) — Clique para abrir a Loja"
           >
             <Coins className="w-3.5 h-3.5" />
-            <span>{economy.coins} Q$</span>
+            <span>{economy.coins}</span>
+            <span className="hidden sm:inline">Q$</span>
           </PixelButton>
 
           <PixelBadge
@@ -1358,7 +1361,7 @@ export function QuimeWorldView({
 
         {/* RPG Dialogue Box with OC (Streaming + Battle Button) */}
         {activeNpc && (
-          <PixelPanel tone="rose" className="absolute bottom-3 left-3 right-3 max-w-2xl mx-auto z-30 space-y-2.5">
+          <PixelPanel tone="rose" className="absolute bottom-2 left-2 right-2 sm:bottom-3 sm:left-3 sm:right-3 max-w-2xl mx-auto z-30 space-y-2.5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 {activeNpc.portraitUrl ? (
@@ -1454,7 +1457,7 @@ export function QuimeWorldView({
                 onChange={(e) => setDialogueInput(e.target.value)}
                 placeholder={`Falar com ${activeNpc.name}...`}
                 disabled={dialogueBusy}
-                className="flex-1 px-3 py-1.5 bg-[#191528] border-2 border-[#565078] text-xs text-[#F4ECD8] focus:outline-none focus:border-[#F7C648]"
+                className="min-w-0 flex-1 px-2.5 sm:px-3 py-1.5 bg-[#191528] border-2 border-[#565078] text-xs text-[#F4ECD8] focus:outline-none focus:border-[#F7C648]"
               />
               <PixelButton
                 type="submit"
@@ -1469,7 +1472,7 @@ export function QuimeWorldView({
         )}
         {/* P2P Multiplayer Popover */}
         {showMpMenu && p2pRoomCode && (
-          <PixelPanel tone="emerald" className="absolute top-3 right-3 z-40 w-72 space-y-2.5">
+          <PixelPanel tone="emerald" className="absolute top-2 right-2 sm:top-3 sm:right-3 z-40 w-[calc(100vw-1rem)] max-w-72 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="text-xs font-bold text-[#4FD17B]">
                 Sala P2P · {p2pRoomCode} ({onlineCount}/4)
@@ -1558,9 +1561,9 @@ export function QuimeWorldView({
           </PixelPanel>
         )}
 
-        {/* P2P Mini-Chat & Emote Bar */}
+        {/* P2P Mini-Chat & Emote Bar (top-left on mobile so it never blocks Touch D-Pad) */}
         {p2pRoomCode && !activeNpc && (
-          <PixelPanel className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5 !px-2.5 !py-1.5">
+          <PixelPanel className="absolute top-2 left-2 md:top-auto md:bottom-3 md:left-3 z-30 flex items-center gap-1 sm:gap-1.5 !px-2 !py-1 sm:!px-2.5 sm:!py-1.5 max-w-[calc(100%-132px)] md:max-w-none overflow-x-auto">
             {(['👋', '♥', '♪', '✨'] as const).map((emo) => (
               <PixelButton
                 key={emo}

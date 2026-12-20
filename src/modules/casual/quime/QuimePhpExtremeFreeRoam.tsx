@@ -847,11 +847,12 @@ function NightControlsBar({ hud, onAction }: NightControlsBarProps) {
 
   return (
     <footer
-      className="quime-pixel-ui flex shrink-0 items-center justify-center gap-1.5 overflow-x-auto border-t-[3px] px-3 py-2"
+      className="quime-pixel-ui flex shrink-0 items-center justify-start sm:justify-center gap-1.5 overflow-x-auto border-t-[3px] px-3 py-2 touch-pan-x"
       style={{
         fontFamily: QUIME_PIXEL_FONT_STACK,
         backgroundColor: QUIME_PALETTE.uiSurface,
         borderColor: QUIME_PALETTE.uiBorderMid,
+        paddingBottom: 'calc(0.5rem + env(safe-area-inset-bottom, 0px))',
       }}
     >
       {buttons.map((btn) => (
@@ -877,7 +878,7 @@ function NightControlsBar({ hud, onAction }: NightControlsBarProps) {
               disabled={btn.disabled}
               aria-label={`${btn.label} (${btn.shortcut})`}
               aria-pressed={btn.active}
-              className="h-9 w-9 px-0 shrink-0"
+              className="h-10 w-10 sm:h-9 sm:w-9 px-0 shrink-0 touch-manipulation"
             >
               {btn.icon}
             </PixelButton>

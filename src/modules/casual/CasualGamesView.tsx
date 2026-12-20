@@ -296,6 +296,38 @@ export function CasualGamesView({
 
   return (
     <div className="quime-pixel-ui quime-pixel-shell flex flex-col h-full bg-[#191528] text-[#F4ECD8]">
+      {/* Mobile Compact Return Bar when inside an embedded game (< md) */}
+      {!isShowingQuimeWorld && (
+        <div className="flex md:hidden h-10 items-center justify-between gap-2 px-2.5 border-b-2 border-[#181425] bg-[#242038] shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowHub(true)}
+            aria-label="Voltar a Quimê"
+            className="quime-pixel-btn inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Quimê</span>
+          </button>
+
+          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#F7C648] min-w-0 flex-1 justify-center">
+            <activeGameMeta.icon className="w-3.5 h-3.5 text-[#E84A63] shrink-0" />
+            <span className="truncate">{activeGameMeta.label}</span>
+          </div>
+
+          {onInviteFriend && (
+            <button
+              type="button"
+              onClick={() => onInviteFriend(activeGame)}
+              aria-label="Desafiar no Chat"
+              className="quime-pixel-btn inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#F4ECD8] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0 text-[#5EC5F2]" />
+              <span>Desafiar</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Desktop Header Bar (Mobile uses unified top header mode/game shortcuts) */}
       <div
         data-custom-id="cas:header"
