@@ -18,6 +18,9 @@ import { AccessibleTooltip } from '../../../../../shared/ui';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
 import { getBibleCategorySchema } from '../bibleSchemas';
 import { getRelationKindColor } from './CharacterRelationsBoard';
+import { WikiLinkText } from '../WikiLinkText';
+import type { TimelineEvent, WorldMap } from '../../../../../core/types/vault';
+import type { WorldBuildingTargetKind } from '../worldBuildingWave1Utils';
 
 function GeometricSvgDivider() {
   return (
@@ -39,8 +42,12 @@ export function CharacterDossierView({
   linkedAvatar,
   allCharacters = [],
   avatars = [],
+  bibleEntries = [],
+  events = [],
+  maps = [],
   backlinks = [],
   onSelectNote,
+  onNavigateTarget,
   onExitDossier,
 }: {
   character: VaultNote;
@@ -48,8 +55,12 @@ export function CharacterDossierView({
   linkedAvatar?: CharacterAvatar | null;
   allCharacters?: VaultNote[];
   avatars?: CharacterAvatar[];
+  bibleEntries?: WorldBibleEntry[];
+  events?: TimelineEvent[];
+  maps?: WorldMap[];
   backlinks?: BacklinkMatch[];
   onSelectNote?: (noteId: string) => void;
+  onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onExitDossier: () => void;
 }) {
   const p = character.characterProfile || {};
@@ -161,7 +172,14 @@ export function CharacterDossierView({
             </div>
             {character.summary && (
               <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
-                {character.summary}
+                <WikiLinkText
+                  text={character.summary}
+                  bibleEntries={bibleEntries}
+                  notes={allCharacters}
+                  events={events}
+                  maps={maps}
+                  onNavigate={onNavigateTarget}
+                />
               </p>
             )}
             {character.supertags?.length > 0 && (
@@ -563,9 +581,19 @@ export function CharacterDossierView({
 
 export function BibleDossierView({
   entry,
+  bibleEntries = [],
+  notes = [],
+  events = [],
+  maps = [],
+  onNavigateTarget,
   onExitDossier,
 }: {
   entry: WorldBibleEntry;
+  bibleEntries?: WorldBibleEntry[];
+  notes?: VaultNote[];
+  events?: TimelineEvent[];
+  maps?: WorldMap[];
+  onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onExitDossier: () => void;
 }) {
   const validFields = (entry.fields || []).filter((f) => f.label.trim() || f.value.trim());
@@ -616,7 +644,14 @@ export function BibleDossierView({
         )}
         {entry.summary && (
           <p className="mt-3 text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
-            {entry.summary}
+            <WikiLinkText
+              text={entry.summary}
+              bibleEntries={bibleEntries}
+              notes={notes}
+              events={events}
+              maps={maps}
+              onNavigate={onNavigateTarget}
+            />
           </p>
         )}
 
@@ -657,7 +692,18 @@ export function BibleDossierView({
         <GeometricSvgDivider />
 
         <div className="max-w-none text-[15px] leading-[1.85] text-[var(--text-primary)] whitespace-pre-wrap">
-          {entry.lore || 'Sem conteúdo registrado nesta entrada.'}
+          {entry.lore ? (
+            <WikiLinkText
+              text={entry.lore}
+              bibleEntries={bibleEntries}
+              notes={notes}
+              events={events}
+              maps={maps}
+              onNavigate={onNavigateTarget}
+            />
+          ) : (
+            'Sem conteúdo registrado nesta entrada.'
+          )}
         </div>
       </article>
     </div>

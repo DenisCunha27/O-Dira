@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Clock, Compass, Languages, Map as MapIcon, Users } from 'lucide-react';
+import { Activity, BookOpen, Clock, Compass, Languages, Map as MapIcon, Users } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -25,6 +25,9 @@ import { WorldBibleView } from './tabs/WorldBibleView';
 import { ConlangDictionaryView } from './tabs/ConlangDictionaryView';
 import { CharactersView } from './tabs/CharactersView';
 import { DEFAULT_SETTINGS } from '../../../../core/data/settingsDefaults';
+import { WbToolbarIconBtn } from './WorldBuildingPrimitives';
+import { UniverseHealthDrawer } from './UniverseHealthDrawer';
+import type { WorldBuildingTargetKind } from './worldBuildingWave1Utils';
 
 interface WorldBuildingViewProps {
   activeSubTab: WorldBuildingSubTab;
@@ -121,6 +124,9 @@ export function WorldBuildingView({
   onNotify,
 }: WorldBuildingViewProps) {
   const [internalFocusedBibleId, setInternalFocusedBibleId] = useState<string | null>(null);
+  const [internalFocusedCharacterId, setInternalFocusedCharacterId] = useState<string | null>(null);
+  const [internalFocusedEventId, setInternalFocusedEventId] = useState<string | null>(null);
+  const [healthOpen, setHealthOpen] = useState(false);
   const characterCount = notes.filter((n) => n.type === 'personagem').length;
 
   useEffect(() => {
@@ -134,6 +140,23 @@ export function WorldBuildingView({
   const handleOpenLocationOrBible = (_kind: 'location' | 'bible', id: string) => {
     setInternalFocusedBibleId(id);
     onChangeSubTab('biblia');
+  };
+
+  const handleNavigateTarget = (kind: WorldBuildingTargetKind, id: string) => {
+    if (kind === 'bible') {
+      setInternalFocusedBibleId(id);
+      onChangeSubTab('biblia');
+    } else if (kind === 'character') {
+      setInternalFocusedCharacterId(id);
+      onChangeSubTab('personagens');
+    } else if (kind === 'event') {
+      setInternalFocusedEventId(id);
+      onChangeSubTab('cronologia');
+    } else if (kind === 'map') {
+      onChangeSubTab('mapas');
+    } else {
+      onSelectNote(id);
+    }
   };
 
   return (
@@ -194,11 +217,21 @@ export function WorldBuildingView({
           })}
         </div>
 
-        <div className="hidden lg:flex items-center gap-2 text-[11px] text-[var(--text-secondary)] shrink-0 pl-2 border-l border-[var(--wb-border-hairline)]">
-          <Compass className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80 shrink-0" />
-          <span className="font-editorial text-xs font-medium text-[var(--text-primary)] max-w-[180px] truncate">
-            {universe.name}
-          </span>
+        <div className="flex items-center gap-2 shrink-0">
+          <WbToolbarIconBtn
+            label="Saúde do Universo"
+            variant="secondary"
+            active={healthOpen}
+            onClick={() => setHealthOpen(true)}
+          >
+            <Activity className="w-3.5 h-3.5" />
+          </WbToolbarIconBtn>
+          <div className="hidden lg:flex items-center gap-2 text-[11px] text-[var(--text-secondary)] shrink-0 pl-2 border-l border-[var(--wb-border-hairline)]">
+            <Compass className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80 shrink-0" />
+            <span className="font-editorial text-xs font-medium text-[var(--text-primary)] max-w-[180px] truncate">
+              {universe.name}
+            </span>
+          </div>
         </div>
       </nav>
 
@@ -208,6 +241,7 @@ export function WorldBuildingView({
             universeId={universe.id}
             entries={bibleEntries}
             notes={notes}
+            events={events}
             maps={maps}
             locations={locations}
             selectedEntryId={focusedBibleId}
@@ -217,6 +251,7 @@ export function WorldBuildingView({
                 onClearFocusedBibleId?.();
               }
             }}
+            onNavigateTarget={handleNavigateTarget}
             onSaveEntry={onSaveBibleEntry}
             onDeleteEntry={onDeleteBibleEntry}
             onNotify={onNotify}
@@ -230,11 +265,15 @@ export function WorldBuildingView({
             avatars={avatars}
             locations={locations}
             bibleEntries={bibleEntries}
+            events={events}
+            maps={maps}
+            focusedCharacterId={internalFocusedCharacterId}
             galleryItems={galleryItems}
             moodboards={moodboards}
             scenes3d={scenes3d}
             crossLinks={crossLinks}
             onSelectNote={onSelectNote}
+            onNavigateTarget={handleNavigateTarget}
             onCreateCharacter={() => {
               const now = new Date().toISOString();
               const created: VaultNote = {
@@ -286,11 +325,15 @@ export function WorldBuildingView({
             eras={universe.eras}
             events={events}
             notes={notes}
+            bibleEntries={bibleEntries}
+            maps={maps}
+            focusedEventId={internalFocusedEventId}
             settings={settings}
             onSaveEvent={onSaveEvent}
             onDeleteEvent={onDeleteEvent}
             onUpdateEras={onUpdateEras}
             onSelectNote={onSelectNote}
+            onNavigateTarget={handleNavigateTarget}
           />
         )}
 
@@ -313,6 +356,16 @@ export function WorldBuildingView({
           />
         )}
       </div>
+      <UniverseHealthDrawer
+        open={healthOpen}
+        onClose={() => setHealthOpen(false)}
+        universeName={universe.name}
+        bibleEntries={bibleEntries}
+        notes={notes}
+        events={events}
+        maps={maps}
+        onNavigateTarget={handleNavigateTarget}
+      />
     </div>
   );
 }

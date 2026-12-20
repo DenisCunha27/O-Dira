@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -36,9 +36,11 @@ import type {
   GalleryMediaItem,
   MoodBoard,
   Scene3DData,
+  TimelineEvent,
   VaultNote,
   WorldBibleEntry,
   WorldLocation,
+  WorldMap,
 } from '../../../../../core/types/vault';
 import {
   findBacklinksForTarget,
@@ -64,6 +66,11 @@ import {
   WbSectionHeader,
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
+import {
+  CHARACTER_TEMPLATES,
+  type CharacterTemplatePreset,
+  type WorldBuildingTargetKind,
+} from '../worldBuildingWave1Utils';
 
 interface CharactersViewProps {
   universeId: string;
@@ -71,11 +78,15 @@ interface CharactersViewProps {
   avatars: CharacterAvatar[];
   locations?: WorldLocation[];
   bibleEntries?: WorldBibleEntry[];
+  events?: TimelineEvent[];
+  maps?: WorldMap[];
+  focusedCharacterId?: string | null;
   galleryItems?: GalleryMediaItem[];
   moodboards?: MoodBoard[];
   scenes3d?: Scene3DData[];
   crossLinks?: CrossModuleLink[];
   onSelectNote?: (noteId: string) => void;
+  onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onCreateCharacter: () => VaultNote;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
   onDeleteNote: (id: string) => void;
@@ -117,11 +128,15 @@ export function CharactersView({
   avatars,
   locations: _locations = [],
   bibleEntries = [],
+  events = [],
+  maps = [],
+  focusedCharacterId,
   galleryItems = [],
   moodboards = [],
   scenes3d = [],
   crossLinks = [],
   onSelectNote,
+  onNavigateTarget,
   onCreateCharacter,
   onUpdateNote,
   onDeleteNote,
@@ -140,7 +155,13 @@ export function CharactersView({
     [notes]
   );
 
-  const [selectedId, setSelectedId] = useState<string>(characters[0]?.id || '');
+  const [selectedId, setSelectedId] = useState<string>(focusedCharacterId || characters[0]?.id || '');
+  useEffect(() => {
+    if (focusedCharacterId) {
+      setSelectedId(focusedCharacterId);
+    }
+  }, [focusedCharacterId]);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [folderFilter, setFolderFilter] = useState<string>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -513,7 +534,7 @@ export function CharactersView({
             <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] tabular-nums truncate">
               Elenco ({characters.length})
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 relative">
               <Button
                 variant="primary"
                 size="xs"
@@ -528,6 +549,52 @@ export function CharactersView({
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Nova ficha</span>
               </Button>
+              <WbToolbarIconBtn
+                label="Criar a partir de template"
+                variant="secondary"
+                active={templateMenuOpen}
+                onClick={() => setTemplateMenuOpen((v) => !v)}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+              {templateMenuOpen && (
+                <div className="absolute right-0 top-9 z-40 w-56 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-1.5 space-y-0.5">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                    Arquétipos Rápidos
+                  </div>
+                  {CHARACTER_TEMPLATES.map((preset: CharacterTemplatePreset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const created = onCreateCharacter();
+                        onUpdateNote(created.id, {
+                          title: preset.defaultName,
+                          summary: preset.summary,
+                          properties: {
+                            ...created.properties,
+                            papel: preset.papel,
+                            importancia: preset.importancia,
+                          },
+                          characterProfile: {
+                            ...(created.characterProfile || {}),
+                            ...preset.profile,
+                          },
+                          characterTopics: createDefaultCharacterTopics(),
+                        });
+                        setSelectedId(created.id);
+                        setTemplateMenuOpen(false);
+                        setMobileDrawerOpen(false);
+                        onNotify(`Template "${preset.label}" criado.`);
+                      }}
+                      className="w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--wb-accent-soft)] transition cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-[var(--text-primary)]">{preset.label}</span>
+                      <span className="text-[10px] text-[var(--text-secondary)] truncate w-full">{preset.summary}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <WbToolbarIconBtn
                 label="Recolher barra de personagens"
                 onClick={() => setSidebarCollapsed(true)}
@@ -721,8 +788,12 @@ export function CharactersView({
             linkedAvatar={linkedAvatar}
             allCharacters={characters}
             avatars={avatars}
+            bibleEntries={bibleEntries}
+            events={events}
+            maps={maps}
             backlinks={characterBacklinks}
             onSelectNote={onSelectNote}
+            onNavigateTarget={onNavigateTarget}
             onExitDossier={() => setDossierMode(false)}
           />
         ) : (

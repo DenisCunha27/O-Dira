@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import {
+  ArrowUpRight,
   BookOpen,
   CalendarClock,
   Flame,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  TimelineEvent,
   VaultNote,
   WorldBibleCategory,
   WorldBibleEntry,
@@ -50,15 +52,23 @@ import {
   WbSectionHeader,
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
+import {
+  BIBLE_TEMPLATES,
+  collectBacklinksForBibleEntry,
+  type BibleTemplatePreset,
+  type WorldBuildingTargetKind,
+} from '../worldBuildingWave1Utils';
 
 interface WorldBibleViewProps {
   universeId: string;
   entries: WorldBibleEntry[];
   notes: VaultNote[];
+  events?: TimelineEvent[];
   maps?: WorldMap[];
   locations?: WorldLocation[];
   selectedEntryId?: string | null;
   onSelectEntryId?: (id: string) => void;
+  onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onSaveEntry: (entry: WorldBibleEntry) => void;
   onDeleteEntry: (id: string) => void;
   onNotify?: (msg: string) => void;
@@ -89,10 +99,12 @@ export function WorldBibleView({
   universeId,
   entries,
   notes,
+  events = [],
   maps = [],
   locations: _legacyLocations = [],
   selectedEntryId,
   onSelectEntryId,
+  onNavigateTarget,
   onSaveEntry,
   onDeleteEntry,
   onNotify,
@@ -115,6 +127,7 @@ export function WorldBibleView({
   const [linksOpen, setLinksOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const coverRef = useRef<HTMLInputElement>(null);
 
   const folderNames = useMemo(
@@ -173,6 +186,40 @@ export function WorldBibleView({
     () => entries.find((e) => e.id === activeId) || filtered[0] || null,
     [entries, activeId, filtered]
   );
+
+  const entryBacklinks = useMemo(
+    () => (active ? collectBacklinksForBibleEntry(active, entries, notes, events) : []),
+    [active, entries, notes, events]
+  );
+
+  const handleCreateFromTemplate = (preset: BibleTemplatePreset) => {
+    const now = new Date().toISOString();
+    const schema = getBibleCategorySchema(preset.category);
+    const created: WorldBibleEntry = {
+      id: generateId('wb'),
+      universeId,
+      category: preset.category,
+      title: preset.label,
+      subtitle: preset.subtitle,
+      summary: preset.summary,
+      lore: preset.lore,
+      tags: [...preset.tags],
+      fields: schema.sections.flatMap((s) =>
+        s.fields
+          .filter((f) => preset.fields[f.key])
+          .map((f) => ({ id: generateId('wbf'), label: f.label, value: preset.fields[f.key] }))
+      ),
+      linkedEntryIds: [],
+      linkedNoteIds: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    onSaveEntry(created);
+    selectId(created.id);
+    setTemplateMenuOpen(false);
+    setMobileDrawerOpen(false);
+    onNotify?.(`Template "${preset.label}" criado.`);
+  };
 
   const activeSchema = useMemo(
     () => getBibleCategorySchema(active?.category || 'cosmologia'),
@@ -401,7 +448,7 @@ export function WorldBibleView({
             <span className="text-xs font-semibold text-[var(--text-primary)] tabular-nums">
               Bíblia ({entries.length})
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 relative">
               <AccessibleTooltip content="Criar novo verbete de lore" side="bottom">
                 <Button
                   variant="primary"
@@ -412,6 +459,32 @@ export function WorldBibleView({
                   <span>Verbete</span>
                 </Button>
               </AccessibleTooltip>
+              <WbToolbarIconBtn
+                label="Criar a partir de template"
+                variant="secondary"
+                active={templateMenuOpen}
+                onClick={() => setTemplateMenuOpen((v) => !v)}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+              {templateMenuOpen && (
+                <div className="absolute right-0 top-9 z-40 w-60 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-1.5 space-y-0.5">
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                    Templates Rápidos
+                  </div>
+                  {BIBLE_TEMPLATES.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleCreateFromTemplate(preset)}
+                      className="w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--wb-accent-soft)] transition cursor-pointer"
+                    >
+                      <span className="text-xs font-medium text-[var(--text-primary)]">{preset.label}</span>
+                      <span className="text-[10px] text-[var(--text-secondary)] truncate w-full">{preset.subtitle}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <IconButton
                 label="Recolher barra da Bíblia"
                 tooltip="Recolher barra"
@@ -639,7 +712,15 @@ export function WorldBibleView({
         </div>
         <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 pb-24 odira-scroll">
           {active && dossierMode ? (
-            <BibleDossierView entry={active} onExitDossier={() => setDossierMode(false)} />
+            <BibleDossierView
+              entry={active}
+              bibleEntries={entries}
+              notes={notes}
+              events={events}
+              maps={maps}
+              onNavigateTarget={onNavigateTarget}
+              onExitDossier={() => setDossierMode(false)}
+            />
           ) : active ? (
             <div className="max-w-3xl mx-auto space-y-5">
               {/* Immersive Editorial Hero Header */}
@@ -1153,6 +1234,36 @@ export function WorldBibleView({
                   className="wb-input-tonal w-full px-3.5 py-3 text-sm leading-relaxed rounded-xl resize-y"
                 />
               </section>
+
+              {/* Backlinks / Onde é citado */}
+              {entryBacklinks.length > 0 && (
+                <WbSectionCard
+                  title="Onde é citado"
+                  icon={<Link2 className="w-3.5 h-3.5" />}
+                  count={entryBacklinks.length}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {entryBacklinks.map((bl) => (
+                      <button
+                        key={`${bl.kind}-${bl.id}`}
+                        type="button"
+                        onClick={() => onNavigateTarget?.(bl.kind, bl.id)}
+                        className="wb-surface-card wb-surface-card-interactive rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                            {bl.title}
+                          </div>
+                          <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                            {bl.subtitle}
+                          </div>
+                        </div>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </WbSectionCard>
+              )}
             </div>
           ) : (
             <WbEmptyState

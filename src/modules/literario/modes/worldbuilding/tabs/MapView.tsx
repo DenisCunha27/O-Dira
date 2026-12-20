@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -71,6 +73,7 @@ import {
 import { triggerFileDownload } from '../../../../../core/store/vaultDb';
 import { MapArtworkSvg } from './MapArtworkSvg';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
+import { useTouchPinchPan } from '../../../../../core/hooks/useTouchPinchPan';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import {
   WbBottomSheet,
@@ -205,6 +208,14 @@ export function MapView({
   const [tool, setTool] = useState<MapTool>('explore');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const touchPinchPan = useTouchPinchPan({
+    onPinchZoom: useCallback((scaleDelta: number) => {
+      setZoom((z) => Math.max(0.7, Math.min(2.8, +(z * scaleDelta).toFixed(2))));
+    }, []),
+    onPan: useCallback((dx: number, dy: number) => {
+      setPan((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+    }, []),
+  });
   const [panning, setPanning] = useState<{ startX: number; startY: number; ox: number; oy: number } | null>(null);
   const [draggingPinId, setDraggingPinId] = useState<string | null>(null);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(maps[0]?.pins[0]?.id || null);
@@ -1893,6 +1904,7 @@ export function MapView({
         ) : (
           <div
             data-testid="map-viewport"
+            {...touchPinchPan.touchHandlers}
             onMouseMove={handleViewportMouseMove}
             onMouseUp={handleViewportMouseUp}
             onMouseLeave={handleViewportMouseUp}
@@ -1901,7 +1913,7 @@ export function MapView({
               const delta = e.deltaY < 0 ? 0.14 : -0.14;
               setZoom((z) => Math.max(0.7, Math.min(2.8, +(z + delta).toFixed(2))));
             }}
-            className={`relative flex-1 overflow-hidden bg-[var(--bg-app)] flex items-center justify-center ${
+            className={`relative flex-1 overflow-hidden bg-[var(--bg-app)] flex items-center justify-center touch-none ${
               tool === 'add_pin' || tool === 'measure' || (tool === 'draw' && drawSubTool !== 'erase')
                 ? 'cursor-crosshair'
                 : tool === 'draw' && drawSubTool === 'erase'

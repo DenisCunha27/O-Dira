@@ -19,6 +19,8 @@ import type {
   TimelineEra,
   TimelineEvent,
   VaultNote,
+  WorldBibleEntry,
+  WorldMap,
 } from '../../../../../core/types/vault';
 import { TIMELINE_CATEGORY_LABELS } from '../../../../../core/types/vault';
 import { generateId, normalizeText, sortTimelineEvents } from '../../../../../shared/utils/vaultLogic';
@@ -29,17 +31,26 @@ import {
   WbEmptyState,
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
+import { WikiLinkText } from '../WikiLinkText';
+import {
+  collectBacklinksForEvent,
+  type WorldBuildingTargetKind,
+} from '../worldBuildingWave1Utils';
 
 interface TimelineViewProps {
   universeId: string;
   eras: TimelineEra[];
   events: TimelineEvent[];
   notes: VaultNote[];
+  bibleEntries?: WorldBibleEntry[];
+  maps?: WorldMap[];
+  focusedEventId?: string | null;
   settings?: AppSettings;
   onSaveEvent: (event: TimelineEvent) => void;
   onDeleteEvent: (eventId: string) => void;
   onUpdateEras: (eras: TimelineEra[]) => void;
   onSelectNote: (noteId: string) => void;
+  onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
 }
 
 const CAT_COLORS: Record<TimelineCategory, string> = {
@@ -56,11 +67,15 @@ export function TimelineView({
   eras,
   events,
   notes,
+  bibleEntries = [],
+  maps = [],
+  focusedEventId,
   settings,
   onSaveEvent,
   onDeleteEvent,
   onUpdateEras,
   onSelectNote,
+  onNavigateTarget,
 }: TimelineViewProps) {
   const { openMenu } = useContextMenu();
   const defaultTimelineLayout =
@@ -75,7 +90,12 @@ export function TimelineView({
   const [catFilter, setCatFilter] = useState<TimelineCategory | 'todas'>('todas');
   const [entityFilter, setEntityFilter] = useState<string>('todos');
   const [search, setSearch] = useState('');
-  const [selectedEventId, setSelectedEventId] = useState<string | null>(events[0]?.id || null);
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(focusedEventId || events[0]?.id || null);
+  useEffect(() => {
+    if (focusedEventId) {
+      setSelectedEventId(focusedEventId);
+    }
+  }, [focusedEventId]);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -350,8 +370,19 @@ export function TimelineView({
     );
   };
 
+  const handleDuplicateEvent = (ev: TimelineEvent) => {
+    const cloned: TimelineEvent = {
+      ...ev,
+      id: generateId('ev'),
+      title: `${ev.title} (cópia)`,
+    };
+    onSaveEvent(cloned);
+    setSelectedEventId(cloned.id);
+  };
+
   const renderInspectorBody = (ev: TimelineEvent, closeSheetOnAction = false) => {
     const eraObj = eras.find((er) => er.id === ev.eraId);
+    const eventBacklinks = collectBacklinksForEvent(ev, bibleEntries, notes);
     return (
       <div className="p-5 space-y-5">
         <div className="space-y-2.5">
@@ -384,8 +415,46 @@ export function TimelineView({
         </div>
 
         <p className="text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
-          {ev.description || 'Sem descrição detalhada.'}
+          {ev.description ? (
+            <WikiLinkText
+              text={ev.description}
+              bibleEntries={bibleEntries}
+              notes={notes}
+              events={events}
+              maps={maps}
+              onNavigate={(kind, id) => {
+                if (closeSheetOnAction) setMobileDetailOpen(false);
+                onNavigateTarget?.(kind, id);
+              }}
+            />
+          ) : (
+            'Sem descrição detalhada.'
+          )}
         </p>
+
+        {eventBacklinks.length > 0 && (
+          <div className="space-y-2 pt-3.5 border-t border-[var(--wb-border-hairline)]">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+              Citado em ({eventBacklinks.length})
+            </div>
+            <div className="space-y-1.5">
+              {eventBacklinks.map((bl) => (
+                <button
+                  key={`${bl.kind}-${bl.id}`}
+                  type="button"
+                  onClick={() => {
+                    if (closeSheetOnAction) setMobileDetailOpen(false);
+                    onNavigateTarget?.(bl.kind, bl.id);
+                  }}
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[var(--accent-primary)] bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] rounded-xl hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer"
+                >
+                  <span className="truncate">{bl.title}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Linked Notes */}
         <div className="space-y-2 pt-3.5 border-t border-[var(--wb-border-hairline)]">
@@ -432,6 +501,16 @@ export function TimelineView({
             <Edit3 className="w-3.5 h-3.5" />
             <span>Editar marco</span>
           </button>
+          <WbToolbarIconBtn
+            label="Duplicar marco"
+            variant="secondary"
+            onClick={() => {
+              if (closeSheetOnAction) setMobileDetailOpen(false);
+              handleDuplicateEvent(ev);
+            }}
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </WbToolbarIconBtn>
           <AccessibleTooltip content="Excluir marco histórico">
             <button
               type="button"
@@ -870,6 +949,7 @@ export function TimelineView({
                         <button
                           type="button"
                           onClick={() => handleSelectEvent(ev.id)}
+                          onDoubleClick={() => openEditModal(ev)}
                           onContextMenu={(e) => openEventMenu(e, ev)}
                           className={`wb-surface-card wb-surface-card-interactive w-full text-left px-4 sm:px-5 py-4 rounded-2xl transition-all cursor-pointer space-y-2 ${
                             isSelected
