@@ -1461,12 +1461,12 @@ export function FnfGamePanel({
               </PixelBadge>
             </div>
 
-            <div className="relative flex flex-col items-center justify-center h-full z-10">
+            <div className="relative flex flex-col items-center justify-center h-full min-h-0 z-10 overflow-y-auto">
               <canvas
                 ref={canvasRef}
                 width={320}
                 height={360}
-                className="w-full max-w-[340px] h-[340px] border-2 rounded-none"
+                className="w-auto max-w-full h-[min(340px,46dvh)] sm:h-[340px] aspect-[320/360] border-2 rounded-none shrink-0"
                 style={{
                   imageRendering: 'pixelated',
                   borderColor: QUIME_PALETTE.uiBorderLight,

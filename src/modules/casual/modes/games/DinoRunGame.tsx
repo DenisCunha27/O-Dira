@@ -1105,10 +1105,10 @@ export function DinoRunPanel({
 
   return (
     <div
-      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto"
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-start sm:justify-center p-2 sm:p-4 overflow-y-auto"
       style={{ fontFamily: QUIME_PIXEL_FONT_STACK }}
     >
-      <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-2 mb-2.5">
+      <div className="w-full max-w-[760px] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 mb-2 shrink-0">
         <div className="flex items-center gap-2 text-xs flex-wrap">
           <PixelBadge tone="gold">{score} pts</PixelBadge>
           <PixelBadge tone="emerald">Recorde: {Math.max(bestScore, score)}</PixelBadge>
@@ -1132,7 +1132,7 @@ export function DinoRunPanel({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
+          <span className="hidden sm:inline text-[11px]" style={{ color: QUIME_PALETTE.uiMuted }}>
             Espaço / ↑: Pulo Duplo · ↓: Abaixar
           </span>
           {onExit && (
@@ -1147,7 +1147,7 @@ export function DinoRunPanel({
       </div>
 
       <div
-        className="relative w-full max-w-[760px] aspect-[760/290] border-[3px] rounded-none overflow-hidden"
+        className="relative w-full max-w-[min(760px,calc(52dvh*760/290))] sm:max-w-[760px] aspect-[760/290] border-[3px] rounded-none overflow-hidden shrink-0 touch-none"
         style={{
           borderColor: QUIME_PALETTE.uiGold,
           backgroundColor: QUIME_PALETTE.inkDeep,
@@ -1158,20 +1158,29 @@ export function DinoRunPanel({
           ref={canvasRef}
           width={760}
           height={290}
+          onPointerDown={(e) => {
+            if (phase !== 'playing') return;
+            e.preventDefault();
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
+          }}
+          onPointerUp={() => {
+            if (phase !== 'playing') return;
+            window.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true }));
+          }}
           style={{ imageRendering: 'pixelated' }}
-          className="w-full h-full block"
+          className="w-full h-full block cursor-pointer"
         />
 
         {phase !== 'playing' && (
           <div
-            className="absolute inset-0 flex items-center justify-center p-4"
+            className="absolute inset-0 flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.8) }}
           >
-            <PixelPanel tone="gold" elevated className="px-7 py-5 text-center max-w-md">
-              <h3 className="text-lg font-black uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
+            <PixelPanel tone="gold" elevated className="px-4 py-3 sm:px-7 sm:py-5 text-center max-w-md my-auto">
+              <h3 className="text-sm sm:text-lg font-black uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
                 {phase === 'gameover' ? `FIM DA CORRIDA · ${score} PTS` : 'JURASSIR: PROJETO VERÃO'}
               </h3>
-              <p className="mt-1 text-[11px]" style={{ color: QUIME_PALETTE.uiCream }}>
+              <p className="mt-1 text-[10px] sm:text-[11px]" style={{ color: QUIME_PALETTE.uiCream }}>
                 Paralaxe dia/noite com estrelas, pterodáctilos, Escudo Protetor e Ímã de Pontos!
               </p>
               <PixelButton
@@ -1180,7 +1189,7 @@ export function DinoRunPanel({
                 size="md"
                 data-start="true"
                 onClick={() => startRef.current?.()}
-                className="mt-4"
+                className="mt-3 sm:mt-4"
               >
                 {phase === 'gameover' ? 'CORRER NOVAMENTE' : 'COMEÇAR CORRIDA'}
               </PixelButton>

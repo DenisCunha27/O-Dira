@@ -1406,7 +1406,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
 
   return (
     <div
-      className="quime-pixel-ui quime-pixel-shell relative w-full h-full flex flex-col items-center justify-center p-2 sm:p-3 select-none overflow-hidden"
+      className="quime-pixel-ui quime-pixel-shell relative w-full h-full flex flex-col items-center p-1.5 sm:p-3 select-none overflow-hidden"
       style={{
         fontFamily: QUIME_PIXEL_FONT_STACK,
         backgroundColor: QUIME_PALETTE.uiBg,
@@ -1414,7 +1414,7 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
       }}
     >
       {/* Compact Pixel Top Bar */}
-      <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-2 mb-2">
+      <div className="w-full max-w-[920px] flex flex-wrap items-center justify-between gap-1 sm:gap-2 mb-1.5 sm:mb-2 shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <PixelBadge tone="gold">
             {randomDef ? `Aleatória #${randomCount}` : `Fase ${currentDef.id}/${ALL_FIRE_WATER_LEVELS.length}`} · {currentDef.name}
@@ -1540,10 +1540,13 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         </div>
       </div>
 
-      {/* Temple Canvas Container */}
+      {/* Temple Canvas Container — fits 920:560 cleanly in both portrait & landscape */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center [container-type:size]">
       <div
-        className="relative w-full max-w-[880px] max-h-[calc(100%-86px)] aspect-[920/560] border-[3px] overflow-hidden shrink-0"
+        className="relative border-[3px] overflow-hidden shrink-0"
         style={{
+          width: 'min(100cqw, calc(100cqh * 920 / 560), 880px)',
+          height: 'min(100cqh, calc(100cqw * 560 / 920), calc(880px * 560 / 920))',
           backgroundColor: QUIME_PALETTE.inkDeep,
           borderColor: QUIME_PALETTE.uiAmber,
           boxShadow: `6px 6px 0 ${QUIME_PALETTE.inkDeep}`,
@@ -1560,10 +1563,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         {/* Title Screen Overlay */}
         {uiPhase === 'title' && (
           <div
-            className="absolute inset-0 flex items-center justify-center p-4 z-20"
+            className="absolute inset-0 flex items-start sm:items-center justify-center p-2 sm:p-4 z-20 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88) }}
           >
-            <PixelPanel tone="amber" className="w-full max-w-lg text-center space-y-3">
+            <PixelPanel tone="amber" className="w-full max-w-lg text-center space-y-2.5 sm:space-y-3 my-auto">
               <div className="flex items-center justify-center gap-3">
                 <div
                   className="w-10 h-10 border-2 flex items-center justify-center"
@@ -1741,10 +1744,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         {/* Pause Modal */}
         {uiPhase === 'paused' && (
           <div
-            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            className="absolute inset-0 flex items-start sm:items-center justify-center z-20 p-2 sm:p-4 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.82) }}
           >
-            <PixelPanel tone="gold" className="w-full max-w-xs text-center space-y-3">
+            <PixelPanel tone="gold" className="w-full max-w-xs text-center space-y-3 my-auto">
               <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiGold }}>
                 Templo Pausado
               </h3>
@@ -1772,10 +1775,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         {/* Game Over Modal */}
         {uiPhase === 'gameover' && (
           <div
-            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            className="absolute inset-0 flex items-start sm:items-center justify-center z-20 p-2 sm:p-4 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.84) }}
           >
-            <PixelPanel tone="rose" className="w-full max-w-sm text-center space-y-3">
+            <PixelPanel tone="rose" className="w-full max-w-sm text-center space-y-3 my-auto">
               <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiRose }}>
                 ELEMENTO DISSIPADO!
               </h3>
@@ -1797,10 +1800,10 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
         {/* Victory Modal with Star Classification */}
         {uiPhase === 'victory' && (
           <div
-            className="absolute inset-0 flex items-center justify-center z-20 p-4"
+            className="absolute inset-0 flex items-start sm:items-center justify-center z-20 p-2 sm:p-4 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.84) }}
           >
-            <PixelPanel tone="emerald" className="w-full max-w-sm text-center space-y-3">
+            <PixelPanel tone="emerald" className="w-full max-w-sm text-center space-y-3 my-auto">
               <Trophy className="w-8 h-8 mx-auto" style={{ color: QUIME_PALETTE.uiGold }} />
               <h3 className="text-base font-bold uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiEmerald }}>
                 {sabotageWinner
@@ -1883,10 +1886,11 @@ export const FireWaterGame: React.FC<FireWaterGameProps> = ({
           </div>
         )}
       </div>
+      </div>
 
-      {/* Bottom concise controls legend */}
+      {/* Bottom concise controls legend (hidden on mobile where VirtualGameControls is active) */}
       <div
-        className="mt-2 flex flex-wrap items-center justify-center gap-4 text-[10px]"
+        className="hidden sm:flex mt-2 flex-wrap items-center justify-center gap-4 text-[10px] shrink-0"
         style={{ color: QUIME_PALETTE.uiMuted }}
       >
         <span className="flex items-center gap-1.5">

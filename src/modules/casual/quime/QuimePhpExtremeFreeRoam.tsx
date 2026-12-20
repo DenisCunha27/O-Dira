@@ -918,13 +918,13 @@ function NightCameraModal({
       role="dialog"
       aria-modal="true"
       aria-label="Monitor de Câmeras"
-      className="quime-pixel-ui absolute inset-0 z-30 flex items-center justify-center p-3 sm:p-5"
+      className="quime-pixel-ui absolute inset-0 z-30 flex items-start sm:items-center justify-center p-2 sm:p-5 overflow-y-auto"
       style={{ backgroundColor: 'rgba(18, 15, 36, 0.86)' }}
     >
       <PixelPanel
         tone="default"
         elevated
-        className="flex w-full max-w-2xl flex-col gap-3 p-3.5 sm:p-4"
+        className="flex w-full max-w-2xl max-h-full overflow-y-auto flex-col gap-2.5 sm:gap-3 p-3 sm:p-4 my-auto"
         style={{
           color: QUIME_PALETTE.uiCream,
         }}
@@ -1435,17 +1435,18 @@ export function QuimePhpExtremeFreeRoam({
       const stage = worldStageRef.current;
       if (!stage) return;
       const { width: vw, height: vh } = viewSizeRef.current;
-      const scaledW = WORLD_W * CAMERA_ZOOM;
-      const scaledH = WORLD_H * CAMERA_ZOOM;
-      const rawTx = vw / 2 - ctrl.player.x * QUIME_TILE_SIZE * CAMERA_ZOOM;
-      const rawTy = vh / 2 - ctrl.player.y * QUIME_TILE_SIZE * CAMERA_ZOOM;
+      const effectiveZoom = Math.min(vw, vh) < 420 ? 2 : CAMERA_ZOOM;
+      const scaledW = WORLD_W * effectiveZoom;
+      const scaledH = WORLD_H * effectiveZoom;
+      const rawTx = vw / 2 - ctrl.player.x * QUIME_TILE_SIZE * effectiveZoom;
+      const rawTy = vh / 2 - ctrl.player.y * QUIME_TILE_SIZE * effectiveZoom;
 
       const tx =
         scaledW <= vw ? (vw - scaledW) / 2 : Math.max(vw - scaledW, Math.min(0, rawTx));
       const ty =
         scaledH <= vh ? (vh - scaledH) / 2 : Math.max(vh - scaledH, Math.min(0, rawTy));
 
-      stage.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${CAMERA_ZOOM})`;
+      stage.style.transform = `translate3d(${Math.round(tx)}px, ${Math.round(ty)}px, 0) scale(${effectiveZoom})`;
     };
 
     const tick = (now: number) => {
@@ -1890,6 +1891,101 @@ export function QuimePhpExtremeFreeRoam({
             <rect x="24" y="64" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
             <rect x="88" y="64" width="48" height="4" fill={QUIME_PALETTE.dirt[1]} />
           </svg>
+        )}
+
+        {/* Mobile Night Free-Roam Touch D-Pad (< md) */}
+        {!hudState.snapshot.camsOpen && (
+          <div className="quime-pixel-ui md:hidden absolute bottom-2.5 left-2.5 z-20 grid grid-cols-3 gap-1 w-28 touch-none select-none">
+            <div />
+            <PixelButton
+              size="xs"
+              aria-label="Mover para cima"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                keysRef.current.up = true;
+              }}
+              onPointerUp={() => {
+                keysRef.current.up = false;
+              }}
+              onPointerCancel={() => {
+                keysRef.current.up = false;
+              }}
+              onPointerLeave={() => {
+                keysRef.current.up = false;
+              }}
+              className="h-9 !p-0 flex items-center justify-center touch-none"
+            >
+              ▲
+            </PixelButton>
+            <div />
+            <PixelButton
+              size="xs"
+              aria-label="Mover para esquerda"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                keysRef.current.left = true;
+              }}
+              onPointerUp={() => {
+                keysRef.current.left = false;
+              }}
+              onPointerCancel={() => {
+                keysRef.current.left = false;
+              }}
+              onPointerLeave={() => {
+                keysRef.current.left = false;
+              }}
+              className="h-9 !p-0 flex items-center justify-center touch-none"
+            >
+              ◀
+            </PixelButton>
+            <div />
+            <PixelButton
+              size="xs"
+              aria-label="Mover para direita"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                keysRef.current.right = true;
+              }}
+              onPointerUp={() => {
+                keysRef.current.right = false;
+              }}
+              onPointerCancel={() => {
+                keysRef.current.right = false;
+              }}
+              onPointerLeave={() => {
+                keysRef.current.right = false;
+              }}
+              className="h-9 !p-0 flex items-center justify-center touch-none"
+            >
+              ▶
+            </PixelButton>
+            <div />
+            <PixelButton
+              size="xs"
+              aria-label="Mover para baixo"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                keysRef.current.down = true;
+              }}
+              onPointerUp={() => {
+                keysRef.current.down = false;
+              }}
+              onPointerCancel={() => {
+                keysRef.current.down = false;
+              }}
+              onPointerLeave={() => {
+                keysRef.current.down = false;
+              }}
+              className="h-9 !p-0 flex items-center justify-center touch-none"
+            >
+              ▼
+            </PixelButton>
+            <div />
+          </div>
         )}
 
         {/* Camera Monitor Modal */}

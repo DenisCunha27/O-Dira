@@ -128,32 +128,32 @@ export function VirtualGameControls({ layout }: VirtualGameControlsProps) {
       </div>
 
       {visible && (
-        <div className="mt-2 pb-1 flex items-center justify-between gap-3 max-w-xl mx-auto">
+        <div className="mt-1.5 pb-0.5 flex items-center justify-between gap-2 sm:gap-3 max-w-xl mx-auto">
           {layout === 'rhythm' && (
-            <div className="w-full grid grid-cols-4 gap-2">
-              <TouchKeyButton label="Esquerda" keyName="ArrowLeft" code="ArrowLeft" className="h-14">
-                <ArrowLeft className="w-6 h-6 text-rose-400" />
+            <div className="w-full grid grid-cols-4 gap-1.5 sm:gap-2">
+              <TouchKeyButton label="Esquerda" keyName="ArrowLeft" code="ArrowLeft" className="h-10 sm:h-14">
+                <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6 text-rose-400" />
               </TouchKeyButton>
-              <TouchKeyButton label="Baixo" keyName="ArrowDown" code="ArrowDown" className="h-14">
-                <ArrowDown className="w-6 h-6 text-sky-400" />
+              <TouchKeyButton label="Baixo" keyName="ArrowDown" code="ArrowDown" className="h-10 sm:h-14">
+                <ArrowDown className="w-5 h-5 sm:w-6 sm:h-6 text-sky-400" />
               </TouchKeyButton>
-              <TouchKeyButton label="Cima" keyName="ArrowUp" code="ArrowUp" className="h-14">
-                <ArrowUp className="w-6 h-6 text-emerald-400" />
+              <TouchKeyButton label="Cima" keyName="ArrowUp" code="ArrowUp" className="h-10 sm:h-14">
+                <ArrowUp className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400" />
               </TouchKeyButton>
-              <TouchKeyButton label="Direita" keyName="ArrowRight" code="ArrowRight" className="h-14">
-                <ArrowRight className="w-6 h-6 text-amber-400" />
+              <TouchKeyButton label="Direita" keyName="ArrowRight" code="ArrowRight" className="h-10 sm:h-14">
+                <ArrowRight className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400" />
               </TouchKeyButton>
             </div>
           )}
 
           {layout === 'jump' && (
-            <div className="w-full grid grid-cols-2 gap-3">
-              <TouchKeyButton label="Abaixar" keyName="ArrowDown" code="ArrowDown" className="h-14 gap-1.5 text-xs font-semibold">
-                <ArrowDown className="w-5 h-5" />
+            <div className="w-full grid grid-cols-2 gap-2 sm:gap-3">
+              <TouchKeyButton label="Abaixar" keyName="ArrowDown" code="ArrowDown" className="h-10 sm:h-14 gap-1.5 text-xs font-semibold">
+                <ArrowDown className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span>Abaixar</span>
               </TouchKeyButton>
-              <TouchKeyButton label="Pular" keyName=" " code="Space" className="h-14 gap-1.5 text-xs font-semibold">
-                <ArrowUp className="w-5 h-5" />
+              <TouchKeyButton label="Pular" keyName=" " code="Space" className="h-10 sm:h-14 gap-1.5 text-xs font-semibold">
+                <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5" />
                 <span>Pular</span>
               </TouchKeyButton>
             </div>
@@ -161,30 +161,30 @@ export function VirtualGameControls({ layout }: VirtualGameControlsProps) {
 
           {layout === 'dual' && (
             <>
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-0.5 sm:gap-1">
                 <span className="text-[9px] text-sky-400 font-semibold">Água (WASD)</span>
-                <TouchKeyButton label="Água Pular" keyName="w" code="KeyW" className="w-11 h-10">
+                <TouchKeyButton label="Água Pular" keyName="w" code="KeyW" className="w-10 h-9 sm:w-11 sm:h-10">
                   <ArrowUp className="w-4 h-4" />
                 </TouchKeyButton>
                 <div className="flex gap-1">
-                  <TouchKeyButton label="Água Esquerda" keyName="a" code="KeyA" className="w-11 h-10">
+                  <TouchKeyButton label="Água Esquerda" keyName="a" code="KeyA" className="w-10 h-9 sm:w-11 sm:h-10">
                     <ArrowLeft className="w-4 h-4" />
                   </TouchKeyButton>
-                  <TouchKeyButton label="Água Direita" keyName="d" code="KeyD" className="w-11 h-10">
+                  <TouchKeyButton label="Água Direita" keyName="d" code="KeyD" className="w-10 h-9 sm:w-11 sm:h-10">
                     <ArrowRight className="w-4 h-4" />
                   </TouchKeyButton>
                 </div>
               </div>
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-0.5 sm:gap-1">
                 <span className="text-[9px] text-orange-400 font-semibold">Fogo (Setas)</span>
-                <TouchKeyButton label="Fogo Pular" keyName="ArrowUp" code="ArrowUp" className="w-11 h-10">
+                <TouchKeyButton label="Fogo Pular" keyName="ArrowUp" code="ArrowUp" className="w-10 h-9 sm:w-11 sm:h-10">
                   <ArrowUp className="w-4 h-4" />
                 </TouchKeyButton>
                 <div className="flex gap-1">
-                  <TouchKeyButton label="Fogo Esquerda" keyName="ArrowLeft" code="ArrowLeft" className="w-11 h-10">
+                  <TouchKeyButton label="Fogo Esquerda" keyName="ArrowLeft" code="ArrowLeft" className="w-10 h-9 sm:w-11 sm:h-10">
                     <ArrowLeft className="w-4 h-4" />
                   </TouchKeyButton>
-                  <TouchKeyButton label="Fogo Direita" keyName="ArrowRight" code="ArrowRight" className="w-11 h-10">
+                  <TouchKeyButton label="Fogo Direita" keyName="ArrowRight" code="ArrowRight" className="w-10 h-9 sm:w-11 sm:h-10">
                     <ArrowRight className="w-4 h-4" />
                   </TouchKeyButton>
                 </div>

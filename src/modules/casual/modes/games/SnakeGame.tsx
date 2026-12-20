@@ -885,10 +885,10 @@ export function SnakeGamePanel({
 
   return (
     <div
-      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto"
+      className="quime-pixel-ui quime-pixel-shell w-full h-full flex flex-col items-center justify-start sm:justify-center p-2 sm:p-4 overflow-y-auto"
       style={{ fontFamily: QUIME_PIXEL_FONT_STACK }}
     >
-      <div className="w-full max-w-[480px] flex items-center justify-between gap-2 mb-2.5">
+      <div className="w-full max-w-[480px] flex items-center justify-between gap-2 mb-2 shrink-0">
         <div className="flex items-center gap-2 text-xs flex-wrap">
           <PixelBadge tone="emerald">
             Pontos: {score} {combo > 1 ? `(${combo}x)` : ''}
@@ -961,7 +961,7 @@ export function SnakeGamePanel({
       </div>
 
       <div
-        className="relative w-full max-w-[480px] aspect-square border-[3px] rounded-none overflow-hidden"
+        className="relative w-full max-w-[min(480px,54dvh)] sm:max-w-[480px] aspect-square border-[3px] rounded-none overflow-hidden shrink-0 touch-none"
         style={{
           borderColor: QUIME_PALETTE.uiEmerald,
           backgroundColor: QUIME_PALETTE.night[0],
@@ -972,16 +972,39 @@ export function SnakeGamePanel({
           ref={canvasRef}
           width={480}
           height={480}
+          onPointerDown={(e) => {
+            if (phase !== 'playing') return;
+            e.currentTarget.dataset.swipeX = String(e.clientX);
+            e.currentTarget.dataset.swipeY = String(e.clientY);
+          }}
+          onPointerUp={(e) => {
+            if (phase !== 'playing') return;
+            const sx = Number(e.currentTarget.dataset.swipeX);
+            const sy = Number(e.currentTarget.dataset.swipeY);
+            if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
+            const dx = e.clientX - sx;
+            const dy = e.clientY - sy;
+            if (Math.hypot(dx, dy) < 18) return;
+            const key =
+              Math.abs(dx) > Math.abs(dy)
+                ? dx > 0
+                  ? 'ArrowRight'
+                  : 'ArrowLeft'
+                : dy > 0
+                  ? 'ArrowDown'
+                  : 'ArrowUp';
+            window.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }));
+          }}
           style={{ imageRendering: 'pixelated' }}
           className="w-full h-full block"
         />
 
         {phase === 'title' && (
           <div
-            className="absolute inset-0 flex items-center justify-center p-5"
+            className="absolute inset-0 flex items-start sm:items-center justify-center p-2 sm:p-5 overflow-y-auto"
             style={{ backgroundColor: hexWithAlpha(QUIME_PALETTE.inkDeep, 0.88) }}
           >
-            <PixelPanel tone="emerald" elevated className="w-full max-w-xs text-center">
+            <PixelPanel tone="emerald" elevated className="w-full max-w-xs text-center my-auto">
               <h3 className="text-xl font-black uppercase tracking-wider" style={{ color: QUIME_PALETTE.uiEmerald }}>
                 LÚCIA, A COBRA
               </h3>
