@@ -28,6 +28,7 @@ import {
   Maximize,
   Mountain,
   Paintbrush,
+  PanelRight,
   Plus,
   Ruler,
   Stamp,
@@ -71,6 +72,12 @@ import { triggerFileDownload } from '../../../../../core/store/vaultDb';
 import { MapArtworkSvg } from './MapArtworkSvg';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { AccessibleTooltip } from '../../../../../shared/ui';
+import {
+  WbBottomSheet,
+  WbEmptyState,
+  WbSectionCard,
+  WbToolbarIconBtn,
+} from '../WorldBuildingPrimitives';
 
 interface MapViewProps {
   universeId: string;
@@ -228,7 +235,8 @@ export function MapView({
   const [routeName, setRouteName] = useState('');
   const [routeKind, setRouteKind] = useState<MapRoute['kind']>('maritima');
 
-  // New map modal
+  // New map modal & mobile inspector
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [newMapOpen, setNewMapOpen] = useState(false);
   const [newMapName, setNewMapName] = useState('');
   const [newMapSub, setNewMapSub] = useState('');
@@ -245,6 +253,7 @@ export function MapView({
 
   const stageRef = useRef<HTMLDivElement>(null);
   const replaceImgRef = useRef<HTMLInputElement>(null);
+  const emptyUploadImgRef = useRef<HTMLInputElement>(null);
 
   const rawActiveMap = maps.find((m) => m.id === activeMapId) || maps[0] || null;
   const activeMap = useMemo(() => {
@@ -687,6 +696,10 @@ export function MapView({
       if (typeof reader.result === 'string') {
         setNewMapImage(reader.result);
         setNewMapPreset('custom');
+        if (!newMapOpen) {
+          setNewMapName(file.name.replace(/\.[^.]+$/, '') || 'Novo mapa');
+          setNewMapOpen(true);
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -819,17 +832,616 @@ export function MapView({
     ? computeTravelTimes(activeRulerDistance, activeMap.scaleUnit)
     : null;
 
+  const hasDesktopInspectorContent = Boolean(
+    activeMap &&
+      (Boolean(selectedPin) ||
+        activeMap.pins.length > 0 ||
+        activeMap.routes.length > 0 ||
+        Boolean(activeMap.imageUrl) ||
+        activeDrawing.shapes.length > 0 ||
+        activeDrawing.stamps.length > 0 ||
+        activeDrawing.labels.length > 0 ||
+        tool === 'measure')
+  );
+
+  const inspectorContent = activeMap ? (
+    <>
+      {selectedPin && (
+        <>
+          {/* Card 1: Identidade do Pino */}
+          <WbSectionCard
+            title={
+              settings.maps.showCoordinates
+                ? `${selectedPin.x.toFixed(1)}°L · ${selectedPin.y.toFixed(1)}°N`
+                : 'Identidade do Pino'
+            }
+            icon={<MapPinIcon className="w-3.5 h-3.5" />}
+            trailing={
+              <AccessibleTooltip content="Fechar detalhes do pino">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPinId(null)}
+                  aria-label="Fechar detalhes do pino"
+                  className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            }
+            bodyClassName="p-3.5 space-y-3 text-xs"
+          >
+            <div>
+              <label htmlFor="pin-name" className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                Nome do local
+              </label>
+              <input
+                id="pin-name"
+                type="text"
+                value={selectedPin.label}
+                onChange={(e) =>
+                  onUpdateMap(activeMap.id, (m) => ({
+                    ...m,
+                    pins: m.pins.map((p) =>
+                      p.id === selectedPin.id ? { ...p, label: e.target.value } : p
+                    ),
+                  }))
+                }
+                className="wb-input-tonal w-full px-2.5 py-1.5 text-sm font-medium rounded-lg"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="pin-cat" className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                  Categoria
+                </label>
+                <select
+                  id="pin-cat"
+                  value={selectedPin.category}
+                  onChange={(e) =>
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.map((p) =>
+                        p.id === selectedPin.id
+                          ? { ...p, category: e.target.value as MapPinCategory }
+                          : p
+                      ),
+                    }))
+                  }
+                  className="wb-input-tonal w-full px-2 py-1.5 text-xs rounded-lg"
+                >
+                  {(Object.keys(PIN_CATEGORY_LABELS) as MapPinCategory[]).map((c) => (
+                    <option key={c} value={c} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                      {PIN_CATEGORY_LABELS[c]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="pin-reg" className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                  Região
+                </label>
+                <input
+                  id="pin-reg"
+                  type="text"
+                  value={selectedPin.region}
+                  onChange={(e) =>
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.map((p) =>
+                        p.id === selectedPin.id ? { ...p, region: e.target.value } : p
+                      ),
+                    }))
+                  }
+                  className="wb-input-tonal w-full px-2 py-1.5 text-xs rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="pin-desc" className="block text-[11px] text-[var(--text-secondary)] mb-1">
+                Descrição cartográfica
+              </label>
+              <textarea
+                id="pin-desc"
+                rows={3}
+                value={selectedPin.description}
+                onChange={(e) =>
+                  onUpdateMap(activeMap.id, (m) => ({
+                    ...m,
+                    pins: m.pins.map((p) =>
+                      p.id === selectedPin.id ? { ...p, description: e.target.value } : p
+                    ),
+                  }))
+                }
+                className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg resize-none"
+              />
+            </div>
+          </WbSectionCard>
+
+          {/* Card 2: Camada & Vínculos */}
+          <WbSectionCard
+            title="Camada & Vínculos"
+            icon={<Layers className="w-3.5 h-3.5" />}
+            bodyClassName="p-3.5 space-y-2.5 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <AccessibleTooltip content="Cor personalizada do pino">
+                <input
+                  type="color"
+                  aria-label="Cor personalizada do pino"
+                  value={selectedPin.color || PIN_COLORS[selectedPin.category]}
+                  onChange={(e) =>
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.map((p) =>
+                        p.id === selectedPin.id ? { ...p, color: e.target.value } : p
+                      ),
+                    }))
+                  }
+                  className="w-8 h-8 rounded-lg cursor-pointer border border-[var(--wb-border-hairline)] bg-transparent p-0.5 shrink-0"
+                />
+              </AccessibleTooltip>
+              <select
+                aria-label="Camada do pino"
+                value={selectedPin.layerId || ''}
+                onChange={(e) =>
+                  onUpdateMap(activeMap.id, (m) => ({
+                    ...m,
+                    pins: m.pins.map((p) =>
+                      p.id === selectedPin.id
+                        ? { ...p, layerId: e.target.value || undefined }
+                        : p
+                    ),
+                  }))
+                }
+                className="wb-input-tonal flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg"
+              >
+                <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                  Camada automática
+                </option>
+                {mapLayers.map((l) => (
+                  <option key={l.id} value={l.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <select
+                aria-label="Submapa (drill-down)"
+                value={selectedPin.childMapId || ''}
+                onChange={(e) =>
+                  onUpdateMap(activeMap.id, (m) => ({
+                    ...m,
+                    pins: m.pins.map((p) =>
+                      p.id === selectedPin.id
+                        ? { ...p, childMapId: e.target.value || undefined }
+                        : p
+                    ),
+                  }))
+                }
+                className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg"
+              >
+                <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                  Sem submapa
+                </option>
+                {maps
+                  .filter((m) => m.id !== activeMap.id)
+                  .map((m) => (
+                    <option key={m.id} value={m.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                      Submapa: {m.name}
+                    </option>
+                  ))}
+              </select>
+
+              {selectedPin.childMapId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveMapId(selectedPin.childMapId!);
+                    setSelectedPinId(null);
+                    setMobileInspectorOpen(false);
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors cursor-pointer"
+                >
+                  <span>Entrar no submapa</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <AccessibleTooltip content="Cria um submapa vinculado para detalhar este ponto" side="top">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewMapParentMapId(activeMap.id);
+                      setNewMapParentPinId(selectedPin.id);
+                      setNewMapName(selectedPin.label);
+                      setMobileInspectorOpen(false);
+                      setNewMapOpen(true);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-medium text-emerald-500 dark:text-emerald-400 border border-emerald-500/35 rounded-lg hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Criar submapa aqui</span>
+                  </button>
+                </AccessibleTooltip>
+              )}
+            </div>
+
+            {(() => {
+              const localBibleEntries = bibleEntries.filter((b) => b.category === 'local');
+              const bibleLocalIds = new Set(localBibleEntries.map((b) => b.id));
+              const unmigratedLocations = locations.filter((l) => !bibleLocalIds.has(l.id));
+              const currentLinkedId =
+                selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId || '';
+
+              return (
+                <div className="space-y-1.5">
+                  {(localBibleEntries.length > 0 || unmigratedLocations.length > 0) && (
+                    <select
+                      aria-label="Local da Bíblia vinculado"
+                      value={currentLinkedId}
+                      onChange={(e) =>
+                        onUpdateMap(activeMap.id, (m) => ({
+                          ...m,
+                          pins: m.pins.map((p) =>
+                            p.id === selectedPin.id
+                              ? {
+                                  ...p,
+                                  linkedBibleEntryId: e.target.value || undefined,
+                                  linkedLocationId: undefined,
+                                }
+                              : p
+                          ),
+                        }))
+                      }
+                      className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg"
+                    >
+                      <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        Sem Local vinculado
+                      </option>
+                      {localBibleEntries.map((b) => (
+                        <option key={b.id} value={b.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Local: {b.title}
+                        </option>
+                      ))}
+                      {unmigratedLocations.map((l) => (
+                        <option key={l.id} value={l.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Local (legado): {l.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {bibleEntries.length > 0 && (
+                    <select
+                      aria-label="Verbete da Bíblia vinculado"
+                      value={selectedPin.linkedBibleEntryId || ''}
+                      onChange={(e) =>
+                        onUpdateMap(activeMap.id, (m) => ({
+                          ...m,
+                          pins: m.pins.map((p) =>
+                            p.id === selectedPin.id
+                              ? { ...p, linkedBibleEntryId: e.target.value || undefined }
+                              : p
+                          ),
+                        }))
+                      }
+                      className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg"
+                    >
+                      <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        Sem verbete da Bíblia
+                      </option>
+                      {bibleEntries.map((b) => (
+                        <option key={b.id} value={b.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Bíblia: {b.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {(selectedPin.linkedLocationId || selectedPin.linkedBibleEntryId) &&
+                    onOpenLocationOrBible && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId;
+                          if (targetId) {
+                            setMobileInspectorOpen(false);
+                            onOpenLocationOrBible('bible', targetId);
+                          }
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[var(--accent-primary)] border border-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)] rounded-lg hover:brightness-110 transition-all cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Abrir na Bíblia</span>
+                      </button>
+                    )}
+                </div>
+              );
+            })()}
+
+            {galleryItems.filter((g) => g.kind === 'image').length > 0 && (
+              <div>
+                <div className="text-[10px] text-[var(--text-secondary)] mb-1 flex items-center gap-1">
+                  <ImageIcon className="w-3 h-3" /> Imagem da Galeria
+                </div>
+                <select
+                  aria-label="Imagem da galeria para o pino"
+                  value={selectedPin.linkedGalleryItemId || ''}
+                  onChange={(e) => {
+                    const gItem = galleryItems.find((g) => g.id === e.target.value);
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.map((p) =>
+                        p.id === selectedPin.id
+                          ? {
+                              ...p,
+                              linkedGalleryItemId: gItem?.id || undefined,
+                              linkedImageUrl: gItem?.thumbDataUrl || undefined,
+                            }
+                          : p
+                      ),
+                    }));
+                  }}
+                  className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg"
+                >
+                  <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Sem imagem vinculada
+                  </option>
+                  {galleryItems
+                    .filter((g) => g.kind === 'image')
+                    .map((g) => (
+                      <option key={g.id} value={g.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        {g.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            <select
+              id="pin-note"
+              aria-label="Nota vinculada"
+              value={selectedPin.linkedNoteId || ''}
+              onChange={(e) =>
+                onUpdateMap(activeMap.id, (m) => ({
+                  ...m,
+                  pins: m.pins.map((p) =>
+                    p.id === selectedPin.id
+                      ? { ...p, linkedNoteId: e.target.value || undefined }
+                      : p
+                  ),
+                }))
+              }
+              className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg"
+            >
+              <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                Sem nota vinculada
+              </option>
+              {notes.map((n) => (
+                <option key={n.id} value={n.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                  Nota: {n.title}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex items-center gap-2 pt-1">
+              {selectedPin.linkedNoteId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileInspectorOpen(false);
+                    onSelectNote(selectedPin.linkedNoteId!);
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 rounded-lg transition-all cursor-pointer"
+                >
+                  Abrir nota
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const newId = onCreateLinkedNote(
+                      selectedPin.label,
+                      selectedPin.description || `Localização em ${selectedPin.region}.`
+                    );
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.map((p) =>
+                        p.id === selectedPin.id ? { ...p, linkedNoteId: newId } : p
+                      ),
+                    }));
+                  }}
+                  className="flex-1 px-3 py-2 text-xs font-medium text-[var(--accent-primary)] border border-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)] rounded-lg hover:brightness-110 transition-all cursor-pointer"
+                >
+                  Criar nota vinculada
+                </button>
+              )}
+
+              <AccessibleTooltip content={`Excluir pino ${selectedPin.label}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateMap(activeMap.id, (m) => ({
+                      ...m,
+                      pins: m.pins.filter((p) => p.id !== selectedPin.id),
+                    }));
+                    setSelectedPinId(null);
+                  }}
+                  aria-label={`Excluir pino ${selectedPin.label}`}
+                  className="p-2 text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 border border-[var(--wb-border-hairline)] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+            </div>
+          </WbSectionCard>
+        </>
+      )}
+
+      {/* Card 3: Índice & Rotas */}
+      <WbSectionCard
+        title="Índice & Rotas"
+        icon={<Compass className="w-3.5 h-3.5" />}
+        count={activeMap.pins.length + activeMap.routes.length}
+        bodyClassName="p-3.5 space-y-3.5"
+      >
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
+            <span>Locais</span>
+            <span className="font-mono tabular-nums">{activeMap.pins.length}</span>
+          </div>
+          {activeMap.pins.length === 0 ? (
+            <div className="text-xs text-[var(--text-secondary)] opacity-70">Nenhum pino marcado.</div>
+          ) : (
+            <div className="space-y-1">
+              {activeMap.pins.map((p) => {
+                const pinColor = p.color || PIN_COLORS[p.category] || '#1D4ED8';
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedPinId(p.id)}
+                    onContextMenu={(e) => handlePinContextMenu(e, p)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs rounded-lg text-left transition-colors cursor-pointer ${
+                      p.id === selectedPinId
+                        ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)] font-medium'
+                        : 'text-[var(--text-primary)] border border-transparent hover:bg-[var(--wb-surface-hover)]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: pinColor }}
+                      />
+                      <span className="truncate">{p.label}</span>
+                    </span>
+                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0">
+                      {PIN_CATEGORY_LABELS[p.category]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {activeMap.routes.length > 0 && (
+          <div className="space-y-1.5 pt-3 border-t border-[var(--wb-border-hairline)]">
+            <div className="flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
+              <span>Rotas salvas</span>
+              <span className="font-mono tabular-nums">{activeMap.routes.length}</span>
+            </div>
+            <div className="space-y-1.5">
+              {activeMap.routes.map((rt) => (
+                <div
+                  key={rt.id}
+                  className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg bg-[var(--wb-input-bg)] border border-[var(--wb-border-hairline)]"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-[var(--text-primary)] truncate">{rt.name}</div>
+                    <div className="text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+                      {computeRouteDistance(rt.points, activeMap.scaleFactor)} {activeMap.scaleUnit}
+                    </div>
+                  </div>
+                  <AccessibleTooltip content={`Remover rota ${rt.name}`}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateMap(activeMap.id, (m) => ({
+                          ...m,
+                          routes: m.routes.filter((x) => x.id !== rt.id),
+                        }))
+                      }
+                      aria-label={`Remover rota ${rt.name}`}
+                      className="p-1 rounded-md text-[var(--text-secondary)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </WbSectionCard>
+
+      {/* Map Maintenance Actions */}
+      <div className="px-1 space-y-2">
+        {!activeMap.imageUrl &&
+          (activeDrawing.shapes.length > 0 ||
+            activeDrawing.stamps.length > 0 ||
+            activeDrawing.labels.length > 0) && (
+            <div className="wb-surface-card rounded-xl p-3 space-y-1.5">
+              <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                Desenho: {activeDrawing.shapes.length} terrenos · {activeDrawing.stamps.length}{' '}
+                carimbos · {activeDrawing.labels.length} rótulos
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  commitDrawing((cur) => ({
+                    palette: cur.palette,
+                    shapes: [],
+                    stamps: [],
+                    labels: [],
+                  }))
+                }
+                className="text-xs text-[var(--text-secondary)] hover:text-rose-500 hover:underline cursor-pointer"
+              >
+                Limpar camada desenhada
+              </button>
+            </div>
+          )}
+
+        {activeMap.imageUrl && (
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateMap(activeMap.id, (m) => ({ ...m, imageUrl: undefined, preset: 'blank' }))
+            }
+            className="block text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline text-left cursor-pointer"
+          >
+            Remover imagem e usar criador vetorial
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            const next = maps.find((m) => m.id !== activeMap.id);
+            onDeleteMap(activeMap.id);
+            setActiveMapId(next?.id || '');
+            setMobileInspectorOpen(false);
+          }}
+          className="block text-xs text-rose-500 dark:text-rose-400 hover:underline pt-1 text-left cursor-pointer"
+        >
+          Excluir este mapa
+        </button>
+      </div>
+    </>
+  ) : null;
+
   return (
-    <div className="h-full flex flex-col overflow-hidden">
-      {/* Top Toolbar */}
-      <div className="px-4 py-2.5 border-b border-[#E2E5EA] dark:border-[#242A35] bg-white dark:bg-[#141820] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="h-full flex flex-col overflow-hidden bg-[var(--bg-app)]">
+      {/* Compact 48px Studio Toolbar */}
+      <div className="min-h-[48px] px-3 sm:px-4 py-1.5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="min-w-0">
             {breadcrumbs.length > 1 && (
-              <nav aria-label="Hierarquia de mapas" className="flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)] mb-0.5 flex-wrap">
+              <nav
+                aria-label="Hierarquia de mapas"
+                className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] leading-none mb-0.5 overflow-x-auto no-scrollbar"
+              >
                 {breadcrumbs.map((bm, idx) => (
-                  <span key={bm.id} className="inline-flex items-center gap-1">
-                    {idx > 0 && <ChevronRight className="w-3 h-3 opacity-60" />}
+                  <span key={bm.id} className="inline-flex items-center gap-1 shrink-0">
+                    {idx > 0 && <ChevronRight className="w-2.5 h-2.5 opacity-60" />}
                     <button
                       type="button"
                       onClick={() => {
@@ -838,8 +1450,8 @@ export function MapView({
                         setZoom(1);
                         setPan({ x: 0, y: 0 });
                       }}
-                      className={`hover:text-[var(--cg-ink)] ${
-                        bm.id === activeMap?.id ? 'font-semibold text-[var(--cg-accent-text)]' : ''
+                      className={`hover:text-[var(--text-primary)] transition-colors cursor-pointer ${
+                        bm.id === activeMap?.id ? 'font-semibold text-[var(--accent-primary)]' : ''
                       }`}
                     >
                       {bm.name}
@@ -848,72 +1460,67 @@ export function MapView({
                 ))}
               </nav>
             )}
-            {maps.length > 0 ? (
-              <select
-                value={activeMap?.id || ''}
-                aria-label="Selecionar mapa"
-                onChange={(e) => {
-                  setActiveMapId(e.target.value);
-                  setSelectedPinId(null);
-                  setMeasurePoints([]);
-                  setDrawUndo([]);
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                className="font-editorial text-lg font-semibold bg-transparent text-[#111827] dark:text-[#F8FAFC] focus:outline-none cursor-pointer"
-              >
-                {maps.map((m) => (
-                  <option key={m.id} value={m.id} className="bg-white dark:bg-[#161B22] text-sm font-sans">
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <h1 className="font-editorial text-lg font-semibold text-[#111827] dark:text-[#F8FAFC]">
-                Mapas
-              </h1>
-            )}
-            {activeMap && (
-              <p className="text-[11px] text-[var(--cg-ink-muted)] tabular-nums">
-                {activeMap.pins.length} {activeMap.pins.length === 1 ? 'local' : 'locais'} ·{' '}
-                {activeMap.routes.length} {activeMap.routes.length === 1 ? 'rota' : 'rotas'} ·{' '}
-                {activeMap.scaleFactor} {activeMap.scaleUnit}
-              </p>
-            )}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {maps.length > 0 ? (
+                <select
+                  value={activeMap?.id || ''}
+                  aria-label="Selecionar mapa"
+                  onChange={(e) => {
+                    setActiveMapId(e.target.value);
+                    setSelectedPinId(null);
+                    setMeasurePoints([]);
+                    setDrawUndo([]);
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  className="font-editorial text-base sm:text-lg font-semibold bg-transparent text-[var(--text-primary)] focus:outline-none cursor-pointer truncate max-w-[180px] sm:max-w-[260px]"
+                >
+                  {maps.map((m) => (
+                    <option
+                      key={m.id}
+                      value={m.id}
+                      className="bg-[var(--bg-surface)] text-[var(--text-primary)] text-sm font-sans"
+                    >
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <h1 className="font-editorial text-base sm:text-lg font-semibold text-[var(--text-primary)] truncate">
+                  Atlas
+                </h1>
+              )}
+              {activeMap && (
+                <span className="hidden md:inline-flex items-center text-[11px] text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {activeMap.pins.length} {activeMap.pins.length === 1 ? 'local' : 'locais'} ·{' '}
+                  {activeMap.routes.length} {activeMap.routes.length === 1 ? 'rota' : 'rotas'} ·{' '}
+                  {activeMap.scaleFactor} {activeMap.scaleUnit}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {activeMap && (
-            <div className="flex items-center gap-0.5 p-0.5 bg-[#F1F2F4] dark:bg-[#0E1116] rounded-lg border border-[#DDE1E7] dark:border-[#242A35]">
-              <button
-                type="button"
+            <div className="flex items-center gap-0.5 p-0.5 bg-[var(--wb-input-bg)] rounded-xl border border-[var(--wb-border-hairline)]">
+              <WbToolbarIconBtn
+                label="Explorar mapa"
+                active={tool === 'explore'}
                 onClick={() => setTool('explore')}
-                title="Explorar"
-                aria-label="Explorar mapa"
-                className={`p-1.5 rounded-md transition-colors ${
-                  tool === 'explore'
-                    ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
               >
                 <Compass className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </WbToolbarIconBtn>
+              <WbToolbarIconBtn
+                label="Adicionar pino"
+                active={tool === 'add_pin'}
                 onClick={() => setTool('add_pin')}
-                title="Adicionar pino"
-                aria-label="Adicionar pino"
-                className={`p-1.5 rounded-md transition-colors ${
-                  tool === 'add_pin'
-                    ? 'bg-[#1D4ED8] text-white'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
               >
                 <MapPinIcon className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </WbToolbarIconBtn>
+              <WbToolbarIconBtn
+                label="Régua — medir distâncias ou traçar rota"
+                active={tool === 'measure'}
                 onClick={() => {
                   if (tool === 'measure') {
                     setTool('explore');
@@ -925,57 +1532,35 @@ export function MapView({
                     setMeasureHoverPos(null);
                   }
                 }}
-                title="Régua — medir distâncias ou traçar rota"
-                aria-label="Régua de distância"
-                aria-pressed={tool === 'measure'}
-                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
-                  tool === 'measure'
-                    ? 'bg-[#1D4ED8] text-white'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
               >
                 <Ruler className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Régua</span>
-              </button>
+              </WbToolbarIconBtn>
               {settings.maps.enableVisualCreator && !activeMap.imageUrl && (
-                <button
-                  type="button"
+                <WbToolbarIconBtn
+                  label="Desenhar mapa"
+                  active={tool === 'draw'}
                   onClick={() => setTool(tool === 'draw' ? 'explore' : 'draw')}
-                  title="Desenhar mapa"
-                  aria-label="Desenhar mapa"
-                  className={`p-1.5 rounded-md transition-colors ${
-                    tool === 'draw'
-                      ? 'bg-[#1D4ED8] text-white'
-                      : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                  }`}
                 >
                   <Paintbrush className="w-3.5 h-3.5" />
-                </button>
+                </WbToolbarIconBtn>
               )}
             </div>
           )}
 
           {activeMap && (
             <div className="relative">
-              <button
-                type="button"
+              <WbToolbarIconBtn
+                label="Camadas do mapa"
+                variant="secondary"
+                active={showLayers || !layerPolitical || !layerRelief || !layerTradeRoutes}
                 onClick={() => setShowLayers((v) => !v)}
-                aria-expanded={showLayers}
-                title="Camadas do mapa (Político, Relevo, Rotas Comerciais)"
-                aria-label="Camadas do mapa"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border rounded-lg transition-colors ${
-                  showLayers || !layerPolitical || !layerRelief || !layerTradeRoutes
-                    ? 'border-[#1D4ED8] bg-[#EEF2FF]/15 text-[#60A5FA]'
-                    : 'border-[#DDE1E7] dark:border-[#2A313D] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
-                }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Camadas</span>
-              </button>
+              </WbToolbarIconBtn>
               {showLayers && (
-                <div className="absolute right-0 mt-1.5 z-30 w-68 p-3 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl space-y-2.5 text-xs">
+                <div className="absolute right-0 mt-1.5 z-30 w-72 max-w-[calc(100vw-2rem)] p-3.5 bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] rounded-2xl shadow-[var(--shadow-elevated)] space-y-3 text-xs text-[var(--text-primary)]">
                   <div className="space-y-1.5">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#94A3B8]">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
                       Camadas Personalizadas
                     </div>
                     {mapLayers.map((lyr) => (
@@ -985,7 +1570,7 @@ export function MapView({
                             type="checkbox"
                             checked={lyr.visible}
                             onChange={() => toggleCustomLayer(lyr.id)}
-                            className="accent-[#1D4ED8]"
+                            className="accent-[var(--accent-primary)]"
                           />
                           <span className="truncate">{lyr.name}</span>
                         </label>
@@ -995,19 +1580,21 @@ export function MapView({
                             style={{ backgroundColor: lyr.color }}
                           />
                           {lyr.kind === 'custom' && (
-                            <button
-                              type="button"
-                              onClick={() => removeCustomLayer(lyr.id)}
-                              aria-label={`Excluir camada ${lyr.name}`}
-                              className="p-0.5 text-rose-400 hover:text-rose-300"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
+                            <AccessibleTooltip content={`Excluir camada ${lyr.name}`}>
+                              <button
+                                type="button"
+                                onClick={() => removeCustomLayer(lyr.id)}
+                                aria-label={`Excluir camada ${lyr.name}`}
+                                className="p-0.5 text-rose-400 hover:text-rose-300 cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </AccessibleTooltip>
                           )}
                         </div>
                       </div>
                     ))}
-                    <div className="flex gap-1 pt-1">
+                    <div className="flex gap-1.5 pt-1">
                       <input
                         type="text"
                         value={newLayerName}
@@ -1016,41 +1603,59 @@ export function MapView({
                           if (e.key === 'Enter') addCustomLayer();
                         }}
                         placeholder="+ Nova camada..."
-                        className="flex-1 min-w-0 px-2 py-1 text-[11px] rounded border border-[#DDE1E7] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                        className="wb-input-tonal flex-1 min-w-0 px-2.5 py-1 text-[11px] rounded-lg"
                       />
-                      <button
-                        type="button"
-                        onClick={addCustomLayer}
-                        className="px-2 py-1 rounded bg-[#1D4ED8] text-white text-[11px]"
-                      >
-                        +
-                      </button>
+                      <AccessibleTooltip content="Adicionar camada">
+                        <button
+                          type="button"
+                          onClick={addCustomLayer}
+                          aria-label="Adicionar camada"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-contrast)] text-[11px] font-medium hover:brightness-110 transition-all cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </AccessibleTooltip>
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-[#E9ECEF] dark:border-[#242A35] space-y-1.5">
+                  <div className="pt-2.5 border-t border-[var(--wb-border-hairline)] space-y-1.5">
                     <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <input
+                        type="checkbox"
+                        checked={showGrid}
+                        onChange={(e) => setShowGrid(e.target.checked)}
+                        className="accent-[var(--accent-primary)]"
+                      />
                       <span>Grade cartográfica</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <input
+                        type="checkbox"
+                        checked={showRoutes}
+                        onChange={(e) => setShowRoutes(e.target.checked)}
+                        className="accent-[var(--accent-primary)]"
+                      />
                       <span>Traçados de rotas</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} className="accent-[#1D4ED8]" />
+                      <input
+                        type="checkbox"
+                        checked={showLabels}
+                        onChange={(e) => setShowLabels(e.target.checked)}
+                        className="accent-[var(--accent-primary)]"
+                      />
                       <span>Rótulos de pinos</span>
                     </label>
                   </div>
 
-                  <div className="pt-2 border-t border-[#E9ECEF] dark:border-[#242A35] grid grid-cols-2 gap-1.5">
+                  <div className="pt-2.5 border-t border-[var(--wb-border-hairline)] grid grid-cols-2 gap-1.5">
                     {(Object.keys(PIN_CATEGORY_LABELS) as MapPinCategory[]).map((c) => (
                       <label key={c} className="flex items-center gap-1.5 cursor-pointer text-[11px]">
                         <input
                           type="checkbox"
                           checked={!hiddenCats.has(c)}
                           onChange={() => toggleCat(c)}
-                          className="accent-[#1D4ED8]"
+                          className="accent-[var(--accent-primary)]"
                         />
                         <span className="truncate">{PIN_CATEGORY_LABELS[c]}</span>
                       </label>
@@ -1068,36 +1673,52 @@ export function MapView({
             onChange={handleReplaceCurrentImage}
             className="hidden"
           />
+          <input
+            ref={emptyUploadImgRef}
+            type="file"
+            accept="image/*"
+            onChange={handleUploadNewImage}
+            className="hidden"
+          />
           {activeMap && (
-            <button
-              type="button"
+            <WbToolbarIconBtn
+              label="Enviar imagem de mapa"
+              variant="secondary"
               onClick={() => replaceImgRef.current?.click()}
-              title="Enviar imagem de mapa"
-              aria-label="Enviar imagem de mapa"
-              className="p-2 border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E] transition-colors"
             >
               <Upload className="w-3.5 h-3.5" />
-            </button>
+            </WbToolbarIconBtn>
           )}
 
-          <button
-            type="button"
+          {activeMap && (
+            <div className="lg:hidden">
+              <WbToolbarIconBtn
+                label="Inspetor do mapa"
+                variant="secondary"
+                active={mobileInspectorOpen}
+                onClick={() => setMobileInspectorOpen((v) => !v)}
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+            </div>
+          )}
+
+          <WbToolbarIconBtn
+            label="Novo mapa"
+            variant="primary"
             onClick={() => setNewMapOpen(true)}
-            title="Novo mapa"
-            aria-label="Novo mapa"
-            className="p-2 text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
-          </button>
+          </WbToolbarIconBtn>
         </div>
       </div>
 
-      {/* Visual Map Creator Secondary Studio Bar */}
+      {/* Visual Map Creator Single-Row Studio Draw Dock */}
       {activeMap && tool === 'draw' && !activeMap.imageUrl && settings.maps.enableVisualCreator && (
-        <div className="px-5 py-2 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#161B22] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="px-3 sm:px-4 py-1.5 border-b border-[var(--wb-border-hairline)] bg-[var(--wb-surface-layer)] flex items-center justify-between gap-2 text-xs shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {/* Subtool selector */}
-            <div className="flex items-center gap-0.5 p-0.5 rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] bg-white dark:bg-[#0E1116]">
+            <div className="flex items-center gap-0.5 p-0.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--wb-input-bg)] shrink-0">
               {(
                 [
                   { id: 'terrain', label: 'Terreno / Rio', icon: Paintbrush },
@@ -1108,40 +1729,34 @@ export function MapView({
               ).map((sub) => {
                 const Icon = sub.icon;
                 return (
-                  <button
+                  <WbToolbarIconBtn
                     key={sub.id}
-                    type="button"
+                    label={sub.label}
+                    active={drawSubTool === sub.id}
                     onClick={() => setDrawSubTool(sub.id)}
-                    title={sub.label}
-                    aria-label={sub.label}
-                    className={`p-1.5 rounded-md transition-colors ${
-                      drawSubTool === sub.id
-                        ? 'bg-[#EEF2FF] text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#93C5FD]'
-                        : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                    }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
-                  </button>
+                  </WbToolbarIconBtn>
                 );
               })}
             </div>
 
             {drawSubTool === 'terrain' && (
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
                 {TERRAIN_TOOLS.map((tt) => (
                   <button
                     key={tt.kind}
                     type="button"
                     onClick={() => setTerrainKind(tt.kind)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border whitespace-nowrap ${
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border whitespace-nowrap transition-colors cursor-pointer ${
                       terrainKind === tt.kind
-                        ? 'border-[#1D4ED8] bg-white dark:bg-[#1E2430] font-semibold'
-                        : 'border-transparent hover:border-[#DDE1E7] dark:hover:border-[#2A313D]'
+                        ? 'border-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] font-semibold'
+                        : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
                     }`}
                   >
                     <span
                       style={{ backgroundColor: tt.swatch }}
-                      className={`w-2.5 h-2.5 border border-black/25 ${
+                      className={`w-2.5 h-2.5 border border-black/25 shrink-0 ${
                         tt.closed ? 'rounded-xs' : 'rounded-full'
                       }`}
                     />
@@ -1152,53 +1767,53 @@ export function MapView({
             )}
 
             {drawSubTool === 'stamp' && (
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 <select
                   aria-label="Escolher carimbo cartográfico"
                   value={stampKind}
                   onChange={(e) => setStampKind(e.target.value as MapStampKind)}
-                  className="px-2 py-1 text-[11px] rounded-md bg-white dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                  className="wb-input-tonal px-2.5 py-1 text-[11px] rounded-lg shrink-0"
                 >
                   {STAMP_TOOLS.map((st) => (
-                    <option key={st.kind} value={st.kind}>
+                    <option key={st.kind} value={st.kind} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                       {st.label}
                     </option>
                   ))}
                 </select>
-                <div className="flex items-center gap-0.5 border border-[#DDE1E7] dark:border-[#2A313D] rounded-md p-0.5 bg-white dark:bg-[#0E1116]">
+                <div className="flex items-center gap-0.5 border border-[var(--wb-border-hairline)] rounded-lg p-0.5 bg-[var(--wb-input-bg)] shrink-0">
                   {(['sm', 'md', 'lg'] as const).map((sz) => (
                     <button
                       key={sz}
                       type="button"
                       onClick={() => setElementSize(sz)}
-                      className={`px-1.5 py-0.5 text-[10px] rounded ${
+                      className={`px-2 py-0.5 text-[10px] font-medium rounded-md transition-colors cursor-pointer ${
                         elementSize === sz
-                          ? 'bg-[#1D4ED8] text-white'
-                          : 'text-[#525B6B] dark:text-[#94A3B8]'
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {sz === 'sm' ? 'P' : sz === 'md' ? 'M' : 'G'}
                     </button>
                   ))}
                 </div>
-                <span className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] pl-1">
+                <span className="hidden sm:inline text-[11px] text-[var(--text-secondary)] pl-1 truncate">
                   Clique no mapa para carimbar
                 </span>
               </div>
             )}
 
             {drawSubTool === 'label' && (
-              <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-0.5 border border-[#DDE1E7] dark:border-[#2A313D] rounded-md p-0.5 bg-white dark:bg-[#0E1116]">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-0.5 border border-[var(--wb-border-hairline)] rounded-lg p-0.5 bg-[var(--wb-input-bg)]">
                   {(['sm', 'md', 'lg'] as const).map((sz) => (
                     <button
                       key={sz}
                       type="button"
                       onClick={() => setElementSize(sz)}
-                      className={`px-1.5 py-0.5 text-[10px] rounded ${
+                      className={`px-2 py-0.5 text-[10px] font-medium rounded-md transition-colors cursor-pointer ${
                         elementSize === sz
-                          ? 'bg-[#1D4ED8] text-white'
-                          : 'text-[#525B6B] dark:text-[#94A3B8]'
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {sz === 'sm' ? 'P' : sz === 'md' ? 'M' : 'G'}
@@ -1210,41 +1825,38 @@ export function MapView({
           </div>
 
           {/* Right palette + undo + SVG export */}
-          <div className="flex items-center gap-1.5">
-            <select
-              aria-label="Paleta de cores do mapa"
-              title="Paleta de cores do mapa"
-              value={activeDrawing.palette || 'noturno'}
-              onChange={(e) =>
-                commitDrawing((cur) => ({ ...cur, palette: e.target.value as MapPalette }))
-              }
-              className="px-2 py-1 text-[11px] rounded-md bg-white dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-            >
-              {PALETTE_OPTIONS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
+          <div className="flex items-center gap-1.5 shrink-0">
+            <AccessibleTooltip content="Paleta de cores do mapa">
+              <select
+                aria-label="Paleta de cores do mapa"
+                value={activeDrawing.palette || 'noturno'}
+                onChange={(e) =>
+                  commitDrawing((cur) => ({ ...cur, palette: e.target.value as MapPalette }))
+                }
+                className="wb-input-tonal px-2 py-1 text-[11px] rounded-lg cursor-pointer"
+              >
+                {PALETTE_OPTIONS.map((p) => (
+                  <option key={p.id} value={p.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </AccessibleTooltip>
+            <WbToolbarIconBtn
+              label="Desfazer desenho"
+              variant="secondary"
               disabled={drawUndo.length === 0}
               onClick={handleUndoDraw}
-              title="Desfazer desenho"
-              aria-label="Desfazer desenho"
-              className="p-1.5 rounded-md border border-[#DDE1E7] dark:border-[#2A313D] bg-white dark:bg-[#0E1116] disabled:opacity-35"
             >
               <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
+            </WbToolbarIconBtn>
+            <WbToolbarIconBtn
+              label="Baixar mapa como SVG"
+              variant="secondary"
               onClick={handleExportSvg}
-              title="Baixar SVG"
-              aria-label="Baixar mapa como SVG"
-              className="p-1.5 rounded-md border border-[#DDE1E7] dark:border-[#2A313D] bg-white dark:bg-[#0E1116] hover:border-[#1D4ED8]"
             >
               <Download className="w-3.5 h-3.5" />
-            </button>
+            </WbToolbarIconBtn>
           </div>
         </div>
       )}
@@ -1252,17 +1864,31 @@ export function MapView({
       {/* Main Map Stage + Inspector */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {!activeMap ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
-            <Compass className="w-8 h-8 text-[#525B6B] dark:text-[#94A3B8] opacity-50" />
-            <button
-              type="button"
-              onClick={() => setNewMapOpen(true)}
-              title="Novo mapa"
-              aria-label="Criar novo mapa"
-              className="w-10 h-10 inline-flex items-center justify-center text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
+          <div className="flex-1 flex items-center justify-center">
+            <WbEmptyState
+              icon={<Compass className="w-7 h-7" />}
+              title="Atlas em branco"
+              action={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setNewMapOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 shadow-sm transition-all cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Novo mapa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => emptyUploadImgRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--wb-border-hairline)] hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Enviar imagem</span>
+                  </button>
+                </>
+              }
+            />
           </div>
         ) : (
           <div
@@ -1275,7 +1901,7 @@ export function MapView({
               const delta = e.deltaY < 0 ? 0.14 : -0.14;
               setZoom((z) => Math.max(0.7, Math.min(2.8, +(z + delta).toFixed(2))));
             }}
-            className={`relative flex-1 overflow-hidden bg-[#0B111A] flex items-center justify-center ${
+            className={`relative flex-1 overflow-hidden bg-[var(--bg-app)] flex items-center justify-center ${
               tool === 'add_pin' || tool === 'measure' || (tool === 'draw' && drawSubTool !== 'erase')
                 ? 'cursor-crosshair'
                 : tool === 'draw' && drawSubTool === 'erase'
@@ -1285,19 +1911,20 @@ export function MapView({
                 : 'cursor-grab'
             }`}
           >
-
             {tool === 'measure' && (
-              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[95%]">
-                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl">
-                  <Ruler className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-[#60A5FA]" />
-                  <span className="font-mono tabular-nums font-semibold text-[#1D4ED8] dark:text-[#60A5FA]">
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 max-w-[calc(100%-1.5rem)]">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 px-3 py-1.5 text-xs bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--wb-border-hairline)] text-[var(--text-primary)] rounded-xl shadow-[var(--shadow-elevated)]">
+                  <Ruler className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                  <span className="font-mono tabular-nums font-semibold text-[var(--accent-primary)]">
                     {activeRulerDistance} {activeMap.scaleUnit}
                   </span>
-                  <span className="text-[#6B7280]">
-                    ({measurePoints.length === 0 ? 'clique 2 pontos' : `${measurePoints.length} pts`})
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    ({measurePoints.length === 0 ? 'clique 2 pts' : `${measurePoints.length} pts`})
                   </span>
-                  <div className="flex items-center gap-1 pl-2 border-l border-[#E2E5EA] dark:border-[#2A313D]">
-                    <span className="text-[10px] text-[#6B7280] dark:text-[#94A3B8]">Escala/10%:</span>
+                  <div className="flex items-center gap-1 pl-2 border-l border-[var(--wb-border-hairline)]">
+                    <span className="hidden sm:inline text-[10px] text-[var(--text-secondary)]">
+                      Escala/10%:
+                    </span>
                     <input
                       type="number"
                       min={1}
@@ -1308,7 +1935,7 @@ export function MapView({
                         const nextScale = Math.max(1, Number(e.target.value) || 1);
                         onUpdateMap(activeMap.id, (m) => ({ ...m, scaleFactor: nextScale }));
                       }}
-                      className="w-14 px-1.5 py-0.5 text-[11px] font-mono rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                      className="wb-input-tonal w-12 sm:w-14 px-1.5 py-0.5 text-[11px] font-mono rounded-md"
                     />
                     <input
                       type="text"
@@ -1320,7 +1947,7 @@ export function MapView({
                           scaleUnit: e.target.value || 'Km',
                         }))
                       }
-                      className="w-14 px-1.5 py-0.5 text-[11px] rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                      className="wb-input-tonal w-11 sm:w-14 px-1.5 py-0.5 text-[11px] rounded-md"
                     />
                   </div>
                   {measurePoints.length >= 2 && (
@@ -1330,21 +1957,27 @@ export function MapView({
                         value={routeName}
                         onChange={(e) => setRouteName(e.target.value)}
                         placeholder="Nome da rota..."
-                        className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116] w-32"
+                        className="wb-input-tonal px-2 py-1 text-xs rounded-md w-28 sm:w-32"
                       />
                       <select
                         value={routeKind}
                         onChange={(e) => setRouteKind(e.target.value as MapRoute['kind'])}
-                        className="px-2 py-1 text-xs rounded border border-[#D1D5DB] dark:border-[#2F3746] bg-[#F8F9FA] dark:bg-[#0E1116]"
+                        className="wb-input-tonal px-2 py-1 text-xs rounded-md"
                       >
-                        <option value="maritima">Marítima</option>
-                        <option value="terrestre">Terrestre</option>
-                        <option value="fronteira">Fronteira</option>
+                        <option value="maritima" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Marítima
+                        </option>
+                        <option value="terrestre" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Terrestre
+                        </option>
+                        <option value="fronteira" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                          Fronteira
+                        </option>
                       </select>
                       <button
                         type="button"
                         onClick={saveMeasuredRoute}
-                        className="px-2.5 py-1 text-xs font-medium text-white bg-[#1D4ED8] rounded whitespace-nowrap shrink-0"
+                        className="px-2.5 py-1 text-xs font-medium bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         Salvar rota
                       </button>
@@ -1357,18 +1990,26 @@ export function MapView({
                       setMeasureHoverPos(null);
                       setTool('explore');
                     }}
-                    className="text-[#6B7280] hover:text-[#111827] dark:hover:text-white"
+                    className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-1 cursor-pointer"
                   >
                     Limpar
                   </button>
                 </div>
 
                 {travelEstimates && activeRulerDistance > 0 && (
-                  <div className="flex flex-wrap items-center gap-3 px-3 py-1 rounded-lg bg-[#0E131D]/95 border border-[#2A3345] text-[11px] text-[#CBD5E1] shadow-lg font-mono tabular-nums">
-                    <span>A pé: <strong className="text-white">{travelEstimates.aPe}</strong></span>
-                    <span>A cavalo: <strong className="text-white">{travelEstimates.aCavalo}</strong></span>
-                    <span>Carruagem: <strong className="text-white">{travelEstimates.carruagem}</strong></span>
-                    <span>Barco/Navio: <strong className="text-white">{travelEstimates.barco}</strong></span>
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1 rounded-lg bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--wb-border-hairline)] text-[11px] text-[var(--text-secondary)] shadow-[var(--shadow-elevated)] font-mono tabular-nums">
+                    <span>
+                      A pé: <strong className="text-[var(--text-primary)]">{travelEstimates.aPe}</strong>
+                    </span>
+                    <span>
+                      Cavalo: <strong className="text-[var(--text-primary)]">{travelEstimates.aCavalo}</strong>
+                    </span>
+                    <span>
+                      Carruagem: <strong className="text-[var(--text-primary)]">{travelEstimates.carruagem}</strong>
+                    </span>
+                    <span>
+                      Navio: <strong className="text-[var(--text-primary)]">{travelEstimates.barco}</strong>
+                    </span>
                   </div>
                 )}
               </div>
@@ -1393,7 +2034,7 @@ export function MapView({
                   }
                   setPendingLabel(null);
                 }}
-                className="absolute top-12 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 p-2 bg-white dark:bg-[#161B22] border border-[#DDE1E7] dark:border-[#2A313D] rounded-xl shadow-xl text-xs"
+                className="absolute top-12 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 p-2 bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] rounded-xl shadow-[var(--shadow-elevated)] text-xs"
               >
                 <input
                   type="text"
@@ -1401,22 +2042,24 @@ export function MapView({
                   value={pendingLabel.text}
                   onChange={(e) => setPendingLabel({ ...pendingLabel, text: e.target.value })}
                   placeholder="Nome da região ou mar..."
-                  className="px-2.5 py-1 text-xs rounded-md bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] w-48"
+                  className="wb-input-tonal px-2.5 py-1 text-xs rounded-lg w-48"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1 text-xs font-medium text-white bg-[#1D4ED8] rounded-md"
+                  className="px-2.5 py-1 text-xs font-medium bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 rounded-lg cursor-pointer"
                 >
                   Colocar
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingLabel(null)}
-                  className="p-1 text-[#6B7280]"
-                  aria-label="Cancelar rótulo"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Cancelar rótulo">
+                  <button
+                    type="button"
+                    onClick={() => setPendingLabel(null)}
+                    className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    aria-label="Cancelar rótulo"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               </form>
             )}
 
@@ -1563,7 +2206,7 @@ export function MapView({
                       top: `${midY}%`,
                       transform: `translate(-50%, -130%) scale(${1 / Math.sqrt(zoom)})`,
                     }}
-                    className="absolute z-30 pointer-events-none px-2 py-0.5 rounded-md bg-[#0E131D]/95 border border-amber-400/60 text-amber-300 font-mono text-[11px] font-semibold shadow-lg whitespace-nowrap"
+                    className="absolute z-30 pointer-events-none px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)]/95 border border-amber-400/60 text-amber-400 font-mono text-[11px] font-semibold shadow-lg whitespace-nowrap"
                   >
                     {dist} {activeMap.scaleUnit}
                   </div>
@@ -1624,22 +2267,22 @@ export function MapView({
                     {isHovered && (
                       <div
                         role="tooltip"
-                        className="absolute bottom-full mb-2.5 w-64 rounded-xl border border-[#2A3345] bg-[#121722]/98 shadow-2xl p-3 text-left space-y-1.5 backdrop-blur-sm"
+                        className="absolute bottom-full mb-2.5 w-64 rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)]/98 shadow-[var(--shadow-elevated)] p-3 text-left space-y-1.5 backdrop-blur-md"
                         onMouseDown={(e) => e.stopPropagation()}
                       >
                         {galleryThumb && (
                           <img
                             src={galleryThumb}
                             alt={pin.label}
-                            className="w-full h-24 object-cover rounded-lg border border-white/10 mb-1"
+                            className="w-full h-24 object-cover rounded-lg border border-[var(--wb-border-hairline)] mb-1"
                           />
                         )}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#F8FAFC] truncate">
+                            <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                               {pin.label}
                             </div>
-                            <div className="text-[10px] text-[#94A3B8] truncate">
+                            <div className="text-[10px] text-[var(--text-secondary)] truncate">
                               {pin.region || 'Região indefinida'} ·{' '}
                               {PIN_CATEGORY_LABELS[pin.category]}
                             </div>
@@ -1649,7 +2292,7 @@ export function MapView({
                             className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
                           />
                         </div>
-                        <p className="text-[11px] text-[#CBD5E1] line-clamp-3 leading-relaxed">
+                        <p className="text-[11px] text-[var(--text-secondary)] line-clamp-3 leading-relaxed">
                           {excerpt}
                         </p>
                         {pinTags.length > 0 && (
@@ -1657,7 +2300,7 @@ export function MapView({
                             {pinTags.slice(0, 4).map((tg) => (
                               <span
                                 key={tg}
-                                className="px-1.5 py-0.5 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] text-[10px] font-mono"
+                                className="px-1.5 py-0.5 rounded bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] text-[10px] font-mono"
                               >
                                 #{tg}
                               </span>
@@ -1674,7 +2317,7 @@ export function MapView({
                               setZoom(1);
                               setPan({ x: 0, y: 0 });
                             }}
-                            className="w-full mt-1 pt-1.5 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-emerald-400 hover:text-emerald-300"
+                            className="w-full mt-1 pt-1.5 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-emerald-500 dark:text-emerald-400 hover:underline cursor-pointer"
                           >
                             <span>Abrir submapa: {childMap.name}</span>
                             <ArrowUpRight className="w-3 h-3 shrink-0" />
@@ -1688,7 +2331,7 @@ export function MapView({
                               if (linkedLocation) onOpenLocationOrBible('location', linkedLocation.id);
                               else if (linkedBible) onOpenLocationOrBible('bible', linkedBible.id);
                             }}
-                            className="w-full pt-1 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-amber-300 hover:text-amber-200"
+                            className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
                           >
                             <span>
                               Abrir {linkedLocation ? `Local: ${linkedLocation.name}` : `Bíblia: ${linkedBible?.title}`}
@@ -1703,7 +2346,7 @@ export function MapView({
                               e.stopPropagation();
                               onSelectNote(linkedNote.id);
                             }}
-                            className="w-full pt-1 border-t border-white/10 inline-flex items-center justify-between text-[11px] font-medium text-[#60A5FA] hover:text-[#93C5FD]"
+                            className="w-full pt-1 border-t border-[var(--wb-border-hairline)] inline-flex items-center justify-between text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
                           >
                             <span>Abrir nota: {linkedNote.title}</span>
                             <ArrowUpRight className="w-3 h-3 shrink-0" />
@@ -1727,6 +2370,9 @@ export function MapView({
                         if (tool === 'draw') return;
                         e.stopPropagation();
                         setSelectedPinId(pin.id);
+                        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                          setMobileInspectorOpen(true);
+                        }
                       }}
                       onDoubleClick={(e) => {
                         if (tool === 'draw') return;
@@ -1742,22 +2388,22 @@ export function MapView({
                           onSelectNote(pin.linkedNoteId);
                         }
                       }}
-                      className="flex flex-col items-center focus:outline-none"
+                      className="flex flex-col items-center focus:outline-none cursor-pointer"
                     >
                       <span
                         style={{ backgroundColor: bg }}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center border-2 border-white dark:border-[#0E1116] shadow-md transition-transform ${
-                          isSelected ? 'scale-125 ring-2 ring-[#1D4ED8]' : 'group-hover:scale-110'
+                        className={`w-7 h-7 rounded-full flex items-center justify-center border-2 border-[var(--bg-surface)] shadow-md transition-transform ${
+                          isSelected ? 'scale-125 ring-2 ring-[var(--accent-primary)]' : 'group-hover:scale-110'
                         } ${pin.childMapId ? 'ring-2 ring-emerald-400/70' : ''}`}
                       >
                         <PinGlyph category={pin.category} />
                       </span>
                       {showLabels && (
                         <span
-                          className={`mt-1 px-1.5 py-0.5 text-[11px] font-medium rounded whitespace-nowrap shadow-xs ${
+                          className={`mt-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md whitespace-nowrap shadow-xs ${
                             isSelected
-                              ? 'bg-[#111827] text-white'
-                              : 'bg-white/92 dark:bg-[#141820]/92 text-[#111827] dark:text-[#F1F5F9] border border-black/10 dark:border-white/10'
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                              : 'bg-[var(--bg-surface-elevated)]/92 text-[var(--text-primary)] border border-[var(--wb-border-hairline)]'
                           }`}
                         >
                           {pin.label}
@@ -1770,592 +2416,80 @@ export function MapView({
             </div>
 
             {/* Bottom Floating Zoom Controls */}
-            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 p-1 bg-white/95 dark:bg-[#161B22]/95 border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg shadow-md">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.2).toFixed(2)))}
-                aria-label="Afastar mapa"
-                className="p-1.5 text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#242B37] rounded"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[11px] font-mono tabular-nums px-1.5 text-[#374151] dark:text-[#CBD5E1]">
+            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--wb-border-hairline)] rounded-xl shadow-[var(--shadow-elevated)]">
+              <AccessibleTooltip content="Afastar mapa">
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.2).toFixed(2)))}
+                  aria-label="Afastar mapa"
+                  className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg transition-colors cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <span className="text-[11px] font-mono tabular-nums px-1.5 text-[var(--text-primary)]">
                 {Math.round(zoom * 100)}%
               </span>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(2.8, +(z + 0.2).toFixed(2)))}
-                aria-label="Aproximar mapa"
-                className="p-1.5 text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#242B37] rounded"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                aria-label="Centralizar mapa"
-                title="Ajustar à tela"
-                className="p-1.5 text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#242B37] rounded"
-              >
-                <Maximize className="w-3.5 h-3.5" />
-              </button>
+              <AccessibleTooltip content="Aproximar mapa">
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(2.8, +(z + 0.2).toFixed(2)))}
+                  aria-label="Aproximar mapa"
+                  className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg transition-colors cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Ajustar à tela">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  aria-label="Centralizar mapa"
+                  className="p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-lg transition-colors cursor-pointer"
+                >
+                  <Maximize className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             </div>
           </div>
         )}
 
-        {/* Right Side Pin & Routes Inspector */}
-        {activeMap &&
-          (Boolean(selectedPin) ||
-            activeMap.pins.length > 0 ||
-            activeMap.routes.length > 0 ||
-            Boolean(activeMap.imageUrl) ||
-            activeDrawing.shapes.length > 0 ||
-            activeDrawing.stamps.length > 0 ||
-            activeDrawing.labels.length > 0 ||
-            tool === 'measure') && (
+        {/* Desktop Right Side Pin & Routes Inspector */}
+        {hasDesktopInspectorContent && (
           <aside
             aria-label="Inspetor do mapa"
-            className="hidden lg:flex flex-col w-[288px] shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-sidebar)] overflow-y-auto p-5 space-y-6"
+            className="hidden lg:flex flex-col w-[300px] shrink-0 border-l border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] overflow-y-auto p-3.5 space-y-3.5"
           >
-            {selectedPin ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  {settings.maps.showCoordinates ? (
-                    <span className="text-xs font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8]">
-                      {selectedPin.x.toFixed(1)}°L · {selectedPin.y.toFixed(1)}°N
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold">Detalhes do pino</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedPinId(null)}
-                    aria-label="Fechar detalhes do pino"
-                    className="p-1 text-[#6B7280] hover:text-[#111827] dark:hover:text-white"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <div>
-                    <label htmlFor="pin-name" className="block text-[11px] text-[#6B7280] mb-1">
-                      Nome do local
-                    </label>
-                    <input
-                      id="pin-name"
-                      type="text"
-                      value={selectedPin.label}
-                      onChange={(e) =>
-                        onUpdateMap(activeMap.id, (m) => ({
-                          ...m,
-                          pins: m.pins.map((p) =>
-                            p.id === selectedPin.id ? { ...p, label: e.target.value } : p
-                          ),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-sm font-medium rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label htmlFor="pin-cat" className="block text-[11px] text-[#6B7280] mb-1">
-                        Categoria
-                      </label>
-                      <select
-                        id="pin-cat"
-                        value={selectedPin.category}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id
-                                ? { ...p, category: e.target.value as MapPinCategory }
-                                : p
-                            ),
-                          }))
-                        }
-                        className="w-full px-2 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        {(Object.keys(PIN_CATEGORY_LABELS) as MapPinCategory[]).map((c) => (
-                          <option key={c} value={c}>
-                            {PIN_CATEGORY_LABELS[c]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label htmlFor="pin-reg" className="block text-[11px] text-[#6B7280] mb-1">
-                        Região
-                      </label>
-                      <input
-                        id="pin-reg"
-                        type="text"
-                        value={selectedPin.region}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id ? { ...p, region: e.target.value } : p
-                            ),
-                          }))
-                        }
-                        className="w-full px-2 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="pin-desc" className="block text-[11px] text-[#6B7280] mb-1">
-                      Descrição cartográfica
-                    </label>
-                    <textarea
-                      id="pin-desc"
-                      rows={3}
-                      value={selectedPin.description}
-                      onChange={(e) =>
-                        onUpdateMap(activeMap.id, (m) => ({
-                          ...m,
-                          pins: m.pins.map((p) =>
-                            p.id === selectedPin.id ? { ...p, description: e.target.value } : p
-                          ),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="pin-note" className="block text-[11px] text-[#6B7280] mb-1">
-                      Cor, Camada & Vínculos
-                    </label>
-                    <div className="flex items-center gap-2 mb-2">
-                      <input
-                        type="color"
-                        aria-label="Cor personalizada do pino"
-                        value={selectedPin.color || PIN_COLORS[selectedPin.category]}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id ? { ...p, color: e.target.value } : p
-                            ),
-                          }))
-                        }
-                        className="w-7 h-7 rounded cursor-pointer border border-[#DDE1E7] dark:border-[#2A313D] bg-transparent p-0"
-                      />
-                      <select
-                        aria-label="Camada do pino"
-                        value={selectedPin.layerId || ''}
-                        onChange={(e) =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id
-                                ? { ...p, layerId: e.target.value || undefined }
-                                : p
-                            ),
-                          }))
-                        }
-                        className="flex-1 px-2 py-1 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                      >
-                        <option value="">Camada automática</option>
-                        {mapLayers.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <select
-                      aria-label="Submapa (drill-down)"
-                      value={selectedPin.childMapId || ''}
-                      onChange={(e) =>
-                        onUpdateMap(activeMap.id, (m) => ({
-                          ...m,
-                          pins: m.pins.map((p) =>
-                            p.id === selectedPin.id
-                              ? { ...p, childMapId: e.target.value || undefined }
-                              : p
-                          ),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
-                    >
-                      <option value="">Sem submapa</option>
-                      {maps
-                        .filter((m) => m.id !== activeMap.id)
-                        .map((m) => (
-                          <option key={m.id} value={m.id}>
-                            Submapa: {m.name}
-                          </option>
-                        ))}
-                    </select>
-
-                    {selectedPin.childMapId ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveMapId(selectedPin.childMapId!);
-                          setSelectedPinId(null);
-                          setZoom(1);
-                          setPan({ x: 0, y: 0 });
-                        }}
-                        className="w-full mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                      >
-                        <span>Entrar no submapa</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <AccessibleTooltip content="Cria um submapa vinculado para detalhar este ponto" side="top">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewMapParentMapId(activeMap.id);
-                            setNewMapParentPinId(selectedPin.id);
-                            setNewMapName(selectedPin.label);
-                            setNewMapOpen(true);
-                          }}
-                          className="w-full mb-2 inline-flex items-center justify-center gap-1 px-2.5 py-1 text-[11px] font-medium text-emerald-400 border border-emerald-500/35 rounded-lg hover:bg-emerald-500/10"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Criar submapa aqui</span>
-                        </button>
-                      </AccessibleTooltip>
-                    )}
-
-                    {(() => {
-                      const localBibleEntries = bibleEntries.filter((b) => b.category === 'local');
-                      const bibleLocalIds = new Set(localBibleEntries.map((b) => b.id));
-                      const unmigratedLocations = locations.filter((l) => !bibleLocalIds.has(l.id));
-                      const currentLinkedId =
-                        selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId || '';
-
-                      return (
-                        <>
-                          {(localBibleEntries.length > 0 || unmigratedLocations.length > 0) && (
-                            <select
-                              aria-label="Local da Bíblia vinculado"
-                              value={currentLinkedId}
-                              onChange={(e) =>
-                                onUpdateMap(activeMap.id, (m) => ({
-                                  ...m,
-                                  pins: m.pins.map((p) =>
-                                    p.id === selectedPin.id
-                                      ? {
-                                          ...p,
-                                          linkedBibleEntryId: e.target.value || undefined,
-                                          linkedLocationId: undefined,
-                                        }
-                                      : p
-                                  ),
-                                }))
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
-                            >
-                              <option value="">Sem Local vinculado</option>
-                              {localBibleEntries.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  Local: {b.title}
-                                </option>
-                              ))}
-                              {unmigratedLocations.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                  Local (legado): {l.name}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-
-                          {bibleEntries.length > 0 && (
-                            <select
-                              aria-label="Verbete da Bíblia vinculado"
-                              value={selectedPin.linkedBibleEntryId || ''}
-                              onChange={(e) =>
-                                onUpdateMap(activeMap.id, (m) => ({
-                                  ...m,
-                                  pins: m.pins.map((p) =>
-                                    p.id === selectedPin.id
-                                      ? { ...p, linkedBibleEntryId: e.target.value || undefined }
-                                      : p
-                                  ),
-                                }))
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] mb-1.5"
-                            >
-                              <option value="">Sem verbete da Bíblia</option>
-                              {bibleEntries.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                  Bíblia: {b.title}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </>
-                      );
-                    })()}
-
-                    {(selectedPin.linkedLocationId || selectedPin.linkedBibleEntryId) &&
-                      onOpenLocationOrBible && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const targetId = selectedPin.linkedBibleEntryId || selectedPin.linkedLocationId;
-                            if (targetId) {
-                              onOpenLocationOrBible('bible', targetId);
-                            }
-                          }}
-                          className="w-full mb-2 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-amber-300 border border-amber-500/35 rounded-lg hover:bg-amber-500/10"
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          <span>Abrir na Bíblia</span>
-                        </button>
-                      )}
-
-                    {galleryItems.filter((g) => g.kind === 'image').length > 0 && (
-                      <div className="mb-2">
-                        <div className="text-[10px] text-[#6B7280] mb-1 flex items-center gap-1">
-                          <ImageIcon className="w-3 h-3" /> Imagem da Galeria
-                        </div>
-                        <select
-                          aria-label="Imagem da galeria para o pino"
-                          value={selectedPin.linkedGalleryItemId || ''}
-                          onChange={(e) => {
-                            const gItem = galleryItems.find((g) => g.id === e.target.value);
-                            onUpdateMap(activeMap.id, (m) => ({
-                              ...m,
-                              pins: m.pins.map((p) =>
-                                p.id === selectedPin.id
-                                  ? {
-                                      ...p,
-                                      linkedGalleryItemId: gItem?.id || undefined,
-                                      linkedImageUrl: gItem?.thumbDataUrl || undefined,
-                                    }
-                                  : p
-                              ),
-                            }));
-                          }}
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                        >
-                          <option value="">Sem imagem vinculada</option>
-                          {galleryItems
-                            .filter((g) => g.kind === 'image')
-                            .map((g) => (
-                              <option key={g.id} value={g.id}>
-                                {g.name}
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <select
-                      id="pin-note"
-                      value={selectedPin.linkedNoteId || ''}
-                      onChange={(e) =>
-                        onUpdateMap(activeMap.id, (m) => ({
-                          ...m,
-                          pins: m.pins.map((p) =>
-                            p.id === selectedPin.id
-                              ? { ...p, linkedNoteId: e.target.value || undefined }
-                              : p
-                          ),
-                        }))
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
-                    >
-                      <option value="">Sem nota vinculada</option>
-                      {notes.map((n) => (
-                        <option key={n.id} value={n.id}>
-                          Nota: {n.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    {selectedPin.linkedNoteId ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectNote(selectedPin.linkedNoteId!)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
-                      >
-                        Abrir nota
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const newId = onCreateLinkedNote(
-                            selectedPin.label,
-                            selectedPin.description || `Localização em ${selectedPin.region}.`
-                          );
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            pins: m.pins.map((p) =>
-                              p.id === selectedPin.id ? { ...p, linkedNoteId: newId } : p
-                            ),
-                          }));
-                        }}
-                        className="flex-1 px-3 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] border border-[#1D4ED8]/40 rounded-lg hover:bg-[#EEF2FF]"
-                      >
-                        Criar nota vinculada
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUpdateMap(activeMap.id, (m) => ({
-                          ...m,
-                          pins: m.pins.filter((p) => p.id !== selectedPin.id),
-                        }));
-                        setSelectedPinId(null);
-                      }}
-                      aria-label={`Excluir pino ${selectedPin.label}`}
-                      className="p-2 text-[#6B7280] hover:text-[#B91C1C] border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {/* Index of Pins */}
-            <div className={`space-y-2 ${selectedPin ? 'pt-4 border-t border-[#E9ECEF] dark:border-[#242A35]' : ''}`}>
-              <div className="text-xs font-semibold text-[#111827] dark:text-[#F1F5F9] tabular-nums">
-                Locais ({activeMap.pins.length})
-              </div>
-              {activeMap.pins.length === 0 ? (
-                <div className="text-xs text-[#6B7280] dark:text-[#94A3B8]">—</div>
-              ) : (
-                <div className="space-y-1">
-                  {activeMap.pins.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setSelectedPinId(p.id)}
-                      onContextMenu={(e) => handlePinContextMenu(e, p)}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-md text-left transition-colors ${
-                        p.id === selectedPinId
-                          ? 'bg-[#EEF2FF] text-[#1D4ED8] dark:bg-[#1E293B] dark:text-[#93C5FD] font-medium'
-                          : 'text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]'
-                      }`}
-                    >
-                      <span className="truncate">{p.label}</span>
-                      <span className="text-[10px] text-[#6B7280] shrink-0 ml-2">
-                        {PIN_CATEGORY_LABELS[p.category]}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Routes list */}
-            {activeMap.routes.length > 0 && (
-              <div className="space-y-2 pt-4 border-t border-[#E9ECEF] dark:border-[#242A35]">
-                <div className="text-xs font-semibold text-[#111827] dark:text-[#F1F5F9]">
-                  Rotas salvas ({activeMap.routes.length})
-                </div>
-                <div className="space-y-1.5">
-                  {activeMap.routes.map((rt) => (
-                    <div
-                      key={rt.id}
-                      className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-md bg-[#F8F9FA] dark:bg-[#1A202B]"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">{rt.name}</div>
-                        <div className="text-[10px] font-mono tabular-nums text-[#6B7280]">
-                          {computeRouteDistance(rt.points, activeMap.scaleFactor)}{' '}
-                          {activeMap.scaleUnit}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateMap(activeMap.id, (m) => ({
-                            ...m,
-                            routes: m.routes.filter((x) => x.id !== rt.id),
-                          }))
-                        }
-                        aria-label={`Remover rota ${rt.name}`}
-                        className="p-1 text-[#6B7280] hover:text-[#B91C1C]"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Clear custom vector drawing / remove uploaded image */}
-            {!activeMap.imageUrl &&
-              (activeDrawing.shapes.length > 0 ||
-                activeDrawing.stamps.length > 0 ||
-                activeDrawing.labels.length > 0) && (
-                <div className="pt-3 border-t border-[#E9ECEF] dark:border-[#242A35] space-y-1.5">
-                  <div className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] tabular-nums">
-                    Desenho: {activeDrawing.shapes.length} terrenos · {activeDrawing.stamps.length}{' '}
-                    carimbos · {activeDrawing.labels.length} rótulos
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitDrawing((cur) => ({
-                        palette: cur.palette,
-                        shapes: [],
-                        stamps: [],
-                        labels: [],
-                      }))
-                    }
-                    className="text-xs text-[#6B7280] hover:text-[#B91C1C] hover:underline"
-                  >
-                    Limpar camada desenhada
-                  </button>
-                </div>
-              )}
-
-            {activeMap.imageUrl && (
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateMap(activeMap.id, (m) => ({ ...m, imageUrl: undefined, preset: 'blank' }))
-                }
-                className="text-xs text-[#525B6B] hover:underline text-left"
-              >
-                Remover imagem e usar criador vetorial
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = maps.find((m) => m.id !== activeMap.id);
-                onDeleteMap(activeMap.id);
-                setActiveMapId(next?.id || '');
-              }}
-              className="text-xs text-[#B91C1C] dark:text-[#FCA5A5] hover:underline pt-2 text-left"
-            >
-              Excluir este mapa
-            </button>
+            {inspectorContent}
           </aside>
         )}
       </div>
 
+      {/* Mobile / Tablet Inspector Bottom Sheet (< lg) */}
+      {activeMap && (
+        <div className="lg:hidden">
+          <WbBottomSheet
+            open={mobileInspectorOpen}
+            onClose={() => setMobileInspectorOpen(false)}
+            title={selectedPin ? selectedPin.label : activeMap.name}
+            subtitle={
+              selectedPin
+                ? `${PIN_CATEGORY_LABELS[selectedPin.category]}${selectedPin.region ? ` · ${selectedPin.region}` : ''}`
+                : `${activeMap.pins.length} ${activeMap.pins.length === 1 ? 'local' : 'locais'} · ${activeMap.routes.length} ${activeMap.routes.length === 1 ? 'rota' : 'rotas'}`
+            }
+          >
+            <div className="p-3.5 space-y-3.5">{inspectorContent}</div>
+          </WbBottomSheet>
+        </div>
+      )}
+
       {/* Create New Map Modal */}
       {newMapOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/50 backdrop-blur-[2px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setNewMapOpen(false);
           }}
@@ -2365,22 +2499,26 @@ export function MapView({
             role="dialog"
             aria-modal="true"
             aria-label="Criar novo mapa"
-            className="w-full max-w-md bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-6 space-y-4"
+            className="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--wb-border-hairline)] rounded-2xl shadow-[var(--shadow-elevated)] p-6 space-y-4 text-[var(--text-primary)]"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-semibold">Novo mapa no atlas</h2>
-              <button
-                type="button"
-                onClick={() => setNewMapOpen(false)}
-                aria-label="Fechar"
-                className="p-1 text-[#525B6B]"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+                Novo mapa no atlas
+              </h2>
+              <AccessibleTooltip content="Fechar">
+                <button
+                  type="button"
+                  onClick={() => setNewMapOpen(false)}
+                  aria-label="Fechar"
+                  className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="nm-name" className="block text-xs font-medium">
+              <label htmlFor="nm-name" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Nome da carta
               </label>
               <input
@@ -2393,13 +2531,13 @@ export function MapView({
                   setMapError('');
                 }}
                 placeholder="Ex.: Continente de Alvor"
-                className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl"
               />
-              {mapError && <p className="text-xs text-[#B91C1C]">{mapError}</p>}
+              {mapError && <p className="text-xs text-rose-500 dark:text-rose-400">{mapError}</p>}
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="nm-sub" className="block text-xs font-medium">
+              <label htmlFor="nm-sub" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Subtítulo
               </label>
               <input
@@ -2408,39 +2546,47 @@ export function MapView({
                 value={newMapSub}
                 onChange={(e) => setNewMapSub(e.target.value)}
                 placeholder="Ex.: Fronteiras do século III"
-                className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="nm-preset" className="block text-xs font-medium">
+                <label htmlFor="nm-preset" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Base cartográfica
                 </label>
                 <select
                   id="nm-preset"
                   value={newMapPreset}
                   onChange={(e) => setNewMapPreset(e.target.value as MapPreset)}
-                  className="w-full px-2.5 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-2.5 py-2 text-xs rounded-xl"
                 >
-                  <option value="blank">Folha em branco (desenhar)</option>
-                  <option value="continent">Continente base</option>
-                  <option value="archipelago">Arquipélago base</option>
-                  <option value="citadel">Planta urbana / Cidadela</option>
+                  <option value="blank" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Folha em branco (desenhar)
+                  </option>
+                  <option value="continent" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Continente base
+                  </option>
+                  <option value="archipelago" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Arquipélago base
+                  </option>
+                  <option value="citadel" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Planta urbana / Cidadela
+                  </option>
                 </select>
               </div>
               <div className="space-y-1">
-                <label htmlFor="nm-pal" className="block text-xs font-medium">
+                <label htmlFor="nm-pal" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Estilo de papel
                 </label>
                 <select
                   id="nm-pal"
                   value={newMapPalette}
                   onChange={(e) => setNewMapPalette(e.target.value as MapPalette)}
-                  className="w-full px-2.5 py-2 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-2.5 py-2 text-xs rounded-xl"
                 >
                   {PALETTE_OPTIONS.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                       {p.label}
                     </option>
                   ))}
@@ -2449,8 +2595,10 @@ export function MapView({
             </div>
 
             <div className="space-y-1">
-              <span className="block text-xs font-medium">Ou enviar imagem própria (opcional)</span>
-              <label className="flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs rounded-lg border border-dashed border-[#9CA3AF] cursor-pointer hover:border-[#1D4ED8]">
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                Ou enviar imagem própria (opcional)
+              </span>
+              <label className="flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--wb-input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
                 <span>{newMapImage ? 'Imagem carregada' : 'Escolher arquivo de imagem'}</span>
                 <input type="file" accept="image/*" onChange={handleUploadNewImage} className="hidden" />
@@ -2459,7 +2607,7 @@ export function MapView({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="nm-scale" className="block text-xs font-medium">
+                <label htmlFor="nm-scale" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Escala (por 10% larg.)
                 </label>
                 <input
@@ -2467,11 +2615,11 @@ export function MapView({
                   type="number"
                   value={newMapScale}
                   onChange={(e) => setNewMapScale(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-1.5 text-xs font-mono rounded-xl"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="nm-unit" className="block text-xs font-medium">
+                <label htmlFor="nm-unit" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Unidade
                 </label>
                 <input
@@ -2479,22 +2627,22 @@ export function MapView({
                   type="text"
                   value={newMapUnit}
                   onChange={(e) => setNewMapUnit(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-1.5 text-xs rounded-xl"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E5EA] dark:border-[#2A313D]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--wb-border-hairline)]">
               <button
                 type="button"
                 onClick={() => setNewMapOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-[#525B6B]"
+                className="px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] rounded-xl transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
+                className="px-4 py-2 text-xs font-medium bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 rounded-xl shadow-sm transition-all cursor-pointer"
               >
                 Criar mapa
               </button>

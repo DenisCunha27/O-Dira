@@ -19,6 +19,8 @@ import type {
   VaultNote,
 } from '../../../../../core/types/vault';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
+import { AccessibleTooltip, Button } from '../../../../../shared/ui';
+import { WbEmptyState, WbToolbarIconBtn } from '../WorldBuildingPrimitives';
 
 const RELATION_KINDS: Array<{ label: string; color: string }> = [
   { label: 'Aliado', color: '#10B981' },
@@ -267,7 +269,7 @@ export function CharacterRelationsBoard({
       return <AvatarSvg config={av.config} name={fallbackName} className="w-full h-full" />;
     }
     return (
-      <span className="text-xs font-bold text-[var(--cg-ink-muted)]">
+      <span className="text-xs font-bold text-[var(--text-secondary)]">
         {(fallbackName || '?').slice(0, 2).toUpperCase()}
       </span>
     );
@@ -276,28 +278,29 @@ export function CharacterRelationsBoard({
   return (
     <div className="space-y-3">
       {/* Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] p-0.5">
+      <div className="wb-surface-card rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="inline-flex items-center rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('board')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === 'board'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Network className="w-3.5 h-3.5" />
-              <span>Quadro Visual</span>
+              <span className="hidden sm:inline">Quadro Visual</span>
+              <span className="sm:hidden">Quadro</span>
             </button>
             <button
               type="button"
               onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === 'list'
-                  ? 'bg-[var(--cg-accent)] text-white'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -306,28 +309,28 @@ export function CharacterRelationsBoard({
           </div>
 
           {viewMode === 'board' && (
-            <div className="inline-flex items-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] p-0.5">
+            <div className="inline-flex items-center rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] p-0.5">
               <button
                 type="button"
                 onClick={() => setScopeMode('focus')}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   scopeMode === 'focus'
-                    ? 'bg-white/10 text-[var(--cg-ink)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Foco na Ficha
+                Foco
               </button>
               <button
                 type="button"
                 onClick={() => setScopeMode('cast')}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   scopeMode === 'cast'
-                    ? 'bg-white/10 text-[var(--cg-ink)]'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Rede do Elenco
+                Elenco
               </button>
             </div>
           )}
@@ -336,52 +339,56 @@ export function CharacterRelationsBoard({
         <div className="flex items-center gap-1.5">
           {viewMode === 'board' && (
             <>
-              <button
-                type="button"
+              <WbToolbarIconBtn
+                label="Reorganizar nós em círculo"
+                variant="secondary"
                 onClick={handleAutoOrganize}
-                title="Reorganizar nós em círculo"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
               >
                 <Compass className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Organizar</span>
-              </button>
-              <div className="inline-flex items-center rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)]">
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
-                  aria-label="Reduzir zoom"
-                  className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="px-1.5 text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+              </WbToolbarIconBtn>
+              <div className="inline-flex items-center rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] p-0.5">
+                <AccessibleTooltip content="Reduzir zoom">
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+                    aria-label="Reduzir zoom"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <span className="px-1.5 text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
                   {Math.round(zoom * 100)}%
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom((z) => Math.min(1.4, Number((z + 0.1).toFixed(2))))}
-                  aria-label="Aumentar zoom"
-                  className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Aumentar zoom">
+                  <button
+                    type="button"
+                    onClick={() => setZoom((z) => Math.min(1.4, Number((z + 0.1).toFixed(2))))}
+                    aria-label="Aumentar zoom"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               </div>
             </>
           )}
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => {
               const created = onAddRelation();
               if (created && typeof created === 'object' && 'id' in created) {
                 setSelectedRelId(created.id);
               }
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium whitespace-nowrap shrink-0"
+            className="h-9 sm:h-8"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Nova Relação</span>
-          </button>
+            <span className="hidden sm:inline">Nova Relação</span>
+            <span className="sm:hidden">Nova</span>
+          </Button>
         </div>
       </div>
 
@@ -397,10 +404,10 @@ export function CharacterRelationsBoard({
             onPointerLeave={() => {
               draggingRef.current = null;
             }}
-            className="relative w-full h-[460px] rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-bg)] overflow-auto select-none"
+            className="relative w-full h-[460px] rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] overflow-auto odira-scroll select-none"
             style={{
               backgroundImage:
-                'radial-gradient(circle, rgba(148,163,184,0.16) 1px, transparent 1px)',
+                'radial-gradient(circle, color-mix(in srgb, var(--text-secondary) 16%, transparent) 1px, transparent 1px)',
               backgroundSize: '22px 22px',
             }}
           >
@@ -484,8 +491,14 @@ export function CharacterRelationsBoard({
                 const dy = dst.y - src.y;
                 const len = Math.hypot(dx, dy) || 1;
                 const curveSign = idx % 2 === 0 ? 1 : -1;
-                const midX = 0.25 * src.x + 0.5 * ((src.x + dst.x) / 2 + (-dy / len) * 24 * curveSign) + 0.25 * dst.x;
-                const midY = 0.25 * src.y + 0.5 * ((src.y + dst.y) / 2 + (dx / len) * 24 * curveSign) + 0.25 * dst.y;
+                const midX =
+                  0.25 * src.x +
+                  0.5 * ((src.x + dst.x) / 2 + (-dy / len) * 24 * curveSign) +
+                  0.25 * dst.x;
+                const midY =
+                  0.25 * src.y +
+                  0.5 * ((src.y + dst.y) / 2 + (dx / len) * 24 * curveSign) +
+                  0.25 * dst.y;
                 const color = getRelationKindColor(edge.relation.kind, edge.relation.affinity);
                 const isSelected = edge.id === selectedRelId;
 
@@ -504,16 +517,18 @@ export function CharacterRelationsBoard({
                       top: midY,
                       borderColor: isSelected ? color : undefined,
                     }}
-                    className={`-translate-x-1/2 -translate-y-1/2 absolute px-2 py-0.5 rounded-full text-[10px] font-medium border bg-[var(--cg-surface)] shadow-md flex items-center gap-1 whitespace-nowrap transition-transform hover:scale-105 ${
+                    className={`-translate-x-1/2 -translate-y-1/2 absolute px-2.5 py-0.5 rounded-full text-[10px] font-medium border bg-[var(--bg-surface)] shadow-md flex items-center gap-1 whitespace-nowrap transition-transform hover:scale-105 cursor-pointer ${
                       isSelected
-                        ? 'text-[var(--cg-ink)] ring-1 ring-white/25 z-20'
-                        : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] z-10'
+                        ? 'text-[var(--text-primary)] ring-1 ring-[var(--wb-accent-ring)] z-20'
+                        : 'border-[var(--wb-border-hairline)] text-[var(--text-secondary)] z-10'
                     }`}
                   >
                     <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
                     <span>{edge.relation.kind}</span>
                     <span className="font-mono tabular-nums" style={{ color }}>
-                      {edge.relation.affinity > 0 ? `+${edge.relation.affinity}` : edge.relation.affinity}
+                      {edge.relation.affinity > 0
+                        ? `+${edge.relation.affinity}`
+                        : edge.relation.affinity}
                     </span>
                   </button>
                 );
@@ -525,8 +540,8 @@ export function CharacterRelationsBoard({
                 const color = rel
                   ? getRelationKindColor(rel.kind, rel.affinity)
                   : node.isCenter
-                  ? 'var(--cg-accent)'
-                  : 'var(--cg-border)';
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)';
                 const isSelected = rel?.id === selectedRelId;
 
                 return (
@@ -561,28 +576,28 @@ export function CharacterRelationsBoard({
                       }
                     }}
                     style={{ left: node.x, top: node.y }}
-                    className={`-translate-x-1/2 -translate-y-1/2 absolute flex flex-col items-center cursor-grab active:cursor-grabbing group ${
+                    className={`-translate-x-1/2 -translate-y-1/2 absolute flex flex-col items-center cursor-grab active:cursor-grabbing touch-none group ${
                       node.isCenter || isSelected ? 'z-20' : 'z-10'
                     }`}
                   >
                     <div
                       style={{ borderColor: color }}
-                      className={`rounded-2xl overflow-hidden bg-[var(--cg-surface)] border-2 shadow-lg flex items-center justify-center transition-transform group-hover:scale-105 ${
+                      className={`rounded-2xl overflow-hidden bg-[var(--bg-surface)] border-2 shadow-lg flex items-center justify-center transition-transform group-hover:scale-105 ${
                         node.isCenter ? 'w-16 h-16' : 'w-13 h-13'
-                      } ${isSelected ? 'ring-2 ring-white/30' : ''}`}
+                      } ${isSelected ? 'ring-2 ring-[var(--wb-accent-ring)]' : ''}`}
                     >
                       {node.char ? (
                         renderAvatar(node.char, node.name)
                       ) : (
-                        <User className="w-5 h-5 text-[var(--cg-ink-muted)]" />
+                        <User className="w-5 h-5 text-[var(--text-secondary)]" />
                       )}
                     </div>
-                    <div className="mt-1.5 px-2 py-0.5 rounded-md bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] text-center max-w-[130px] shadow">
-                      <div className="text-[11px] font-semibold text-[var(--cg-ink)] truncate">
+                    <div className="mt-1.5 px-2.5 py-0.5 rounded-lg bg-[var(--bg-surface)]/95 border border-[var(--wb-border-hairline)] text-center max-w-[134px] shadow-sm">
+                      <div className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
                         {node.name}
                       </div>
                       {node.subtitle && (
-                        <div className="text-[9px] text-[var(--cg-ink-muted)] truncate">
+                        <div className="text-[9px] text-[var(--text-secondary)] truncate">
                           {node.subtitle}
                         </div>
                       )}
@@ -593,7 +608,7 @@ export function CharacterRelationsBoard({
 
               {relations.length === 0 && scopeMode === 'focus' && (
                 <div className="absolute bottom-6 inset-x-0 flex justify-center pointer-events-none">
-                  <span className="px-3 py-1.5 rounded-full bg-[var(--cg-surface)]/90 border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)]">
+                  <span className="px-3.5 py-1.5 rounded-full bg-[var(--bg-surface)]/95 border border-[var(--wb-border-hairline)] text-xs text-[var(--text-secondary)] shadow-sm">
                     Clique em &ldquo;+ Nova Relação&rdquo; para conectar este personagem ao elenco.
                   </span>
                 </div>
@@ -603,18 +618,24 @@ export function CharacterRelationsBoard({
 
           {/* Selected Edge Inspector */}
           {selectedRelation && (
-            <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="wb-surface-card rounded-2xl p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--wb-border-hairline)]">
                 <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
-                  <Heart
-                    className="w-4 h-4 shrink-0"
+                  <span
+                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                     style={{
+                      backgroundColor: `${getRelationKindColor(
+                        selectedRelation.kind,
+                        selectedRelation.affinity
+                      )}1F`,
                       color: getRelationKindColor(
                         selectedRelation.kind,
                         selectedRelation.affinity
                       ),
                     }}
-                  />
+                  >
+                    <Heart className="w-4 h-4" />
+                  </span>
                   <select
                     aria-label="Personagem relacionado"
                     value={selectedRelation.targetNoteId}
@@ -625,7 +646,7 @@ export function CharacterRelationsBoard({
                         targetName: picked?.title || selectedRelation.targetName,
                       });
                     }}
-                    className="px-2.5 py-1 text-xs font-medium rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                    className="wb-input-tonal px-3 py-1.5 text-xs font-medium rounded-xl"
                   >
                     <option value="">Nome personalizado...</option>
                     {characters
@@ -645,44 +666,40 @@ export function CharacterRelationsBoard({
                         onUpdateRelation(selectedRelation.id, { targetName: e.target.value })
                       }
                       placeholder="Nome do vínculo..."
-                      className="w-40 px-2.5 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      className="wb-input-tonal w-44 px-3 py-1.5 text-xs rounded-xl"
                     />
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   {selectedRelation.targetNoteId && onSyncReciprocal && (
-                    <button
-                      type="button"
+                    <WbToolbarIconBtn
+                      label="Espelhar vínculo na outra ficha"
+                      variant="secondary"
                       onClick={() => onSyncReciprocal(selectedRelation)}
-                      title="Criar ou atualizar vínculo correspondente na outra ficha"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
                     >
-                      <ArrowLeftRight className="w-3 h-3 text-[var(--cg-accent-text)]" />
-                      <span>Espelhar</span>
-                    </button>
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    </WbToolbarIconBtn>
                   )}
                   {selectedRelation.targetNoteId && (
-                    <button
-                      type="button"
+                    <WbToolbarIconBtn
+                      label="Abrir ficha relacionada"
+                      variant="secondary"
                       onClick={() => onSelectCharacter(selectedRelation.targetNoteId)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-bg)] text-[11px] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)]"
                     >
-                      <span>Abrir ficha</span>
-                      <ArrowUpRight className="w-3 h-3" />
-                    </button>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    </WbToolbarIconBtn>
                   )}
-                  <button
-                    type="button"
+                  <WbToolbarIconBtn
+                    label="Remover relação selecionada"
+                    variant="danger"
                     onClick={() => {
                       onRemoveRelation(selectedRelation.id);
                       setSelectedRelId(null);
                     }}
-                    aria-label="Remover relação selecionada"
-                    className="p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-rose-400"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </WbToolbarIconBtn>
                 </div>
               </div>
 
@@ -701,10 +718,10 @@ export function CharacterRelationsBoard({
                       style={{
                         borderColor: isAct ? k.color : undefined,
                       }}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] transition-colors ${
+                      className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full border text-[11px] transition-colors cursor-pointer ${
                         isAct
-                          ? 'bg-white/[0.08] text-[var(--cg-ink)] font-semibold'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-bg)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          ? 'bg-[var(--wb-surface-elevated)] text-[var(--text-primary)] font-semibold shadow-sm'
+                          : 'border-[var(--wb-border-hairline)] bg-[var(--wb-input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <span
@@ -723,14 +740,14 @@ export function CharacterRelationsBoard({
                   }
                   placeholder="Personalizado..."
                   aria-label="Tipo de relação personalizado"
-                  className="w-28 px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  className="wb-input-tonal w-32 px-2.5 py-1 text-[11px] rounded-full"
                 />
               </div>
 
               {/* Affinity & Notes */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-[11px] text-[var(--cg-ink-muted)] shrink-0">
+                <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--wb-input-bg)]">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
                     Afinidade
                   </span>
                   <input
@@ -743,7 +760,7 @@ export function CharacterRelationsBoard({
                         affinity: Number(e.target.value),
                       })
                     }
-                    className="flex-1 accent-[var(--cg-accent)]"
+                    className="flex-1 accent-[var(--accent-primary)] cursor-pointer"
                   />
                   <span
                     className="w-10 text-right font-mono text-xs font-bold tabular-nums"
@@ -767,7 +784,7 @@ export function CharacterRelationsBoard({
                     onUpdateRelation(selectedRelation.id, { notes: e.target.value })
                   }
                   placeholder="Histórico, tensões, acordos, segredos..."
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                  className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                 />
               </div>
             </div>
@@ -779,12 +796,25 @@ export function CharacterRelationsBoard({
       {viewMode === 'list' && (
         <div className="space-y-2.5">
           {relations.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--cg-border)] p-8 text-center space-y-2">
-              <Sparkles className="w-6 h-6 text-[var(--cg-ink-muted)]/50 mx-auto" />
-              <p className="text-xs text-[var(--cg-ink-muted)]">
-                Nenhuma relação registrada nesta ficha ainda.
-              </p>
-            </div>
+            <WbEmptyState
+              icon={<Sparkles className="w-6 h-6" />}
+              title="Nenhuma relação registrada nesta ficha"
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    const created = onAddRelation();
+                    if (created && typeof created === 'object' && 'id' in created) {
+                      setSelectedRelId(created.id);
+                    }
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nova Relação</span>
+                </Button>
+              }
+            />
           ) : (
             relations.map((rel) => {
               const targetChar = characters.find((c) => c.id === rel.targetNoteId);
@@ -793,22 +823,22 @@ export function CharacterRelationsBoard({
               return (
                 <div
                   key={rel.id}
-                  className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
+                  className="wb-surface-card wb-surface-card-interactive rounded-2xl p-3.5 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
                 >
-                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
                     <div
-                      className="w-10 h-10 rounded-xl overflow-hidden border-2 bg-[var(--cg-bg)] shrink-0 flex items-center justify-center"
+                      className="w-10 h-10 rounded-xl overflow-hidden border-2 bg-[var(--bg-app)] shrink-0 flex items-center justify-center"
                       style={{ borderColor: color }}
                     >
                       {targetChar ? (
                         renderAvatar(targetChar, targetChar.title)
                       ) : (
-                        <User className="w-4 h-4 text-[var(--cg-ink-muted)]" />
+                        <User className="w-4 h-4 text-[var(--text-secondary)]" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                           {targetChar?.title || rel.targetName}
                         </span>
                         <span
@@ -819,15 +849,15 @@ export function CharacterRelationsBoard({
                         </span>
                       </div>
                       {rel.notes && (
-                        <p className="text-[11px] text-[var(--cg-ink-muted)] truncate mt-0.5">
+                        <p className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
                           {rel.notes}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                    <div className="flex-1 sm:w-28 h-1.5 rounded-full bg-[var(--cg-bg)] overflow-hidden">
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <div className="flex-1 sm:w-28 h-1.5 rounded-full bg-[var(--bg-app)] overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all"
                         style={{ width: `${affPct}%`, backgroundColor: color }}
@@ -839,34 +869,32 @@ export function CharacterRelationsBoard({
                     >
                       {rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}
                     </span>
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       onClick={() => {
                         setSelectedRelId(rel.id);
                         setViewMode('board');
                       }}
-                      className="px-2 py-1 rounded text-[11px] border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
                     >
                       Editar
-                    </button>
+                    </Button>
                     {targetChar && (
-                      <button
-                        type="button"
+                      <WbToolbarIconBtn
+                        label="Abrir ficha relacionada"
+                        variant="ghost"
                         onClick={() => onSelectCharacter(targetChar.id)}
-                        title="Abrir ficha relacionada"
-                        className="p-1 text-[var(--cg-accent-text)] hover:bg-white/[0.06] rounded"
                       >
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      </WbToolbarIconBtn>
                     )}
-                    <button
-                      type="button"
+                    <WbToolbarIconBtn
+                      label="Remover relação"
+                      variant="danger"
                       onClick={() => onRemoveRelation(rel.id)}
-                      aria-label="Remover relação"
-                      className="p-1 text-[var(--cg-ink-muted)] hover:text-rose-400"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </WbToolbarIconBtn>
                   </div>
                 </div>
               );

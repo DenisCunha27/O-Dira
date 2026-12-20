@@ -13,7 +13,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Search,
   Shield,
   SlidersHorizontal,
   Sparkles,
@@ -57,7 +56,14 @@ import {
 import { CharacterRelationsBoard } from './CharacterRelationsBoard';
 import { CharacterQuimeSection } from './CharacterQuimeSection';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
-import { AccessibleTooltip } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, SearchInput } from '../../../../../shared/ui';
+import {
+  WbEditorialRule,
+  WbEmptyState,
+  WbSectionCard,
+  WbSectionHeader,
+  WbToolbarIconBtn,
+} from '../WorldBuildingPrimitives';
 
 interface CharactersViewProps {
   universeId: string;
@@ -84,10 +90,10 @@ type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'relacoes
 
 const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof User }> = [
   { id: 'identidade', label: 'Identidade', icon: User },
-  { id: 'psicologia', label: 'Psicologia & Arco', icon: Sparkles },
-  { id: 'habilidades', label: 'Habilidades & Poderes', icon: Swords },
+  { id: 'psicologia', label: 'Psicologia', icon: Sparkles },
+  { id: 'habilidades', label: 'Poderes', icon: Swords },
   { id: 'relacoes', label: 'Relações', icon: Users },
-  { id: 'galeria', label: 'Galeria Visual', icon: ImageIcon },
+  { id: 'galeria', label: 'Galeria', icon: ImageIcon },
 ];
 
 const TOPIC_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#06B6D4'];
@@ -478,91 +484,83 @@ export function CharactersView({
       {/* Left character roster */}
       {mobileDrawerOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          className="fixed inset-0 z-30 bg-black/55 backdrop-blur-[2px] md:hidden"
           onClick={() => setMobileDrawerOpen(false)}
           aria-hidden="true"
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 md:static shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-sidebar)] flex flex-col min-h-0 transition-all duration-200 ${
-          mobileDrawerOpen ? 'translate-x-0 w-64 shadow-2xl' : '-translate-x-full md:translate-x-0'
-        } ${sidebarCollapsed ? 'md:w-11' : 'md:w-64'}`}
+        className={`fixed inset-y-0 left-0 z-40 md:static shrink-0 border-r border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] flex flex-col min-h-0 transition-all duration-200 ${
+          mobileDrawerOpen ? 'translate-x-0 w-72 shadow-2xl' : '-translate-x-full md:translate-x-0'
+        } ${sidebarCollapsed ? 'md:w-12' : 'md:w-64'}`}
       >
         {sidebarCollapsed && (
           <div className="hidden md:flex flex-col items-center py-2.5">
-            <button
-              type="button"
+            <WbToolbarIconBtn
+              label="Expandir barra de personagens"
               onClick={() => setSidebarCollapsed(false)}
-              title="Expandir personagens"
-              aria-label="Expandir barra de personagens"
-              className="p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06]"
             >
               <PanelLeftOpen className="w-4 h-4" />
-            </button>
+            </WbToolbarIconBtn>
           </div>
         )}
-        <div className={`p-2.5 border-b border-[var(--cg-border)] space-y-2 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
-          <div className="flex items-center justify-between gap-1">
-            <span className="text-xs font-semibold text-[var(--cg-ink)] tabular-nums">
-              Personagens ({characters.length})
+        <div
+          className={`p-3 border-b border-[var(--wb-border-hairline)] space-y-2.5 ${
+            sidebarCollapsed ? 'md:hidden' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] tabular-nums truncate">
+              Elenco ({characters.length})
             </span>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="xs"
                 onClick={() => {
                   const created = onCreateCharacter();
                   onUpdateNote(created.id, { characterTopics: createDefaultCharacterTopics() });
                   setSelectedId(created.id);
+                  setMobileDrawerOpen(false);
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-[var(--cg-accent)] text-white hover:bg-[var(--cg-accent-hover)] whitespace-nowrap shrink-0"
+                className="h-8 sm:h-7 px-2.5"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Nova ficha</span>
-              </button>
-              <button
-                type="button"
+              </Button>
+              <WbToolbarIconBtn
+                label="Recolher barra de personagens"
                 onClick={() => setSidebarCollapsed(true)}
-                title="Recolher barra"
-                aria-label="Recolher barra de personagens"
-                className="hidden md:inline-flex p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
+                className="hidden md:inline-flex"
               >
                 <PanelLeftClose className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
+              </WbToolbarIconBtn>
+              <WbToolbarIconBtn
+                label="Fechar barra de personagens"
                 onClick={() => setMobileDrawerOpen(false)}
-                aria-label="Fechar barra de personagens"
-                className="md:hidden p-1.5 rounded-md text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                className="md:hidden"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
+                <X className="w-4 h-4" />
+              </WbToolbarIconBtn>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar personagem..."
-                className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-              />
-            </div>
-            <button
-              type="button"
+            <SearchInput
+              uiSize="sm"
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Buscar personagem..."
+              containerClassName="flex-1 min-w-0"
+              className="wb-input-tonal"
+            />
+            <WbToolbarIconBtn
+              label="Pastas e filtros"
+              active={filtersOpen || folderFilter !== 'all'}
+              variant="secondary"
               onClick={() => setFiltersOpen((v) => !v)}
-              aria-expanded={filtersOpen}
-              aria-label="Pastas e filtros"
-              title="Pastas e filtros"
-              className={`p-1.5 rounded-lg border transition-colors shrink-0 ${
-                filtersOpen || folderFilter !== 'all'
-                  ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)]'
-                  : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-            </button>
+            </WbToolbarIconBtn>
           </div>
           {filtersOpen && (
             <div className="space-y-2 pt-1">
@@ -570,7 +568,7 @@ export function CharactersView({
                 aria-label="Filtrar por pasta"
                 value={folderFilter}
                 onChange={(e) => setFolderFilter(e.target.value)}
-                className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none"
+                className="wb-input-tonal w-full px-2.5 py-1.5 text-xs rounded-lg text-[var(--text-secondary)]"
               >
                 <option value="all">Todas as pastas</option>
                 <option value="none">Sem pasta</option>
@@ -582,7 +580,7 @@ export function CharactersView({
               </select>
               {active && (
                 <div className="flex items-center gap-1.5 pt-0.5">
-                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--cg-ink-muted)]" />
+                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" />
                   <input
                     type="text"
                     list="char-folder-list"
@@ -592,7 +590,7 @@ export function CharactersView({
                     }
                     placeholder="Pasta da ficha..."
                     aria-label="Pasta da ficha selecionada"
-                    className="w-full px-2 py-1 text-[11px] rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                    className="wb-input-tonal w-full px-2.5 py-1.5 text-[11px] rounded-lg"
                   />
                   <datalist id="char-folder-list">
                     {folderNames.map((f) => (
@@ -605,7 +603,11 @@ export function CharactersView({
           )}
         </div>
 
-        <div className={`flex-1 overflow-y-auto p-1.5 space-y-1 ${sidebarCollapsed ? 'md:hidden' : ''}`}>
+        <div
+          className={`flex-1 overflow-y-auto odira-scroll p-2 space-y-1 ${
+            sidebarCollapsed ? 'md:hidden' : ''
+          }`}
+        >
           {filtered.map((ch) => {
             const sel = active?.id === ch.id;
             const av =
@@ -618,26 +620,37 @@ export function CharactersView({
               <button
                 key={ch.id}
                 type="button"
-                onClick={() => setSelectedId(ch.id)}
+                onClick={() => {
+                  setSelectedId(ch.id);
+                  setMobileDrawerOpen(false);
+                }}
                 onContextMenu={(e) => handleCharacterContextMenu(e, ch)}
-                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl text-left transition-colors border ${
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[44px] rounded-xl text-left transition-colors border cursor-pointer ${
                   sel
-                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/40 text-[var(--cg-ink)]'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:bg-white/[0.04] hover:text-[var(--cg-ink)]'
+                    ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--text-primary)]'
+                    : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--hover-tint)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <div className="w-9 h-9 rounded-xl overflow-hidden bg-amber-500/10 border border-white/10 shrink-0 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl overflow-hidden bg-[var(--wb-accent-soft)] border border-[var(--wb-accent-ring)] shrink-0 flex items-center justify-center">
                   {thumb ? (
-                    <img src={thumb} alt={ch.title} className="w-full h-full object-cover object-top" />
+                    <img
+                      src={thumb}
+                      alt={ch.title}
+                      className="w-full h-full object-cover object-top"
+                    />
                   ) : av ? (
                     <AvatarSvg config={av.config} name={ch.title} className="w-full h-full" />
                   ) : (
-                    <span className="text-xs font-bold text-amber-300">{initial}</span>
+                    <span className="text-xs font-semibold text-[var(--accent-primary)]">
+                      {initial}
+                    </span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium truncate">{ch.title || 'Sem nome'}</div>
-                  <div className="text-[10px] opacity-65 truncate">
+                  <div className="text-xs font-medium truncate text-[var(--text-primary)]">
+                    {ch.title || 'Sem nome'}
+                  </div>
+                  <div className="text-[10px] text-[var(--text-secondary)] truncate">
                     {ch.properties.papel || ch.summary || 'Ficha'}
                   </div>
                 </div>
@@ -646,18 +659,20 @@ export function CharactersView({
           })}
 
           {characters.length === 0 && (
-            <div className="px-3 py-6 text-center space-y-2">
-              <button
-                type="button"
+            <div className="px-3 py-6 text-center">
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={() => {
                   const created = onCreateCharacter();
                   onUpdateNote(created.id, { characterTopics: createDefaultCharacterTopics() });
                   setSelectedId(created.id);
+                  setMobileDrawerOpen(false);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium"
               >
-                + Criar ficha
-              </button>
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Criar ficha</span>
+              </Button>
             </div>
           )}
         </div>
@@ -665,34 +680,39 @@ export function CharactersView({
 
       {/* Main Content Area: Roleplay Chat OR 5-Tab Character Sheet */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <div className="md:hidden px-3 h-11 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0">
+        <div className="md:hidden px-3 h-12 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-xs font-medium text-[var(--cg-ink)]"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
           >
-            <PanelLeftOpen className="w-3.5 h-3.5" />
+            <PanelLeftOpen className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
             <span>Personagens</span>
           </button>
-          <span className="text-xs text-[var(--cg-ink-muted)] truncate">
+          <span className="text-xs font-medium text-[var(--text-secondary)] truncate">
             {active?.title || 'Sem personagem'}
           </span>
         </div>
         {!active ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center space-y-3 p-6">
-            <User className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-35" />
-            <div className="text-sm font-medium text-[var(--cg-ink)]">Personagens</div>
-            <button
-              type="button"
-              onClick={() => {
-                const created = onCreateCharacter();
-                onUpdateNote(created.id, { characterTopics: createDefaultCharacterTopics() });
-                setSelectedId(created.id);
-              }}
-              className="px-4 py-2 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium"
-            >
-              Criar primeira ficha
-            </button>
+          <div className="flex-1 flex items-center justify-center p-6">
+            <WbEmptyState
+              icon={<User className="w-6 h-6" />}
+              title="Nenhum personagem criado"
+              action={
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => {
+                    const created = onCreateCharacter();
+                    onUpdateNote(created.id, { characterTopics: createDefaultCharacterTopics() });
+                    setSelectedId(created.id);
+                  }}
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Criar primeira ficha</span>
+                </Button>
+              }
+            />
           </div>
         ) : dossierMode ? (
           <CharacterDossierView
@@ -706,17 +726,17 @@ export function CharactersView({
             onExitDossier={() => setDossierMode(false)}
           />
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-            <div className="max-w-4xl mx-auto space-y-4">
-              {/* Compact Header Card */}
-              <div className="flex flex-col sm:flex-row gap-4 p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
+          <div className="flex-1 overflow-y-auto odira-scroll p-4 sm:p-6 pb-24">
+            <div className="max-w-4xl mx-auto space-y-5">
+              {/* Studio Portrait Hero Card */}
+              <div className="wb-surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
                 <div className="flex flex-col items-center gap-2 shrink-0">
-                  <div className="w-32 aspect-square rounded-xl overflow-hidden bg-[var(--cg-bg)] border border-[var(--cg-border)] flex items-center justify-center">
+                  <div className="relative w-24 h-28 sm:w-28 sm:h-36 aspect-[3/4] rounded-2xl overflow-hidden bg-[var(--bg-app)] ring-1 ring-[var(--wb-accent-ring)] shadow-md flex items-center justify-center group">
                     {active.customAvatarUrl ? (
                       <img
                         src={active.customAvatarUrl}
                         alt={active.title}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover object-top"
                       />
                     ) : linkedAvatar ? (
                       <AvatarSvg
@@ -728,68 +748,58 @@ export function CharactersView({
                       <img
                         src={active.coverImage}
                         alt={active.title}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover object-top"
                       />
                     ) : (
-                      <User className="w-8 h-8 text-[var(--cg-ink-muted)] opacity-45" />
+                      <User className="w-8 h-8 text-[var(--text-secondary)] opacity-45" />
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 w-full">
-                    <button
-                      type="button"
+                  <div className="flex items-center justify-center gap-1.5">
+                    <WbToolbarIconBtn
+                      label={linkedAvatar ? 'Abrir Estúdio de Avatar' : 'Criar Avatar no Estúdio'}
+                      variant="secondary"
                       onClick={() => setStudioOpen(true)}
-                      className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] hover:border-[var(--cg-accent)] text-[var(--cg-ink)] text-[11px] font-medium whitespace-nowrap"
                     >
-                      <Sparkles className="w-3 h-3" />
-                      <span>{linkedAvatar ? 'Estúdio' : 'Avatar'}</span>
-                    </button>
-                    <AccessibleTooltip content="Enviar foto própria" side="bottom">
-                      <button
-                        type="button"
-                        onClick={() => uploadRef.current?.click()}
-                        aria-label="Fazer upload de foto"
-                        className="p-1.5 rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white"
-                      >
-                        <Upload className="w-3 h-3" />
-                      </button>
-                    </AccessibleTooltip>
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    </WbToolbarIconBtn>
+                    <WbToolbarIconBtn
+                      label="Enviar foto própria"
+                      variant="secondary"
+                      onClick={() => uploadRef.current?.click()}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                    </WbToolbarIconBtn>
                   </div>
                 </div>
 
-                <div className="flex-1 min-w-0 space-y-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex-1 w-full min-w-0 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
                     <input
                       type="text"
                       value={active.title}
                       onChange={(e) => onUpdateNote(active.id, { title: e.target.value })}
                       placeholder="Nome do personagem..."
-                      className="flex-1 min-w-[180px] bg-transparent text-2xl font-bold text-[var(--cg-ink)] focus:outline-none"
+                      className="flex-1 min-w-0 bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
                     />
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <AccessibleTooltip content="Visualização limpa estilo enciclopédia/wiki" side="bottom">
-                        <button
-                          type="button"
-                          onClick={() => setDossierMode(true)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-xs font-medium text-[var(--cg-ink)] whitespace-nowrap shrink-0"
-                        >
-                          <BookOpen className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-                          <span>Modo Dossiê</span>
-                        </button>
-                      </AccessibleTooltip>
-                      <AccessibleTooltip content="Excluir ficha" side="bottom">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteNote(active.id);
-                            setSelectedId('');
-                          }}
-                          aria-label="Excluir ficha"
-                          className="p-1.5 rounded-lg border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-rose-400"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </AccessibleTooltip>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <WbToolbarIconBtn
+                        label="Modo Dossiê — leitura estilo enciclopédia"
+                        variant="secondary"
+                        onClick={() => setDossierMode(true)}
+                      >
+                        <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
+                      </WbToolbarIconBtn>
+                      <WbToolbarIconBtn
+                        label="Excluir ficha"
+                        variant="danger"
+                        onClick={() => {
+                          onDeleteNote(active.id);
+                          setSelectedId('');
+                        }}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </WbToolbarIconBtn>
                     </div>
                   </div>
 
@@ -803,7 +813,7 @@ export function CharactersView({
                         })
                       }
                       placeholder="Papel / Título (ex: Protagonista, Guardiã)"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
                     />
                     <input
                       type="text"
@@ -814,7 +824,7 @@ export function CharactersView({
                         })
                       }
                       placeholder="Origem / Facção / Linhagem"
-                      className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
                     />
                   </div>
 
@@ -823,27 +833,33 @@ export function CharactersView({
                     value={active.summary}
                     onChange={(e) => onUpdateNote(active.id, { summary: e.target.value })}
                     placeholder="Resumo rápido ou frase marcante..."
-                    className="w-full px-2.5 py-1.5 text-xs leading-relaxed rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)] resize-none"
+                    className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
                   />
                 </div>
               </div>
 
-              {/* 5 Sheet Tabs */}
-              <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--cg-border)] pb-1">
+              {/* 5 Compact Sheet Tabs */}
+              <div
+                role="tablist"
+                aria-label="Seções da ficha do personagem"
+                className="flex items-center gap-1 overflow-x-auto odira-scroll border-b border-[var(--wb-border-hairline)] pb-1.5"
+              >
                 {SHEET_TABS.map(({ id, label, icon: Icon }) => {
                   const isAct = activeTab === id;
                   return (
                     <button
                       key={id}
                       type="button"
+                      role="tab"
+                      aria-selected={isAct}
                       onClick={() => setActiveTab(id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isAct
-                          ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/30'
-                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
+                          ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span>{label}</span>
                     </button>
                   );
@@ -852,66 +868,78 @@ export function CharactersView({
 
               {/* TAB 1: IDENTIDADE */}
               {activeTab === 'identidade' && (
-                <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Nome Completo</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Nome Completo
+                      </span>
                       <input
                         type="text"
                         value={profile.fullName || ''}
                         onChange={(e) => patchProfile({ fullName: e.target.value })}
                         placeholder="Nome civil / completo"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Apelidos / Epítetos</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Apelidos / Epítetos
+                      </span>
                       <input
                         type="text"
                         value={profile.aliases || ''}
                         onChange={(e) => patchProfile({ aliases: e.target.value })}
                         placeholder="Ex.: A Sombra do Norte"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Idade</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Idade
+                      </span>
                       <input
                         type="text"
                         value={profile.age || ''}
                         onChange={(e) => patchProfile({ age: e.target.value })}
                         placeholder="Ex.: 26 anos"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Espécie / Linhagem</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Espécie / Linhagem
+                      </span>
                       <input
                         type="text"
                         value={profile.species || ''}
                         onChange={(e) => patchProfile({ species: e.target.value })}
                         placeholder="Humana, Elfo, Androide..."
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Origem / Lar</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Origem / Lar
+                      </span>
                       <input
                         type="text"
                         value={profile.origin || ''}
                         onChange={(e) => patchProfile({ origin: e.target.value })}
                         placeholder="Cidade, reino ou planeta"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Ocupação</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Ocupação
+                      </span>
                       <input
                         type="text"
                         value={profile.occupation || ''}
                         onChange={(e) => patchProfile({ occupation: e.target.value })}
                         placeholder="Ex.: Cartógrafa, Capitã..."
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                   </div>
@@ -928,13 +956,15 @@ export function CharactersView({
                   />
 
                   <label className="block space-y-1">
-                    <span className="text-[11px] text-[var(--cg-ink-muted)]">Aparência & Vestimenta</span>
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      Aparência & Vestimenta
+                    </span>
                     <textarea
                       rows={4}
                       value={profile.appearance || ''}
                       onChange={(e) => patchProfile({ appearance: e.target.value })}
                       placeholder="Altura, expressão, cicatrizes, vestimenta, postura..."
-                      className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
+                      className="wb-input-tonal w-full px-3 py-2.5 text-xs leading-relaxed rounded-xl resize-y"
                     />
                   </label>
                 </div>
@@ -943,46 +973,54 @@ export function CharactersView({
               {/* TAB 2: PSICOLOGIA & ARCO + PERFIL DE INTERPRETAÇÃO (ROLEPLAY) */}
               {activeTab === 'psicologia' && (
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Arquétipo</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Arquétipo
+                        </span>
                         <input
                           type="text"
                           value={profile.archetype || ''}
                           onChange={(e) => patchProfile({ archetype: e.target.value })}
                           placeholder="Ex.: Exploradora Cética"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Falha Trágica</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Falha Trágica
+                        </span>
                         <input
                           type="text"
                           value={profile.flaw || ''}
                           onChange={(e) => patchProfile({ flaw: e.target.value })}
                           placeholder="Ex.: Incapaz de confiar em aliados"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Desejo Central</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Desejo Central
+                        </span>
                         <input
                           type="text"
                           value={profile.desire || ''}
                           onChange={(e) => patchProfile({ desire: e.target.value })}
                           placeholder="O que busca acima de tudo?"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Medo Profundo</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Medo Profundo
+                        </span>
                         <input
                           type="text"
                           value={profile.fear || ''}
                           onChange={(e) => patchProfile({ fear: e.target.value })}
                           placeholder="O que mais teme perder ou enfrentar?"
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                         />
                       </label>
                     </div>
@@ -1009,232 +1047,238 @@ export function CharactersView({
                     </div>
 
                     <label className="block space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Personalidade</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Personalidade
+                      </span>
                       <textarea
                         rows={2}
                         value={profile.personality || ''}
                         onChange={(e) => patchProfile({ personality: e.target.value })}
                         placeholder="Traços psicológicos, valores, contradições..."
-                        className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl resize-y"
                       />
                     </label>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Arco Interno</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Arco Interno
+                        </span>
                         <textarea
                           rows={3}
                           value={profile.internalArc || ''}
                           onChange={(e) => patchProfile({ internalArc: e.target.value })}
                           placeholder="Transformação emocional e moral..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl resize-y"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Arco Externo</span>
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Arco Externo
+                        </span>
                         <textarea
                           rows={3}
                           value={profile.externalArc || ''}
                           onChange={(e) => patchProfile({ externalArc: e.target.value })}
                           placeholder="Jornada visível na trama..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl resize-y"
                         />
                       </label>
                     </div>
                   </div>
 
                   {/* Roleplay Interpretation Subsection */}
-                  <div className="rounded-xl border border-[var(--cg-accent)]/30 bg-[var(--cg-surface)] overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setRoleplayExpanded((v) => !v)}
-                      aria-expanded={roleplayExpanded}
-                      className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-[var(--cg-ink)] hover:bg-white/[0.03]"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        {roleplayExpanded ? (
-                          <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                        )}
-                        <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)]" />
-                        <span>Perfil de Interpretação</span>
-                      </span>
-                      <span className="text-[11px] text-[var(--cg-accent-text)]">
+                  <WbSectionCard
+                    title="Perfil de Interpretação"
+                    icon={<Sparkles className="w-3.5 h-3.5" />}
+                    collapsible
+                    open={roleplayExpanded}
+                    onOpenChange={setRoleplayExpanded}
+                    trailing={
+                      <span className="text-[11px] text-[var(--accent-primary)] hidden sm:inline">
                         Calibra o chat da personagem
                       </span>
-                    </button>
+                    }
+                    className="border-[var(--wb-accent-ring)]"
+                    bodyClassName="space-y-3"
+                  >
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Saudação Inicial (Greeting)
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={profile.roleplayGreeting || ''}
+                        onChange={(e) => patchProfile({ roleplayGreeting: e.target.value })}
+                        placeholder='Ex.: *ajeita o casaco sob a chuva* "Você chegou atrasado. Trouxe o mapa?"'
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                      />
+                    </label>
 
-                    {roleplayExpanded && (
-                      <div className="p-4 pt-2 border-t border-[var(--cg-border)] space-y-3">
-                        <label className="block space-y-1">
-                          <span className="text-[11px] text-[var(--cg-ink-muted)]">
-                            Saudação Inicial (Greeting)
-                          </span>
-                          <textarea
-                            rows={2}
-                            value={profile.roleplayGreeting || ''}
-                            onChange={(e) => patchProfile({ roleplayGreeting: e.target.value })}
-                            placeholder='Ex.: *ajeita o casaco sob a chuva* "Você chegou atrasado. Trouxe o mapa?"'
-                            className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
-                          />
-                        </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Tom de Voz & Maneirismos
+                      </span>
+                      <input
+                        type="text"
+                        value={profile.roleplayTone || profile.voiceTone || ''}
+                        onChange={(e) => patchProfile({ roleplayTone: e.target.value })}
+                        placeholder="Ex.: Sarcástica, frases curtas, gírias portuárias, evita olhar nos olhos"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                      />
+                    </label>
 
-                        <label className="block space-y-1">
-                          <span className="text-[11px] text-[var(--cg-ink-muted)]">
-                            Tom de Voz & Maneirismos
-                          </span>
-                          <input
-                            type="text"
-                            value={profile.roleplayTone || profile.voiceTone || ''}
-                            onChange={(e) => patchProfile({ roleplayTone: e.target.value })}
-                            placeholder="Ex.: Sarcástica, frases curtas, gírias portuárias, evita olhar nos olhos"
-                            className="w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                        </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Exemplos de Diálogo (Few-shot)
+                      </span>
+                      <textarea
+                        rows={4}
+                        value={profile.roleplayExamples || ''}
+                        onChange={(e) => patchProfile({ roleplayExamples: e.target.value })}
+                        placeholder={
+                          'Usuário: Posso confiar em você?\nPersonagem: *sorri de canto* "Confie no pagamento, não em promessas."'
+                        }
+                        className="wb-input-tonal w-full px-3 py-2 text-xs font-mono rounded-xl resize-y"
+                      />
+                    </label>
 
-                        <label className="block space-y-1">
-                          <span className="text-[11px] text-[var(--cg-ink-muted)]">
-                            Exemplos de Diálogo (Few-shot)
-                          </span>
-                          <textarea
-                            rows={4}
-                            value={profile.roleplayExamples || ''}
-                            onChange={(e) => patchProfile({ roleplayExamples: e.target.value })}
-                            placeholder={'Usuário: Posso confiar em você?\nPersonagem: *sorri de canto* "Confie no pagamento, não em promessas."'}
-                            className="w-full px-3 py-2 text-xs font-mono rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
-                          />
-                        </label>
-
-                        <label className="block space-y-1">
-                          <span className="text-[11px] text-[var(--cg-ink-muted)]">
-                            Diretrizes, Limites & Segredos
-                          </span>
-                          <textarea
-                            rows={2}
-                            value={profile.roleplayGuidelines || ''}
-                            onChange={(e) => patchProfile({ roleplayGuidelines: e.target.value })}
-                            placeholder="O que ela sabe, segredos que esconde e postura diante do interlocutor..."
-                            className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
-                          />
-                        </label>
-                      </div>
-                    )}
-                  </div>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Diretrizes, Limites & Segredos
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={profile.roleplayGuidelines || ''}
+                        onChange={(e) => patchProfile({ roleplayGuidelines: e.target.value })}
+                        placeholder="O que ela sabe, segredos que esconde e postura diante do interlocutor..."
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                      />
+                    </label>
+                  </WbSectionCard>
                 </div>
               )}
 
               {/* TAB 3: HABILIDADES & PODERES */}
               {activeTab === 'habilidades' && (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-4">
+                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Fonte de Poder</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Fonte de Poder
+                      </span>
                       <input
                         type="text"
                         value={profile.powerSource || ''}
                         onChange={(e) => patchProfile({ powerSource: e.target.value })}
                         placeholder="Ex.: Éter astral, engenharia, treino..."
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Estilo de Combate / Tática</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Estilo de Combate / Tática
+                      </span>
                       <input
                         type="text"
                         value={profile.combatStyle || ''}
                         onChange={(e) => patchProfile({ combatStyle: e.target.value })}
                         placeholder="Ex.: Furtividade e lâminas curtas"
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Fraquezas & Custos</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Fraquezas & Custos
+                      </span>
                       <input
                         type="text"
                         value={profile.weaknesses || ''}
                         onChange={(e) => patchProfile({ weaknesses: e.target.value })}
                         placeholder="Limitações físicas ou mágicas..."
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-[11px] text-[var(--cg-ink-muted)]">Equipamento Principal</span>
+                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Equipamento Principal
+                      </span>
                       <input
                         type="text"
                         value={profile.equipment || ''}
                         onChange={(e) => patchProfile({ equipment: e.target.value })}
                         placeholder="Armas, relíquias, ferramentas..."
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       />
                     </label>
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Lista de Habilidades ({(profile.abilities || []).length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={addAbility}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white text-xs font-medium whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Habilidade</span>
-                    </button>
-                  </div>
+                  <WbSectionHeader
+                    icon={<Swords className="w-3.5 h-3.5" />}
+                    title="Lista de Habilidades"
+                    count={(profile.abilities || []).length}
+                    trailing={
+                      <Button variant="primary" size="sm" onClick={addAbility} className="h-9 sm:h-8">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Habilidade</span>
+                      </Button>
+                    }
+                  />
 
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {(profile.abilities || []).map((ab) => (
                       <div
                         key={ab.id}
-                        className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3 space-y-2"
+                        className="wb-surface-card rounded-2xl p-3.5 space-y-2.5"
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Shield className="w-3.5 h-3.5 text-[var(--cg-accent-text)] shrink-0" />
-                          <input
-                            type="text"
-                            value={ab.name}
-                            onChange={(e) => updateAbility(ab.id, { name: e.target.value })}
-                            placeholder="Nome da habilidade"
-                            className="flex-1 min-w-[140px] px-2 py-1 text-xs font-semibold rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                          <input
-                            type="text"
-                            value={ab.category}
-                            onChange={(e) => updateAbility(ab.id, { category: e.target.value })}
-                            placeholder="Tipo (Ativa/Passiva)"
-                            className="w-28 px-2 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                          <input
-                            type="text"
-                            value={ab.level}
-                            onChange={(e) => updateAbility(ab.id, { level: e.target.value })}
-                            placeholder="Nível / Grau"
-                            className="w-24 px-2 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                          <input
-                            type="text"
-                            value={ab.cost || ''}
-                            onChange={(e) => updateAbility(ab.id, { cost: e.target.value })}
-                            placeholder="Custo"
-                            className="w-24 px-2 py-1 text-[11px] rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          />
-                          <button
-                            type="button"
+                        <div className="flex items-start gap-2">
+                          <div className="w-8 h-8 rounded-xl bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] flex items-center justify-center shrink-0 mt-0.5">
+                            <Shield className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                            <input
+                              type="text"
+                              value={ab.name}
+                              onChange={(e) => updateAbility(ab.id, { name: e.target.value })}
+                              placeholder="Nome da habilidade"
+                              className="wb-input-tonal w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg"
+                            />
+                            <input
+                              type="text"
+                              value={ab.category}
+                              onChange={(e) => updateAbility(ab.id, { category: e.target.value })}
+                              placeholder="Tipo (Ativa/Passiva)"
+                              className="wb-input-tonal w-full px-2.5 py-1.5 text-[11px] rounded-lg"
+                            />
+                            <input
+                              type="text"
+                              value={ab.level}
+                              onChange={(e) => updateAbility(ab.id, { level: e.target.value })}
+                              placeholder="Nível / Grau"
+                              className="wb-input-tonal w-full px-2.5 py-1.5 text-[11px] rounded-lg"
+                            />
+                            <input
+                              type="text"
+                              value={ab.cost || ''}
+                              onChange={(e) => updateAbility(ab.id, { cost: e.target.value })}
+                              placeholder="Custo"
+                              className="wb-input-tonal w-full px-2.5 py-1.5 text-[11px] rounded-lg"
+                            />
+                          </div>
+                          <WbToolbarIconBtn
+                            label={`Remover ${ab.name || 'habilidade'}`}
+                            variant="danger"
                             onClick={() => removeAbility(ab.id)}
-                            aria-label={`Remover ${ab.name}`}
-                            className="p-1 text-[var(--cg-ink-muted)] hover:text-rose-400"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </WbToolbarIconBtn>
                         </div>
                         <textarea
                           rows={2}
                           value={ab.description}
                           onChange={(e) => updateAbility(ab.id, { description: e.target.value })}
                           placeholder="Efeito, alcance e condições..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-y"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl resize-y"
                         />
                       </div>
                     ))}
@@ -1258,47 +1302,48 @@ export function CharactersView({
 
               {/* TAB 5: GALERIA VISUAL */}
               {activeTab === 'galeria' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Referências Visuais ({(profile.visualLinks || []).length})
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setStudioOpen(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] text-xs text-[var(--cg-ink)]"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Estúdio Avatar</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVisualPickerOpen((v) => !v)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--cg-accent)] text-white text-xs font-medium whitespace-nowrap shrink-0"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Vincular Visual</span>
-                      </button>
-                    </div>
-                  </div>
+                <div className="space-y-4">
+                  <WbSectionHeader
+                    icon={<ImageIcon className="w-3.5 h-3.5" />}
+                    title="Referências Visuais"
+                    count={(profile.visualLinks || []).length}
+                    trailing={
+                      <div className="flex items-center gap-1.5">
+                        <WbToolbarIconBtn
+                          label="Abrir Estúdio de Avatar"
+                          variant="secondary"
+                          onClick={() => setStudioOpen(true)}
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        </WbToolbarIconBtn>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setVisualPickerOpen((v) => !v)}
+                          className="h-9 sm:h-8"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Vincular Visual</span>
+                        </Button>
+                      </div>
+                    }
+                  />
 
                   {visualPickerOpen && (
-                    <div className="rounded-xl border border-[var(--cg-accent)]/40 bg-[var(--cg-surface)] p-3 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[var(--cg-ink)]">
+                    <div className="wb-surface-card rounded-2xl border-[var(--wb-accent-ring)] p-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">
                           Escolher do Cofre (Avatar SVG · Estúdio 3D · Galeria · MoodBoard)
                         </span>
-                        <button
-                          type="button"
+                        <WbToolbarIconBtn
+                          label="Fechar seletor visual"
                           onClick={() => setVisualPickerOpen(false)}
-                          className="p-1 text-[var(--cg-ink-muted)]"
                         >
                           <X className="w-3.5 h-3.5" />
-                        </button>
+                        </WbToolbarIconBtn>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-64 overflow-y-auto odira-scroll pr-1">
                         {avatars.map((av) => (
                           <button
                             key={`av_${av.id}`}
@@ -1311,17 +1356,29 @@ export function CharactersView({
                                 imageUrl: av.previewDataUrl || '',
                               })
                             }
-                            className="p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-left space-y-1"
+                            className="wb-gallery-card p-2 rounded-xl text-left space-y-1.5 cursor-pointer"
                           >
-                            <div className="aspect-square rounded overflow-hidden bg-black/20 flex items-center justify-center">
+                            <div className="aspect-square rounded-lg overflow-hidden bg-[var(--bg-app)] flex items-center justify-center">
                               {av.previewDataUrl ? (
-                                <img src={av.previewDataUrl} alt={av.name} className="w-full h-full object-cover" />
+                                <img
+                                  src={av.previewDataUrl}
+                                  alt={av.name}
+                                  className="w-full h-full object-cover"
+                                />
                               ) : (
-                                <AvatarSvg config={av.config} name={av.name} className="w-full h-full" />
+                                <AvatarSvg
+                                  config={av.config}
+                                  name={av.name}
+                                  className="w-full h-full"
+                                />
                               )}
                             </div>
-                            <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">{av.name}</div>
-                            <div className="text-[9px] text-[var(--cg-ink-muted)]">Avatar SVG</div>
+                            <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">
+                              {av.name}
+                            </div>
+                            <div className="text-[9px] uppercase tracking-wider text-[var(--text-secondary)]">
+                              Avatar SVG
+                            </div>
                           </button>
                         ))}
 
@@ -1337,17 +1394,25 @@ export function CharactersView({
                                 imageUrl: sc.previewDataUrl || '',
                               })
                             }
-                            className="p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-left space-y-1"
+                            className="wb-gallery-card p-2 rounded-xl text-left space-y-1.5 cursor-pointer"
                           >
-                            <div className="aspect-square rounded overflow-hidden bg-black/20 flex items-center justify-center">
+                            <div className="aspect-square rounded-lg overflow-hidden bg-[var(--bg-app)] flex items-center justify-center">
                               {sc.previewDataUrl ? (
-                                <img src={sc.previewDataUrl} alt={sc.name} className="w-full h-full object-cover" />
+                                <img
+                                  src={sc.previewDataUrl}
+                                  alt={sc.name}
+                                  className="w-full h-full object-cover"
+                                />
                               ) : (
-                                <Box className="w-6 h-6 text-[var(--cg-ink-muted)]" />
+                                <Box className="w-6 h-6 text-[var(--text-secondary)]" />
                               )}
                             </div>
-                            <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">{sc.name}</div>
-                            <div className="text-[9px] text-[var(--cg-ink-muted)]">Estúdio 3D</div>
+                            <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">
+                              {sc.name}
+                            </div>
+                            <div className="text-[9px] uppercase tracking-wider text-[var(--text-secondary)]">
+                              Estúdio 3D
+                            </div>
                           </button>
                         ))}
 
@@ -1365,17 +1430,25 @@ export function CharactersView({
                                   imageUrl: g.thumbDataUrl || '',
                                 })
                               }
-                              className="p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-left space-y-1"
+                              className="wb-gallery-card p-2 rounded-xl text-left space-y-1.5 cursor-pointer"
                             >
-                              <div className="aspect-square rounded overflow-hidden bg-black/20 flex items-center justify-center">
+                              <div className="aspect-square rounded-lg overflow-hidden bg-[var(--bg-app)] flex items-center justify-center">
                                 {g.thumbDataUrl ? (
-                                  <img src={g.thumbDataUrl} alt={g.name} className="w-full h-full object-cover" />
+                                  <img
+                                    src={g.thumbDataUrl}
+                                    alt={g.name}
+                                    className="w-full h-full object-cover"
+                                  />
                                 ) : (
-                                  <ImageIcon className="w-6 h-6 text-[var(--cg-ink-muted)]" />
+                                  <ImageIcon className="w-6 h-6 text-[var(--text-secondary)]" />
                                 )}
                               </div>
-                              <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">{g.name}</div>
-                              <div className="text-[9px] text-[var(--cg-ink-muted)]">Galeria</div>
+                              <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">
+                                {g.name}
+                              </div>
+                              <div className="text-[9px] uppercase tracking-wider text-[var(--text-secondary)]">
+                                Galeria
+                              </div>
                             </button>
                           ))}
 
@@ -1393,17 +1466,25 @@ export function CharactersView({
                                   imageUrl: firstImg,
                                 })
                               }
-                              className="p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] hover:border-[var(--cg-accent)] text-left space-y-1"
+                              className="wb-gallery-card p-2 rounded-xl text-left space-y-1.5 cursor-pointer"
                             >
-                              <div className="aspect-square rounded overflow-hidden bg-black/20 flex items-center justify-center">
+                              <div className="aspect-square rounded-lg overflow-hidden bg-[var(--bg-app)] flex items-center justify-center">
                                 {firstImg ? (
-                                  <img src={firstImg} alt={mb.name} className="w-full h-full object-cover" />
+                                  <img
+                                    src={firstImg}
+                                    alt={mb.name}
+                                    className="w-full h-full object-cover"
+                                  />
                                 ) : (
-                                  <LayoutGrid className="w-6 h-6 text-[var(--cg-ink-muted)]" />
+                                  <LayoutGrid className="w-6 h-6 text-[var(--text-secondary)]" />
                                 )}
                               </div>
-                              <div className="text-[11px] font-medium text-[var(--cg-ink)] truncate">{mb.name}</div>
-                              <div className="text-[9px] text-[var(--cg-ink-muted)]">MoodBoard</div>
+                              <div className="text-[11px] font-medium text-[var(--text-primary)] truncate">
+                                {mb.name}
+                              </div>
+                              <div className="text-[9px] uppercase tracking-wider text-[var(--text-secondary)]">
+                                MoodBoard
+                              </div>
                             </button>
                           );
                         })}
@@ -1411,53 +1492,95 @@ export function CharactersView({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {(profile.visualLinks || []).map((vis) => {
-                      const avObj =
-                        vis.source === 'avatar'
-                          ? avatars.find((a) => a.id === vis.sourceId)
-                          : undefined;
-                      return (
-                        <div
-                          key={vis.id}
-                          className={`rounded-xl border overflow-hidden bg-[var(--cg-surface)] ${
-                            vis.isPrimary
-                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]/40'
-                              : 'border-[var(--cg-border)]'
-                          }`}
+                  {(profile.visualLinks || []).length === 0 ? (
+                    <WbEmptyState
+                      icon={<ImageIcon className="w-6 h-6" />}
+                      title="Nenhuma referência visual vinculada"
+                      action={
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => setVisualPickerOpen(true)}
                         >
-                          <div className="aspect-square bg-[var(--cg-bg)] flex items-center justify-center overflow-hidden">
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Vincular do Cofre</span>
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {(profile.visualLinks || []).map((vis) => {
+                        const avObj =
+                          vis.source === 'avatar'
+                            ? avatars.find((a) => a.id === vis.sourceId)
+                            : undefined;
+                        return (
+                          <div
+                            key={vis.id}
+                            className={`wb-gallery-card group relative aspect-[4/5] rounded-2xl overflow-hidden bg-[var(--bg-app)] ${
+                              vis.isPrimary
+                                ? 'ring-2 ring-[var(--accent-primary)] border-[var(--accent-primary)]'
+                                : ''
+                            }`}
+                          >
                             {vis.imageUrl ? (
-                              <img src={vis.imageUrl} alt={vis.label} className="w-full h-full object-cover" />
+                              <img
+                                src={vis.imageUrl}
+                                alt={vis.label}
+                                className="w-full h-full object-cover"
+                              />
                             ) : avObj ? (
-                              <AvatarSvg config={avObj.config} name={vis.label} className="w-full h-full" />
+                              <AvatarSvg
+                                config={avObj.config}
+                                name={vis.label}
+                                className="w-full h-full"
+                              />
                             ) : (
-                              <ImageIcon className="w-7 h-7 text-[var(--cg-ink-muted)] opacity-45" />
+                              <div className="w-full h-full flex items-center justify-center">
+                                <ImageIcon className="w-8 h-8 text-[var(--text-secondary)] opacity-45" />
+                              </div>
                             )}
-                          </div>
-                          <div className="p-2 space-y-1.5">
-                            <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                              {vis.label}
-                            </div>
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-[10px] uppercase text-[var(--cg-ink-muted)]">
+
+                            {/* Subtle bottom gradient caption */}
+                            <div
+                              className="absolute inset-x-0 bottom-0 pt-10 pb-2.5 px-3 pointer-events-none"
+                              style={{ background: 'var(--wb-scrim)' }}
+                            >
+                              <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                {vis.label}
+                              </div>
+                              <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
                                 {vis.source}
+                              </div>
+                            </div>
+
+                            {/* Primary indicator pill */}
+                            {vis.isPrimary && (
+                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm">
+                                <Star className="w-2.5 h-2.5 fill-current" />
+                                <span>Principal</span>
                               </span>
-                              <div className="flex items-center gap-1">
-                                <AccessibleTooltip content="Definir como retrato principal" side="top">
-                                  <button
-                                    type="button"
-                                    onClick={() => setPrimaryVisual(vis)}
-                                    aria-label="Definir como retrato principal"
-                                    className={`p-1 rounded ${
-                                      vis.isPrimary
-                                        ? 'text-amber-400'
-                                        : 'text-[var(--cg-ink-muted)] hover:text-amber-300'
-                                    }`}
-                                  >
-                                    <Star className="w-3.5 h-3.5" />
-                                  </button>
-                                </AccessibleTooltip>
+                            )}
+
+                            {/* Floating top-right actions (visible on touch, smooth reveal on hover/focus) */}
+                            <div className="absolute top-2 right-2 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
+                              <AccessibleTooltip content="Definir como retrato principal" side="top">
+                                <button
+                                  type="button"
+                                  onClick={() => setPrimaryVisual(vis)}
+                                  aria-label="Definir como retrato principal"
+                                  className={`w-8 h-8 rounded-xl backdrop-blur-md border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 flex items-center justify-center transition-colors cursor-pointer ${
+                                    vis.isPrimary
+                                      ? 'text-[var(--accent-primary)]'
+                                      : 'text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
+                                  }`}
+                                >
+                                  <Star
+                                    className={`w-3.5 h-3.5 ${vis.isPrimary ? 'fill-current' : ''}`}
+                                  />
+                                </button>
+                              </AccessibleTooltip>
+                              <AccessibleTooltip content={`Desvincular ${vis.label}`} side="top">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1468,21 +1591,22 @@ export function CharactersView({
                                     })
                                   }
                                   aria-label={`Desvincular ${vis.label}`}
-                                  className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400"
+                                  className="w-8 h-8 rounded-xl backdrop-blur-md border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 text-[var(--text-secondary)] hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
-                              </div>
+                              </AccessibleTooltip>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Collapsible Legacy Custom Topics */}
+              <WbEditorialRule />
+
               {/* Collapsible Quimê (Cidade) section */}
               <CharacterQuimeSection
                 note={active}
@@ -1491,135 +1615,102 @@ export function CharactersView({
               />
 
               {/* Collapsible Tópicos Extras */}
-              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
+              <WbSectionCard
+                title="Tópicos Extras"
+                icon={<Palette className="w-3.5 h-3.5" />}
+                count={topics.length}
+                collapsible
+                open={!topicsCollapsed}
+                onOpenChange={(isOpen) => setTopicsCollapsed(!isOpen)}
+                bodyClassName="space-y-2.5"
+              >
+                {topics.map((topic) => (
+                  <div
+                    key={topic.id}
+                    className="p-3 rounded-xl bg-[var(--bg-app)]/60 border border-[var(--wb-border-hairline)] space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={topic.title}
+                        onChange={(e) =>
+                          updateTopics(
+                            topics.map((t) =>
+                              t.id === topic.id ? { ...t, title: e.target.value } : t
+                            )
+                          )
+                        }
+                        className="flex-1 bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                      />
+                      <WbToolbarIconBtn
+                        label="Remover tópico"
+                        variant="danger"
+                        onClick={() => updateTopics(topics.filter((t) => t.id !== topic.id))}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </WbToolbarIconBtn>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={topic.content}
+                      onChange={(e) =>
+                        updateTopics(
+                          topics.map((t) =>
+                            t.id === topic.id ? { ...t, content: e.target.value } : t
+                          )
+                        )
+                      }
+                      placeholder="Notas livres..."
+                      className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                    />
+                  </div>
+                ))}
                 <button
                   type="button"
-                  onClick={() => setTopicsCollapsed((c) => !c)}
-                  aria-expanded={!topicsCollapsed}
-                  className="w-full flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-[var(--cg-ink)] hover:bg-white/[0.03]"
+                  onClick={addTopic}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl border border-dashed border-[var(--wb-border-hairline)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    {topicsCollapsed ? (
-                      <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                    )}
-                    <Palette className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
-                    <span>Tópicos Extras ({topics.length})</span>
-                  </span>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Novo tópico</span>
                 </button>
-
-                {!topicsCollapsed && (
-                  <div className="p-3 pt-1 border-t border-[var(--cg-border)] space-y-2.5">
-                    {topics.map((topic) => (
-                      <div
-                        key={topic.id}
-                        className="p-3 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] space-y-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={topic.title}
-                            onChange={(e) =>
-                              updateTopics(
-                                topics.map((t) =>
-                                  t.id === topic.id ? { ...t, title: e.target.value } : t
-                                )
-                              )
-                            }
-                            className="flex-1 bg-transparent text-xs font-semibold text-[var(--cg-ink)] focus:outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => updateTopics(topics.filter((t) => t.id !== topic.id))}
-                            aria-label="Remover tópico"
-                            className="text-[var(--cg-ink-muted)] hover:text-rose-400"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <textarea
-                          rows={2}
-                          value={topic.content}
-                          onChange={(e) =>
-                            updateTopics(
-                              topics.map((t) =>
-                                t.id === topic.id ? { ...t, content: e.target.value } : t
-                              )
-                            )
-                          }
-                          placeholder="Notas livres..."
-                          className="w-full px-2.5 py-1.5 text-xs rounded bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                        />
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={addTopic}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-dashed border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Novo tópico</span>
-                    </button>
-                  </div>
-                )}
-              </section>
+              </WbSectionCard>
 
               {/* Collapsible Backlinks */}
-              <section
-                aria-label="Backlinks (Menções Recebidas)"
-                className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden"
+              <WbSectionCard
+                title="Backlinks"
+                icon={<Link2 className="w-3.5 h-3.5" />}
+                count={characterBacklinks.length}
+                collapsible
+                open={!backlinksCollapsed}
+                onOpenChange={(isOpen) => setBacklinksCollapsed(!isOpen)}
               >
-                <button
-                  type="button"
-                  onClick={() => setBacklinksCollapsed((c) => !c)}
-                  aria-expanded={!backlinksCollapsed}
-                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2 bg-white/[0.015] hover:bg-white/[0.03] transition-colors text-left"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {backlinksCollapsed ? (
-                      <ChevronRight className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-[var(--cg-ink-muted)]" />
-                    )}
-                    <Link2 className="w-3.5 h-3.5 text-teal-400" />
-                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                      Backlinks ({characterBacklinks.length})
-                    </span>
-                  </span>
-                </button>
-
-                {!backlinksCollapsed && (
-                  <div className="px-4 py-3 border-t border-[var(--cg-border)]/60">
-                    {characterBacklinks.length === 0 ? (
-                      <p className="text-xs text-[var(--cg-ink-muted)]">
-                        Nenhuma menção com [[{active.title || 'Personagem'}]].
-                      </p>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {characterBacklinks.map((match) => (
-                          <button
-                            key={`${match.noteId}_${match.matchKind}`}
-                            type="button"
-                            onClick={() => onSelectNote?.(match.noteId)}
-                            className="group text-left p-2.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] hover:border-teal-500/60 transition-colors space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-[var(--cg-ink)] group-hover:text-teal-300 truncate">
-                                {match.noteTitle || 'Sem título'}
-                              </span>
-                              <ArrowUpRight className="w-3 h-3 text-[var(--cg-ink-muted)] group-hover:text-teal-300 shrink-0" />
-                            </div>
-                            <p className="text-[11px] text-[var(--cg-ink-muted)] line-clamp-2">
-                              {match.snippet}
-                            </p>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                {characterBacklinks.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Nenhuma menção com [[{active.title || 'Personagem'}]].
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {characterBacklinks.map((match) => (
+                      <button
+                        key={`${match.noteId}_${match.matchKind}`}
+                        type="button"
+                        onClick={() => onSelectNote?.(match.noteId)}
+                        className="wb-surface-card wb-surface-card-interactive group text-left p-3 rounded-xl space-y-1 cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] truncate">
+                            {match.noteTitle || 'Sem título'}
+                          </span>
+                          <ArrowUpRight className="w-3.5 h-3.5 text-[var(--text-secondary)] group-hover:text-[var(--accent-primary)] shrink-0" />
+                        </div>
+                        <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">
+                          {match.snippet}
+                        </p>
+                      </button>
+                    ))}
                   </div>
                 )}
-              </section>
+              </WbSectionCard>
             </div>
           </div>
         )}

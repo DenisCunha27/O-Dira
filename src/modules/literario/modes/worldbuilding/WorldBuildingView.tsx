@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Clock, Languages, Map as MapIcon, Users } from 'lucide-react';
+import { BookOpen, Clock, Compass, Languages, Map as MapIcon, Users } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -18,6 +18,7 @@ import type {
   WorldMap,
 } from '../../../../core/types/vault';
 import { generateId } from '../../../../shared/utils/vaultLogic';
+import { AccessibleTooltip } from '../../../../shared/ui';
 import { TimelineView } from './tabs/TimelineView';
 import { MapView } from './tabs/MapView';
 import { WorldBibleView } from './tabs/WorldBibleView';
@@ -71,14 +72,13 @@ interface WorldBuildingViewProps {
 const SUBTABS: Array<{
   id: WorldBuildingSubTab;
   label: string;
-  accent: string;
   icon: typeof Clock;
 }> = [
-  { id: 'biblia', label: 'Bíblia', accent: '#F59E0B', icon: BookOpen },
-  { id: 'personagens', label: 'Personagens', accent: '#F59E0B', icon: Users },
-  { id: 'dicionario', label: 'Dicionário', accent: '#FBBF24', icon: Languages },
-  { id: 'mapas', label: 'Mapas', accent: '#D97706', icon: MapIcon },
-  { id: 'cronologia', label: 'Cronologia', accent: '#FBBF24', icon: Clock },
+  { id: 'biblia', label: 'Bíblia', icon: BookOpen },
+  { id: 'personagens', label: 'Personagens', icon: Users },
+  { id: 'dicionario', label: 'Dicionário', icon: Languages },
+  { id: 'mapas', label: 'Mapas', icon: MapIcon },
+  { id: 'cronologia', label: 'Cronologia', icon: Clock },
 ];
 
 export function WorldBuildingView({
@@ -137,51 +137,72 @@ export function WorldBuildingView({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-transparent">
-      <div className="px-3 sm:px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-        {SUBTABS.map(({ id, label, accent, icon: Icon }) => {
-          const active = activeSubTab === id;
-          const count =
-            id === 'biblia'
-              ? bibleEntries.length
-              : id === 'personagens'
-              ? characterCount
-              : id === 'dicionario'
-              ? conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0)
-              : id === 'cronologia'
-              ? events.length
-              : maps.length;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onChangeSubTab(id)}
-              style={
-                active
-                  ? {
-                      backgroundColor: `${accent}18`,
-                      borderColor: `${accent}50`,
-                      color: accent,
-                    }
-                  : undefined
-              }
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
-                active
-                  ? ''
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border-transparent'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: active ? accent : undefined }} />
-              <span>{label}</span>
-              {count > 0 && (
-                <span className="font-mono text-[10px] opacity-70 tabular-nums">{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+    <div className="wb-studio flex flex-col h-full min-h-0 bg-transparent">
+      <nav
+        aria-label="Seções do WorldBuilding"
+        className="h-11 sm:h-12 px-3 sm:px-4 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 backdrop-blur-md flex items-center justify-between gap-3 shrink-0"
+      >
+        <div
+          role="tablist"
+          aria-label="Abas do WorldBuilding"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1 -mx-1 px-1"
+        >
+          {SUBTABS.map(({ id, label, icon: Icon }) => {
+            const active = activeSubTab === id;
+            const count =
+              id === 'biblia'
+                ? bibleEntries.length
+                : id === 'personagens'
+                ? characterCount
+                : id === 'dicionario'
+                ? conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0)
+                : id === 'cronologia'
+                ? events.length
+                : maps.length;
+            return (
+              <AccessibleTooltip key={id} content={count > 0 ? `${label} (${count})` : label} side="bottom">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onChangeSubTab(id)}
+                  className={`relative inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-xl text-xs font-medium transition-[background-color,color,border-color,transform] duration-150 whitespace-nowrap shrink-0 cursor-pointer border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60 ${
+                    active
+                      ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)] shadow-[var(--surface-top-highlight)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border-transparent'
+                  }`}
+                >
+                  <Icon
+                    className="w-[15px] h-[15px] shrink-0"
+                    strokeWidth={active ? 2 : 1.75}
+                  />
+                  <span>{label}</span>
+                  {count > 0 && (
+                    <span
+                      className={`font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full leading-none ${
+                        active
+                          ? 'bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
+                          : 'bg-[var(--hover-tint)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              </AccessibleTooltip>
+            );
+          })}
+        </div>
 
-      <div className="flex-1 min-h-0 overflow-hidden">
+        <div className="hidden lg:flex items-center gap-2 text-[11px] text-[var(--text-secondary)] shrink-0 pl-2 border-l border-[var(--wb-border-hairline)]">
+          <Compass className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80 shrink-0" />
+          <span className="font-editorial text-xs font-medium text-[var(--text-primary)] max-w-[180px] truncate">
+            {universe.name}
+          </span>
+        </div>
+      </nav>
+
+      <div key={activeSubTab} className="flex-1 min-h-0 overflow-hidden odira-tab-enter">
         {activeSubTab === 'biblia' && (
           <WorldBibleView
             universeId={universe.id}

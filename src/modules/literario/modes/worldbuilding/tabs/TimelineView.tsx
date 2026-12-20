@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlignLeft,
   ArrowUpRight,
+  CalendarClock,
   Columns3,
   Copy,
   Edit3,
+  Layers,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,6 +23,12 @@ import type {
 import { TIMELINE_CATEGORY_LABELS } from '../../../../../core/types/vault';
 import { generateId, normalizeText, sortTimelineEvents } from '../../../../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
+import { AccessibleTooltip } from '../../../../../shared/ui';
+import {
+  WbBottomSheet,
+  WbEmptyState,
+  WbToolbarIconBtn,
+} from '../WorldBuildingPrimitives';
 
 interface TimelineViewProps {
   universeId: string;
@@ -67,6 +76,8 @@ export function TimelineView({
   const [entityFilter, setEntityFilter] = useState<string>('todos');
   const [search, setSearch] = useState('');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(events[0]?.id || null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [eraModalOpen, setEraModalOpen] = useState(false);
 
@@ -314,95 +325,246 @@ export function TimelineView({
     );
   };
 
+  const hasActiveFilters =
+    eraFilter !== 'todas' ||
+    catFilter !== 'todas' ||
+    entityFilter !== 'todos' ||
+    search.trim().length > 0;
+
+  const handleSelectEvent = (evId: string) => {
+    setSelectedEventId(evId);
+    setMobileDetailOpen(true);
+  };
+
+  const renderCategoryPill = (cat: TimelineCategory) => {
+    const color = CAT_COLORS[cat];
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] text-[10px] font-medium text-[var(--text-primary)]">
+        <span
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: color }}
+          aria-hidden="true"
+        />
+        <span>{TIMELINE_CATEGORY_LABELS[cat]}</span>
+      </span>
+    );
+  };
+
+  const renderInspectorBody = (ev: TimelineEvent, closeSheetOnAction = false) => {
+    const eraObj = eras.find((er) => er.id === ev.eraId);
+    return (
+      <div className="p-5 space-y-5">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+            <span className="font-mono tabular-nums text-[var(--accent-primary)] font-semibold">
+              {ev.dateLabel}
+            </span>
+            {showImportance && (
+              <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+                Peso {ev.importance}/5
+              </span>
+            )}
+          </div>
+          <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)] leading-snug">
+            {ev.title}
+          </h2>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {showCategories && renderCategoryPill(ev.category)}
+            {eraObj && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] text-[10px] font-medium text-[var(--text-secondary)]">
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ backgroundColor: eraObj.color || 'var(--accent-primary)' }}
+                  aria-hidden="true"
+                />
+                <span>{eraObj.name}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <p className="text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
+          {ev.description || 'Sem descrição detalhada.'}
+        </p>
+
+        {/* Linked Notes */}
+        <div className="space-y-2 pt-3.5 border-t border-[var(--wb-border-hairline)]">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+            Notas e fichas vinculadas
+          </div>
+          {ev.linkedNoteIds.length === 0 ? (
+            <p className="text-xs text-[var(--text-secondary)]/80">
+              Nenhuma nota vinculada a este marco.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {ev.linkedNoteIds.map((nid) => {
+                const n = notes.find((x) => x.id === nid);
+                if (!n) return null;
+                return (
+                  <button
+                    key={nid}
+                    type="button"
+                    onClick={() => {
+                      if (closeSheetOnAction) setMobileDetailOpen(false);
+                      onSelectNote(nid);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[var(--accent-primary)] bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] rounded-xl hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer"
+                  >
+                    <span className="truncate">{n.title}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 pt-3.5 border-t border-[var(--wb-border-hairline)]">
+          <button
+            type="button"
+            onClick={() => {
+              if (closeSheetOnAction) setMobileDetailOpen(false);
+              openEditModal(ev);
+            }}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-[var(--text-primary)] bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] rounded-xl hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Editar marco</span>
+          </button>
+          <AccessibleTooltip content="Excluir marco histórico">
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteEvent(ev.id);
+                setSelectedEventId(null);
+                setMobileDetailOpen(false);
+              }}
+              aria-label={`Excluir marco ${ev.title}`}
+              className="p-2 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 border border-[var(--wb-border-hairline)] rounded-xl transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Header & Controls */}
-      <div className="px-6 py-4 border-b border-[#E2E5EA] dark:border-[#242A35] bg-white dark:bg-[#141820] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2.5">
-            <h1 className="text-xl font-semibold text-[var(--cg-ink)]">
+      {/* Compact Studio Header & Filter Strip */}
+      <div className="px-4 sm:px-6 py-2.5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] space-y-2 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h1 className="font-editorial text-lg sm:text-xl font-semibold text-[var(--text-primary)] tracking-tight truncate">
               Cronologia
             </h1>
-            <span className="text-xs text-[var(--cg-ink-muted)] tabular-nums">
+            <span className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)] shrink-0">
               {sortedEvents.length} {sortedEvents.length === 1 ? 'marco' : 'marcos'} · {eras.length}{' '}
               {eras.length === 1 ? 'era' : 'eras'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Collapsible Mobile Filter Toggle */}
+            <div className="md:hidden relative">
+              <WbToolbarIconBtn
+                label="Filtros da cronologia"
+                active={mobileFiltersOpen || hasActiveFilters}
+                variant="secondary"
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+              {hasActiveFilters && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[var(--accent-primary)] ring-2 ring-[var(--bg-surface)]"
+                />
+              )}
+            </div>
+
+            {/* Segmented View Toggle: Crônica / Paralelas */}
             <div
               role="tablist"
               aria-label="Formato da cronologia"
-              className="flex items-center gap-0.5 p-0.5 bg-[#F1F2F4] dark:bg-[#0E1116] rounded-lg border border-[#242A35]"
+              className="flex items-center gap-0.5 p-0.5 bg-[var(--bg-app)] rounded-xl border border-[var(--wb-border-hairline)]"
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={layout === 'vertical'}
-                title="Crônica"
-                aria-label="Crônica"
-                onClick={() => setLayout('vertical')}
-                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
-                  layout === 'vertical'
-                    ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <AlignLeft className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Crônica</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={layout === 'parallel'}
-                title="Eras Paralelas (Comparativo)"
-                aria-label="Comparativo de Eras Paralelas"
-                onClick={() => setLayout('parallel')}
-                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
-                  layout === 'parallel'
-                    ? 'bg-white dark:bg-[#1E2430] text-[#111827] dark:text-white shadow-xs'
-                    : 'text-[#525B6B] dark:text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <Columns3 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Paralelas</span>
-              </button>
+              <AccessibleTooltip content="Crônica vertical" side="bottom">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={layout === 'vertical'}
+                  aria-label="Crônica vertical"
+                  onClick={() => setLayout('vertical')}
+                  className={`inline-flex items-center justify-center w-8 h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    layout === 'vertical'
+                      ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignLeft className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Eras Paralelas (Comparativo)" side="bottom">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={layout === 'parallel'}
+                  aria-label="Comparativo de Eras Paralelas"
+                  onClick={() => setLayout('parallel')}
+                  className={`inline-flex items-center justify-center w-8 h-7 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    layout === 'parallel'
+                      ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Columns3 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             </div>
 
-            <button
-              type="button"
+            <WbToolbarIconBtn
+              label="Gerenciar eras do calendário"
+              variant="secondary"
               onClick={() => setEraModalOpen(true)}
-              title="Gerenciar eras"
-              aria-label="Gerenciar eras"
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#DDE1E7] dark:border-[#2A313D] text-[#374151] dark:text-[#CBD5E1] hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E] whitespace-nowrap"
             >
-              Eras
-            </button>
+              <Layers className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
 
-            <button
-              type="button"
-              onClick={openCreateModal}
-              title="Novo marco"
-              aria-label="Novo marco histórico"
-              className="p-2 text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <AccessibleTooltip content="Novo marco histórico" side="bottom">
+              <button
+                type="button"
+                onClick={openCreateModal}
+                aria-label="Novo marco histórico"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--accent-contrast)] bg-[var(--accent-primary)] hover:brightness-110 rounded-full shadow-sm transition cursor-pointer active:scale-[0.97]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Evento</span>
+              </button>
+            </AccessibleTooltip>
           </div>
         </div>
 
-        {/* Filter bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Compact Filter Strip (always visible >= md, collapsible on mobile) */}
+        <div
+          className={`${
+            mobileFiltersOpen ? 'flex' : 'hidden'
+          } md:flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--wb-border-hairline)]`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
             <select
               value={eraFilter}
               aria-label="Filtrar por era"
               onChange={(e) => setEraFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F6F7F8] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+              className="wb-input-tonal px-2.5 py-1 text-xs rounded-xl text-[var(--text-primary)]"
             >
-              <option value="todas">Todas as eras</option>
+              <option value="todas" className="bg-[var(--bg-surface)]">
+                Todas as eras
+              </option>
               {eras.map((er) => (
-                <option key={er.id} value={er.id}>
+                <option key={er.id} value={er.id} className="bg-[var(--bg-surface)]">
                   {er.name} ({er.startYear} a {er.endYear})
                 </option>
               ))}
@@ -413,11 +575,13 @@ export function TimelineView({
                 value={catFilter}
                 aria-label="Filtrar por categoria"
                 onChange={(e) => setCatFilter(e.target.value as TimelineCategory | 'todas')}
-                className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F6F7F8] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D]"
+                className="wb-input-tonal px-2.5 py-1 text-xs rounded-xl text-[var(--text-primary)]"
               >
-                <option value="todas">Todas as categorias</option>
+                <option value="todas" className="bg-[var(--bg-surface)]">
+                  Todas categorias
+                </option>
                 {(Object.keys(TIMELINE_CATEGORY_LABELS) as TimelineCategory[]).map((c) => (
-                  <option key={c} value={c}>
+                  <option key={c} value={c} className="bg-[var(--bg-surface)]">
                     {TIMELINE_CATEGORY_LABELS[c]}
                   </option>
                 ))}
@@ -428,13 +592,15 @@ export function TimelineView({
               value={entityFilter}
               aria-label="Filtrar por personagem ou local"
               onChange={(e) => setEntityFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F6F7F8] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] max-w-[210px]"
+              className="wb-input-tonal px-2.5 py-1 text-xs rounded-xl text-[var(--text-primary)] max-w-[200px]"
             >
-              <option value="todos">Personagem / Local</option>
+              <option value="todos" className="bg-[var(--bg-surface)]">
+                Personagem / Local
+              </option>
               {filterableCharacters.length > 0 && (
                 <optgroup label="Personagens">
                   {filterableCharacters.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
+                    <option key={ch.id} value={ch.id} className="bg-[var(--bg-surface)]">
                       {ch.title}
                     </option>
                   ))}
@@ -443,7 +609,7 @@ export function TimelineView({
               {filterableLocations.length > 0 && (
                 <optgroup label="Locais & Mundos">
                   {filterableLocations.map((loc) => (
-                    <option key={loc.id} value={loc.id}>
+                    <option key={loc.id} value={loc.id} className="bg-[var(--bg-surface)]">
                       {loc.title}
                     </option>
                   ))}
@@ -455,7 +621,7 @@ export function TimelineView({
               <button
                 type="button"
                 onClick={() => setEntityFilter('todos')}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md bg-[#1D4ED8]/15 text-[#60A5FA] hover:bg-[#1D4ED8]/25"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-full bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)] hover:brightness-110 transition cursor-pointer"
               >
                 <span>{selectedEntityNote?.title}</span>
                 <X className="w-3 h-3" />
@@ -463,74 +629,82 @@ export function TimelineView({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar evento..."
-                aria-label="Buscar na cronologia"
-                className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-[#F6F7F8] dark:bg-[#0E1116] border border-[#DDE1E7] dark:border-[#2A313D] w-44 focus:outline-none focus:border-[#1D4ED8]"
-              />
-            </div>
+          <div className="relative flex-1 sm:flex-initial min-w-[160px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar evento..."
+              aria-label="Buscar na cronologia"
+              className="wb-input-tonal pl-8 pr-3 py-1 text-xs rounded-xl text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/75 w-full sm:w-44"
+            />
           </div>
         </div>
       </div>
 
       {/* Body + Detail Panel */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div onContextMenu={openTimelineBgMenu} className="flex-1 overflow-auto p-6">
+        <div onContextMenu={openTimelineBgMenu} className="flex-1 overflow-auto p-4 sm:p-6">
           {sortedEvents.length === 0 ? (
-            <div className="max-w-md mx-auto text-center py-16 space-y-3">
-              <p className="text-sm text-[var(--cg-ink-muted)]">
-                {events.length === 0
-                  ? 'Nenhum marco registrado ainda.'
-                  : 'Nenhum marco encontrado com os filtros atuais.'}
-              </p>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
-              >
-                Adicionar primeiro marco
-              </button>
+            <div className="h-full flex items-center justify-center">
+              <WbEmptyState
+                icon={<CalendarClock className="w-7 h-7" />}
+                title={
+                  events.length === 0
+                    ? 'Nenhum marco histórico registrado'
+                    : 'Nenhum marco encontrado com os filtros atuais'
+                }
+                action={
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] bg-[var(--accent-primary)] hover:brightness-110 rounded-full shadow-sm transition cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Adicionar primeiro marco</span>
+                  </button>
+                }
+              />
             </div>
           ) : layout === 'parallel' ? (
-            /* Comparative Parallel Eras Side-by-Side Columns */
+            /* Comparative Parallel Eras Side-by-Side Gallery Columns */
             (() => {
               const displayedEras =
                 eraFilter === 'todas' ? eras : eras.filter((er) => er.id === eraFilter);
               const knownEraIds = new Set(eras.map((er) => er.id));
               const unassignedEvents = sortedEvents.filter((ev) => !knownEraIds.has(ev.eraId));
               return (
-                <div className="flex items-start gap-4 overflow-x-auto pb-4 min-h-full">
+                <div className="flex items-start gap-4 overflow-x-auto pb-24 min-h-full">
                   {displayedEras.map((er) => {
                     const eraEvents = sortedEvents.filter((ev) => ev.eraId === er.id);
+                    const eraColor = er.color || 'var(--accent-primary)';
                     return (
                       <section
                         key={er.id}
                         aria-label={`Era ${er.name}`}
-                        className="w-[260px] sm:w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col"
+                        className="wb-surface-card w-[275px] sm:w-[320px] shrink-0 rounded-2xl overflow-hidden flex flex-col"
                       >
                         <div
-                          className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] space-y-1"
-                          style={{ borderTop: `3px solid ${er.color || '#1D4ED8'}` }}
+                          className="px-4 py-3.5 border-b border-[var(--wb-border-hairline)] space-y-1.5 relative"
+                          style={{
+                            borderTop: `3px solid ${eraColor}`,
+                            backgroundImage: `linear-gradient(180deg, color-mix(in srgb, ${eraColor} 12%, transparent) 0%, transparent 100%)`,
+                          }}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <h2 className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC] truncate">
+                            <h2 className="font-editorial text-base font-semibold text-[var(--text-primary)] truncate">
                               {er.name}
                             </h2>
-                            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8] shrink-0">
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)] shrink-0">
                               {eraEvents.length}
                             </span>
                           </div>
-                          <div className="text-[11px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8]">
+                          <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--bg-app)]/70 text-[11px] font-mono tabular-nums text-[var(--text-secondary)]">
                             {er.startYear} → {er.endYear} {er.suffix}
                           </div>
                           {er.description && (
-                            <p className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] line-clamp-2">
+                            <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
                               {er.description}
                             </p>
                           )}
@@ -538,50 +712,42 @@ export function TimelineView({
 
                         <div className="p-3 space-y-2.5 flex-1">
                           {eraEvents.length === 0 ? (
-                            <div className="py-8 text-center text-xs text-[#6B7280] dark:text-[#94A3B8]">
+                            <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
                               Sem marcos nesta era.
                             </div>
                           ) : (
                             eraEvents.map((ev) => {
                               const isSelected = ev.id === selectedEventId;
-                              const color = CAT_COLORS[ev.category];
                               return (
                                 <div
                                   key={ev.id}
                                   role="button"
                                   tabIndex={0}
-                                  onClick={() => setSelectedEventId(ev.id)}
+                                  onClick={() => handleSelectEvent(ev.id)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter' || e.key === ' ') {
                                       e.preventDefault();
-                                      setSelectedEventId(ev.id);
+                                      handleSelectEvent(ev.id);
                                     }
                                   }}
                                   onContextMenu={(e) => openEventMenu(e, ev)}
-                                  className={`p-3 rounded-lg border text-left transition-colors cursor-pointer space-y-1.5 ${
+                                  className={`p-3 rounded-xl text-left transition-all cursor-pointer space-y-1.5 ${
                                     isSelected
-                                      ? 'bg-[#EFF6FF]/70 dark:bg-[#1B2433] border-[#1D4ED8]'
-                                      : 'bg-[#F8F9FA] dark:bg-[#11151C] border-[#E2E5EA] dark:border-[#242A35] hover:border-[#1D4ED8]/60'
+                                      ? 'bg-[var(--wb-accent-soft)] ring-1 ring-[var(--wb-accent-ring)]'
+                                      : 'bg-[var(--wb-surface-layer)] hover:bg-[var(--wb-surface-hover)]'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                                    <span className="font-mono font-semibold text-[#1D4ED8] dark:text-[#60A5FA] tabular-nums">
+                                    <span className="font-mono font-semibold text-[var(--accent-primary)] tabular-nums">
                                       {ev.dateLabel}
                                     </span>
-                                    {showCategories && (
-                                      <span
-                                        style={{ backgroundColor: `${color}26`, color }}
-                                        className="px-1.5 py-0.5 rounded font-medium"
-                                      >
-                                        {TIMELINE_CATEGORY_LABELS[ev.category]}
-                                      </span>
-                                    )}
+                                    {showCategories && renderCategoryPill(ev.category)}
                                   </div>
-                                  <div className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC] leading-snug">
+                                  <div className="font-editorial text-sm font-semibold text-[var(--text-primary)] leading-snug">
                                     {ev.title}
                                   </div>
                                   {ev.description && (
-                                    <p className="text-[11px] text-[#4B5563] dark:text-[#CBD5E1] line-clamp-4 whitespace-pre-wrap leading-relaxed">
+                                    <p className="text-[11px] text-[var(--text-secondary)] line-clamp-4 whitespace-pre-wrap leading-relaxed">
                                       {ev.description}
                                     </p>
                                   )}
@@ -598,7 +764,7 @@ export function TimelineView({
                                               e.stopPropagation();
                                               onSelectNote(nid);
                                             }}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#1D4ED8]/15 text-[#60A5FA] text-[10px] hover:underline"
+                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] text-[10px] font-medium hover:underline cursor-pointer"
                                           >
                                             <span className="truncate max-w-[110px]">{ln.title}</span>
                                             <ArrowUpRight className="w-2.5 h-2.5 shrink-0" />
@@ -617,12 +783,12 @@ export function TimelineView({
                   })}
 
                   {unassignedEvents.length > 0 && (
-                    <section className="w-[260px] sm:w-[310px] shrink-0 rounded-xl bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] overflow-hidden flex flex-col">
-                      <div className="px-4 py-3 border-b border-[#E2E5EA] dark:border-[#242A35] bg-[#F8F9FA] dark:bg-[#131720] flex items-center justify-between">
-                        <h2 className="text-sm font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                    <section className="wb-surface-card w-[275px] sm:w-[320px] shrink-0 rounded-2xl overflow-hidden flex flex-col">
+                      <div className="px-4 py-3.5 border-b border-[var(--wb-border-hairline)] bg-[var(--wb-surface-layer)] flex items-center justify-between">
+                        <h2 className="font-editorial text-base font-semibold text-[var(--text-primary)]">
                           Sem Era Definida
                         </h2>
-                        <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-mono tabular-nums text-[#6B7280] dark:text-[#94A3B8]">
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--wb-border-hairline)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
                           {unassignedEvents.length}
                         </span>
                       </div>
@@ -631,16 +797,18 @@ export function TimelineView({
                           <button
                             key={ev.id}
                             type="button"
-                            onClick={() => setSelectedEventId(ev.id)}
+                            onClick={() => handleSelectEvent(ev.id)}
                             onContextMenu={(e) => openEventMenu(e, ev)}
-                            className={`w-full p-3 rounded-lg border text-left transition-colors space-y-1 ${
+                            className={`w-full p-3 rounded-xl text-left transition-all space-y-1 cursor-pointer ${
                               ev.id === selectedEventId
-                                ? 'bg-[#EFF6FF]/70 dark:bg-[#1B2433] border-[#1D4ED8]'
-                                : 'bg-[#F8F9FA] dark:bg-[#11151C] border-[#E2E5EA] dark:border-[#242A35]'
+                                ? 'bg-[var(--wb-accent-soft)] ring-1 ring-[var(--wb-accent-ring)]'
+                                : 'bg-[var(--wb-surface-layer)] hover:bg-[var(--wb-surface-hover)]'
                             }`}
                           >
-                            <div className="text-[10px] font-mono text-[#60A5FA]">{ev.dateLabel}</div>
-                            <div className="text-xs font-semibold text-[#111827] dark:text-[#F8FAFC]">
+                            <div className="text-[10px] font-mono font-semibold text-[var(--accent-primary)] tabular-nums">
+                              {ev.dateLabel}
+                            </div>
+                            <div className="font-editorial text-sm font-semibold text-[var(--text-primary)]">
                               {ev.title}
                             </div>
                           </button>
@@ -652,135 +820,140 @@ export function TimelineView({
               );
             })()
           ) : (
-            <div className="max-w-3xl mx-auto bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#242A35] rounded-xl divide-y divide-[#EEF0F3] dark:divide-[#212732]">
-              {sortedEvents.map((ev) => {
-                const eraObj = eras.find((er) => er.id === ev.eraId);
-                const isSelected = ev.id === selectedEventId;
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => setSelectedEventId(ev.id)}
-                    onContextMenu={(e) => openEventMenu(e, ev)}
-                    className={`w-full text-left px-6 py-4 grid sm:grid-cols-[120px_1fr] gap-3 transition-colors first:rounded-t-xl last:rounded-b-xl ${
-                      isSelected
-                        ? 'bg-[#EFF6FF]/60 dark:bg-[#1B2433]'
-                        : 'hover:bg-[#F8F9FA] dark:hover:bg-[#1B212B]'
-                    }`}
-                  >
-                    <div className="font-mono tabular-nums text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] pt-0.5">
-                      {ev.dateLabel}
-                    </div>
-                    <div className="space-y-1">
-                      {(showCategories || eraObj) && (
-                        <div className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
-                          {[
-                            showCategories ? TIMELINE_CATEGORY_LABELS[ev.category] : '',
-                            eraObj ? eraObj.name : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+            /* Editorial Vertical Chronological Spine (Crônica) */
+            <div className="max-w-3xl mx-auto pb-24 relative">
+              <div
+                aria-hidden="true"
+                className="absolute left-[11px] sm:left-[15px] top-3 bottom-24 w-px bg-gradient-to-b from-[var(--wb-accent-ring)] via-[var(--wb-border-hairline)] to-transparent"
+              />
+
+              <div className="space-y-4">
+                {sortedEvents.map((ev, index) => {
+                  const eraObj = eras.find((er) => er.id === ev.eraId);
+                  const prevEraId = index > 0 ? sortedEvents[index - 1]?.eraId : null;
+                  const showEraHeading = Boolean(eraObj) && ev.eraId !== prevEraId;
+                  const isSelected = ev.id === selectedEventId;
+                  const catColor = CAT_COLORS[ev.category];
+
+                  return (
+                    <div key={ev.id} className="space-y-3">
+                      {showEraHeading && eraObj && (
+                        <div className="relative pl-8 sm:pl-10 pt-3 first:pt-0 flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-[6px] sm:left-[10px] w-[11px] h-[11px] rounded-full border-2 border-[var(--bg-app)]"
+                            style={{ backgroundColor: eraObj.color || 'var(--accent-primary)' }}
+                          />
+                          <h2 className="font-editorial text-sm sm:text-base font-semibold text-[var(--text-primary)] tracking-tight">
+                            {eraObj.name}
+                          </h2>
+                          <span className="text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+                            {eraObj.startYear}–{eraObj.endYear} {eraObj.suffix}
+                          </span>
+                          <div className="h-px flex-1 bg-[var(--wb-border-hairline)]" />
                         </div>
                       )}
-                      <h3 className="font-editorial text-lg font-semibold text-[#111827] dark:text-[#F8FAFC]">
-                        {ev.title}
-                      </h3>
-                      <p className="text-sm text-[#4B5563] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-wrap">
-                        {ev.description}
-                      </p>
+
+                      <div className="relative pl-8 sm:pl-10">
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-[7px] sm:left-[11px] top-5 w-[9px] h-[9px] rounded-full transition-transform duration-150"
+                          style={{
+                            backgroundColor: catColor,
+                            boxShadow: isSelected
+                              ? `0 0 0 4px ${catColor}38, 0 0 12px ${catColor}70`
+                              : `0 0 0 3px ${catColor}22`,
+                            transform: isSelected ? 'scale(1.2)' : 'scale(1)',
+                          }}
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() => handleSelectEvent(ev.id)}
+                          onContextMenu={(e) => openEventMenu(e, ev)}
+                          className={`wb-surface-card wb-surface-card-interactive w-full text-left px-4 sm:px-5 py-4 rounded-2xl transition-all cursor-pointer space-y-2 ${
+                            isSelected
+                              ? 'ring-1 ring-[var(--wb-accent-ring)] bg-[var(--wb-accent-soft)]/50'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono tabular-nums text-xs font-semibold text-[var(--accent-primary)]">
+                              {ev.dateLabel}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {showCategories && renderCategoryPill(ev.category)}
+                              {showImportance && (
+                                <span className="text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+                                  {ev.importance}/5
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <h3 className="font-editorial text-lg font-semibold text-[var(--text-primary)] leading-snug">
+                            {ev.title}
+                          </h3>
+
+                          {ev.description && (
+                            <p className="text-sm text-[var(--text-secondary)] leading-relaxed whitespace-pre-wrap">
+                              {ev.description}
+                            </p>
+                          )}
+
+                          {ev.linkedNoteIds.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {ev.linkedNoteIds.slice(0, 4).map((nid) => {
+                                const ln = notes.find((n) => n.id === nid);
+                                if (!ln) return null;
+                                return (
+                                  <span
+                                    key={nid}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] text-[10px] text-[var(--text-secondary)]"
+                                  >
+                                    {ln.title}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Selected Event Side Inspector */}
+        {/* Desktop Selected Event Side Inspector */}
         {selectedEvent && (
           <aside
             aria-label="Detalhes do marco histórico"
-            className="hidden lg:flex flex-col w-[320px] shrink-0 border-l border-[#E2E5EA] dark:border-[#242A35] bg-white dark:bg-[#141820] p-5 overflow-y-auto space-y-5"
+            className="hidden lg:flex flex-col w-[320px] shrink-0 border-l border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] overflow-y-auto"
           >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-[#6B7280] dark:text-[#94A3B8]">
-                <span className="font-mono tabular-nums text-[#1D4ED8] dark:text-[#60A5FA] font-medium">
-                  {selectedEvent.dateLabel}
-                </span>
-                {showImportance && <span>Peso {selectedEvent.importance}/5</span>}
-              </div>
-              <h2 className="font-editorial text-xl font-semibold text-[#111827] dark:text-[#F8FAFC]">
-                {selectedEvent.title}
-              </h2>
-              {showCategories && (
-                <div className="text-xs text-[#525B6B] dark:text-[#94A3B8]">
-                  {TIMELINE_CATEGORY_LABELS[selectedEvent.category]}
-                </div>
-              )}
-            </div>
-
-            <p className="text-sm text-[#374151] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-wrap">
-              {selectedEvent.description || 'Sem descrição detalhada.'}
-            </p>
-
-            {/* Linked Notes */}
-            <div className="space-y-2 pt-3 border-t border-[#E9ECEF] dark:border-[#242A35]">
-              <div className="text-xs font-semibold text-[#111827] dark:text-[#F1F5F9]">
-                Notas e fichas vinculadas
-              </div>
-              {selectedEvent.linkedNoteIds.length === 0 ? (
-                <p className="text-xs text-[#6B7280] dark:text-[#94A3B8]">
-                  Nenhuma nota vinculada a este marco.
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {selectedEvent.linkedNoteIds.map((nid) => {
-                    const n = notes.find((x) => x.id === nid);
-                    if (!n) return null;
-                    return (
-                      <button
-                        key={nid}
-                        type="button"
-                        onClick={() => onSelectNote(nid)}
-                        className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#1D4ED8] dark:text-[#60A5FA] bg-[#F8F9FA] dark:bg-[#1B202B] border border-[#E2E5EA] dark:border-[#28303E] rounded-lg hover:border-[#1D4ED8]"
-                      >
-                        <span className="truncate">{n.title}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 pt-3 border-t border-[#E9ECEF] dark:border-[#242A35]">
-              <button
-                type="button"
-                onClick={() => openEditModal(selectedEvent)}
-                className="flex-1 px-3 py-2 text-xs font-medium text-[#111827] dark:text-[#F1F5F9] border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg hover:bg-[#F3F4F6] dark:hover:bg-[#1E242E]"
-              >
-                Editar marco
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteEvent(selectedEvent.id);
-                  setSelectedEventId(null);
-                }}
-                aria-label={`Excluir marco ${selectedEvent.title}`}
-                className="p-2 text-[#6B7280] hover:text-[#B91C1C] border border-[#DDE1E7] dark:border-[#2A313D] rounded-lg"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
+            {renderInspectorBody(selectedEvent, false)}
           </aside>
         )}
+
+        {/* Mobile / Tablet Selected Event Bottom Sheet (< lg) */}
+        <div className="lg:hidden">
+          <WbBottomSheet
+            open={mobileDetailOpen && Boolean(selectedEvent)}
+            onClose={() => setMobileDetailOpen(false)}
+            title={selectedEvent?.title || 'Detalhes do marco'}
+            subtitle={selectedEvent?.dateLabel}
+          >
+            {selectedEvent && renderInspectorBody(selectedEvent, true)}
+          </WbBottomSheet>
+        </div>
       </div>
 
       {/* Add/Edit Event Modal */}
       {editorOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/50 backdrop-blur-[2px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setEditorOpen(false);
           }}
@@ -790,24 +963,26 @@ export function TimelineView({
             role="dialog"
             aria-modal="true"
             aria-label={draftId ? 'Editar marco' : 'Novo marco histórico'}
-            className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-6 space-y-4"
+            className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-[var(--shadow-elevated)] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-semibold text-[#111827] dark:text-[#F1F5F9]">
+              <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)]">
                 {draftId ? 'Editar marco histórico' : 'Novo marco histórico'}
               </h2>
-              <button
-                type="button"
-                onClick={() => setEditorOpen(false)}
-                aria-label="Fechar"
-                className="p-1 text-[#525B6B] hover:text-[#111827] dark:hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <AccessibleTooltip content="Fechar modal">
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(false)}
+                  aria-label="Fechar"
+                  className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="ev-title" className="block text-xs font-medium">
+              <label htmlFor="ev-title" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Título
               </label>
               <input
@@ -820,13 +995,13 @@ export function TimelineView({
                   setFormError('');
                 }}
                 placeholder="Ex.: Tratado da Maré Baixa"
-                className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <label htmlFor="ev-year" className="block text-xs font-medium">
+                <label htmlFor="ev-year" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Ano numérico
                 </label>
                 <input
@@ -834,11 +1009,11 @@ export function TimelineView({
                   type="number"
                   value={year}
                   onChange={(e) => setYear(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-2 text-sm font-mono rounded-xl text-[var(--text-primary)]"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="ev-end" className="block text-xs font-medium">
+                <label htmlFor="ev-end" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Ano final (opc.)
                 </label>
                 <input
@@ -847,11 +1022,11 @@ export function TimelineView({
                   value={endYear}
                   onChange={(e) => setEndYear(e.target.value)}
                   placeholder="—"
-                  className="w-full px-3 py-2 text-sm font-mono rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-2 text-sm font-mono rounded-xl text-[var(--text-primary)]"
                 />
               </div>
               <div className="space-y-1">
-                <label htmlFor="ev-label" className="block text-xs font-medium">
+                <label htmlFor="ev-label" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Rótulo de data
                 </label>
                 <input
@@ -860,59 +1035,59 @@ export function TimelineView({
                   value={dateLabel}
                   onChange={(e) => setDateLabel(e.target.value)}
                   placeholder="Auto (ex: 245 DM)"
-                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="ev-era" className="block text-xs font-medium">
+              <label htmlFor="ev-era" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Era
               </label>
               <select
                 id="ev-era"
                 value={eraId}
                 onChange={(e) => setEraId(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
               >
                 {eras.map((er) => (
-                  <option key={er.id} value={er.id}>
+                  <option key={er.id} value={er.id} className="bg-[var(--bg-surface)]">
                     {er.name}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="ev-cat" className="block text-xs font-medium">
+                <label htmlFor="ev-cat" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Categoria
                 </label>
                 <select
                   id="ev-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as TimelineCategory)}
-                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
                 >
                   {(Object.keys(TIMELINE_CATEGORY_LABELS) as TimelineCategory[]).map((c) => (
-                    <option key={c} value={c}>
+                    <option key={c} value={c} className="bg-[var(--bg-surface)]">
                       {TIMELINE_CATEGORY_LABELS[c]}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="space-y-1">
-                <label htmlFor="ev-imp" className="block text-xs font-medium">
+                <label htmlFor="ev-imp" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Importância (1–5)
                 </label>
                 <select
                   id="ev-imp"
                   value={importance}
                   onChange={(e) => setImportance(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
                 >
                   {[1, 2, 3, 4, 5].map((n) => (
-                    <option key={n} value={n}>
+                    <option key={n} value={n} className="bg-[var(--bg-surface)]">
                       {n} / 5
                     </option>
                   ))}
@@ -921,7 +1096,7 @@ export function TimelineView({
             </div>
 
             <div className="space-y-1">
-              <label htmlFor="ev-desc" className="block text-xs font-medium">
+              <label htmlFor="ev-desc" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Descrição
               </label>
               <textarea
@@ -929,20 +1104,25 @@ export function TimelineView({
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-sm rounded-xl text-[var(--text-primary)]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium">Vincular notas</span>
-              <div className="max-h-28 overflow-y-auto grid grid-cols-2 gap-1.5 p-2 rounded-lg border border-[#E2E5EA] dark:border-[#2A313D] bg-[#F8F9FA] dark:bg-[#0E1116]">
+              <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                Vincular notas
+              </span>
+              <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]">
                 {notes.map((n) => (
-                  <label key={n.id} className="flex items-center gap-1.5 text-xs cursor-pointer truncate">
+                  <label
+                    key={n.id}
+                    className="flex items-center gap-1.5 text-xs text-[var(--text-primary)] cursor-pointer truncate"
+                  >
                     <input
                       type="checkbox"
                       checked={linkedNoteIds.includes(n.id)}
                       onChange={() => toggleLinkedNote(n.id)}
-                      className="accent-[#1D4ED8]"
+                      className="accent-[var(--accent-primary)]"
                     />
                     <span className="truncate">{n.title}</span>
                   </label>
@@ -950,19 +1130,19 @@ export function TimelineView({
               </div>
             </div>
 
-            {formError && <p className="text-xs text-[#B91C1C] dark:text-[#FCA5A5]">{formError}</p>}
+            {formError && <p className="text-xs text-rose-400">{formError}</p>}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E5EA] dark:border-[#2A313D]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--wb-border-hairline)]">
               <button
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-[#525B6B] hover:underline"
+                className="px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded-xl hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
+                className="px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] bg-[var(--accent-primary)] hover:brightness-110 rounded-full shadow-sm transition cursor-pointer"
               >
                 Salvar marco
               </button>
@@ -974,7 +1154,7 @@ export function TimelineView({
       {/* Era Management Modal */}
       {eraModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/40 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/50 backdrop-blur-[2px]"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setEraModalOpen(false);
           }}
@@ -983,60 +1163,80 @@ export function TimelineView({
             role="dialog"
             aria-modal="true"
             aria-label="Gerenciar eras do universo"
-            className="w-full max-w-md bg-white dark:bg-[#161B22] border border-[#E2E5EA] dark:border-[#2A313D] rounded-xl shadow-2xl p-6 space-y-4"
+            className="w-full max-w-md max-h-[88vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl shadow-[var(--shadow-elevated)] p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Eras do calendário</h2>
-              <button
-                type="button"
-                onClick={() => setEraModalOpen(false)}
-                aria-label="Fechar"
-                className="p-1 text-[#525B6B]"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <h2 className="font-editorial text-lg font-semibold text-[var(--text-primary)]">
+                Eras do calendário
+              </h2>
+              <AccessibleTooltip content="Fechar modal">
+                <button
+                  type="button"
+                  onClick={() => setEraModalOpen(false)}
+                  aria-label="Fechar"
+                  className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
             </div>
 
-            <div className="divide-y divide-[#EEF0F3] dark:divide-[#242A35] border border-[#E2E5EA] dark:border-[#242A35] rounded-lg">
+            <div className="divide-y divide-[var(--wb-border-hairline)] border border-[var(--wb-border-hairline)] rounded-xl bg-[var(--bg-app)]">
               {eras.map((er) => (
-                <div key={er.id} className="flex items-center justify-between px-3 py-2 text-xs">
-                  <div>
-                    <div className="font-medium text-[#111827] dark:text-[#F1F5F9]">{er.name}</div>
-                    <div className="font-mono tabular-nums text-[11px] text-[#6B7280]">
-                      {er.startYear} a {er.endYear} ({er.suffix})
+                <div key={er.id} className="flex items-center justify-between px-3 py-2.5 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: er.color || 'var(--accent-primary)' }}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-medium text-[var(--text-primary)] truncate">
+                        {er.name}
+                      </div>
+                      <div className="font-mono tabular-nums text-[11px] text-[var(--text-secondary)]">
+                        {er.startYear} a {er.endYear} ({er.suffix})
+                      </div>
                     </div>
                   </div>
                   {eras.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateEras(eras.filter((x) => x.id !== er.id))}
-                      aria-label={`Remover era ${er.name}`}
-                      className="p-1 text-[#6B7280] hover:text-[#B91C1C]"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <AccessibleTooltip content={`Remover era ${er.name}`}>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateEras(eras.filter((x) => x.id !== er.id))}
+                        aria-label={`Remover era ${er.name}`}
+                        className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
                   )}
                 </div>
               ))}
             </div>
 
-            <form onSubmit={handleAddEra} className="space-y-2 pt-2 border-t border-[#E2E5EA] dark:border-[#242A35]">
-              <div className="text-xs font-medium">Adicionar nova era</div>
+            <form
+              onSubmit={handleAddEra}
+              className="space-y-2.5 pt-3 border-t border-[var(--wb-border-hairline)]"
+            >
+              <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                Adicionar nova era
+              </div>
               <input
                 type="text"
                 value={newEraName}
                 onChange={(e) => setNewEraName(e.target.value)}
                 placeholder="Nome da era"
-                className="w-full px-3 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl text-[var(--text-primary)]"
               />
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="number"
                   value={newEraStart}
                   onChange={(e) => setNewEraStart(e.target.value)}
                   placeholder="Início"
                   aria-label="Ano inicial da era"
-                  className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal px-2.5 py-2 text-xs font-mono rounded-xl text-[var(--text-primary)]"
                 />
                 <input
                   type="number"
@@ -1044,7 +1244,7 @@ export function TimelineView({
                   onChange={(e) => setNewEraEnd(e.target.value)}
                   placeholder="Fim"
                   aria-label="Ano final da era"
-                  className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal px-2.5 py-2 text-xs font-mono rounded-xl text-[var(--text-primary)]"
                 />
                 <input
                   type="text"
@@ -1052,12 +1252,12 @@ export function TimelineView({
                   onChange={(e) => setNewEraSuffix(e.target.value)}
                   placeholder="Sigla"
                   aria-label="Sigla da era"
-                  className="px-2.5 py-1.5 text-xs rounded-lg bg-[#F8F9FA] dark:bg-[#0E1116] border border-[#D1D5DB] dark:border-[#2F3746]"
+                  className="wb-input-tonal px-2.5 py-2 text-xs rounded-xl text-[var(--text-primary)]"
                 />
               </div>
               <button
                 type="submit"
-                className="w-full py-2 text-xs font-medium text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-lg"
+                className="w-full py-2 text-xs font-semibold text-[var(--accent-contrast)] bg-[var(--accent-primary)] hover:brightness-110 rounded-full shadow-sm transition cursor-pointer"
               >
                 Adicionar era
               </button>

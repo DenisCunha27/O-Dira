@@ -1324,4 +1324,96 @@ html.odira-reduced-motion *::after {
   border: 2px solid #120F20;
 }
 
+/* ==========================================================================
+   WORLDBUILDING STUDIO — Minimalist Studio + Immersive Gallery + Editorial
+   ========================================================================== */
+.wb-studio {
+  --wb-surface-layer: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  --wb-surface-elevated: color-mix(in srgb, var(--bg-surface-elevated) 92%, transparent);
+  --wb-surface-hover: color-mix(in srgb, var(--bg-surface-elevated) 88%, var(--accent-primary) 6%);
+  --wb-border-hairline: color-mix(in srgb, var(--border-subtle) 62%, transparent);
+  --wb-accent-soft: color-mix(in srgb, var(--accent-primary) 13%, transparent);
+  --wb-accent-ring: color-mix(in srgb, var(--accent-primary) 36%, transparent);
+  --wb-accent-glow: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --wb-input-bg: color-mix(in srgb, var(--bg-app) 64%, transparent);
+  --wb-scrim: linear-gradient(
+    to top,
+    var(--bg-app) 0%,
+    color-mix(in srgb, var(--bg-app) 76%, transparent) 44%,
+    color-mix(in srgb, var(--bg-app) 12%, transparent) 100%
+  );
+}
+
+.wb-surface-card {
+  background-color: var(--wb-surface-layer);
+  border: 1px solid var(--wb-border-hairline);
+  box-shadow: var(--surface-top-highlight);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+
+.wb-surface-card-interactive:hover {
+  border-color: var(--wb-accent-ring);
+  background-color: var(--wb-surface-hover);
+  transform: translateY(-1px);
+}
+
+.wb-gallery-card {
+  background-color: var(--wb-surface-layer);
+  border: 1px solid var(--wb-border-hairline);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 200ms ease;
+}
+
+.wb-gallery-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--wb-accent-ring);
+  box-shadow: 0 12px 28px -12px var(--wb-accent-glow);
+}
+
+.wb-input-tonal {
+  background-color: var(--wb-input-bg);
+  border: 1px solid transparent;
+  color: var(--text-primary);
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.wb-input-tonal:hover {
+  border-color: var(--wb-border-hairline);
+}
+
+.wb-input-tonal:focus {
+  outline: none;
+  background-color: var(--bg-surface);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--wb-accent-soft);
+}
+
+@keyframes wbSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.wb-sheet-enter {
+  animation: wbSheetUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-surface-card,
+  .wb-surface-card-interactive:hover,
+  .wb-gallery-card,
+  .wb-gallery-card:hover {
+    transform: none !important;
+    transition: none !important;
+  }
+  .wb-sheet-enter {
+    animation: none !important;
+  }
+}
+
+
 

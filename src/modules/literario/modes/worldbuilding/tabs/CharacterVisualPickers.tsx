@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { BookOpen, Check, ChevronDown, Plus, Sparkles, Star, X } from 'lucide-react';
 import type { WorldBibleEntry } from '../../../../../core/types/vault';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
+import { AccessibleTooltip } from '../../../../../shared/ui';
 
 interface MbtiTypeInfo {
   code: string;
@@ -122,19 +123,20 @@ export function MbtiVisualSelector({
                   {[axis.left, axis.right].map(([ltr, lbl]) => {
                     const isActive = activeLetter === ltr;
                     return (
-                      <button
-                        key={ltr}
-                        type="button"
-                        title={lbl}
-                        onClick={() => toggleAxis(axis.index, ltr)}
-                        className={`py-1 rounded text-[11px] font-mono font-bold transition-colors ${
-                          isActive
-                            ? 'bg-[var(--cg-accent)] text-white'
-                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                        }`}
-                      >
-                        {ltr}
-                      </button>
+                      <AccessibleTooltip key={ltr} content={lbl}>
+                        <button
+                          type="button"
+                          aria-label={lbl}
+                          onClick={() => toggleAxis(axis.index, ltr)}
+                          className={`py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {ltr}
+                        </button>
+                      </AccessibleTooltip>
                     );
                   })}
                 </div>

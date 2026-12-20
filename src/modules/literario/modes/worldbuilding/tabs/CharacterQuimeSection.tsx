@@ -21,6 +21,7 @@ import type {
   VaultNote,
 } from '../../../../../core/types/vault';
 import { QuimeAvatarSvg } from '../../../../casual/quime/QuimeAvatarSvg';
+import { AccessibleTooltip } from '../../../../../shared/ui';
 import {
   getPokemonOfficialSpriteUrl,
   getPokemonSpeciesById,
@@ -296,15 +297,16 @@ export function CharacterQuimeSection({
               <div className="w-20 h-20 rounded-lg bg-slate-900/90 border border-white/10 flex items-center justify-center">
                 <QuimeAvatarSvg avatar={appearance} size={64} />
               </div>
-              <button
-                type="button"
-                onClick={() => patchQuime({ aparenciaQuime: deriveQuimeAppearanceFromNote(note) })}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 border border-pink-500/30 transition-colors"
-                title="Gerar cores e cabelo automaticamente a partir da ficha"
-              >
-                <Wand2 className="w-3 h-3" />
-                <span>Puxar da ficha</span>
-              </button>
+              <AccessibleTooltip content="Gerar cores e cabelo automaticamente a partir da ficha">
+                <button
+                  type="button"
+                  onClick={() => patchQuime({ aparenciaQuime: deriveQuimeAppearanceFromNote(note) })}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 border border-pink-500/30 transition-colors cursor-pointer"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  <span>Puxar da ficha</span>
+                </button>
+              </AccessibleTooltip>
             </div>
 
             <div className="space-y-2.5 text-[11px]">
@@ -486,26 +488,28 @@ export function CharacterQuimeSection({
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPickerSlotIdx(idx);
-                            setPokeSearch('');
-                          }}
-                          className="w-10 h-10 rounded-md bg-slate-900/90 border border-white/10 flex items-center justify-center shrink-0 hover:border-pink-400/60"
-                          title="Trocar espécie"
-                        >
-                          {sp ? (
-                            <img
-                              src={getPokemonOfficialSpriteUrl(sp.dexNumber)}
-                              alt={sp.name}
-                              className="w-9 h-9 object-contain"
-                              style={{ imageRendering: 'pixelated' }}
-                            />
-                          ) : (
-                            <span className="text-[10px] text-slate-400">?</span>
-                          )}
-                        </button>
+                        <AccessibleTooltip content="Trocar espécie">
+                          <button
+                            type="button"
+                            aria-label="Trocar espécie"
+                            onClick={() => {
+                              setPickerSlotIdx(idx);
+                              setPokeSearch('');
+                            }}
+                            className="w-10 h-10 rounded-md bg-slate-900/90 border border-white/10 flex items-center justify-center shrink-0 hover:border-pink-400/60 cursor-pointer"
+                          >
+                            {sp ? (
+                              <img
+                                src={getPokemonOfficialSpriteUrl(sp.dexNumber)}
+                                alt={sp.name}
+                                className="w-9 h-9 object-contain"
+                                style={{ imageRendering: 'pixelated' }}
+                              />
+                            ) : (
+                              <span className="text-[10px] text-slate-400">?</span>
+                            )}
+                          </button>
+                        </AccessibleTooltip>
 
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-bold text-[var(--cg-ink)] truncate">
@@ -527,30 +531,38 @@ export function CharacterQuimeSection({
                         </div>
 
                         <div className="flex flex-col gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchQuime({ followerIndex: isFollower ? null : idx })
-                            }
-                            aria-label="Definir Pokémon companheiro"
-                            title={isFollower ? 'Companheiro ativo (clique para remover)' : 'Escolher como companheiro em Quimê'}
-                            className={`p-1 rounded transition-colors ${
+                          <AccessibleTooltip
+                            content={
                               isFollower
-                                ? 'text-pink-400 bg-pink-500/20'
-                                : 'text-[var(--cg-ink-muted)] hover:text-pink-300'
-                            }`}
+                                ? 'Companheiro ativo (clique para remover)'
+                                : 'Escolher como companheiro em Quimê'
+                            }
                           >
-                            <Heart className={`w-3.5 h-3.5 ${isFollower ? 'fill-pink-400' : ''}`} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateTeam(team.filter((_, i) => i !== idx))}
-                            aria-label="Remover Pokémon"
-                            title="Remover do time"
-                            className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patchQuime({ followerIndex: isFollower ? null : idx })
+                              }
+                              aria-label="Definir Pokémon companheiro"
+                              className={`p-1 rounded transition-colors cursor-pointer ${
+                                isFollower
+                                  ? 'text-pink-400 bg-pink-500/20'
+                                  : 'text-[var(--text-secondary)] hover:text-pink-300'
+                              }`}
+                            >
+                              <Heart className={`w-3.5 h-3.5 ${isFollower ? 'fill-pink-400' : ''}`} />
+                            </button>
+                          </AccessibleTooltip>
+                          <AccessibleTooltip content="Remover do time">
+                            <button
+                              type="button"
+                              onClick={() => updateTeam(team.filter((_, i) => i !== idx))}
+                              aria-label="Remover Pokémon"
+                              className="p-1 rounded text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </AccessibleTooltip>
                         </div>
                       </div>
 
