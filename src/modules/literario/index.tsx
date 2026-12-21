@@ -14,6 +14,7 @@ import type {
   TimelineEra,
   TimelineEvent,
   Universe,
+  UniverseWorldIdentity,
   VaultFolder,
   VaultNote,
   WorldBibleEntry,
@@ -69,6 +70,7 @@ export interface LiteraryModuleViewProps {
   crossLinks: CrossModuleLink[];
   quickNotes: QuickNoteItem[];
   firebaseUid?: string | null;
+  onUpdateUniverseIdentity?: (universeId: string, identity: UniverseWorldIdentity) => void;
   onChangeLiteraryTool: (tool: LiterarySubTool) => void;
   onChangeWorldSubTab: (tab: WorldBuildingSubTab) => void;
   onSelectBook: (id: string | null) => void;
@@ -139,6 +141,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     crossLinks,
     quickNotes,
     firebaseUid,
+    onUpdateUniverseIdentity,
     onChangeLiteraryTool,
     onChangeWorldSubTab,
     onSelectBook,
@@ -294,6 +297,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onDeleteBibleEntry={onDeleteBibleEntry}
           onSaveConlangDict={onSaveConlangDict}
           onDeleteConlangDict={onDeleteConlangDict}
+          onUpdateUniverseIdentity={onUpdateUniverseIdentity}
           onNotify={onNotify}
         />
       )}

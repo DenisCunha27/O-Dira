@@ -477,6 +477,8 @@ function ODirãShell() {
                       activeUniverseId={app.activeSpaceId}
                       initialTab={app.settingsInitialTab}
                       accountDisplayName={app.firebaseUser?.displayName || app.firebaseUser?.email || null}
+                      driveConnected={app.driveConnected}
+                      firebaseUid={app.firebaseUser?.uid || null}
                       drivePanel={
                         <FirebaseCloudPanel
                           connected={Boolean(app.firebaseUser)}
@@ -511,10 +513,7 @@ function ODirãShell() {
                       }
                       onUpdateSettings={app.handleUpdateSettings}
                       onResetSettings={() =>
-                        app.updateVault((prev) => ({
-                          ...prev,
-                          settings: mergeSettings(DEFAULT_SETTINGS),
-                        }))
+                        app.handleUpdateSettings(() => mergeSettings(DEFAULT_SETTINGS))
                       }
                       onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
                       onSwitchUniverse={app.handleSwitchUniverse}
@@ -568,6 +567,7 @@ function ODirãShell() {
                     >
                       {app.activeArtModule === 'base' && (
                         <BaseHubView
+                          key={app.activeSpaceId}
                           universe={app.activeUniverse}
                           userDisplayName={app.effectiveDisplayName}
                           customDisplayName={app.appSettings.identity.customDisplayName || ''}
@@ -580,7 +580,7 @@ function ODirãShell() {
                               },
                             }))
                           }
-                          quickNotes={app.vault.quickNotes || []}
+                          quickNotes={app.spaceQuickNotes}
                           onAddQuickNote={app.handleAddQuickNote}
                           onUpdateQuickNote={app.handleUpdateQuickNote}
                           onDeleteQuickNote={app.handleDeleteQuickNote}
@@ -657,6 +657,7 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'visual' && (
                         <VisualModuleView
+                          key={app.activeSpaceId}
                           universeId={app.activeUniverse.id}
                           visualData={app.activeVisualData}
                           galleryData={app.activeGalleryData}
@@ -679,6 +680,7 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'literario' && (
                         <LiteraryModuleView
+                          key={app.activeSpaceId}
                           universe={app.activeUniverse}
                           literaryTool={app.literaryTool}
                           worldSubTab={app.worldSubTab}
@@ -702,8 +704,9 @@ function ODirãShell() {
                           scenes3d={app.activeVisualData.scenes3d}
                           albums={app.activeMusicData.albums}
                           sfxItems={app.activeMusicData.sfxItems}
-                          crossLinks={app.vault.crossLinks || []}
+                          crossLinks={app.spaceCrossLinks}
                           firebaseUid={app.firebaseUser?.uid || null}
+                          onUpdateUniverseIdentity={app.handleUpdateUniverseIdentity}
                           onChangeLiteraryTool={app.handleSelectLiteraryTool}
                           onChangeWorldSubTab={app.setWorldSubTab}
                           onSelectBook={app.setActiveBookId}
@@ -739,7 +742,7 @@ function ODirãShell() {
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyAvatarToNote={app.handleApplyAvatarToNote}
-                          quickNotes={app.vault.quickNotes || []}
+                          quickNotes={app.spaceQuickNotes}
                           onAddQuickNote={app.handleAddQuickNote}
                           onUpdateQuickNote={app.handleUpdateQuickNote}
                           onDeleteQuickNote={app.handleDeleteQuickNote}
@@ -750,6 +753,7 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'musico' && (
                         <MusicModuleView
+                          key={app.activeSpaceId}
                           data={app.activeMusicData}
                           studioData={app.activeStudioData}
                           activeTool={app.musicTool}
@@ -763,6 +767,7 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'casual' && (
                         <CasualModuleView
+                          key={app.activeSpaceId}
                           data={app.activeCasualData}
                           arkanyamonData={app.activeArkData}
                           activeGame={app.activeCasualGame}
@@ -798,6 +803,7 @@ function ODirãShell() {
 
                       {app.activeArtModule === 'pontual' && (
                         <PontualModuleView
+                          key={app.activeSpaceId}
                           workspaceName={app.activeUniverse.name}
                           calendarSection={app.calendarSection}
                           data={app.activeCalendarData}

@@ -397,7 +397,7 @@ export function CasualGamesView({
             >
               <QuimeWorldView
                 data={data}
-                onUpdateCasual={(patch) => onUpdateCasual((prev) => ({ ...prev, ...patch }))}
+                onUpdateCasual={onUpdateCasual}
                 onEnterGame={(gid, ctx) => openGame(gid, ctx)}
                 onNotify={onNotify}
                 highlightTarget={quimeHighlightTarget}

@@ -22,6 +22,7 @@ import type {
   TimelineEra,
   TimelineEvent,
   Universe,
+  UniverseWorldIdentity,
   VaultDatabase,
   VaultFolder,
   VaultMergeRecoveryItem,
@@ -66,6 +67,7 @@ import {
   readVaultFromLocalFolder,
   broadcastVaultSyncEvent,
   saveStoredSettings,
+  saveVaultSyncFallback,
   saveVaultToStorage,
   setStoredActiveSection,
   setStoredActiveUniverseId,
@@ -90,8 +92,10 @@ import {
 } from '../../services/firebaseService';
 import {
   clearCachedDriveFolders,
+  computeVaultHash,
   connectGoogleDriveWithCodeClient,
   createDebouncedVaultSaver,
+  downloadVisualMediaFromDrive,
   DRIVE_DEBOUNCE_MS,
   DRIVE_ROOT_FOLDER_NAME,
   DriveAuthExpiredError,
@@ -199,6 +203,9 @@ export function useVaultApp() {
     () => getFirestoreCircuitState().open
   );
   const autoCloudCheckedUidRef = useRef<string | null>(null);
+  const pendingCloudSyncUidRef = useRef<string | null>(null);
+  const hydratedRef = useRef<boolean>(false);
+  hydratedRef.current = hydrated;
   const driveSaverRef = useRef<DebouncedVaultSaver<VaultDatabase> | null>(null);
   const activeUidRef = useRef<string | null>(null);
   activeUidRef.current = firebaseUser?.uid ?? null;
@@ -281,13 +288,17 @@ export function useVaultApp() {
 
   // Persist vault to IndexedDB / localStorage on changes (Offline-First, commit-confirmed)
   const autoSaveDelayMs = Math.max(50, Math.min(2000, Number(vault.settings?.interaction?.autoSaveMs ?? 120)));
+  const lastLocalSaveHashRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!hydrated) return;
     const t = setTimeout(() => {
+      const currentHash = computeVaultHash(vault);
+      if (currentHash === lastLocalSaveHashRef.current) return;
       void saveVaultToStorage(vault).then((res) => {
         if (res.committed) {
-          broadcastVaultSyncEvent('vault_saved');
+          lastLocalSaveHashRef.current = currentHash;
+          broadcastVaultSyncEvent('vault_saved', currentHash);
           setPendingDriveSync(true);
           if (activeUidRef.current) {
             setFirebasePending(true);
@@ -300,6 +311,30 @@ export function useVaultApp() {
     return () => clearTimeout(t);
   }, [vault, hydrated, showNotice, autoSaveDelayMs]);
 
+  // Flush pending local & Drive saves when the tab is hidden or closing (critical for mobile & Quimê)
+  useEffect(() => {
+    if (!hydrated) return;
+    const flushNow = () => {
+      const snapshot = vaultRef.current;
+      saveVaultSyncFallback(snapshot);
+      void saveVaultToStorage(snapshot);
+      if (activeUidRef.current && hasDriveConnection() && getPendingDriveSync()) {
+        void driveSaverRef.current?.flush(snapshot, false).catch(() => undefined);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+      }
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [hydrated]);
+
   // Multi-tab coordination via BroadcastChannel('odira-vault-sync') + quota alerts
   useEffect(() => {
     const unsubChannel = subscribeVaultSyncChannel((msg) => {
@@ -307,6 +342,12 @@ export function useVaultApp() {
         setPendingDriveSync(false);
         setFirebasePending(false);
         setFirebaseLastSyncedAt(msg.updatedAt);
+      } else if (msg.type === 'vault_saved' && msg.hash && msg.hash !== lastLocalSaveHashRef.current) {
+        void loadVaultFromStorage().then((reloaded) => {
+          const normalized = normalizeLoadedVault(reloaded);
+          lastLocalSaveHashRef.current = computeVaultHash(normalized);
+          setVault(normalized);
+        });
       }
     });
     const onQuota = (ev: Event) => {
@@ -416,6 +457,7 @@ export function useVaultApp() {
                     mergeVaultDatabases(vaultRef.current, remote.vault)
                   );
                   setVault(merged);
+                  saveStoredSettings(mergeSettings(merged.settings));
                   await saveVaultToStorage(merged);
                   const mergedRes = await saveVaultToDrive(merged, {
                     force: true,
@@ -475,9 +517,80 @@ export function useVaultApp() {
     };
   }, [driveAutoDelayMs]);
 
-  // Firebase Auth persistent session observer (Firestore kept lightweight; Vault uses Google Drive)
-  useEffect(() => {
-    const runBackgroundDriveSync = (uid: string) => {
+  const mergeAndApplyRemoteVault = useCallback(
+    async (
+      uid: string,
+      remoteVault: VaultDatabase,
+      remoteHash: string,
+      accessToken?: string
+    ): Promise<'restored' | 'merged' | 'unchanged'> => {
+      driveSaverRef.current?.setLastHash(remoteHash);
+      const localVault = vaultRef.current;
+
+      // Fresh device with no local spaces: adopt remote directly
+      if (localVault.universes.length === 0 && remoteVault.universes.length > 0) {
+        const normalized = normalizeLoadedVault(remoteVault);
+        setVault(normalized);
+        saveStoredSettings(mergeSettings(normalized.settings));
+        void saveVaultToStorage(normalized);
+        const u =
+          normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
+          normalized.universes[0];
+        if (u) setActiveArtModule(getUniverseModules(u)[0]);
+        setFirebaseLastSyncedAt(new Date().toISOString());
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+        return 'restored';
+      }
+
+      // Both devices have data (or remote has settings/spaces): 3-way smart merge
+      const merged = normalizeLoadedVault(mergeVaultDatabases(localVault, remoteVault));
+      const [localHash, mergedHash] = await Promise.all([
+        computeVaultHash(localVault),
+        computeVaultHash(merged),
+      ]);
+
+      if (mergedHash !== localHash) {
+        setVault(merged);
+        saveStoredSettings(mergeSettings(merged.settings));
+        await saveVaultToStorage(merged);
+        const u =
+          merged.universes.find((x) => x.id === merged.activeUniverseId) ||
+          merged.universes[0];
+        if (u && !getUniverseModules(u).includes(activeArtModule)) {
+          setActiveArtModule(getUniverseModules(u)[0]);
+        }
+      }
+
+      if (mergedHash !== remoteHash) {
+        const pushRes = await saveVaultToDrive(merged, {
+          force: true,
+          skipPreflight: true,
+          userKey: uid,
+          explicitToken: accessToken,
+        });
+        driveSaverRef.current?.setLastHash(pushRes.hash);
+        setFirebaseLastSyncedAt(pushRes.syncedAt);
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+        broadcastVaultSyncEvent('drive_synced', pushRes.hash);
+        return 'merged';
+      }
+
+      setFirebaseLastSyncedAt(new Date().toISOString());
+      setPendingDriveSync(false);
+      setFirebasePending(false);
+      return mergedHash !== localHash ? 'merged' : 'unchanged';
+    },
+    [activeArtModule]
+  );
+
+  const runBackgroundDriveSync = useCallback(
+    (uid: string) => {
+      if (!hydratedRef.current) {
+        pendingCloudSyncUidRef.current = uid;
+        return;
+      }
       if (autoCloudCheckedUidRef.current === uid) return;
       autoCloudCheckedUidRef.current = uid;
       void ensureDriveVaultFolders(uid)
@@ -485,24 +598,18 @@ export function useVaultApp() {
           setDriveFolderId(folders.rootFolderId);
           return loadVaultFromDrive(uid);
         })
-        .then((loaded) => {
-          if (loaded && loaded.vault.universes.length > 0) {
-            driveSaverRef.current?.setLastHash(loaded.hash);
-            if (vaultRef.current.universes.length === 0) {
-              const normalized = normalizeLoadedVault(loaded.vault);
-              setVault(normalized);
-              const u =
-                normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
-                normalized.universes[0];
-              if (u) setActiveArtModule(getUniverseModules(u)[0]);
-              setFirebaseLastSyncedAt(new Date().toISOString());
-              setPendingDriveSync(false);
+        .then(async (loaded) => {
+          if (loaded) {
+            const outcome = await mergeAndApplyRemoteVault(uid, loaded.vault, loaded.hash);
+            if (outcome === 'restored') {
               showNotice(`Cofre restaurado automaticamente de "${DRIVE_ROOT_FOLDER_NAME}".`);
-              return;
+            } else if (outcome === 'merged') {
+              showNotice(`Cofre sincronizado e mesclado com "${DRIVE_ROOT_FOLDER_NAME}".`);
             }
+            return;
           }
           // If offline changes were queued in IndexedDB while disconnected, flush them now
-          if (getPendingDriveSync()) {
+          if (getPendingDriveSync() || vaultRef.current.universes.length > 0) {
             setFirebasePending(true);
             driveSaverRef.current?.schedule(vaultRef.current);
           }
@@ -512,8 +619,22 @@ export function useVaultApp() {
             setDriveConnected(false);
           }
         });
-    };
+    },
+    [mergeAndApplyRemoteVault, showNotice]
+  );
 
+  // Trigger deferred startup Drive sync once local IndexedDB hydration completes
+  useEffect(() => {
+    if (!hydrated) return;
+    const queuedUid = pendingCloudSyncUidRef.current;
+    if (queuedUid) {
+      pendingCloudSyncUidRef.current = null;
+      runBackgroundDriveSync(queuedUid);
+    }
+  }, [hydrated, runBackgroundDriveSync]);
+
+  // Firebase Auth persistent session observer (Firestore kept lightweight; Vault uses Google Drive)
+  useEffect(() => {
     const unsubscribe = initFirebaseAuth(
       (user) => {
         const profile = toUserProfile(user);
@@ -551,10 +672,11 @@ export function useVaultApp() {
         setFirebasePending(false);
         driveSaverRef.current?.cancel();
         autoCloudCheckedUidRef.current = null;
+        pendingCloudSyncUidRef.current = null;
       }
     );
     return unsubscribe;
-  }, [showNotice]);
+  }, [runBackgroundDriveSync]);
 
   // Explicit user-gesture GIS renewal for the discreet "Sincronizar Drive" pill
   const handleDrivePillSync = useCallback(async () => {
@@ -683,21 +805,28 @@ export function useVaultApp() {
           autoCloudCheckedUidRef.current = user.uid;
 
           const existing = await loadVaultFromDrive(user.uid, accessToken);
-          if (existing && existing.vault.universes.length > 0) {
-            driveSaverRef.current?.setLastHash(existing.hash);
-            if (vaultRef.current.universes.length === 0) {
-              const normalized = normalizeLoadedVault(existing.vault);
-              setVault(normalized);
-              const u =
-                normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
-                normalized.universes[0];
-              if (u) setActiveArtModule(getUniverseModules(u)[0]);
-              setFirebaseLastSyncedAt(new Date().toISOString());
+          if (existing) {
+            const outcome = await mergeAndApplyRemoteVault(
+              user.uid,
+              existing.vault,
+              existing.hash,
+              accessToken || undefined
+            );
+            if (outcome === 'restored') {
               showNotice(
                 `Conectado! Cofre restaurado da pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`
               );
               return { uid: user.uid, hasDriveToken: true };
             }
+            if (outcome === 'merged') {
+              showNotice(
+                `Conectado! Cofre sincronizado e mesclado com "${DRIVE_ROOT_FOLDER_NAME}".`
+              );
+              return { uid: user.uid, hasDriveToken: true };
+            }
+          } else if (vaultRef.current.universes.length > 0) {
+            setFirebasePending(true);
+            driveSaverRef.current?.schedule(vaultRef.current);
           }
           showNotice(`Conectado! Pasta "${DRIVE_ROOT_FOLDER_NAME}" pronta no Google Drive.`);
         } catch (driveErr) {
@@ -720,7 +849,7 @@ export function useVaultApp() {
     } finally {
       setFirebaseLoggingIn(false);
     }
-  }, [showNotice]);
+  }, [mergeAndApplyRemoteVault, showNotice]);
 
   const handleFirebaseSignOut = useCallback(async () => {
     const uid = activeUidRef.current;
@@ -758,6 +887,27 @@ export function useVaultApp() {
         setFirebaseLastSyncedAt(result.syncedAt);
         showNotice(`Cofre sincronizado na pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`);
       } catch (err) {
+        if (err instanceof DriveConflictError) {
+          try {
+            const remote = await loadVaultFromDrive(uid);
+            if (remote?.vault) {
+              await mergeAndApplyRemoteVault(uid, remote.vault, remote.hash);
+              setDriveConnected(true);
+              showNotice(
+                `Cofre mesclado e sincronizado na pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`
+              );
+              return;
+            }
+          } catch (mergeErr) {
+            const mergeMsg =
+              mergeErr instanceof Error
+                ? mergeErr.message
+                : 'Erro ao mesclar cofres do Google Drive.';
+            setFirebaseError(mergeMsg);
+            showNotice(mergeMsg);
+            return;
+          }
+        }
         if (err instanceof DriveAuthExpiredError) {
           setDriveConnected(false);
         }
@@ -768,7 +918,7 @@ export function useVaultApp() {
         setFirebaseSyncing(false);
       }
     },
-    [showNotice]
+    [mergeAndApplyRemoteVault, showNotice]
   );
 
   const handleSaveToFirebase = useCallback(async () => {
@@ -800,6 +950,8 @@ export function useVaultApp() {
     (cloudVault: VaultDatabase, hash?: string) => {
       const normalized = normalizeLoadedVault(cloudVault);
       setVault(normalized);
+      saveStoredSettings(mergeSettings(normalized.settings));
+      void saveVaultToStorage(normalized);
       const u =
         normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
         normalized.universes[0];
@@ -807,6 +959,7 @@ export function useVaultApp() {
       if (hash) {
         driveSaverRef.current?.setLastHash(hash);
       }
+      setPendingDriveSync(false);
       setFirebasePending(false);
       setFirebaseLastSyncedAt(new Date().toISOString());
       showNotice(`Cofre restaurado da pasta "${DRIVE_ROOT_FOLDER_NAME}".`);
@@ -999,6 +1152,11 @@ export function useVaultApp() {
       setActiveSection('inicio');
       setActiveNoteId(null);
       setActiveBookId(null);
+      setActiveProfessorId(null);
+      setActiveStudyDocId(null);
+      setFocusedBibleId(null);
+      setPendingDocFolderId(null);
+      setQuimeHighlightTarget(null);
     },
     [updateVault, resetModuleToHome]
   );
@@ -1080,6 +1238,7 @@ export function useVaultApp() {
         next = [...current, modId];
       }
       const nextIcon = resolveAutoSpaceIcon(next);
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
@@ -1091,6 +1250,7 @@ export function useVaultApp() {
                   kind: next[0],
                   autoIcon: nextIcon,
                   genre: next.map((m) => getArtModuleMeta(m).label).join(' + '),
+                  updatedAt: now,
                 }
               : u
           ),
@@ -1128,12 +1288,18 @@ export function useVaultApp() {
       const mods = getUniverseModules(currentUniv);
       if (!mods.includes(modId)) {
         const nextMods = [...mods, modId];
+        const now = new Date().toISOString();
         updateVault(
           (prev) => ({
             ...prev,
             universes: prev.universes.map((u) =>
               u.id === currentUniv.id
-                ? { ...u, modules: nextMods, autoIcon: resolveAutoSpaceIcon(nextMods) }
+                ? {
+                    ...u,
+                    modules: nextMods,
+                    autoIcon: resolveAutoSpaceIcon(nextMods),
+                    updatedAt: now,
+                  }
                 : u
             ),
           }),
@@ -1183,6 +1349,14 @@ export function useVaultApp() {
   const spaceTrees = useMemo(
     () => vault.genealogyTrees.filter((t) => t.universeId === activeSpaceId),
     [vault.genealogyTrees, activeSpaceId]
+  );
+  const spaceQuickNotes = useMemo(
+    () => (vault.quickNotes || []).filter((q) => !q.universeId || q.universeId === activeSpaceId),
+    [vault.quickNotes, activeSpaceId]
+  );
+  const spaceCrossLinks = useMemo(
+    () => (vault.crossLinks || []).filter((l) => !l.universeId || l.universeId === activeSpaceId),
+    [vault.crossLinks, activeSpaceId]
   );
 
   const activeVisualData: VisualWorkspaceData = useMemo(
@@ -1313,6 +1487,9 @@ export function useVaultApp() {
             playerX: QUIME_SPAWN.x,
             playerY: QUIME_SPAWN.y,
             facing: 'down',
+            activeInteriorId: null,
+            overworldReturnPos: { x: QUIME_SPAWN.x, y: QUIME_SPAWN.y },
+            updatedAt: new Date().toISOString(),
           }
         : undefined,
     }));
@@ -1460,12 +1637,14 @@ export function useVaultApp() {
 
   const handleDeleteAvatar = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
           characterAvatars: (prev.characterAvatars || []).filter((a) => a.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`characterAvatars:${id}`]: now },
           notes: prev.notes.map((n) =>
-            n.avatarId === id ? { ...n, avatarId: undefined, updatedAt: new Date().toISOString() } : n
+            n.avatarId === id ? { ...n, avatarId: undefined, updatedAt: now } : n
           ),
         }),
         true
@@ -1634,12 +1813,14 @@ export function useVaultApp() {
 
   const handleDeleteFolder = useCallback(
     (folderId: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
           folders: (prev.folders || []).filter((f) => f.id !== folderId),
+          tombstones: { ...(prev.tombstones || {}), [`folders:${folderId}`]: now },
           notes: prev.notes.map((n) =>
-            n.folderId === folderId ? { ...n, folderId: undefined } : n
+            n.folderId === folderId ? { ...n, folderId: undefined, updatedAt: now } : n
           ),
         }),
         true
@@ -1679,9 +1860,12 @@ export function useVaultApp() {
   const handleUpdateEras = useCallback(
     (eras: TimelineEra[]) => {
       if (!activeUniverse) return;
+      const now = new Date().toISOString();
       updateVault((prev) => ({
         ...prev,
-        universes: prev.universes.map((u) => (u.id === activeUniverse.id ? { ...u, eras } : u)),
+        universes: prev.universes.map((u) =>
+          u.id === activeUniverse.id ? { ...u, eras, updatedAt: now } : u
+        ),
       }));
     },
     [activeUniverse, updateVault]
@@ -1740,8 +1924,13 @@ export function useVaultApp() {
 
   const handleDeleteLocation = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       updateVault(
-        (prev) => ({ ...prev, locations: (prev.locations || []).filter((l) => l.id !== id) }),
+        (prev) => ({
+          ...prev,
+          locations: (prev.locations || []).filter((l) => l.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`locations:${id}`]: now },
+        }),
         true
       );
     },
@@ -1797,10 +1986,12 @@ export function useVaultApp() {
 
   const handleDeleteConlangDict = useCallback(
     (id: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
           conlangDictionaries: (prev.conlangDictionaries || []).filter((d) => d.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`conlangDictionaries:${id}`]: now },
         }),
         true
       );
@@ -1877,17 +2068,23 @@ export function useVaultApp() {
 
   const handleAddCrossLink = useCallback(
     (link: CrossModuleLink) => {
-      updateVault((prev) => ({ ...prev, crossLinks: [...(prev.crossLinks || []), link] }), true);
+      const scopedLink: CrossModuleLink = {
+        ...link,
+        universeId: link.universeId || activeSpaceId || undefined,
+      };
+      updateVault((prev) => ({ ...prev, crossLinks: [...(prev.crossLinks || []), scopedLink] }), true);
     },
-    [updateVault]
+    [activeSpaceId, updateVault]
   );
 
   const handleRemoveCrossLink = useCallback(
     (linkId: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
           crossLinks: (prev.crossLinks || []).filter((l) => l.id !== linkId),
+          tombstones: { ...(prev.tombstones || {}), [`crossLinks:${linkId}`]: now },
         }),
         true
       );
@@ -1928,20 +2125,34 @@ export function useVaultApp() {
 
   const handleUpdateSettings = useCallback(
     (updater: (prev: AppSettings) => AppSettings) => {
-      updateVault((prev) => ({
-        ...prev,
-        settings: updater(mergeSettings(prev.settings)),
-      }));
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => {
+          const nextSettings: AppSettings = {
+            ...updater(mergeSettings(prev.settings)),
+            updatedAt: now,
+          };
+          saveStoredSettings(nextSettings);
+          return {
+            ...prev,
+            settings: nextSettings,
+          };
+        },
+        true
+      );
     },
     [updateVault]
   );
 
   const handleRenameUniverse = useCallback(
     (id: string, name: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
-          universes: prev.universes.map((u) => (u.id === id ? { ...u, name } : u)),
+          universes: prev.universes.map((u) =>
+            u.id === id ? { ...u, name, updatedAt: now } : u
+          ),
         }),
         true
       );
@@ -1952,10 +2163,13 @@ export function useVaultApp() {
 
   const handleChangeUniverseIcon = useCallback(
     (id: string, autoIcon: string) => {
+      const now = new Date().toISOString();
       updateVault(
         (prev) => ({
           ...prev,
-          universes: prev.universes.map((u) => (u.id === id ? { ...u, autoIcon } : u)),
+          universes: prev.universes.map((u) =>
+            u.id === id ? { ...u, autoIcon, updatedAt: now } : u
+          ),
         }),
         true
       );
@@ -1964,55 +2178,121 @@ export function useVaultApp() {
     [updateVault, showNotice]
   );
 
+  const handleUpdateUniverseIdentity = useCallback(
+    (id: string, worldIdentity: UniverseWorldIdentity) => {
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          universes: prev.universes.map((u) =>
+            u.id === id ? { ...u, worldIdentity, updatedAt: now } : u
+          ),
+        }),
+        true
+      );
+    },
+    [updateVault]
+  );
+
   const handleDuplicateUniverse = useCallback(
     (id: string) => {
       const src = vaultRef.current.universes.find((u) => u.id === id);
       if (!src) return;
       const newId = generateId('esp');
+      const now = new Date().toISOString();
       const copy: Universe = {
         ...structuredClone(src),
         id: newId,
         name: `${src.name} (Cópia)`,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
       updateVault(
-        (prev) => ({
-          ...prev,
-          activeUniverseId: newId,
-          universes: [...prev.universes, copy],
-          visualData: {
-            ...(prev.visualData || {}),
-            [newId]: structuredClone(normalizeVisualData(prev.visualData?.[id])),
-          },
-          musicData: {
-            ...(prev.musicData || {}),
-            [newId]: structuredClone(normalizeMusicData(prev.musicData?.[id])),
-          },
-          casualData: {
-            ...(prev.casualData || {}),
-            [newId]: structuredClone(normalizeCasualData(prev.casualData?.[id])),
-          },
-          calendarData: {
-            ...(prev.calendarData || {}),
-            [newId]: structuredClone(normalizeCalendarData(prev.calendarData?.[id])),
-          },
-          libraryData: {
-            ...(prev.libraryData || {}),
-            [newId]: structuredClone(normalizeLibraryData(prev.libraryData?.[id])),
-          },
-          studioData: {
-            ...(prev.studioData || {}),
-            [newId]: structuredClone(normalizeStudioData(prev.studioData?.[id])),
-          },
-          galleryData: {
-            ...(prev.galleryData || {}),
-            [newId]: structuredClone(normalizeGalleryData(prev.galleryData?.[id])),
-          },
-          arkanyamonData: {
-            ...(prev.arkanyamonData || {}),
-            [newId]: structuredClone(normalizeArkanyamonData(prev.arkanyamonData?.[id])),
-          },
-        }),
+        (prev) => {
+          const cloneScoped = <T extends { id: string; universeId?: string }>(
+            list: T[] | undefined,
+            prefix: string
+          ): T[] =>
+            (list || [])
+              .filter((item) => item.universeId === id)
+              .map((item) => ({
+                ...structuredClone(item),
+                id: generateId(prefix),
+                universeId: newId,
+              }));
+
+          return {
+            ...prev,
+            activeUniverseId: newId,
+            universes: [...prev.universes, copy],
+            notes: [...prev.notes, ...cloneScoped(prev.notes, 'note')],
+            folders: [...(prev.folders || []), ...cloneScoped(prev.folders, 'fld')],
+            locations: [...(prev.locations || []), ...cloneScoped(prev.locations, 'loc')],
+            worldBibleEntries: [
+              ...(prev.worldBibleEntries || []),
+              ...cloneScoped(prev.worldBibleEntries, 'wb'),
+            ],
+            conlangDictionaries: [
+              ...(prev.conlangDictionaries || []),
+              ...cloneScoped(prev.conlangDictionaries, 'dict'),
+            ],
+            characterAvatars: [
+              ...(prev.characterAvatars || []),
+              ...cloneScoped(prev.characterAvatars, 'av'),
+            ],
+            timelineEvents: [
+              ...prev.timelineEvents,
+              ...cloneScoped(prev.timelineEvents, 'ev'),
+            ],
+            maps: [...prev.maps, ...cloneScoped(prev.maps, 'map')],
+            genealogyTrees: [
+              ...prev.genealogyTrees,
+              ...cloneScoped(prev.genealogyTrees, 'tree'),
+            ],
+            whiteboards: [...prev.whiteboards, ...cloneScoped(prev.whiteboards, 'wb')],
+            standaloneTasks: [
+              ...prev.standaloneTasks,
+              ...cloneScoped(prev.standaloneTasks, 'tsk'),
+            ],
+            inboxItems: [...prev.inboxItems, ...cloneScoped(prev.inboxItems, 'inb')],
+            quickNotes: [
+              ...(prev.quickNotes || []),
+              ...cloneScoped(prev.quickNotes, 'qn'),
+            ],
+            visualData: {
+              ...(prev.visualData || {}),
+              [newId]: structuredClone(normalizeVisualData(prev.visualData?.[id])),
+            },
+            musicData: {
+              ...(prev.musicData || {}),
+              [newId]: structuredClone(normalizeMusicData(prev.musicData?.[id])),
+            },
+            casualData: {
+              ...(prev.casualData || {}),
+              [newId]: structuredClone(normalizeCasualData(prev.casualData?.[id])),
+            },
+            calendarData: {
+              ...(prev.calendarData || {}),
+              [newId]: structuredClone(normalizeCalendarData(prev.calendarData?.[id])),
+            },
+            libraryData: {
+              ...(prev.libraryData || {}),
+              [newId]: structuredClone(normalizeLibraryData(prev.libraryData?.[id])),
+            },
+            studioData: {
+              ...(prev.studioData || {}),
+              [newId]: structuredClone(normalizeStudioData(prev.studioData?.[id])),
+            },
+            galleryData: {
+              ...(prev.galleryData || {}),
+              [newId]: structuredClone(normalizeGalleryData(prev.galleryData?.[id])),
+            },
+            arkanyamonData: {
+              ...(prev.arkanyamonData || {}),
+              [newId]: structuredClone(normalizeArkanyamonData(prev.arkanyamonData?.[id])),
+            },
+          };
+        },
         true
       );
       showNotice(`"${copy.name}" criado.`);
@@ -2033,11 +2313,18 @@ export function useVaultApp() {
           return copy;
         };
         const now = new Date().toISOString();
+        const extraTombstones: Record<string, string> = { [`universes:${id}`]: now };
+        for (const qn of prev.quickNotes || []) {
+          if (qn.universeId === id) extraTombstones[`quickNotes:${qn.id}`] = now;
+        }
+        for (const cl of prev.crossLinks || []) {
+          if (cl.universeId === id) extraTombstones[`crossLinks:${cl.id}`] = now;
+        }
         return {
           ...prev,
           activeUniverseId: nextActive,
           universes: remaining,
-          tombstones: { ...(prev.tombstones || {}), [`universes:${id}`]: now },
+          tombstones: { ...(prev.tombstones || {}), ...extraTombstones },
           notes: prev.notes.filter((n) => n.universeId !== id),
           folders: (prev.folders || []).filter((f) => f.universeId !== id),
           locations: (prev.locations || []).filter((l) => l.universeId !== id),
@@ -2050,6 +2337,8 @@ export function useVaultApp() {
           whiteboards: prev.whiteboards.filter((b) => b.universeId !== id),
           standaloneTasks: prev.standaloneTasks.filter((t) => t.universeId !== id),
           inboxItems: prev.inboxItems.filter((i) => i.universeId !== id),
+          quickNotes: (prev.quickNotes || []).filter((q) => q.universeId !== id),
+          crossLinks: (prev.crossLinks || []).filter((l) => l.universeId !== id),
           visualData: removeKey(prev.visualData),
           musicData: removeKey(prev.musicData),
           casualData: removeKey(prev.casualData),
@@ -2207,10 +2496,15 @@ export function useVaultApp() {
 
   const handleDeleteQuickNote = useCallback(
     (id: string) => {
-      updateVault((prev) => ({
-        ...prev,
-        quickNotes: (prev.quickNotes || []).filter((n) => n.id !== id),
-      }));
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          quickNotes: (prev.quickNotes || []).filter((n) => n.id !== id),
+          tombstones: { ...(prev.tombstones || {}), [`quickNotes:${id}`]: now },
+        }),
+        true
+      );
     },
     [updateVault]
   );
@@ -2245,6 +2539,7 @@ export function useVaultApp() {
 
   const [bgBlobUrl, setBgBlobUrl] = useState<string | null>(null);
   const bgBlobId = activeBgConfig.mode === 'image' ? activeBgConfig.imageBlobId : undefined;
+  const bgDriveFileId = activeBgConfig.mode === 'image' ? activeBgConfig.imageDriveFileId : undefined;
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
@@ -2252,10 +2547,22 @@ export function useVaultApp() {
       setBgBlobUrl(null);
       return;
     }
-    void getBlob(bgBlobId).then((blob) => {
+    void getBlob(bgBlobId).then(async (blob) => {
       if (!active) return;
-      if (blob) {
-        objectUrl = URL.createObjectURL(blob);
+      let resolvedBlob = blob;
+      if (!resolvedBlob && bgDriveFileId && driveConnected) {
+        try {
+          resolvedBlob = await downloadVisualMediaFromDrive({
+            driveFileId: bgDriveFileId,
+            blobId: bgBlobId,
+          });
+        } catch {
+          // Non-fatal: Drive download will be retried on next render/reconnect
+        }
+      }
+      if (!active) return;
+      if (resolvedBlob) {
+        objectUrl = URL.createObjectURL(resolvedBlob);
         setBgBlobUrl(objectUrl);
       } else {
         setBgBlobUrl(null);
@@ -2265,7 +2572,7 @@ export function useVaultApp() {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [bgBlobId]);
+  }, [bgBlobId, bgDriveFileId, driveConnected]);
 
   const resolvedBg = useMemo(
     () => resolveBackgroundStyles(activeBgConfig, bgBlobUrl),
@@ -2295,12 +2602,18 @@ export function useVaultApp() {
         const mods = getUniverseModules(targetUniverse);
         if (!mods.includes(target.moduleId)) {
           const nextMods = [...mods, target.moduleId];
+          const now = new Date().toISOString();
           updateVault(
             (prev) => ({
               ...prev,
               universes: prev.universes.map((u) =>
                 u.id === targetUniverse.id
-                  ? { ...u, modules: nextMods, autoIcon: resolveAutoSpaceIcon(nextMods) }
+                  ? {
+                      ...u,
+                      modules: nextMods,
+                      autoIcon: resolveAutoSpaceIcon(nextMods),
+                      updatedAt: now,
+                    }
                   : u
               ),
             }),
@@ -2468,6 +2781,8 @@ export function useVaultApp() {
     spaceBibleEntries,
     spaceConlangDictionaries,
     spaceTrees,
+    spaceQuickNotes,
+    spaceCrossLinks,
     activeVisualData,
     activeGalleryData,
     activeLibraryData,
@@ -2522,6 +2837,7 @@ export function useVaultApp() {
     handleUpdateSettings,
     handleRenameUniverse,
     handleChangeUniverseIcon,
+    handleUpdateUniverseIdentity,
     handleDuplicateUniverse,
     handleDeleteUniverse,
     handleClearEntireVault,

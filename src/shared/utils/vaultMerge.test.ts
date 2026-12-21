@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VaultDatabase, VaultNote } from '../../core/types/vault';
+import { DEFAULT_SETTINGS } from '../../core/data/settingsDefaults';
+import { createDefaultCalendarData } from './calendarLogic';
+import { createInitialQuimePocketSave } from './pokeredEngine';
+import { createInitialQuimeEconomy } from './quimeEconomy';
+import { createDefaultCasualData } from './workspaceExtrasLogic';
 import {
   MERGE_RECOVERY_STORAGE_KEY,
   clearMergeRecoveryHistory,
@@ -298,5 +303,237 @@ describe('mergeVaultDeterministic', () => {
     expect(merged.notes[0].title).toBe('Remoto');
     expect(readMergeRecoveryHistory()).toEqual([]);
     expect(() => clearMergeRecoveryHistory()).not.toThrow();
+  });
+
+  it('mescla AppSettings por updatedAt e preserva personalizações de fundo por espaço', () => {
+    const localVault = makeBaseVault({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        theme: { ...DEFAULT_SETTINGS.theme, accentColor: '#112233' },
+        perWorkspaceBackgrounds: {
+          u1: {
+            mode: 'solid',
+            solidColor: '#101010',
+            imageUrl: '',
+          },
+        },
+        updatedAt: '2026-03-01T10:00:00.000Z',
+      },
+    });
+
+    const remoteVault = makeBaseVault({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        theme: { ...DEFAULT_SETTINGS.theme, accentColor: '#FF0088' },
+        perWorkspaceBackgrounds: {
+          u2: {
+            mode: 'image',
+            solidColor: '#000000',
+            imageUrl: '',
+            imageBlobId: 'bg_remote_1',
+            imageDriveFileId: 'drive_file_99',
+          },
+        },
+        updatedAt: '2026-03-01T12:00:00.000Z',
+      },
+    });
+
+    const merged = mergeVaultDeterministic(localVault, remoteVault);
+    expect(merged.settings?.theme.accentColor).toBe('#FF0088');
+    expect(merged.settings?.perWorkspaceBackgrounds?.u1?.solidColor).toBe('#101010');
+    expect(merged.settings?.perWorkspaceBackgrounds?.u2?.imageDriveFileId).toBe('drive_file_99');
+  });
+
+  it('mescla progresso de Quimê (pocket, economia, NPCs e posição) sem perder dados', () => {
+    const localPocket = createInitialQuimePocketSave();
+    localPocket.caughtIds = ['bulbasaur', 'pikachu'];
+    localPocket.badgeNames = ['boulder'];
+    localPocket.badges = 1;
+    localPocket.inventory.coins = 800;
+
+    const remotePocket = createInitialQuimePocketSave();
+    remotePocket.caughtIds = ['charmander', 'pikachu'];
+    remotePocket.badgeNames = ['cascade'];
+    remotePocket.badges = 1;
+    remotePocket.inventory.coins = 1200;
+
+    const localEco = createInitialQuimeEconomy(800);
+    localEco.arcadeTokens = 40;
+    localEco.unlockedCosmetics = ['outfit:casual', 'hat:cap'];
+
+    const remoteEco = createInitialQuimeEconomy(1200);
+    remoteEco.arcadeTokens = 75;
+    remoteEco.unlockedCosmetics = ['outfit:casual', 'hat:crown'];
+
+    const baseCasual = createDefaultCasualData();
+
+    const localVault = makeBaseVault({
+      casualData: {
+        u1: {
+          ...baseCasual,
+          highScores: { ...baseCasual.highScores, pocketDexCaught: 2 },
+          quime: {
+            avatar: {
+              trainerName: 'Local',
+              skinTone: '#F4C29F',
+              hairStyle: 'spiky',
+              hairColor: '#111',
+              shirtColor: '#222',
+              pantsColor: '#333',
+              accentColor: '#444',
+            },
+            playerX: 12,
+            playerY: 14,
+            facing: 'left',
+            pocket: localPocket,
+            economy: localEco,
+            npcMemories: {
+              npc_a: {
+                npcId: 'npc_a',
+                shortMemories: ['Olá local'],
+                longSummary: 'Resumo local',
+                affinity: 3,
+              },
+            },
+            updatedAt: '2026-03-02T09:00:00.000Z',
+          },
+        },
+      },
+    });
+
+    const remoteVault = makeBaseVault({
+      casualData: {
+        u1: {
+          ...baseCasual,
+          highScores: { ...baseCasual.highScores, pocketDexCaught: 2 },
+          quime: {
+            avatar: {
+              trainerName: 'Remoto',
+              skinTone: '#F4C29F',
+              hairStyle: 'spiky',
+              hairColor: '#111',
+              shirtColor: '#222',
+              pantsColor: '#333',
+              accentColor: '#444',
+            },
+            playerX: 20,
+            playerY: 18,
+            facing: 'up',
+            activeInteriorId: 'pizzeria',
+            overworldReturnPos: { x: 20, y: 18 },
+            pocket: remotePocket,
+            economy: remoteEco,
+            npcMemories: {
+              npc_a: {
+                npcId: 'npc_a',
+                shortMemories: ['Olá remoto'],
+                longSummary: 'Resumo remoto',
+                affinity: 6,
+              },
+              npc_b: {
+                npcId: 'npc_b',
+                shortMemories: ['Novo NPC'],
+                longSummary: '',
+                affinity: 2,
+              },
+            },
+            updatedAt: '2026-03-02T11:00:00.000Z',
+          },
+        },
+      },
+    });
+
+    const merged = mergeVaultDeterministic(localVault, remoteVault);
+    const q = merged.casualData?.u1?.quime;
+    expect(q).toBeDefined();
+    expect(q?.playerX).toBe(20);
+    expect(q?.activeInteriorId).toBe('pizzeria');
+    expect(q?.pocket.caughtIds.sort()).toEqual(['bulbasaur', 'charmander', 'pikachu']);
+    expect(q?.pocket.badgeNames.sort()).toEqual(['boulder', 'cascade']);
+    expect(q?.pocket.badges).toBe(2);
+    expect(q?.economy?.coins).toBe(1200);
+    expect(q?.economy?.arcadeTokens).toBe(75);
+    expect(q?.economy?.unlockedCosmetics).toContain('hat:cap');
+    expect(q?.economy?.unlockedCosmetics).toContain('hat:crown');
+    expect(q?.npcMemories?.npc_a?.affinity).toBe(6);
+    expect(q?.npcMemories?.npc_a?.shortMemories).toEqual(['Olá local', 'Olá remoto']);
+    expect(q?.npcMemories?.npc_b?.affinity).toBe(2);
+  });
+
+  it('remove fatias de dados de espaços deletados com tombstone e mantém aiFlashcards isolados por espaço', () => {
+    const localVault = makeBaseVault({
+      activeUniverseId: 'u_deleted',
+      universes: [
+        {
+          id: 'u1',
+          name: 'Ativo',
+          tagline: '',
+          genre: '',
+          calendarName: 'Padrão',
+          description: '',
+          eras: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      tombstones: {
+        'universes:u_deleted': '2026-03-05T10:00:00.000Z',
+      },
+      calendarData: {
+        u1: {
+          ...createDefaultCalendarData(),
+          aiFlashcards: [
+            { id: 'fc_1', front: 'Q1', back: 'A1', subject: 'História', sourceTitle: 'Doc 1' },
+          ],
+        },
+      },
+    });
+
+    const remoteVault = makeBaseVault({
+      universes: [
+        {
+          id: 'u1',
+          name: 'Ativo',
+          tagline: '',
+          genre: '',
+          calendarName: 'Padrão',
+          description: '',
+          eras: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'u_deleted',
+          name: 'Deletado',
+          tagline: '',
+          genre: '',
+          calendarName: 'Padrão',
+          description: '',
+          eras: [],
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-03-01T00:00:00.000Z',
+        },
+      ],
+      casualData: {
+        u_deleted: {
+          ...createDefaultCasualData(),
+          highScores: { ...createDefaultCasualData().highScores, snake: 99 },
+        },
+      },
+      calendarData: {
+        u1: {
+          ...createDefaultCalendarData(),
+          aiFlashcards: [
+            { id: 'fc_2', front: 'Q2', back: 'A2', subject: 'Física', sourceTitle: 'Doc 2' },
+          ],
+        },
+      },
+    });
+
+    const merged = mergeVaultDeterministic(localVault, remoteVault);
+    expect(merged.universes.map((u) => u.id)).toEqual(['u1']);
+    expect(merged.activeUniverseId).toBe('u1');
+    expect(merged.casualData?.u_deleted).toBeUndefined();
+    expect(merged.calendarData?.u1?.aiFlashcards?.map((c) => c.id)).toEqual(['fc_2', 'fc_1']);
   });
 });

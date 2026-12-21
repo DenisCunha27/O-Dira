@@ -62,6 +62,7 @@ import {
 } from '../core/data/settingsDefaults';
 import { triggerFileDownload } from '../core/store/vaultDb';
 import { getBlobStorageStats, saveBlob } from '../core/store/blobDb';
+import { uploadVisualMediaToDrive } from '../services/driveService';
 import { formatBytesPt } from '../shared/utils/formatters';
 import {
   BACKGROUND_GRADIENT_PRESETS,
@@ -108,6 +109,8 @@ interface SettingsViewProps {
   activeUniverseId: string;
   initialTab?: SettingsTab;
   accountDisplayName?: string | null;
+  driveConnected?: boolean;
+  firebaseUid?: string | null;
   drivePanel?: ReactNode;
   driveStatusCard?: ReactNode;
   onUpdateSettings: (updater: (prev: AppSettings) => AppSettings) => void;
@@ -336,6 +339,8 @@ export function SettingsView({
   activeUniverseId,
   initialTab,
   accountDisplayName,
+  driveConnected,
+  firebaseUid,
   drivePanel,
   onUpdateSettings,
   onResetSettings,
@@ -436,16 +441,59 @@ export function SettingsView({
   const handleUploadBgImage = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const targetId = bgTargetId;
     const blobId = `bg_${Date.now()}`;
     await saveBlob(blobId, file, { name: file.name, type: file.type });
     updateTargetBg((cur) => ({
       ...cur,
       mode: 'image',
       imageBlobId: blobId,
+      imageDriveFileId: undefined,
       imageUrl: '',
     }));
     onNotify('Imagem de fundo aplicada e salva!');
     e.target.value = '';
+
+    if (driveConnected) {
+      void uploadVisualMediaToDrive({
+        fileName: `bg_${targetId}_${file.name}`,
+        blob: file,
+        blobId,
+        userKey: firebaseUid || undefined,
+      })
+        .then((res) => {
+          if (!res?.driveFileId) return;
+          const driveFileId = res.driveFileId;
+          onUpdateSettings((p) => {
+            if (targetId === 'global') {
+              if (p.background?.imageBlobId !== blobId) return p;
+              return {
+                ...p,
+                background: {
+                  ...DEFAULT_BACKGROUND_CONFIG,
+                  ...p.background,
+                  imageDriveFileId: driveFileId,
+                },
+              };
+            }
+            const existing = p.perWorkspaceBackgrounds?.[targetId];
+            if (!existing || existing.imageBlobId !== blobId) return p;
+            return {
+              ...p,
+              perWorkspaceBackgrounds: {
+                ...(p.perWorkspaceBackgrounds || {}),
+                [targetId]: {
+                  ...existing,
+                  imageDriveFileId: driveFileId,
+                },
+              },
+            };
+          });
+        })
+        .catch(() => {
+          // Local IndexedDB copy remains available; Drive sync can be retried later
+        });
+    }
   };
 
   const navTabs: Array<{

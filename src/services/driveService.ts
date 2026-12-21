@@ -681,10 +681,15 @@ export async function saveVaultToDrive(
     vaultFileId = found?.id || null;
   }
 
-  // Preflight check before PATCH to prevent silent overwrite of remote changes
+  // Preflight check before PATCH to prevent silent overwrite of remote changes.
+  // If a remote file exists and we have no known revision yet (fresh device/cache),
+  // treat it as a conflict so the caller downloads and merges instead of clobbering.
   if (vaultFileId && !options?.skipPreflight) {
     const remoteMeta = await preflightDriveVaultRevision(vaultFileId, options?.explicitToken);
-    if (remoteMeta && isDriveRevisionDivergent(folders.lastRemoteRevision, remoteMeta)) {
+    if (
+      remoteMeta &&
+      (!folders.lastRemoteRevision || isDriveRevisionDivergent(folders.lastRemoteRevision, remoteMeta))
+    ) {
       throw new DriveConflictError(remoteMeta, folders.lastRemoteRevision ?? null);
     }
   }
@@ -756,7 +761,12 @@ export async function saveVaultToDrive(
 export async function loadVaultFromDrive(
   userKey?: string,
   explicitToken?: string | null
-): Promise<{ vault: VaultDatabase; fileId: string; hash: string } | null> {
+): Promise<{
+  vault: VaultDatabase;
+  fileId: string;
+  hash: string;
+  revision: DriveVaultRevisionMeta | null;
+} | null> {
   const folders = await ensureDriveVaultFolders(userKey, explicitToken);
   let vaultFileId = folders.vaultFileId || null;
 
@@ -770,14 +780,17 @@ export async function loadVaultFromDrive(
 
   if (!vaultFileId) return null;
 
-  const res = await driveFetch(
-    `${DRIVE_API_BASE}/files/${encodeURIComponent(vaultFileId)}?alt=media`,
-    { method: 'GET' },
-    explicitToken
-  );
+  const [res, revision] = await Promise.all([
+    driveFetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(vaultFileId)}?alt=media`,
+      { method: 'GET' },
+      explicitToken
+    ),
+    preflightDriveVaultRevision(vaultFileId, explicitToken).catch(() => null),
+  ]);
 
   if (res.status === 404) {
-    writeCachedDriveFolders({ ...folders, vaultFileId: null }, userKey);
+    writeCachedDriveFolders({ ...folders, vaultFileId: null, lastRemoteRevision: null }, userKey);
     return null;
   }
 
@@ -797,12 +810,13 @@ export async function loadVaultFromDrive(
     {
       ...folders,
       vaultFileId,
+      lastRemoteRevision: revision ?? folders.lastRemoteRevision ?? null,
       cachedAt: new Date().toISOString(),
     },
     userKey
   );
 
-  return { vault: sanitized, fileId: vaultFileId, hash };
+  return { vault: sanitized, fileId: vaultFileId, hash, revision };
 }
 
 /**

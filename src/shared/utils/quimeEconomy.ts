@@ -199,6 +199,7 @@ export function applyQuimeEconomyUpdate(
         },
       },
       economy: syncedEco,
+      updatedAt: new Date().toISOString(),
     },
   };
 }

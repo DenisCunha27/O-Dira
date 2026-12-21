@@ -11,6 +11,7 @@ import type {
   TimelineEra,
   TimelineEvent,
   Universe,
+  UniverseWorldIdentity,
   VaultNote,
   WorldBibleEntry,
   WorldBuildingSubTab,
@@ -77,6 +78,7 @@ interface WorldBuildingViewProps {
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
   onDeleteConlangDict: (id: string) => void;
+  onUpdateUniverseIdentity?: (universeId: string, identity: UniverseWorldIdentity) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -129,6 +131,7 @@ export function WorldBuildingView({
   onDeleteBibleEntry,
   onSaveConlangDict,
   onDeleteConlangDict,
+  onUpdateUniverseIdentity,
   onNotify,
 }: WorldBuildingViewProps) {
   const [internalFocusedBibleId, setInternalFocusedBibleId] = useState<string | null>(null);
@@ -137,15 +140,20 @@ export function WorldBuildingView({
   const [healthOpen, setHealthOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
-  const [universeIdentity, setUniverseIdentity] = useState<UniverseIdentityConfig>(() =>
-    loadUniverseIdentity(universe.id)
-  );
+  const [universeIdentity, setUniverseIdentity] = useState<UniverseIdentityConfig>(() => ({
+    ...loadUniverseIdentity(universe.id),
+    ...(universe.worldIdentity || {}),
+  }));
   useEffect(() => {
-    setUniverseIdentity(loadUniverseIdentity(universe.id));
-  }, [universe.id]);
+    setUniverseIdentity({
+      ...loadUniverseIdentity(universe.id),
+      ...(universe.worldIdentity || {}),
+    });
+  }, [universe.id, universe.worldIdentity]);
   const handleUpdateIdentity = (next: UniverseIdentityConfig) => {
     setUniverseIdentity(next);
     saveUniverseIdentity(universe.id, next);
+    onUpdateUniverseIdentity?.(universe.id, next);
   };
   const studioAccentStyle: CSSProperties | undefined = universeIdentity.accentHex
     ? ({

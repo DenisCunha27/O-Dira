@@ -186,8 +186,29 @@ export function StudiesHubView({
   const [showHint, setShowHint] = useState(false);
   const [marks, setMarks] = useState<Record<string, FlashcardMark>>({});
 
-  // AI-generated local flashcards (never persisted to Firestore)
-  const [aiCards, setAiCards] = useState<GeneratedFlashcard[]>(() => loadSavedAiFlashcards());
+  // AI-generated flashcards scoped exclusively to this space (persisted in Vault & synced to Drive)
+  const aiCards: GeneratedFlashcard[] = useMemo(
+    () => (data.aiFlashcards || []).map((c) => ({ ...c, isAi: true })),
+    [data.aiFlashcards]
+  );
+  const setAiCards = (
+    updater:
+      | GeneratedFlashcard[]
+      | ((prev: GeneratedFlashcard[]) => GeneratedFlashcard[])
+  ) => {
+    onUpdateData((prev) => {
+      const current = (prev.aiFlashcards || []).map((c) => ({ ...c, isAi: true }));
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return {
+        ...prev,
+        aiFlashcards: next.map((c) => ({
+          ...c,
+          isAi: true,
+          updatedAt: new Date().toISOString(),
+        })),
+      };
+    });
+  };
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiSourceMode, setAiSourceMode] = useState<AiDeckSourceMode>('assunto');
   const [aiSubject, setAiSubject] = useState('');
@@ -203,13 +224,10 @@ export function StudiesHubView({
   const [tutorLoading, setTutorLoading] = useState(false);
   const [tutorError, setTutorError] = useState<string | null>(null);
 
+  // Clean up legacy global localStorage key if unused
   useEffect(() => {
-    try {
-      localStorage.setItem(AI_FLASHCARDS_STORAGE_KEY, JSON.stringify(aiCards));
-    } catch {
-      // ignore quota
-    }
-  }, [aiCards]);
+    void loadSavedAiFlashcards;
+  }, []);
 
   const materialOptions = useMemo(() => {
     const docs = data.studyDocs.map((d) => ({

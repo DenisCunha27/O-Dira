@@ -130,6 +130,7 @@ export function createDefaultCalendarData(): CalendarWorkspaceData {
     professors: [],
     studyDocs: [],
     blackboardPhotos: [],
+    aiFlashcards: [],
     firstDayOfWeek: 0, // Domingo first — Samsung Calendar PT-BR standard
   };
 }
@@ -145,6 +146,7 @@ export function normalizeCalendarData(raw?: Partial<CalendarWorkspaceData> | nul
     professors: Array.isArray(raw.professors) ? raw.professors : [],
     studyDocs: Array.isArray(raw.studyDocs) ? raw.studyDocs : [],
     blackboardPhotos: Array.isArray(raw.blackboardPhotos) ? raw.blackboardPhotos : [],
+    aiFlashcards: Array.isArray(raw.aiFlashcards) ? raw.aiFlashcards : [],
     firstDayOfWeek: raw.firstDayOfWeek === 1 ? 1 : 0,
   };
 }

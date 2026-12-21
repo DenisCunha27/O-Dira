@@ -53,6 +53,7 @@ export {
   requestPersistentStorage,
   requestPersistentStorageOnce,
   saveStoredSettings,
+  saveVaultSyncFallback,
   saveVaultToStorage,
   setDriveFolderPreference,
   setDriveOnlyPreference,

@@ -105,7 +105,7 @@ export interface QuimeGameLaunchContext {
 
 interface QuimeWorldViewProps {
   data: CasualWorkspaceData;
-  onUpdateCasual: (patch: Partial<CasualWorkspaceData>) => void;
+  onUpdateCasual: (updater: (prev: CasualWorkspaceData) => CasualWorkspaceData) => void;
   onEnterGame: (gameId: CasualGameId, ctx?: QuimeGameLaunchContext) => void;
   onNotify: (msg: string) => void;
   highlightTarget?: { id: string; ts: number } | null;
@@ -150,13 +150,37 @@ export function QuimeWorldView({
       rawY >= 2 && rawY < QUIME_MAP_HEIGHT - 2 && isQuimeTileWalkable(safeX, rawY)
         ? rawY
         : QUIME_SPAWN.y;
+    const rawRet = base?.overworldReturnPos;
+    const safeRetX =
+      rawRet &&
+      rawRet.x >= 2 &&
+      rawRet.x < QUIME_MAP_WIDTH - 2 &&
+      isQuimeTileWalkable(rawRet.x, rawRet.y)
+        ? rawRet.x
+        : safeX;
+    const safeRetY =
+      rawRet &&
+      rawRet.y >= 2 &&
+      rawRet.y < QUIME_MAP_HEIGHT - 2 &&
+      isQuimeTileWalkable(safeRetX, rawRet.y)
+        ? rawRet.y
+        : safeY;
+    const validInterior =
+      base?.activeInteriorId && QUIME_INTERIORS[base.activeInteriorId as QuimeInteriorId]
+        ? (base.activeInteriorId as QuimeInteriorId)
+        : null;
     return {
       avatar: base?.avatar ?? DEFAULT_QUIME_AVATAR,
-      playerX: safeX,
-      playerY: safeY,
+      playerX: validInterior ? QUIME_INTERIORS[validInterior].spawnX : safeX,
+      playerY: validInterior ? QUIME_INTERIORS[validInterior].spawnY : safeY,
       facing: base?.facing ?? 'down',
       pocket: base?.pocket ?? createInitialQuimePocketSave(),
       npcMemories: base?.npcMemories ?? {},
+      economy: base?.economy,
+      activeInteriorId: validInterior,
+      overworldReturnPos: { x: safeRetX, y: safeRetY },
+      dayPhase: base?.dayPhase ?? 'manha',
+      updatedAt: base?.updatedAt,
     };
   }, [data.quime]);
 
@@ -169,16 +193,20 @@ export function QuimeWorldView({
   ]);
   const [followerEmote, setFollowerEmote] = useState<{ symbol: string; expiresAt: number } | null>(null);
 
-  const [activeInteriorId, setActiveInteriorId] = useState<QuimeInteriorId | null>(null);
-  const [overworldReturnPos, setOverworldReturnPos] = useState<{ x: number; y: number }>({
-    x: savedQuime.playerX,
-    y: savedQuime.playerY,
-  });
+  const [activeInteriorId, setActiveInteriorId] = useState<QuimeInteriorId | null>(
+    (savedQuime.activeInteriorId as QuimeInteriorId | null) ?? null
+  );
+  const [overworldReturnPos, setOverworldReturnPos] = useState<{ x: number; y: number }>(
+    savedQuime.overworldReturnPos ?? {
+      x: savedQuime.playerX,
+      y: savedQuime.playerY,
+    }
+  );
   const [fadeOverlay, setFadeOverlay] = useState(false);
 
   const [phpFreeRoamActive, setPhpFreeRoamActive] = useState(false);
   const [includeAllSpaces, setIncludeAllSpaces] = useState(false);
-  const [dayPhase, setDayPhase] = useState<QuimeDayPhase>('manha');
+  const [dayPhase, setDayPhase] = useState<QuimeDayPhase>(savedQuime.dayPhase ?? 'manha');
 
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [showArcadeShop, setShowArcadeShop] = useState(false);
@@ -375,10 +403,9 @@ export function QuimeWorldView({
 
   const handleUpdateEconomy = useCallback(
     (updater: (eco: QuimeEconomyState) => QuimeEconomyState) => {
-      const nextCasual = applyQuimeEconomyUpdate(data, (eco) => updater(eco));
-      onUpdateCasual(nextCasual);
+      onUpdateCasual((prev) => applyQuimeEconomyUpdate(prev, (eco) => updater(eco)));
     },
-    [data, onUpdateCasual]
+    [onUpdateCasual]
   );
 
   useEffect(() => {
@@ -512,27 +539,104 @@ export function QuimeWorldView({
 
   const persistQuime = useCallback(
     (patch: Partial<QuimeSaveData>) => {
-      const syncedEconomy = patch.pocket
-        ? { ...economy, coins: patch.pocket.inventory.coins }
-        : economy;
-      const nextQuime: QuimeSaveData = {
-        ...savedQuime,
-        ...patch,
-        economy: patch.economy ?? syncedEconomy,
-      };
-      onUpdateCasual({
-        quime: nextQuime,
-        highScores: {
-          ...data.highScores,
-          pocketDexCaught: Math.max(
-            data.highScores.pocketDexCaught ?? 0,
-            nextQuime.pocket.caughtIds.length
-          ),
-        },
+      const now = new Date().toISOString();
+      onUpdateCasual((prev) => {
+        const prevQuime = prev.quime;
+        const currentEco = ensureQuimeEconomy(prev);
+        const syncedEconomy = patch.pocket
+          ? { ...currentEco, coins: patch.pocket.inventory.coins }
+          : currentEco;
+        const baseQuime: QuimeSaveData = {
+          avatar: prevQuime?.avatar ?? savedQuime.avatar,
+          playerX: prevQuime?.playerX ?? savedQuime.playerX,
+          playerY: prevQuime?.playerY ?? savedQuime.playerY,
+          facing: prevQuime?.facing ?? savedQuime.facing,
+          pocket: prevQuime?.pocket ?? savedQuime.pocket,
+          npcMemories: prevQuime?.npcMemories ?? savedQuime.npcMemories,
+          economy: prevQuime?.economy ?? currentEco,
+          activeInteriorId: prevQuime?.activeInteriorId ?? savedQuime.activeInteriorId ?? null,
+          overworldReturnPos: prevQuime?.overworldReturnPos ?? savedQuime.overworldReturnPos,
+          dayPhase: prevQuime?.dayPhase ?? savedQuime.dayPhase ?? 'manha',
+        };
+        const nextQuime: QuimeSaveData = {
+          ...baseQuime,
+          ...patch,
+          economy: patch.economy ?? syncedEconomy,
+          updatedAt: now,
+        };
+        return {
+          ...prev,
+          quime: nextQuime,
+          highScores: {
+            ...prev.highScores,
+            pocketDexCaught: Math.max(
+              prev.highScores.pocketDexCaught ?? 0,
+              nextQuime.pocket.caughtIds.length
+            ),
+          },
+        };
       });
     },
-    [data.highScores, economy, onUpdateCasual, savedQuime]
+    [onUpdateCasual, savedQuime]
   );
+
+  // Debounced auto-save for player position, facing, interior, and dayPhase (plus unmount flush)
+  const latestMoveStateRef = useRef({
+    playerX,
+    playerY,
+    facing,
+    activeInteriorId,
+    overworldReturnPos,
+    dayPhase,
+  });
+  latestMoveStateRef.current = {
+    playerX,
+    playerY,
+    facing,
+    activeInteriorId,
+    overworldReturnPos,
+    dayPhase,
+  };
+  const lastPersistedMoveKeyRef = useRef(
+    `${savedQuime.playerX}:${savedQuime.playerY}:${savedQuime.facing}:${savedQuime.activeInteriorId ?? ''}:${savedQuime.overworldReturnPos?.x ?? ''}:${savedQuime.overworldReturnPos?.y ?? ''}:${savedQuime.dayPhase ?? 'manha'}`
+  );
+  const persistQuimeRef = useRef(persistQuime);
+  persistQuimeRef.current = persistQuime;
+
+  useEffect(() => {
+    const key = `${playerX}:${playerY}:${facing}:${activeInteriorId ?? ''}:${overworldReturnPos.x}:${overworldReturnPos.y}:${dayPhase}`;
+    if (key === lastPersistedMoveKeyRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastPersistedMoveKeyRef.current = key;
+      persistQuimeRef.current({
+        playerX: activeInteriorId ? overworldReturnPos.x : playerX,
+        playerY: activeInteriorId ? overworldReturnPos.y : playerY,
+        facing,
+        activeInteriorId,
+        overworldReturnPos,
+        dayPhase,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [playerX, playerY, facing, activeInteriorId, overworldReturnPos, dayPhase]);
+
+  useEffect(() => {
+    return () => {
+      const s = latestMoveStateRef.current;
+      const key = `${s.playerX}:${s.playerY}:${s.facing}:${s.activeInteriorId ?? ''}:${s.overworldReturnPos.x}:${s.overworldReturnPos.y}:${s.dayPhase}`;
+      if (key !== lastPersistedMoveKeyRef.current) {
+        lastPersistedMoveKeyRef.current = key;
+        persistQuimeRef.current({
+          playerX: s.activeInteriorId ? s.overworldReturnPos.x : s.playerX,
+          playerY: s.activeInteriorId ? s.overworldReturnPos.y : s.playerY,
+          facing: s.facing,
+          activeInteriorId: s.activeInteriorId,
+          overworldReturnPos: s.overworldReturnPos,
+          dayPhase: s.dayPhase,
+        });
+      }
+    };
+  }, []);
 
   // Fast smooth transition helper between overworld & interior
   const transitionScene = useCallback((fn: () => void) => {
@@ -548,7 +652,13 @@ export function QuimeWorldView({
       const interior = QUIME_INTERIORS[interiorId];
       if (!interior) return;
       setOverworldReturnPos({ x: returnX, y: returnY });
-      persistQuime({ playerX: returnX, playerY: returnY, facing: 'down' });
+      persistQuime({
+        playerX: returnX,
+        playerY: returnY,
+        facing: 'down',
+        activeInteriorId: interiorId,
+        overworldReturnPos: { x: returnX, y: returnY },
+      });
       transitionScene(() => {
         setActiveInteriorId(interiorId);
         setPlayerX(interior.spawnX);
@@ -561,6 +671,13 @@ export function QuimeWorldView({
   );
 
   const exitInterior = useCallback(() => {
+    persistQuime({
+      playerX: overworldReturnPos.x,
+      playerY: overworldReturnPos.y,
+      facing: 'down',
+      activeInteriorId: null,
+      overworldReturnPos,
+    });
     transitionScene(() => {
       setActiveInteriorId(null);
       setPlayerX(overworldReturnPos.x);
@@ -1095,41 +1212,42 @@ export function QuimeWorldView({
 
   const handlePhpShiftVictory = useCallback(
     (nightNum: number, ucnScore: number, rewardQ: number) => {
-      const nextCasual = applyQuimeEconomyUpdate(
-        {
-          ...data,
-          highScores: {
-            ...data.highScores,
-            fnafNightsCleared: Math.max(data.highScores.fnafNightsCleared ?? 0, nightNum),
-            fnafBestCustomTotal: Math.max(data.highScores.fnafBestCustomTotal ?? 0, ucnScore),
+      onUpdateCasual((prev) =>
+        applyQuimeEconomyUpdate(
+          {
+            ...prev,
+            highScores: {
+              ...prev.highScores,
+              fnafNightsCleared: Math.max(prev.highScores.fnafNightsCleared ?? 0, nightNum),
+              fnafBestCustomTotal: Math.max(prev.highScores.fnafBestCustomTotal ?? 0, ucnScore),
+            },
           },
-        },
-        (eco) => {
-          const simPrev = eco.pizzeriaSim!;
-          const newTrophies = [...simPrev.unlockedTrophies];
-          if (ucnScore >= 100 && !newTrophies.includes('ucn_100')) newTrophies.push('ucn_100');
-          if (ucnScore >= 500 && !newTrophies.includes('ucn_500')) newTrophies.push('ucn_500');
-          if (ucnScore >= 1000 && !newTrophies.includes('ucn_1000')) newTrophies.push('ucn_1000');
-          return {
-            ...eco,
-            coins: eco.coins + rewardQ,
-            resources: {
-              ...eco.resources,
-              pizzaSnacks: eco.resources.pizzaSnacks + 2,
-              trophies: eco.resources.trophies + 1,
-            },
-            pizzeriaSim: {
-              ...simPrev,
-              bestUcnScore: Math.max(simPrev.bestUcnScore, ucnScore),
-              unlockedTrophies: newTrophies,
-            },
-          };
-        }
+          (eco) => {
+            const simPrev = eco.pizzeriaSim!;
+            const newTrophies = [...simPrev.unlockedTrophies];
+            if (ucnScore >= 100 && !newTrophies.includes('ucn_100')) newTrophies.push('ucn_100');
+            if (ucnScore >= 500 && !newTrophies.includes('ucn_500')) newTrophies.push('ucn_500');
+            if (ucnScore >= 1000 && !newTrophies.includes('ucn_1000')) newTrophies.push('ucn_1000');
+            return {
+              ...eco,
+              coins: eco.coins + rewardQ,
+              resources: {
+                ...eco.resources,
+                pizzaSnacks: eco.resources.pizzaSnacks + 2,
+                trophies: eco.resources.trophies + 1,
+              },
+              pizzeriaSim: {
+                ...simPrev,
+                bestUcnScore: Math.max(simPrev.bestUcnScore, ucnScore),
+                unlockedTrophies: newTrophies,
+              },
+            };
+          }
+        )
       );
-      onUpdateCasual(nextCasual);
       onNotify(`06:00 AM na UCN (${ucnScore} pts)! +${rewardQ} Q$, +2 Pizzas Especiais e +1 Troféu!`);
     },
-    [data, onUpdateCasual, onNotify]
+    [onUpdateCasual, onNotify]
   );
 
   const handlePhpExit = useCallback(() => {

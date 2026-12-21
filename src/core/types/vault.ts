@@ -899,6 +899,17 @@ export interface BlackboardPhoto {
   createdAt: string;
 }
 
+export interface StudyAiFlashcard {
+  id: string;
+  subject: string;
+  sourceTitle: string;
+  front: string;
+  back: string;
+  hint?: string;
+  isAi?: boolean;
+  updatedAt?: string;
+}
+
 export interface CalendarWorkspaceData {
   events: CalendarEvent[];
   todos: CalendarTodo[];
@@ -907,6 +918,7 @@ export interface CalendarWorkspaceData {
   professors: ProfessorProfile[];
   studyDocs: StudyDocument[];
   blackboardPhotos?: BlackboardPhoto[];
+  aiFlashcards?: StudyAiFlashcard[];
   firstDayOfWeek: 0 | 1;
 }
 
@@ -1275,6 +1287,17 @@ export interface MusicWorkspaceData {
 
 // --- Casual Games ---
 
+export interface CasualGameSaves {
+  fireWaterStars?: Record<number, number>;
+  fnafUcnBestPoints?: number;
+  fnafCustomPizzeria?: Record<string, unknown> | null;
+  fnafPizzeriaDecor?: Array<Record<string, unknown>>;
+  fnafProgression?: Record<string, unknown> | null;
+  fnfCustomCharts?: Array<Record<string, unknown>>;
+  minesweeperRecords?: Record<string, number | null>;
+  updatedAt?: string;
+}
+
 export interface CasualWorkspaceData {
   highScores: {
     snake: number;
@@ -1296,6 +1319,7 @@ export interface CasualWorkspaceData {
   unlockedDinoSkins: string[];
   selectedDinoSkin: string;
   quime?: QuimeSaveData;
+  gameSaves?: CasualGameSaves;
 }
 
 export interface QuimeAvatarConfig {
@@ -1460,9 +1484,13 @@ export interface QuimeSaveData {
   playerX: number;
   playerY: number;
   facing: 'up' | 'down' | 'left' | 'right';
+  activeInteriorId?: string | null;
+  overworldReturnPos?: { x: number; y: number };
+  dayPhase?: 'manha' | 'tarde' | 'noite';
   pocket: QuimePocketSave;
   npcMemories: Record<string, QuimeNpcMemorySave>;
   economy?: QuimeEconomyState;
+  updatedAt?: string;
 }
 
 // --- WordCraft document comments ---
@@ -2091,6 +2119,13 @@ export interface ArkanyamonWorkspaceData {
   arenaAccent?: string;
 }
 
+export interface UniverseWorldIdentity {
+  crest: 'compass' | 'crown' | 'flame' | 'moon' | 'shield' | 'star';
+  accentHex?: string;
+  coverImage?: string;
+  motto?: string;
+}
+
 export interface Universe {
   id: string;
   kind?: WorkspaceKind;
@@ -2102,6 +2137,7 @@ export interface Universe {
   calendarName: string;
   description: string;
   eras: TimelineEra[];
+  worldIdentity?: UniverseWorldIdentity;
   createdAt: string;
   updatedAt: string;
 }
@@ -2331,6 +2367,7 @@ export interface AppSettings {
     gradientAngle?: number;
     gradientStops?: string[];
     imageBlobId?: string;
+    imageDriveFileId?: string;
     imageUrl?: string;
     blurPx?: number;
     dimPercent?: number;
@@ -2345,6 +2382,7 @@ export interface AppSettings {
       gradientAngle?: number;
       gradientStops?: string[];
       imageBlobId?: string;
+      imageDriveFileId?: string;
       imageUrl?: string;
       blurPx?: number;
       dimPercent?: number;
@@ -2374,10 +2412,12 @@ export interface AppSettings {
     }
   >;
   elementOrder?: Record<string, string[]>;
+  updatedAt?: string;
 }
 
 export interface CrossModuleLink {
   id: string;
+  universeId?: string;
   fromModule: ArtModuleId;
   fromId: string;
   fromLabel: string;

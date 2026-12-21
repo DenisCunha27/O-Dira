@@ -367,6 +367,7 @@ export function normalizeCasualData(raw?: Partial<CasualWorkspaceData> | null): 
         : def.unlockedDinoSkins,
     selectedDinoSkin: raw.selectedDinoSkin || 'classico',
     quime: raw.quime,
+    ...(raw.gameSaves ? { gameSaves: raw.gameSaves } : {}),
   };
 }
 

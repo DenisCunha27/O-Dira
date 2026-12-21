@@ -379,10 +379,15 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
     if (record && Array.isArray(record.universes)) {
       const sanitizedRecord = deepSanitizeVault(record);
       const { vault, changed } = migrateVaultIfNeeded(sanitizedRecord);
-      // Only prefer localStorage settings if they were explicitly written
-      vault.settings = rawStoredSettings
-        ? mergeSettings({ ...vault.settings, ...rawStoredSettings })
-        : mergeSettings(vault.settings);
+      // Prefer localStorage settings ONLY when they are strictly newer than IndexedDB vault.settings
+      const vaultSettingsTs = vault.settings?.updatedAt || '';
+      const storedSettingsTs = rawStoredSettings?.updatedAt || '';
+      if (rawStoredSettings && (!vaultSettingsTs || storedSettingsTs > vaultSettingsTs)) {
+        vault.settings = mergeSettings({ ...vault.settings, ...rawStoredSettings });
+      } else {
+        vault.settings = mergeSettings(vault.settings);
+        saveStoredSettings(vault.settings);
+      }
       if (changed) {
         await saveVaultToStorage(vault);
       }
@@ -399,9 +404,14 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
       const parsed = deepSanitizeVault(JSON.parse(raw) as VaultDatabase);
       if (parsed && Array.isArray(parsed.universes)) {
         const { vault, changed } = migrateVaultIfNeeded(parsed);
-        vault.settings = rawStoredSettings
-          ? mergeSettings({ ...vault.settings, ...rawStoredSettings })
-          : mergeSettings(vault.settings);
+        const vaultSettingsTs = vault.settings?.updatedAt || '';
+        const storedSettingsTs = rawStoredSettings?.updatedAt || '';
+        if (rawStoredSettings && (!vaultSettingsTs || storedSettingsTs > vaultSettingsTs)) {
+          vault.settings = mergeSettings({ ...vault.settings, ...rawStoredSettings });
+        } else {
+          vault.settings = mergeSettings(vault.settings);
+          saveStoredSettings(vault.settings);
+        }
         if (changed) {
           await saveVaultToStorage(vault);
           try {
@@ -420,6 +430,30 @@ export async function loadVaultFromStorage(): Promise<VaultDatabase> {
   const empty = createEmptyVault(fallbackSettings);
   await saveVaultToStorage(empty);
   return empty;
+}
+
+export function saveVaultSyncFallback(vault: VaultDatabase): boolean {
+  const vaultWithSchema: VaultDatabase = {
+    ...vault,
+    schemaVersion: Math.max(CURRENT_VAULT_SCHEMA_VERSION, Number(vault.schemaVersion) || 0),
+  };
+  if (vaultWithSchema.settings) {
+    saveStoredSettings(vaultWithSchema.settings);
+  }
+  if (vaultWithSchema.activeUniverseId) {
+    setStoredActiveUniverseId(vaultWithSchema.activeUniverseId);
+  }
+  if (getDriveOnlyPreference()) return true;
+  try {
+    const serialized = JSON.stringify(vaultWithSchema);
+    if (serialized.length <= MAX_LS_FALLBACK_CHARS) {
+      localStorage.setItem(LS_FALLBACK_KEY, serialized);
+      return true;
+    }
+  } catch {
+    // Ignore quota errors during synchronous pagehide flush
+  }
+  return false;
 }
 
 export async function saveVaultToStorage(vault: VaultDatabase): Promise<VaultSaveResult> {

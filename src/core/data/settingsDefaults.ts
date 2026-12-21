@@ -852,6 +852,9 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
     customElements: { ...(partial.customElements || {}) },
     elementOrder: { ...(partial.elementOrder || {}) },
+    ...(typeof partial.updatedAt === 'string' && partial.updatedAt
+      ? { updatedAt: partial.updatedAt }
+      : {}),
   };
 }
 
