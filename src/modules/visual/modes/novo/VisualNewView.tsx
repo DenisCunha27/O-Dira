@@ -568,6 +568,13 @@ export function VisualNewView({
     clientY: number;
     origPan: { x: number; y: number };
   } | null>(null);
+  const scrollbarDragRef = useRef<{
+    axis: 'x' | 'y';
+    startClient: number;
+    origPan: number;
+    maxPan: number;
+    trackSpan: number;
+  } | null>(null);
   const touchPinchRef = useRef<{
     startDist: number;
     startZoom: number;
@@ -3897,6 +3904,150 @@ export function VisualNewView({
                   </div>
                 </div>
               )}
+
+              {/* Horizontal & Vertical Scrollbars (visible when zoomed or panned) */}
+              {(() => {
+                const scaledW = pixelFit.width * pixelZoom;
+                const scaledH = pixelFit.height * pixelZoom;
+                const showX = scaledW > pixelHostSize.w + 2 || Math.abs(pixelPan.x) > 1;
+                const showY = scaledH > pixelHostSize.h + 2 || Math.abs(pixelPan.y) > 1;
+                if (!showX && !showY) return null;
+
+                const padEnd = showX && showY ? 18 : 6;
+                const maxPanX = Math.max(
+                  1,
+                  Math.round(Math.max(scaledW - pixelHostSize.w, pixelHostSize.w * 0.4) / 2 + Math.abs(pixelPan.x))
+                );
+                const maxPanY = Math.max(
+                  1,
+                  Math.round(Math.max(scaledH - pixelHostSize.h, pixelHostSize.h * 0.4) / 2 + Math.abs(pixelPan.y))
+                );
+
+                const clampedX = Math.max(-maxPanX, Math.min(maxPanX, -pixelPan.x));
+                const clampedY = Math.max(-maxPanY, Math.min(maxPanY, -pixelPan.y));
+                const ratioX = Math.min(0.85, Math.max(0.14, pixelHostSize.w / Math.max(pixelHostSize.w, scaledW)));
+                const ratioY = Math.min(0.85, Math.max(0.14, pixelHostSize.h / Math.max(pixelHostSize.h, scaledH)));
+                const pctX = (clampedX + maxPanX) / (maxPanX * 2);
+                const pctY = (clampedY + maxPanY) / (maxPanY * 2);
+
+                const startBarDrag = (axis: 'x' | 'y', e: PointerEvent<HTMLDivElement>) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  const trackRect = e.currentTarget.parentElement?.getBoundingClientRect();
+                  const trackSpan = Math.max(
+                    40,
+                    (axis === 'x' ? trackRect?.width ?? 200 : trackRect?.height ?? 200) *
+                      (1 - (axis === 'x' ? ratioX : ratioY))
+                  );
+                  scrollbarDragRef.current = {
+                    axis,
+                    startClient: axis === 'x' ? e.clientX : e.clientY,
+                    origPan: axis === 'x' ? pixelPan.x : pixelPan.y,
+                    maxPan: axis === 'x' ? maxPanX : maxPanY,
+                    trackSpan,
+                  };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                };
+
+                const moveBarDrag = (e: PointerEvent<HTMLDivElement>) => {
+                  const drag = scrollbarDragRef.current;
+                  if (!drag) return;
+                  e.stopPropagation();
+                  const deltaPx = (drag.axis === 'x' ? e.clientX : e.clientY) - drag.startClient;
+                  const deltaPan = -(deltaPx / drag.trackSpan) * (drag.maxPan * 2);
+                  const nextVal = Math.round(
+                    Math.max(-drag.maxPan, Math.min(drag.maxPan, drag.origPan + deltaPan))
+                  );
+                  setPixelPan((prev) =>
+                    drag.axis === 'x' ? { ...prev, x: nextVal } : { ...prev, y: nextVal }
+                  );
+                };
+
+                const endBarDrag = (e: PointerEvent<HTMLDivElement>) => {
+                  if (!scrollbarDragRef.current) return;
+                  e.stopPropagation();
+                  scrollbarDragRef.current = null;
+                };
+
+                const jumpTrack = (axis: 'x' | 'y', e: PointerEvent<HTMLDivElement>) => {
+                  if (e.target !== e.currentTarget) return;
+                  e.stopPropagation();
+                  e.preventDefault();
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const pos =
+                    axis === 'x'
+                      ? (e.clientX - rect.left) / Math.max(1, rect.width)
+                      : (e.clientY - rect.top) / Math.max(1, rect.height);
+                  const maxPan = axis === 'x' ? maxPanX : maxPanY;
+                  const targetPan = Math.round((0.5 - Math.max(0, Math.min(1, pos))) * maxPan * 2);
+                  setPixelPan((prev) =>
+                    axis === 'x' ? { ...prev, x: targetPan } : { ...prev, y: targetPan }
+                  );
+                };
+
+                return (
+                  <>
+                    {showX && (
+                      <div
+                        data-testid="pixel-scrollbar-x"
+                        role="scrollbar"
+                        aria-orientation="horizontal"
+                        aria-label="Rolar tela horizontalmente"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(pctX * 100)}
+                        style={{ right: `${padEnd}px` }}
+                        onPointerDown={(e) => jumpTrack('x', e)}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchMove={(e) => e.stopPropagation()}
+                        onWheel={(e) => e.stopPropagation()}
+                        className="absolute bottom-1.5 left-1.5 h-3 z-20 rounded-full bg-black/45 border border-white/10 backdrop-blur-sm touch-none cursor-pointer"
+                      >
+                        <div
+                          onPointerDown={(e) => startBarDrag('x', e)}
+                          onPointerMove={moveBarDrag}
+                          onPointerUp={endBarDrag}
+                          onPointerCancel={endBarDrag}
+                          style={{
+                            width: `${ratioX * 100}%`,
+                            left: `${pctX * (1 - ratioX) * 100}%`,
+                          }}
+                          className="absolute top-0.5 bottom-0.5 rounded-full bg-white/45 hover:bg-white/70 active:bg-[var(--cg-accent)] transition-colors cursor-grab active:cursor-grabbing"
+                        />
+                      </div>
+                    )}
+                    {showY && (
+                      <div
+                        data-testid="pixel-scrollbar-y"
+                        role="scrollbar"
+                        aria-orientation="vertical"
+                        aria-label="Rolar tela verticalmente"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(pctY * 100)}
+                        style={{ bottom: `${padEnd}px` }}
+                        onPointerDown={(e) => jumpTrack('y', e)}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchMove={(e) => e.stopPropagation()}
+                        onWheel={(e) => e.stopPropagation()}
+                        className="absolute top-1.5 right-1.5 w-3 z-20 rounded-full bg-black/45 border border-white/10 backdrop-blur-sm touch-none cursor-pointer"
+                      >
+                        <div
+                          onPointerDown={(e) => startBarDrag('y', e)}
+                          onPointerMove={moveBarDrag}
+                          onPointerUp={endBarDrag}
+                          onPointerCancel={endBarDrag}
+                          style={{
+                            height: `${ratioY * 100}%`,
+                            top: `${pctY * (1 - ratioY) * 100}%`,
+                          }}
+                          className="absolute left-0.5 right-0.5 rounded-full bg-white/45 hover:bg-white/70 active:bg-[var(--cg-accent)] transition-colors cursor-grab active:cursor-grabbing"
+                        />
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Enhanced Frame-by-Frame 2D Animation Timeline Dock */}
