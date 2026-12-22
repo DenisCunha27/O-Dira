@@ -25,6 +25,7 @@ import {
   FolderPlus,
   Frame,
   Grid2x2,
+  Hand,
   Lasso,
   Layers,
   Lock,
@@ -136,7 +137,8 @@ type PixelTool =
   | 'fill'
   | 'lasso'
   | 'wand'
-  | 'transform';
+  | 'transform'
+  | 'pan';
 type SymmetryMode = 'none' | 'mirrorX' | 'mirrorXY' | 'radial6';
 type AssistantMode = 'none' | 'persp1' | 'persp2' | 'parallel' | 'ellipse';
 
@@ -619,10 +621,11 @@ export function VisualNewView({
     () => buildStudioAdjustTransformCss(pixelStudioAdjust),
     [pixelStudioAdjust]
   );
+  const isPanActive = spaceDown || pixelTool === 'pan';
   const showKritaBrushPreview =
     mode === 'pixel' &&
     (pixelTool === 'brush' || pixelTool === 'eraser') &&
-    !spaceDown &&
+    !isPanActive &&
     !popupPalette;
   const brushPreviewPx = useMemo(
     () =>
@@ -1699,7 +1702,7 @@ export function VisualNewView({
 
   const handleCanvasPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     if (!activeProj) return;
-    if (spaceDown || e.button === 1) {
+    if (isPanActive || e.button === 1) {
       e.preventDefault();
       pixelPanDragRef.current = {
         clientX: e.clientX,
@@ -2994,6 +2997,23 @@ export function VisualNewView({
                       ]}
                     />
 
+                    {/* Pan / Mover tela (1 toque para arrastar a tela com zoom no mobile) */}
+                    <button
+                      type="button"
+                      data-testid="mobile-pan-btn"
+                      aria-label="Mover tela (Pan)"
+                      aria-pressed={pixelTool === 'pan'}
+                      title="Mover tela (Pan)"
+                      onClick={() => selectPixelTool(pixelTool === 'pan' ? 'brush' : 'pan')}
+                      className={`w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                        pixelTool === 'pan'
+                          ? 'bg-[var(--cg-accent)] text-white'
+                          : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <Hand className="w-[18px] h-[18px]" />
+                    </button>
+
                     <div className="w-px h-5 bg-[var(--cg-border)] mx-0.5 shrink-0" />
 
                     {/* Toggle 3: Réguas (Simetria) + Assistentes unificados (toque alterna, segure abre menu) */}
@@ -3174,11 +3194,12 @@ export function VisualNewView({
 
               <div className="w-6 h-px bg-[var(--cg-border)] my-0.5 shrink-0" />
 
-              {/* Selection & Transform Tools */}
+              {/* Selection, Transform & Pan Tools */}
               {[
                 { id: 'lasso' as const, icon: Lasso, label: 'Laço Poligonal (S)' },
                 { id: 'wand' as const, icon: WandSparkles, label: 'Varinha Mágica (Q)' },
                 { id: 'transform' as const, icon: Move, label: 'Transformar (V / Ctrl+T)' },
+                { id: 'pan' as const, icon: Hand, label: 'Mover tela / Pan (segurar Espaço)' },
               ].map((t) => {
                 const Icon = t.icon;
                 return (
@@ -3662,7 +3683,7 @@ export function VisualNewView({
                 }
               }}
               onPointerDown={(e) => {
-                if ((spaceDown || e.button === 1) && e.target === e.currentTarget) {
+                if ((isPanActive || e.button === 1) && e.target === e.currentTarget) {
                   e.preventDefault();
                   pixelPanDragRef.current = {
                     clientX: e.clientX,
@@ -3673,7 +3694,7 @@ export function VisualNewView({
                 }
               }}
               onPointerMove={(e) => {
-                if (pixelPanDragRef.current && e.target === e.currentTarget) {
+                if (pixelPanDragRef.current) {
                   setPixelPan({
                     x: pixelPanDragRef.current.origPan.x + (e.clientX - pixelPanDragRef.current.clientX),
                     y: pixelPanDragRef.current.origPan.y + (e.clientY - pixelPanDragRef.current.clientY),
@@ -3683,11 +3704,14 @@ export function VisualNewView({
               onPointerUp={() => {
                 pixelPanDragRef.current = null;
               }}
+              onPointerCancel={() => {
+                pixelPanDragRef.current = null;
+              }}
               onPointerLeave={() => {
                 updateBrushPreviewPos(0, 0, false);
               }}
               className={`flex-1 flex items-center justify-center overflow-hidden relative select-none touch-none ${
-                spaceDown ? 'cursor-grab active:cursor-grabbing' : ''
+                isPanActive ? 'cursor-grab active:cursor-grabbing' : ''
               }`}
             >
               <div
@@ -3736,6 +3760,7 @@ export function VisualNewView({
                     handleCanvasPointerMove(e);
                   }}
                   onPointerUp={handleCanvasPointerUp}
+                  onPointerCancel={handleCanvasPointerUp}
                   onPointerLeave={() => {
                     updateBrushPreviewPos(0, 0, false);
                   }}
@@ -3762,7 +3787,7 @@ export function VisualNewView({
                     width: '100%',
                     height: '100%',
                     imageRendering: activeProj.width <= 128 ? 'pixelated' : 'auto',
-                    cursor: spaceDown
+                    cursor: isPanActive
                       ? undefined
                       : pixelTool === 'transform'
                       ? getTransformCursor(hoveredTransformHandle)
@@ -3771,7 +3796,7 @@ export function VisualNewView({
                       : 'crosshair',
                   }}
                   className={`block touch-none ${
-                    spaceDown ? 'cursor-grab active:cursor-grabbing' : ''
+                    isPanActive ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                 />
                 {pixelStudioAdjust.vignette > 0 && !pixelStudioAdjust.compareOriginal && (
