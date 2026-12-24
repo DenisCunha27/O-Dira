@@ -172,9 +172,9 @@ export function CollapsibleInspectorPanel({
           type="button"
           onClick={() => setMobileSheetOpen(true)}
           aria-label={`Abrir ${title}`}
-          className={`md:hidden fixed bottom-3.5 ${
+          className={`md:hidden fixed bottom-[64px] ${
             side === 'right' ? 'right-3' : 'left-3'
-          } z-30 inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] backdrop-blur-md text-xs font-medium active:scale-[0.97] transition-transform`}
+          } z-30 inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 text-[var(--text-primary)] shadow-[var(--shadow-elevated)] backdrop-blur-md text-xs font-medium active:scale-[0.97] transition-transform`}
         >
           {mobileIcon ?? (
             <SlidersHorizontal className="w-[15px] h-[15px] text-[var(--accent-primary)]" strokeWidth={1.75} />

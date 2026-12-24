@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BookOpen,
-  Camera,
   CheckCircle2,
-  Clock,
   Layers,
   Lightbulb,
   Loader2,
@@ -12,15 +9,17 @@ import {
   Shuffle,
   Sparkles,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import type {
   CalendarWorkspaceData,
   ProfessorProfile,
   StudyDocument,
+  StudyFlashcardReviewEntry,
   StudySubTab,
 } from '../../../../core/types/vault';
+import { STUDY_SUBTABS_REGISTRY } from '../../../../core/registry/moduleModesRegistry';
+import { createNewFsrsCard, reviewFsrsCard } from '../../../../shared/utils/fsrsEngine';
 import { TimetableView } from './tabs/TimetableView';
 import { ProfessorsView } from './tabs/ProfessorsView';
 import { StudyGalleryView } from './tabs/StudyGalleryView';
@@ -81,12 +80,7 @@ function loadSavedAiFlashcards(): GeneratedFlashcard[] {
   }
 }
 
-const SUBTABS: Array<{ id: StudySubTab; label: string; accent: string; icon: typeof Clock }> = [
-  { id: 'horarios', label: 'Horários', accent: '#38BDF8', icon: Clock },
-  { id: 'professores', label: 'Professores', accent: '#7DD3FC', icon: Users },
-  { id: 'materiais', label: 'Materiais', accent: '#0EA5E9', icon: BookOpen },
-  { id: 'lousa', label: 'Lousa', accent: '#38BDF8', icon: Camera },
-];
+const SUBTABS = STUDY_SUBTABS_REGISTRY;
 
 function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[] {
   const cards: GeneratedFlashcard[] = [];
@@ -184,7 +178,17 @@ export function StudiesHubView({
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
-  const [marks, setMarks] = useState<Record<string, FlashcardMark>>({});
+  const persistedReviews = useMemo(
+    () => data.flashcardReviews || {},
+    [data.flashcardReviews]
+  );
+  const marks = useMemo<Record<string, FlashcardMark>>(() => {
+    const out: Record<string, FlashcardMark> = {};
+    for (const [id, entry] of Object.entries(persistedReviews)) {
+      if (entry?.status) out[id] = entry.status;
+    }
+    return out;
+  }, [persistedReviews]);
 
   // AI-generated flashcards scoped exclusively to this space (persisted in Vault & synced to Drive)
   const aiCards: GeneratedFlashcard[] = useMemo(
@@ -270,7 +274,11 @@ export function StudiesHubView({
         ? [...allFlashcards]
         : allFlashcards.filter((c) => c.subject === subjectFilter);
     if (onlyReviewMode) {
-      list = list.filter((c) => marks[c.id] === 'review');
+      const nowMs = Date.now();
+      list = list.filter((c) => {
+        const rev = persistedReviews[c.id];
+        return marks[c.id] === 'review' || (rev && rev.dueAt <= nowMs);
+      });
     }
     if (shuffleSeed > 0) {
       list.sort((a, b) => {
@@ -293,10 +301,48 @@ export function StudiesHubView({
 
   const safeIndex = deck.length > 0 ? Math.min(cardIndex, deck.length) : 0;
   const activeCard = safeIndex < deck.length ? deck[safeIndex] : null;
+  const activeCardReview = activeCard ? persistedReviews[activeCard.id] : undefined;
+
+  const dueCount = useMemo(() => {
+    const nowMs = Date.now();
+    return allFlashcards.filter((c) => {
+      const rev = persistedReviews[c.id];
+      return rev && (rev.status === 'review' || rev.dueAt <= nowMs);
+    }).length;
+  }, [allFlashcards, persistedReviews]);
 
   const markCard = (status: FlashcardMark) => {
     if (!activeCard) return;
-    setMarks((prev) => ({ ...prev, [activeCard.id]: status }));
+    const nowMs = Date.now();
+    const prevReview = persistedReviews[activeCard.id];
+    const baseFsrs = prevReview
+      ? {
+          difficulty: prevReview.difficulty,
+          stability: prevReview.stability,
+          reps: prevReview.reps,
+          lapses: prevReview.lapses,
+          lastReviewAt: prevReview.lastReviewAt,
+          dueAt: prevReview.dueAt,
+        }
+      : createNewFsrsCard(nowMs);
+    const scheduled = reviewFsrsCard(baseFsrs, status === 'remembered' ? 3 : 1, {
+      nowMs,
+      targetRetention: 0.9,
+    });
+    const nextEntry: StudyFlashcardReviewEntry = {
+      status,
+      ...scheduled.nextState,
+      intervalDays: scheduled.intervalDays,
+    };
+
+    onUpdateData((prev) => ({
+      ...prev,
+      flashcardReviews: {
+        ...(prev.flashcardReviews || {}),
+        [activeCard.id]: nextEntry,
+      },
+    }));
+
     if (status === 'review') {
       setMissedCard(activeCard);
       setTutorText(null);
@@ -320,9 +366,35 @@ export function StudiesHubView({
     setTutorText(null);
     setTutorError(null);
     if (!reviewOnly) {
-      setMarks({});
+      onUpdateData((prev) => ({
+        ...prev,
+        flashcardReviews: {},
+      }));
     }
   };
+
+  useEffect(() => {
+    if (!flashcardsMode || aiModalOpen || !activeCard) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        setFlipped((v) => !v);
+      } else if (e.key === '1' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        markCard('review');
+      } else if (e.key === '2' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        markCard('remembered');
+      } else if (e.key.toLowerCase() === 'h' && activeCard.hint) {
+        e.preventDefault();
+        setShowHint(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const handleExplainMissed = async () => {
     if (!missedCard || !aiAvailable || tutorLoading) return;
@@ -504,7 +576,7 @@ export function StudiesHubView({
       {/* Subtab Content */}
       <div className="flex-1 min-h-0 overflow-hidden">
         {flashcardsMode ? (
-          <div className="h-full overflow-y-auto p-4 sm:p-5 flex flex-col items-center">
+          <div className="h-full overflow-y-auto px-4 pt-4 pb-20 sm:p-5 md:pb-6 flex flex-col items-center odira-scroll">
             <div className="w-full max-w-2xl space-y-4">
               {/* Header & Filters */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -616,6 +688,23 @@ export function StudiesHubView({
                   <div className="flex items-center gap-3">
                     <span className="text-emerald-400">Lembrei: {rememberedCount}</span>
                     <span className="text-amber-400">Revisar: {reviewCount}</span>
+                    {dueCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOnlyReviewMode((v) => !v);
+                          setCardIndex(0);
+                          setFlipped(false);
+                        }}
+                        className={`px-1.5 py-0.5 rounded border text-[10px] transition-colors cursor-pointer ${
+                          onlyReviewMode
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                            : 'border-amber-400/35 text-amber-300 hover:bg-amber-500/15'
+                        }`}
+                      >
+                        FSRS ({dueCount})
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
@@ -721,6 +810,11 @@ export function StudiesHubView({
                         {activeCard.isAi && (
                           <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-400/30 text-violet-300 text-[10px] font-semibold">
                             IA
+                          </span>
+                        )}
+                        {activeCardReview && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#38BDF8]/12 border border-[#38BDF8]/30 text-[#7DD3FC] font-mono tabular-nums text-[10px]">
+                            FSRS +{activeCardReview.intervalDays}d
                           </span>
                         )}
                       </div>

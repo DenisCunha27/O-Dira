@@ -417,14 +417,14 @@ export const RangeSlider = forwardRef<HTMLInputElement, RangeSliderProps>(functi
     <div className={`flex flex-col gap-1 w-full ${containerClassName}`}>
       {(label || valueLabel !== undefined) && (
         <div className="flex items-center justify-between gap-2 text-[11px]">
-          {label && (
-            <span
-              className="text-[var(--text-secondary)] truncate"
-              title={resolvedReset !== undefined ? 'Duplo clique na barra para resetar' : undefined}
-            >
-              {label}
-            </span>
-          )}
+          {label &&
+            (resolvedReset !== undefined ? (
+              <AccessibleTooltip content="Duplo clique na barra para restaurar padrão" side="top">
+                <span className="text-[var(--text-secondary)] truncate cursor-help">{label}</span>
+              </AccessibleTooltip>
+            ) : (
+              <span className="text-[var(--text-secondary)] truncate">{label}</span>
+            ))}
           {valueLabel !== undefined && (
             <span className="font-mono tabular-nums text-[var(--text-primary)] font-medium shrink-0">
               {valueLabel}
@@ -444,7 +444,7 @@ export const RangeSlider = forwardRef<HTMLInputElement, RangeSliderProps>(functi
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleKeyDown}
         style={sliderStyle}
-        title={resolvedReset !== undefined ? 'Duplo clique para restaurar padrão' : rest.title}
+        aria-label={rest['aria-label'] ?? label}
         className={`odira-range ${className}`}
         {...rest}
       />

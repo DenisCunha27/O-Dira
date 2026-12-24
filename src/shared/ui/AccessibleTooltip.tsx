@@ -9,6 +9,7 @@ import {
   useState,
   type FocusEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -96,6 +97,9 @@ function isFocusVisibleTarget(el: EventTarget | null): boolean {
   }
 }
 
+const TOUCH_LONG_PRESS_MS = 420;
+const TOUCH_AUTO_DISMISS_MS = 2200;
+
 export function AccessibleTooltip({
   content,
   title,
@@ -114,18 +118,30 @@ export function AccessibleTooltip({
   const triggerElRef = useRef<HTMLElement | null>(null);
   const tooltipElRef = useRef<HTMLDivElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const touchTimerRef = useRef<number | null>(null);
+  const touchAutoHideRef = useRef<number | null>(null);
+  const openedByTouchRef = useRef(false);
 
-  const clearHoverTimer = useCallback(() => {
+  const clearTimers = useCallback(() => {
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
+    if (touchTimerRef.current !== null) {
+      window.clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = null;
+    }
+    if (touchAutoHideRef.current !== null) {
+      window.clearTimeout(touchAutoHideRef.current);
+      touchAutoHideRef.current = null;
+    }
   }, []);
 
   const closeTooltip = useCallback(() => {
-    clearHoverTimer();
+    clearTimers();
+    openedByTouchRef.current = false;
     setOpen(false);
-  }, [clearHoverTimer]);
+  }, [clearTimers]);
 
   const updatePosition = useCallback(() => {
     const triggerEl = triggerElRef.current;
@@ -165,17 +181,25 @@ export function AccessibleTooltip({
       if (e.key === 'Escape') closeTooltip();
     };
     const onViewportChange = () => closeTooltip();
+    const onOutsidePointerDown = (e: globalThis.PointerEvent) => {
+      const target = e.target as Node | null;
+      if (triggerElRef.current && target && !triggerElRef.current.contains(target)) {
+        closeTooltip();
+      }
+    };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('resize', onViewportChange);
+    window.addEventListener('pointerdown', onOutsidePointerDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('pointerdown', onOutsidePointerDown, true);
     };
   }, [open, tooltipId, closeTooltip]);
 
-  useEffect(() => () => clearHoverTimer(), [clearHoverTimer]);
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
   if (!isValidElement(children) || disabled || !hasPayload) {
     return children;
@@ -185,6 +209,9 @@ export function AccessibleTooltip({
   const origMouseEnter = childProps.onMouseEnter as ((e: MouseEvent<HTMLElement>) => void) | undefined;
   const origMouseLeave = childProps.onMouseLeave as ((e: MouseEvent<HTMLElement>) => void) | undefined;
   const origMouseDown = childProps.onMouseDown as ((e: MouseEvent<HTMLElement>) => void) | undefined;
+  const origPointerDown = childProps.onPointerDown as ((e: PointerEvent<HTMLElement>) => void) | undefined;
+  const origPointerUp = childProps.onPointerUp as ((e: PointerEvent<HTMLElement>) => void) | undefined;
+  const origPointerCancel = childProps.onPointerCancel as ((e: PointerEvent<HTMLElement>) => void) | undefined;
   const origFocus = childProps.onFocus as ((e: FocusEvent<HTMLElement>) => void) | undefined;
   const origBlur = childProps.onBlur as ((e: FocusEvent<HTMLElement>) => void) | undefined;
 
@@ -192,25 +219,55 @@ export function AccessibleTooltip({
     'aria-describedby': mergeAriaDescribedBy(childProps['aria-describedby'], open ? tooltipId : undefined),
     onMouseEnter: (e: MouseEvent<HTMLElement>) => {
       origMouseEnter?.(e);
+      if (openedByTouchRef.current) return;
       triggerElRef.current = e.currentTarget;
-      clearHoverTimer();
+      clearTimers();
       hoverTimerRef.current = window.setTimeout(() => {
         setOpen(true);
       }, delayMs);
     },
     onMouseLeave: (e: MouseEvent<HTMLElement>) => {
       origMouseLeave?.(e);
-      closeTooltip();
+      if (!openedByTouchRef.current) {
+        closeTooltip();
+      }
     },
     onMouseDown: (e: MouseEvent<HTMLElement>) => {
       origMouseDown?.(e);
+      if (!openedByTouchRef.current) {
+        closeTooltip();
+      }
+    },
+    onPointerDown: (e: PointerEvent<HTMLElement>) => {
+      origPointerDown?.(e);
+      if (e.pointerType === 'touch') {
+        triggerElRef.current = e.currentTarget;
+        clearTimers();
+        touchTimerRef.current = window.setTimeout(() => {
+          openedByTouchRef.current = true;
+          setOpen(true);
+          touchAutoHideRef.current = window.setTimeout(() => {
+            closeTooltip();
+          }, TOUCH_AUTO_DISMISS_MS);
+        }, TOUCH_LONG_PRESS_MS);
+      }
+    },
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      origPointerUp?.(e);
+      if (touchTimerRef.current !== null) {
+        window.clearTimeout(touchTimerRef.current);
+        touchTimerRef.current = null;
+      }
+    },
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      origPointerCancel?.(e);
       closeTooltip();
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       origFocus?.(e);
       triggerElRef.current = e.currentTarget;
       if (isFocusVisibleTarget(e.currentTarget)) {
-        clearHoverTimer();
+        clearTimers();
         setOpen(true);
       }
     },

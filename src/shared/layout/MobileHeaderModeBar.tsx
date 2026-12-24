@@ -15,6 +15,7 @@ import {
   VISUAL_MODES,
 } from '../../core/registry/moduleModesRegistry';
 import { playUiSound } from '../../services/uiSoundService';
+import { AccessibleTooltip } from '../ui';
 
 interface ModeShortcut {
   id: string;
@@ -120,31 +121,31 @@ export function MobileHeaderModeBar({
       {items.map((item) => {
         const Icon = item.icon;
         return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={item.onClick}
-            title={item.label}
-            aria-label={item.label}
-            aria-current={item.active ? 'page' : undefined}
-            data-testid={`mobile-mode-btn-${item.id}`}
-            style={
-              item.active
-                ? {
-                    backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
-                    borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
-                    color: accent,
-                  }
-                : undefined
-            }
-            className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border transition-all active:scale-[0.95] shrink-0 cursor-pointer ${
-              item.active
-                ? 'shadow-xs'
-                : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-            }`}
-          >
-            <Icon className="w-[17px] h-[17px]" strokeWidth={item.active ? 2.1 : 1.75} />
-          </button>
+          <AccessibleTooltip key={item.id} content={item.label} side="bottom">
+            <button
+              type="button"
+              onClick={item.onClick}
+              aria-label={item.label}
+              aria-current={item.active ? 'page' : undefined}
+              data-testid={`mobile-mode-btn-${item.id}`}
+              style={
+                item.active
+                  ? {
+                      backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
+                      borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`,
+                      color: accent,
+                    }
+                  : undefined
+              }
+              className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.95] shrink-0 cursor-pointer ${
+                item.active
+                  ? 'shadow-xs'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+              }`}
+            >
+              <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
         );
       })}
     </nav>

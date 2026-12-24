@@ -2,14 +2,16 @@ import {
   AudioLines,
   Disc3,
   Folder,
-  Music2,
   Pause,
   Play,
-  Radio,
   SlidersHorizontal,
   Volume2,
 } from 'lucide-react';
 import type { MusicAlbum, MusicSubTool, MusicWorkspaceData } from '../../core/types/vault';
+import {
+  MUSIC_STUDIO_SUBTABS_REGISTRY,
+  type MusicStudioSubViewId,
+} from '../../core/registry/moduleModesRegistry';
 import { playUiSound } from '../../services/uiSoundService';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
@@ -20,7 +22,7 @@ interface MusicHomeViewProps {
   activeVinylId: string | null;
   isPlaying: boolean;
   onSelectTool: (tool: MusicSubTool) => void;
-  onOpenStudioSubView: (view: 'daw' | 'pianoroll' | 'sequencer') => void;
+  onOpenStudioSubView: (view: MusicStudioSubViewId) => void;
   onPlayAlbum: (album: MusicAlbum) => void;
 }
 
@@ -259,30 +261,9 @@ export function MusicHomeView({
           </p>
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           <ModuleFormatConverterButton domain="audio" accentHex="#34D399" />
-          {(
-            [
-              {
-                id: 'daw',
-                label: 'DAW',
-                icon: AudioLines,
-                tip: 'Abrir DAW Multipista para gravar, cortar clipes e mixar faixas',
-              },
-              {
-                id: 'pianoroll',
-                label: 'Piano-Roll',
-                icon: Music2,
-                tip: 'Abrir Piano-Roll e sintetizador para compor melodias e acordes',
-              },
-              {
-                id: 'sequencer',
-                label: 'Bateria',
-                icon: Radio,
-                tip: 'Abrir sequenciador rítmico de 16 passos para criar batidas',
-              },
-            ] as const
-          ).map((sub) => {
+          {MUSIC_STUDIO_SUBTABS_REGISTRY.map((sub) => {
             const Icon = sub.icon;
             return (
               <AccessibleTooltip key={sub.id} content={sub.tip} side="bottom">
@@ -293,10 +274,10 @@ export function MusicHomeView({
                     onOpenStudioSubView(sub.id);
                   }}
                   aria-label={sub.tip}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 text-xs font-semibold text-[var(--cg-ink)] transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 text-xs font-semibold text-[var(--cg-ink)] transition-colors cursor-pointer"
                 >
                   <Icon className="w-3.5 h-3.5 text-[#34D399]" />
-                  <span>{sub.label}</span>
+                  <span>{sub.shortLabel || sub.label}</span>
                 </button>
               </AccessibleTooltip>
             );

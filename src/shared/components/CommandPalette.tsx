@@ -43,8 +43,11 @@ import { getEntitySingular, getSectionLabel } from '../../core/data/settingsDefa
 import {
   LITERARY_MODES,
   MUSIC_MODES,
+  MUSIC_STUDIO_SUBTABS_REGISTRY,
   PONTUAL_MODES,
+  STUDY_SUBTABS_REGISTRY,
   VISUAL_MODES,
+  WORLD_SUBTABS_REGISTRY,
 } from '../../core/registry/moduleModesRegistry';
 import { ART_MODULES, getArtModuleMeta, getUniverseModules } from '../../core/registry/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
@@ -89,7 +92,10 @@ export interface CommandPaletteProps {
   maps?: WorldMap[];
   trees?: GenealogyTree[];
   settings?: AppSettings;
+  zenMode?: boolean;
   onToggleFocus: () => void;
+  onOpenCrossSpace?: () => void;
+  onOpenNewUniverse?: () => void;
   onSwitchUniverse?: (id: string) => void;
   onSelectModule?: (mod: ArtModuleId) => void;
   onSelectBook?: (bookId: string) => void;
@@ -138,7 +144,10 @@ export function CommandPalette({
   maps = [],
   trees = [],
   settings,
+  zenMode = false,
   onToggleFocus,
+  onOpenCrossSpace,
+  onOpenNewUniverse,
   onSwitchUniverse,
   onSelectModule,
   onSelectBook,
@@ -220,13 +229,15 @@ export function CommandPalette({
       }
     }
 
-    // 2. Módulos & Modos (global quando vault está presente, ou ativo no fallback)
+    // 2. Módulos & Modos (global quando pesquisando, e espaço ativo sempre disponível)
     if (vault && onNavigateTarget) {
       for (const u of allUniverses) {
+        const isCurrentSpace = u.id === resolvedActiveUniverseId;
+        if (!q && !isCurrentSpace) continue;
         const mods = getUniverseModules(u);
         for (const modId of mods) {
           const modMeta = getArtModuleMeta(modId);
-          if (q && normalizeText(`${u.name} ${modMeta.label} ${modMeta.subtitle}`).includes(q)) {
+          if (!q || normalizeText(`${u.name} ${modMeta.label} ${modMeta.subtitle}`).includes(q)) {
             list.push({
               id: `mod_${u.id}_${modId}`,
               group: 'Módulos',
@@ -281,6 +292,84 @@ export function CommandPalette({
                     () => onSelectModule?.(modId)
                   ),
               });
+            }
+          }
+
+          if (modId === 'literario') {
+            for (const sub of WORLD_SUBTABS_REGISTRY) {
+              if (normalizeText(`${u.name} worldbuilding ${sub.label} ${sub.desc || ''}`).includes(q)) {
+                list.push({
+                  id: `wb_sub_${u.id}_${sub.id}`,
+                  group: 'Modos & Abas',
+                  label: `WorldBuilding · ${sub.label}`,
+                  meta: `${u.name} > Literário > WorldBuilding > ${sub.label}`,
+                  icon: 'module',
+                  onRun: () =>
+                    runTarget(
+                      {
+                        universeId: u.id,
+                        moduleId: 'literario',
+                        subTool: 'worldbuilding',
+                        subTab: sub.id,
+                        itemType: 'mode',
+                        itemId: sub.id,
+                      },
+                      () => onSelectModule?.('literario')
+                    ),
+                });
+              }
+            }
+          }
+
+          if (modId === 'pontual') {
+            for (const sub of STUDY_SUBTABS_REGISTRY) {
+              if (normalizeText(`${u.name} estudos ${sub.label}`).includes(q)) {
+                list.push({
+                  id: `study_sub_${u.id}_${sub.id}`,
+                  group: 'Modos & Abas',
+                  label: `Estudos · ${sub.label}`,
+                  meta: `${u.name} > Pontual > Estudos > ${sub.label}`,
+                  icon: 'module',
+                  onRun: () =>
+                    runTarget(
+                      {
+                        universeId: u.id,
+                        moduleId: 'pontual',
+                        subTool: 'cal_estudos',
+                        subTab: sub.id,
+                        itemType: 'mode',
+                        itemId: sub.id,
+                      },
+                      () => onSelectModule?.('pontual')
+                    ),
+                });
+              }
+            }
+          }
+
+          if (modId === 'musico') {
+            for (const sub of MUSIC_STUDIO_SUBTABS_REGISTRY) {
+              if (normalizeText(`${u.name} musico estudio ${sub.label} ${sub.sub}`).includes(q)) {
+                list.push({
+                  id: `mus_sub_${u.id}_${sub.id}`,
+                  group: 'Modos & Abas',
+                  label: `Estúdio · ${sub.label}`,
+                  meta: `${u.name} > Músico > Estúdio > ${sub.label}`,
+                  icon: 'music',
+                  onRun: () =>
+                    runTarget(
+                      {
+                        universeId: u.id,
+                        moduleId: 'musico',
+                        subTool: 'estudio',
+                        subTab: sub.id,
+                        itemType: 'mode',
+                        itemId: sub.id,
+                      },
+                      () => onSelectModule?.('musico')
+                    ),
+                });
+              }
             }
           }
         }
@@ -680,13 +769,12 @@ export function CommandPalette({
                   runTarget(
                     {
                       universeId: t.universeId,
-                      moduleId: 'literario',
-                      subTool: 'worldbuilding',
-                      subTab: 'genealogia',
-                      itemType: 'module',
+                      moduleId: 'visual',
+                      subTool: 'moodboard',
+                      itemType: 'moodboard',
                       itemId: t.id,
                     },
-                    () => onNavigate('genealogia')
+                    () => onSelectModule?.('visual')
                   );
                 }
               },
@@ -753,11 +841,41 @@ export function CommandPalette({
           onClose();
         },
       },
+      ...(onOpenNewUniverse
+        ? [
+            {
+              id: 'act_new_space',
+              group: 'Ações rápidas',
+              label: 'Criar novo espaço',
+              meta: 'Combinar módulos em um novo espaço',
+              icon: 'space' as const,
+              onRun: () => {
+                onClose();
+                onOpenNewUniverse();
+              },
+            },
+          ]
+        : []),
+      ...(onOpenCrossSpace
+        ? [
+            {
+              id: 'act_cross_space',
+              group: 'Ações rápidas',
+              label: 'Abrir ativos entre espaços',
+              meta: 'Importar ou consultar itens de outros espaços',
+              icon: 'space' as const,
+              onRun: () => {
+                onClose();
+                onOpenCrossSpace();
+              },
+            },
+          ]
+        : []),
       {
         id: 'act_focus',
         group: 'Ações rápidas',
-        label: 'Alternar modo foco',
-        meta: 'Escrita sem distrações',
+        label: zenMode ? 'Sair do modo foco (Zen)' : 'Alternar modo foco (Zen)',
+        meta: 'Ctrl+Shift+F · Tela cheia sem barras',
         icon: 'action',
         onRun: () => {
           onToggleFocus();
@@ -814,6 +932,9 @@ export function CommandPalette({
     onSelectNote,
     onSwitchUniverse,
     onToggleFocus,
+    onOpenCrossSpace,
+    onOpenNewUniverse,
+    zenMode,
   ]);
 
   useEffect(() => {

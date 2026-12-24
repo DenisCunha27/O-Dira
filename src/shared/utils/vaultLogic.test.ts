@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import type { GenealogyMember, GenealogyRelation, TimelineEvent, VaultNote } from '../../core/types/vault';
 import {

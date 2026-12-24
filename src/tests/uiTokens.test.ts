@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { computeContrastColor } from '../core/data/settingsDefaults';
 import { computeSliderPercent, stepSliderValue } from '../shared/utils/uiHelpers';

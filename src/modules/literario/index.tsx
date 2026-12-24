@@ -308,6 +308,21 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onAddNote={onAddQuickNote}
           onUpdateNote={onUpdateQuickNote}
           onDeleteNote={onDeleteQuickNote}
+          onNotify={onNotify}
+          onPromoteToDocument={(qn) => {
+            const lines = qn.text.trim().split('\n');
+            const firstLine = (lines[0] || '').replace(/^#+\s*/, '').trim();
+            const title =
+              firstLine.length > 0 && firstLine.length <= 64
+                ? firstLine
+                : `Nota Rápida — ${firstLine.slice(0, 42) || 'Rascunho'}`;
+            const noteId = onCreateLinkedNote(title, qn.text.trim());
+            if (noteId) {
+              onSelectNote(noteId);
+              onChangeLiteraryTool('documentos');
+              onNotify(`"${title}" convertido em Documento!`);
+            }
+          }}
         />
       )}
 

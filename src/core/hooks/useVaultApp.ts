@@ -2583,6 +2583,9 @@ export function useVaultApp() {
         setMusicTool((target.subTool as MusicSubTool) || 'inicio');
       } else if (target.moduleId === 'pontual') {
         setCalendarSection((target.subTool as CalendarSection) || 'cal_inicio');
+        if (target.subTab) {
+          setStudySubTab(target.subTab as StudySubTab);
+        }
       }
     },
     [updateVault]

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   Clock,
   Image as ImageIcon,
   PenTool,
+  Trash2,
 } from 'lucide-react';
 import type {
   ArtModuleId,
@@ -22,16 +23,27 @@ import { cloneScene3D, detectVisualFormatMode, pushVisualRecentFile } from '../.
 import { createStudioProject } from '../../shared/utils/craftLogic';
 import { generateId } from '../../shared/utils/vaultLogic';
 import { saveBlob } from '../../core/store/blobDb';
-import { GalleryView } from './modes/galeria/GalleryView';
-import { MoodBoardView } from './modes/moodboard/MoodBoardView';
-import { VisualNewView } from './modes/novo/VisualNewView';
-import { Visual3DView } from './modes/3d/Visual3DView';
-import { VideoModeView } from './modes/video/VideoModeView';
 import { DynamicIcon } from '../../core/registry/IconRegistry';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
 import { AccessibleTooltip } from '../../shared/ui';
 import { ModuleShell } from '../../shared/ui/ModuleShell';
+
+const GalleryView = lazy(() =>
+  import('./modes/galeria/GalleryView').then((m) => ({ default: m.GalleryView }))
+);
+const MoodBoardView = lazy(() =>
+  import('./modes/moodboard/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
+);
+const VisualNewView = lazy(() =>
+  import('./modes/novo/VisualNewView').then((m) => ({ default: m.VisualNewView }))
+);
+const Visual3DView = lazy(() =>
+  import('./modes/3d/Visual3DView').then((m) => ({ default: m.Visual3DView }))
+);
+const VideoModeView = lazy(() =>
+  import('./modes/video/VideoModeView').then((m) => ({ default: m.VideoModeView }))
+);
 
 interface VisualModuleViewProps {
   universeId: string;
@@ -278,6 +290,13 @@ export function VisualModuleView({
     <ModuleShell>
       {/* Sub-Tool Viewport */}
       <div className="flex-1 min-h-0 overflow-hidden">
+        <Suspense
+          fallback={
+            <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
+              Carregando ferramenta visual...
+            </div>
+          }
+        >
         {activeTool === 'inicio' && (
           <div className="h-full overflow-y-auto px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8">
             <div className="max-w-6xl mx-auto space-y-5 sm:space-y-7 odira-view-enter">
@@ -292,14 +311,12 @@ export function VisualModuleView({
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap shrink-0">
-                  <div className="hidden sm:block">
-                    <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} />
-                  </div>
+                  <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} />
                   <button
                     type="button"
                     onClick={() => setActiveTool('novo')}
                     aria-label="Criar novo desenho ou personagem"
-                    className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#EF4444] text-white hover:brightness-110 active:scale-[0.98] transition cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#EF4444] text-white hover:brightness-110 active:scale-[0.98] transition-[transform,opacity] cursor-pointer shrink-0"
                   >
                     <PenTool className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>Novo desenho</span>
@@ -375,51 +392,7 @@ export function VisualModuleView({
                                 accent: '#F97316',
                               };
 
-                  const handleSendCharacterToVideo = async (payload: { name: string; pngBlob: Blob }) => {
-    const clipId = generateId('clip');
-    const blobId = `char_vid_${clipId}`;
-    await saveBlob(blobId, payload.pngBlob, {
-      name: `${payload.name}.png`,
-      type: 'image/png',
-    });
-    const thumbUrl = await blobToSmallThumb(payload.pngBlob);
-    onUpdateStudio((prev) => {
-      const targetProj =
-        prev.projects.find((p) => p.id === prev.activeProjectId) ||
-        prev.projects[0] ||
-        createStudioProject(generateId('st'), 'Animação de Personagem');
-      const newClip = {
-        id: clipId,
-        name: payload.name || 'Personagem',
-        kind: 'image' as const,
-        blobId,
-        thumbUrl,
-        duration: 4,
-        trimStart: 0,
-        trimEnd: 4,
-        filter: 'none' as const,
-        speed: 1,
-        fit: 'contain' as const,
-      };
-      const exists = prev.projects.some((p) => p.id === targetProj.id);
-      const nextProjects = exists
-        ? prev.projects.map((p) =>
-            p.id === targetProj.id
-              ? { ...p, filmClips: [...p.filmClips, newClip], updatedAt: new Date().toISOString() }
-              : p
-          )
-        : [{ ...targetProj, filmClips: [newClip] }, ...prev.projects];
-      return {
-        ...prev,
-        activeProjectId: targetProj.id,
-        projects: nextProjects,
-      };
-    });
-    setActiveTool('video');
-    onNotify(`"${payload.name}" enviado para o Estúdio de Vídeo/VFX!`);
-  };
-
-  return (
+                  return (
                     <div
                       key={card.id}
                       className="h-full w-full flex"
@@ -666,15 +639,34 @@ export function VisualModuleView({
               </div>
 
               {/* Recent Files Section */}
-              <section className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  <Clock className="w-3.5 h-3.5 text-[#EF4444]" />
-                  <span>Abertos recentemente</span>
+              <section className="space-y-3 pb-16 md:pb-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    <Clock className="w-3.5 h-3.5 text-[#EF4444]" />
+                    <span>Abertos recentemente</span>
+                  </div>
+                  {visualData.recentFiles.length > 0 && (
+                    <AccessibleTooltip content="Limpar histórico de recentes" side="left">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateVisual((prev) => ({
+                            ...prev,
+                            recentFiles: [],
+                          }))
+                        }
+                        aria-label="Limpar lista de abertos recentemente"
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      </button>
+                    </AccessibleTooltip>
+                  )}
                 </div>
 
                 {visualData.recentFiles.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-6 text-center text-xs text-[var(--cg-ink-muted)]">
-                    Nenhum arquivo aberto recentemente ainda. Crie ou importe uma imagem para vê-la aqui.
+                    Nenhum arquivo recente.
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -683,11 +675,36 @@ export function VisualModuleView({
                         key={rf.id}
                         type="button"
                         onClick={() => {
-                          if (rf.tool === 'edicao') {
+                          if (rf.tool === 'edicao' || rf.tool === 'novo') {
+                            const proj = visualData.paintProjects.find((p) => p.id === rf.targetId);
+                            if (proj) {
+                              onUpdateVisual((prev) => ({
+                                ...prev,
+                                activeTool: 'novo',
+                                activePaintProjectId: proj.id,
+                              }));
+                              return;
+                            }
                             const found = galleryData.items.find((i) => i.id === rf.targetId);
                             if (found) handleOpenGalleryItemInEdit(found);
                             else setActiveTool('novo');
+                          } else if (rf.tool === 'moodboard') {
+                            const board = visualData.moodboards.find((b) => b.id === rf.targetId);
+                            onUpdateVisual((prev) => ({
+                              ...prev,
+                              activeTool: 'moodboard',
+                              ...(board ? { activeMoodboardId: board.id } : {}),
+                            }));
                           } else if (rf.tool === '3d') {
+                            const scene = visualData.scenes3d.find((s) => s.id === rf.targetId);
+                            if (scene) {
+                              onUpdateVisual((prev) => ({
+                                ...prev,
+                                activeTool: '3d',
+                                activeScene3dId: scene.id,
+                              }));
+                              return;
+                            }
                             const found = galleryData.items.find((i) => i.id === rf.targetId);
                             if (found?.scene3dData) handleOpenGalleryItemIn3D(found);
                             else setActiveTool('3d');
@@ -697,7 +714,7 @@ export function VisualModuleView({
                             setActiveTool(rf.tool);
                           }
                         }}
-                        className="odira-surface-card group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden text-left transition-all cursor-pointer"
+                        className="odira-surface-card group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden text-left transition-[transform,border-color] cursor-pointer"
                       >
                         <div className="aspect-video bg-[var(--cg-surface-soft)] flex items-center justify-center overflow-hidden">
                           {rf.thumbUrl ? (
@@ -882,6 +899,7 @@ export function VisualModuleView({
             onNotify={onNotify}
           />
         )}
+        </Suspense>
       </div>
     </ModuleShell>
   );

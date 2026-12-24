@@ -398,6 +398,18 @@ function mergeCalendarSpace(
       remoteSpace?.studyDocs,
       tombstones
     ),
+    flashcardReviews: (() => {
+      const mergedReviews: NonNullable<CalendarWorkspaceData['flashcardReviews']> = {
+        ...(remoteSpace?.flashcardReviews || {}),
+      };
+      for (const [cardId, localEntry] of Object.entries(localSpace?.flashcardReviews || {})) {
+        const remoteEntry = mergedReviews[cardId];
+        if (!remoteEntry || (localEntry.lastReviewAt || 0) >= (remoteEntry.lastReviewAt || 0)) {
+          mergedReviews[cardId] = localEntry;
+        }
+      }
+      return mergedReviews;
+    })(),
     blackboardPhotos: mergeCollectionById(
       `calendarData.${spaceId}.blackboardPhotos`,
       localSpace?.blackboardPhotos,

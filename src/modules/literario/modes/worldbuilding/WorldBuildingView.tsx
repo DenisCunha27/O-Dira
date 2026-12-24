@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Activity, BookOpen, Clock, Languages, Map as MapIcon, Network, Users } from 'lucide-react';
+import { Activity, Network } from 'lucide-react';
 import type {
   AppSettings,
   CharacterAvatar,
@@ -18,6 +18,7 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../../../../core/types/vault';
+import { WORLD_SUBTABS_REGISTRY } from '../../../../core/registry/moduleModesRegistry';
 import { generateId } from '../../../../shared/utils/vaultLogic';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { TimelineView } from './tabs/TimelineView';
@@ -82,17 +83,7 @@ interface WorldBuildingViewProps {
   onNotify?: (msg: string) => void;
 }
 
-const SUBTABS: Array<{
-  id: WorldBuildingSubTab;
-  label: string;
-  icon: typeof Clock;
-}> = [
-  { id: 'biblia', label: 'Bíblia', icon: BookOpen },
-  { id: 'personagens', label: 'Personagens', icon: Users },
-  { id: 'dicionario', label: 'Dicionário', icon: Languages },
-  { id: 'mapas', label: 'Mapas', icon: MapIcon },
-  { id: 'cronologia', label: 'Cronologia', icon: Clock },
-];
+const SUBTABS = WORLD_SUBTABS_REGISTRY;
 
 export function WorldBuildingView({
   activeSubTab,

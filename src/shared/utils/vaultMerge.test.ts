@@ -408,4 +408,72 @@ describe('mergeVaultDeterministic', () => {
     expect(merged.universes.map((u) => u.id)).toEqual(['u1']);
     expect(merged.calendarData?.u1?.aiFlashcards?.map((c) => c.id)).toEqual(['fc_2', 'fc_1']);
   });
+
+  it('mescla progresso FSRS de flashcardReviews mantendo a revisão mais recente por carta', () => {
+    const localVault = makeBaseVault({
+      calendarData: {
+        u1: {
+          ...createDefaultCalendarData(),
+          flashcardReviews: {
+            fc_1: {
+              status: 'remembered',
+              difficulty: 5.1,
+              stability: 7.4,
+              reps: 2,
+              lapses: 0,
+              lastReviewAt: 2000,
+              dueAt: 9000,
+              intervalDays: 7,
+            },
+            fc_2: {
+              status: 'review',
+              difficulty: 6.2,
+              stability: 1.0,
+              reps: 1,
+              lapses: 1,
+              lastReviewAt: 1000,
+              dueAt: 2000,
+              intervalDays: 1,
+            },
+          },
+        },
+      },
+    });
+
+    const remoteVault = makeBaseVault({
+      calendarData: {
+        u1: {
+          ...createDefaultCalendarData(),
+          flashcardReviews: {
+            fc_1: {
+              status: 'review',
+              difficulty: 6.0,
+              stability: 0.5,
+              reps: 1,
+              lapses: 1,
+              lastReviewAt: 1500,
+              dueAt: 2500,
+              intervalDays: 1,
+            },
+            fc_2: {
+              status: 'remembered',
+              difficulty: 4.8,
+              stability: 9.2,
+              reps: 3,
+              lapses: 1,
+              lastReviewAt: 3000,
+              dueAt: 12000,
+              intervalDays: 9,
+            },
+          },
+        },
+      },
+    });
+
+    const merged = mergeVaultDeterministic(localVault, remoteVault);
+    expect(merged.calendarData?.u1?.flashcardReviews?.fc_1?.status).toBe('remembered');
+    expect(merged.calendarData?.u1?.flashcardReviews?.fc_1?.intervalDays).toBe(7);
+    expect(merged.calendarData?.u1?.flashcardReviews?.fc_2?.status).toBe('remembered');
+    expect(merged.calendarData?.u1?.flashcardReviews?.fc_2?.intervalDays).toBe(9);
+  });
 });

@@ -50,7 +50,11 @@ import type {
   SfxIconId,
   StudioWorkspaceData,
 } from '../../core/types/vault';
-import { MUSIC_MODES } from '../../core/registry/moduleModesRegistry';
+import {
+  MUSIC_MODES,
+  MUSIC_STUDIO_SUBTABS_REGISTRY,
+  type MusicStudioSubViewId,
+} from '../../core/registry/moduleModesRegistry';
 import {
   assignMissingSfxItemFolders,
   getCatalogSfxWithFolders,
@@ -85,7 +89,7 @@ interface MusicModuleViewProps {
   onMajorChange?: () => void;
 }
 
-type StudioSubView = 'daw' | 'pianoroll' | 'sequencer';
+type StudioSubView = MusicStudioSubViewId;
 
 const MUSIC_TABS = MUSIC_MODES;
 
@@ -621,7 +625,7 @@ export function MusicModuleView({
           />
         </div>
       ) : (
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-20 sm:p-4 md:pb-6 flex flex-col gap-3 odira-scroll">
 
       {/* ==================== TAB 0: INÍCIO ==================== */}
       {effectiveTool === 'inicio' && (
@@ -646,31 +650,7 @@ export function MusicModuleView({
       {effectiveTool === 'estudio' && (
         <div className="odira-tab-enter flex flex-col gap-3">
           <div className="inline-flex flex-wrap items-center gap-1 self-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1">
-            {(
-              [
-                {
-                  id: 'daw',
-                  label: 'DAW Multipista',
-                  sub: 'Timeline & Mix',
-                  tip: 'Estação de trabalho multipista para gravar microfone, organizar clipes, automatizar volume/pan e mixar em .WAV',
-                  icon: AudioLines,
-                },
-                {
-                  id: 'pianoroll',
-                  label: 'Piano-Roll',
-                  sub: 'Melodias & Synth',
-                  tip: 'Editor de partitura em grade com escalas guiadas, carimbo de acordes e sintetizador ADSR polifônico',
-                  icon: Music2,
-                },
-                {
-                  id: 'sequencer',
-                  label: 'Sequenciador',
-                  sub: 'Batidas 16 passos',
-                  tip: 'Caixa de ritmos de 16 passos com 4 bancos (A–D), Swing, kits sintetizados e samples customizados',
-                  icon: Radio,
-                },
-              ] as const
-            ).map((sub) => {
+            {MUSIC_STUDIO_SUBTABS_REGISTRY.map((sub) => {
               const Icon = sub.icon;
               const isSelected = studioView === sub.id;
               return (
@@ -680,7 +660,7 @@ export function MusicModuleView({
                     onClick={() => setStudioView(sub.id)}
                     aria-label={`${sub.label}: ${sub.sub}`}
                     aria-pressed={isSelected}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left transition-all duration-150 cursor-pointer active:scale-[0.98] ${
+                    className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left transition-[transform,background-color,border-color,color] duration-150 cursor-pointer active:scale-[0.98] ${
                       isSelected
                         ? 'bg-[#34D399]/16 text-[var(--cg-ink)] shadow-xs border border-[#34D399]/40'
                         : 'border border-transparent text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]'

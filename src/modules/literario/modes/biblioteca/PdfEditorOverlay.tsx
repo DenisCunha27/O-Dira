@@ -29,6 +29,7 @@ import {
   mergePdfBlobs,
   type PdfPagePlanItem,
 } from '../../../../shared/utils/pdfEditor';
+import { AccessibleTooltip } from '../../../../shared/ui';
 
 export type PdfTool =
   | 'select'
@@ -92,7 +93,9 @@ export function PdfEditorOverlay({
   const [strokeWidth, setStrokeWidth] = useState(2.5);
   const [stampText, setStampText] = useState(STAMP_PRESETS[0]);
   const [zoom, setZoom] = useState(1);
-  const [pagesDrawer, setPagesDrawer] = useState(true);
+  const [pagesDrawer, setPagesDrawer] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
   const [saving, setSaving] = useState(false);
 
   const [pagePlan, setPagePlan] = useState<PdfPagePlanItem[]>(() =>
@@ -509,37 +512,42 @@ export function PdfEditorOverlay({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#080a0f] text-[var(--cg-ink)]">
       {/* Top Toolbar */}
-      <div className="h-12 px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-2 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => {
-            onSaveDraftOverlays(overlays);
-            onClose();
-          }}
-          title="Voltar ao leitor (mantém rascunho)"
-          className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]"
-        >
-          <X className="w-4 h-4" />
-        </button>
+      <div className="h-12 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
+        <AccessibleTooltip content="Voltar ao leitor (mantém rascunho)" side="bottom">
+          <button
+            type="button"
+            onClick={() => {
+              onSaveDraftOverlays(overlays);
+              onClose();
+            }}
+            aria-label="Voltar ao leitor"
+            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </AccessibleTooltip>
 
-        <span className="text-xs font-semibold truncate max-w-[160px]" title={bookTitle}>
+        <span className="hidden sm:inline text-xs font-semibold truncate max-w-[160px]">
           PdfCraft · {bookTitle}
         </span>
 
-        <div className="h-5 w-px bg-[var(--cg-border)] mx-1 shrink-0" />
+        <div className="hidden sm:block h-5 w-px bg-[var(--cg-border)] mx-0.5 shrink-0" />
 
-        <button
-          type="button"
-          onClick={() => setPagesDrawer((v) => !v)}
-          title="Organizar páginas"
-          className={`p-1.5 rounded-lg border ${
-            pagesDrawer
-              ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-              : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-          }`}
-        >
-          <Layers className="w-4 h-4" />
-        </button>
+        <AccessibleTooltip content="Organizar páginas" side="bottom">
+          <button
+            type="button"
+            onClick={() => setPagesDrawer((v) => !v)}
+            aria-label="Organizar páginas"
+            aria-pressed={pagesDrawer}
+            className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border shrink-0 cursor-pointer ${
+              pagesDrawer
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+          </button>
+        </AccessibleTooltip>
 
         {/* Tools */}
         <div className="flex items-center gap-0.5 bg-[var(--cg-surface-soft)] p-0.5 rounded-lg border border-[var(--cg-border)] shrink-0">
@@ -547,20 +555,20 @@ export function PdfEditorOverlay({
             const Icon = tb.icon;
             const active = tool === tb.id;
             return (
-              <button
-                key={tb.id}
-                type="button"
-                onClick={() => setTool(tb.id)}
-                title={tb.label}
-                aria-label={tb.label}
-                className={`p-1.5 rounded-md transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-accent)] text-white'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-              </button>
+              <AccessibleTooltip key={tb.id} content={tb.label} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setTool(tb.id)}
+                  aria-label={tb.label}
+                  className={`w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--cg-accent)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             );
           })}
         </div>
@@ -568,16 +576,17 @@ export function PdfEditorOverlay({
         {/* Colors */}
         <div className="flex items-center gap-1 px-1 shrink-0">
           {TOOL_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setColor(c)}
-              title={c}
-              className={`w-4 h-4 rounded-full border transition-transform ${
-                color === c ? 'border-white scale-125' : 'border-white/25'
-              }`}
-              style={{ backgroundColor: c }}
-            />
+            <AccessibleTooltip key={c} content={`Cor ${c}`} side="bottom">
+              <button
+                type="button"
+                onClick={() => setColor(c)}
+                aria-label={`Cor ${c}`}
+                className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                  color === c ? 'border-white scale-125' : 'border-white/25'
+                }`}
+                style={{ backgroundColor: c }}
+              />
+            </AccessibleTooltip>
           ))}
         </div>
 
@@ -603,8 +612,8 @@ export function PdfEditorOverlay({
             max={48}
             value={fontSize}
             onChange={(e) => setFontSize(Number(e.target.value) || 14)}
-            title="Tamanho da fonte"
-            className="w-14 px-1.5 py-1 text-[11px] font-mono rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
+            aria-label="Tamanho da fonte"
+            className="w-14 px-1.5 py-1 text-[11px] font-mono tabular-nums rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
           />
         )}
 
@@ -616,38 +625,42 @@ export function PdfEditorOverlay({
             step={0.5}
             value={strokeWidth}
             onChange={(e) => setStrokeWidth(Number(e.target.value))}
-            title={`Espessura: ${strokeWidth}px`}
+            aria-label={`Espessura do traço (${strokeWidth}px)`}
             className="w-16 accent-[var(--cg-accent)]"
           />
         )}
 
         <div className="h-5 w-px bg-[var(--cg-border)] mx-1 shrink-0" />
 
-        <button
-          type="button"
-          onClick={undo}
-          disabled={histIdx <= 0}
-          title="Desfazer (Ctrl+Z)"
-          className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-        >
-          <Undo2 className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={redo}
-          disabled={histIdx >= history.length - 1}
-          title="Refazer (Ctrl+Shift+Z)"
-          className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35"
-        >
-          <Redo2 className="w-3.5 h-3.5" />
-        </button>
+        <AccessibleTooltip content="Desfazer" shortcut="Ctrl+Z" side="bottom">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={histIdx <= 0}
+            aria-label="Desfazer"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 cursor-pointer shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Refazer" shortcut="Ctrl+Shift+Z" side="bottom">
+          <button
+            type="button"
+            onClick={redo}
+            disabled={histIdx >= history.length - 1}
+            aria-label="Refazer"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-35 cursor-pointer shrink-0"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </AccessibleTooltip>
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
           <select
             value={String(zoom)}
             onChange={(e) => setZoom(Number(e.target.value))}
             aria-label="Zoom"
-            className="px-2 py-1 text-[11px] font-mono rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
+            className="px-2 py-1 text-[11px] font-mono tabular-nums rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]"
           >
             <option value="0.75">75%</option>
             <option value="1">100%</option>
@@ -667,54 +680,67 @@ export function PdfEditorOverlay({
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            onClick={() => mergeInputRef.current?.click()}
-            disabled={saving}
-            title="Mesclar outro PDF ao final"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[11px] hover:border-[var(--cg-accent)] disabled:opacity-45"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Mesclar</span>
-          </button>
+          <AccessibleTooltip content="Mesclar outro PDF ao final" side="bottom">
+            <button
+              type="button"
+              onClick={() => mergeInputRef.current?.click()}
+              disabled={saving}
+              aria-label="Mesclar outro PDF ao final"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] disabled:opacity-45 cursor-pointer shrink-0"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
 
-          <button
-            type="button"
-            onClick={() => void handleBakeAndSave(true)}
-            disabled={saving}
-            title="Baixar PDF editado"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[11px] hover:border-[var(--cg-accent)] disabled:opacity-45"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
+          <AccessibleTooltip content="Baixar PDF editado" side="bottom">
+            <button
+              type="button"
+              onClick={() => void handleBakeAndSave(true)}
+              disabled={saving}
+              aria-label="Baixar PDF editado"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] disabled:opacity-45 cursor-pointer shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
 
-          <button
-            type="button"
-            onClick={() => void handleBakeAndSave(false)}
-            disabled={saving}
-            title="Gravar alterações no PDF da biblioteca"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Salvar PDF
-          </button>
+          <AccessibleTooltip content="Gravar alterações no PDF da biblioteca" side="bottom">
+            <button
+              type="button"
+              onClick={() => void handleBakeAndSave(false)}
+              disabled={saving}
+              aria-label="Salvar PDF na biblioteca"
+              className="w-8 h-8 sm:w-auto sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-[var(--accent-contrast)] text-xs font-medium disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Salvar</span>
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
 
       {/* Main area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="relative flex-1 flex overflow-hidden">
         {pagesDrawer && (
-          <aside className="w-52 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden">
+          <>
+            <div
+              className="md:hidden fixed inset-0 z-20 bg-black/55"
+              onClick={() => setPagesDrawer(false)}
+              aria-hidden="true"
+            />
+            <aside className="fixed inset-y-12 left-0 z-30 md:static w-56 md:w-52 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden shadow-2xl md:shadow-none">
             <div className="px-3 py-2 border-b border-[var(--cg-border)] flex items-center justify-between text-xs">
               <span className="font-medium tabular-nums">Páginas ({pagePlan.length})</span>
-              <button
-                type="button"
-                onClick={() => insertBlankPage(activeIndex)}
-                title="Inserir página em branco após a atual"
-                className="p-1 rounded hover:bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)]"
-              >
-                <FilePlus2 className="w-3.5 h-3.5" />
-              </button>
+              <AccessibleTooltip content="Inserir página em branco após a atual" side="right">
+                <button
+                  type="button"
+                  onClick={() => insertBlankPage(activeIndex)}
+                  aria-label="Inserir página em branco"
+                  className="p-1 rounded hover:bg-[var(--cg-surface-soft)] text-[var(--cg-accent-text)] cursor-pointer"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
               {pagePlan.map((p, idx) => {
@@ -736,79 +762,90 @@ export function PdfEditorOverlay({
                         {p.sourceIndex === 'blank' ? ' (nova)' : ''}
                       </span>
                       {countOv > 0 && (
-                        <span className="text-[10px] font-mono text-[var(--cg-accent-text)]">
+                        <span className="text-[10px] font-mono tabular-nums text-[var(--cg-accent-text)]">
                           {countOv}x
                         </span>
                       )}
                     </div>
                     <div className="mt-1.5 flex items-center gap-0.5 text-[var(--cg-ink-muted)]">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          movePage(idx, -1);
-                        }}
-                        disabled={idx === 0}
-                        title="Mover para cima"
-                        className="p-1 rounded hover:bg-black/25 disabled:opacity-30"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          movePage(idx, 1);
-                        }}
-                        disabled={idx === pagePlan.length - 1}
-                        title="Mover para baixo"
-                        className="p-1 rounded hover:bg-black/25 disabled:opacity-30"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          rotatePage(idx);
-                        }}
-                        title={`Girar 90° (${p.rotationDelta}°)`}
-                        className="p-1 rounded hover:bg-black/25"
-                      >
-                        <RotateCw className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          duplicatePage(idx);
-                        }}
-                        title="Duplicar página"
-                        className="p-1 rounded hover:bg-black/25"
-                      >
-                        <Copy className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deletePage(idx);
-                        }}
-                        title="Remover página"
-                        className="p-1 rounded hover:text-[#FCA5A5] hover:bg-black/25 ml-auto"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
+                      <AccessibleTooltip content="Mover para cima" side="top">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            movePage(idx, -1);
+                          }}
+                          disabled={idx === 0}
+                          aria-label="Mover página para cima"
+                          className="p-1 rounded hover:bg-black/25 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Mover para baixo" side="top">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            movePage(idx, 1);
+                          }}
+                          disabled={idx === pagePlan.length - 1}
+                          aria-label="Mover página para baixo"
+                          className="p-1 rounded hover:bg-black/25 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content={`Girar 90° (${p.rotationDelta}°)`} side="top">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            rotatePage(idx);
+                          }}
+                          aria-label={`Girar página 90 graus (${p.rotationDelta} graus)`}
+                          className="p-1 rounded hover:bg-black/25 cursor-pointer"
+                        >
+                          <RotateCw className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Duplicar página" side="top">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            duplicatePage(idx);
+                          }}
+                          aria-label="Duplicar página"
+                          className="p-1 rounded hover:bg-black/25 cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Remover página" side="top">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deletePage(idx);
+                          }}
+                          aria-label="Remover página"
+                          className="p-1 rounded hover:text-[#FCA5A5] hover:bg-black/25 ml-auto cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </AccessibleTooltip>
                     </div>
                   </div>
                 );
               })}
             </div>
           </aside>
+          </>
         )}
 
         {/* Interactive Page Canvas */}
-        <div className="flex-1 overflow-auto p-6 flex items-start justify-center">
+        <div className="flex-1 overflow-auto p-2 sm:p-6 flex items-start justify-center">
           <div
             ref={stageRef}
             onPointerDown={handlePointerDown}

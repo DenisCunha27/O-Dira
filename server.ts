@@ -5,82 +5,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
+import driveTokenHandler from './api/drive-token';
+import turnCredentialsHandler from './api/turn-credentials';
 
 type AllowedRoleplayModel = 'gemma-3-27b-it' | 'gemini-2.5-flash';
 
-interface SanitizedTurn {
-  role: 'user' | 'model';
-  parts: Array<{ text: string }>;
-}
-
-interface SanitizedPayload {
-  systemInstruction?: string;
-  contents: SanitizedTurn[];
-  temperature: number;
-  maxOutputTokens: number;
-}
-
 const ALLOWED_MODELS = new Set<AllowedRoleplayModel>(['gemma-3-27b-it', 'gemini-2.5-flash']);
-const MAX_TURNS = 32;
 const MAX_TEXT_LEN = 16000;
+const MAX_IMAGE_BASE64_LEN = 5_600_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sanitizePayload(raw: unknown): SanitizedPayload | null {
-  if (!isRecord(raw) || !Array.isArray(raw.contents) || raw.contents.length === 0) {
-    return null;
-  }
-
-  const contents: SanitizedTurn[] = [];
-  for (const item of raw.contents.slice(-MAX_TURNS)) {
-    if (!isRecord(item)) continue;
-    const role = item.role === 'model' ? 'model' : item.role === 'user' ? 'user' : null;
-    if (!role || !Array.isArray(item.parts)) continue;
-    const text = item.parts
-      .map((p) => (isRecord(p) && typeof p.text === 'string' ? p.text : ''))
-      .join('')
-      .trim()
-      .slice(0, MAX_TEXT_LEN);
-    if (!text) continue;
-    contents.push({ role, parts: [{ text }] });
-  }
-
-  if (contents.length === 0) {
-    return null;
-  }
-
-  let systemInstruction: string | undefined;
-  if (isRecord(raw.systemInstruction) && Array.isArray(raw.systemInstruction.parts)) {
-    const sysText = raw.systemInstruction.parts
-      .map((p) => (isRecord(p) && typeof p.text === 'string' ? p.text : ''))
-      .join('\n')
-      .trim()
-      .slice(0, MAX_TEXT_LEN);
-    if (sysText) systemInstruction = sysText;
-  }
-
-  let temperature = 0.85;
-  let maxOutputTokens = 700;
-  if (isRecord(raw.generationConfig)) {
-    if (typeof raw.generationConfig.temperature === 'number' && Number.isFinite(raw.generationConfig.temperature)) {
-      temperature = Math.min(1.5, Math.max(0, raw.generationConfig.temperature));
-    }
-    if (
-      typeof raw.generationConfig.maxOutputTokens === 'number' &&
-      Number.isFinite(raw.generationConfig.maxOutputTokens)
-    ) {
-      maxOutputTokens = Math.min(2048, Math.max(64, Math.round(raw.generationConfig.maxOutputTokens)));
-    }
-  }
-
-  return {
-    systemInstruction,
-    contents,
-    temperature,
-    maxOutputTokens,
-  };
 }
 
 function extractApiError(err: unknown): { status: number; message: string } {
@@ -109,25 +44,6 @@ function extractApiError(err: unknown): { status: number; message: string } {
   return { status, message: rawMessage };
 }
 
-async function generateTurnWithSdk(
-  ai: GoogleGenAI,
-  model: AllowedRoleplayModel,
-  payload: SanitizedPayload
-): Promise<string> {
-  const response = await ai.models.generateContent({
-    model,
-    contents: payload.contents,
-    config: {
-      ...(payload.systemInstruction && !model.startsWith('gemma-')
-        ? { systemInstruction: payload.systemInstruction }
-        : {}),
-      temperature: payload.temperature,
-      maxOutputTokens: payload.maxOutputTokens,
-    },
-  });
-  return (response.text ?? '').trim();
-}
-
 interface SanitizedGeneralPrompt {
   prompt: string;
   systemPrompt?: string;
@@ -135,6 +51,8 @@ interface SanitizedGeneralPrompt {
   expectJson: boolean;
   temperature: number;
   maxOutputTokens: number;
+  imageBase64?: string;
+  imageMimeType?: string;
 }
 
 function sanitizeGeneralPrompt(raw: unknown): SanitizedGeneralPrompt | null {
@@ -147,8 +65,22 @@ function sanitizeGeneralPrompt(raw: unknown): SanitizedGeneralPrompt | null {
       ? raw.systemPrompt.trim().slice(0, 8000)
       : undefined;
 
-  const requestedModel =
-    typeof raw.model === 'string' && ALLOWED_MODELS.has(raw.model as AllowedRoleplayModel)
+  let imageBase64: string | undefined;
+  let imageMimeType: string | undefined;
+  if (typeof raw.imageBase64 === 'string' && raw.imageBase64.trim()) {
+    const cleanB64 = raw.imageBase64.trim().replace(/^data:[^;]+;base64,/, '');
+    if (cleanB64.length > 0 && cleanB64.length <= MAX_IMAGE_BASE64_LEN) {
+      imageBase64 = cleanB64;
+      imageMimeType =
+        typeof raw.imageMimeType === 'string' && /^image\/[a-z0-9.+-]+$/i.test(raw.imageMimeType)
+          ? raw.imageMimeType
+          : 'image/png';
+    }
+  }
+
+  const requestedModel: AllowedRoleplayModel = imageBase64
+    ? 'gemini-2.5-flash'
+    : typeof raw.model === 'string' && ALLOWED_MODELS.has(raw.model as AllowedRoleplayModel)
       ? (raw.model as AllowedRoleplayModel)
       : 'gemma-3-27b-it';
 
@@ -171,6 +103,8 @@ function sanitizeGeneralPrompt(raw: unknown): SanitizedGeneralPrompt | null {
     expectJson,
     temperature,
     maxOutputTokens,
+    imageBase64,
+    imageMimeType,
   };
 }
 
@@ -179,15 +113,28 @@ async function generateGeneralWithSdk(
   model: AllowedRoleplayModel,
   opts: SanitizedGeneralPrompt
 ): Promise<string> {
-  const isGemma = model.startsWith('gemma-');
+  const effectiveModel: AllowedRoleplayModel = opts.imageBase64 ? 'gemini-2.5-flash' : model;
+  const isGemma = effectiveModel.startsWith('gemma-');
   const foldedUserText =
     isGemma && opts.systemPrompt
       ? `[INSTRUÇÕES]\n${opts.systemPrompt}\n\n[SOLICITAÇÃO]\n${opts.prompt}`
       : opts.prompt;
 
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
+    { text: foldedUserText },
+  ];
+  if (opts.imageBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: opts.imageMimeType || 'image/png',
+        data: opts.imageBase64,
+      },
+    });
+  }
+
   const response = await ai.models.generateContent({
-    model,
-    contents: [{ role: 'user', parts: [{ text: foldedUserText }] }],
+    model: effectiveModel,
+    contents: [{ role: 'user', parts }],
     config: {
       ...(!isGemma && opts.systemPrompt ? { systemInstruction: opts.systemPrompt } : {}),
       ...(!isGemma && opts.expectJson ? { responseMimeType: 'application/json' } : {}),
@@ -206,10 +153,18 @@ async function startServer(): Promise<void> {
   const __dirname = path.dirname(__filename);
   const distDir = path.resolve(__dirname, 'dist');
 
-  app.use(express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '6mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+  });
+
+  app.all('/api/drive-token', async (req: Request, res: Response) => {
+    await driveTokenHandler(req, res);
+  });
+
+  app.all('/api/turn-credentials', async (req: Request, res: Response) => {
+    await turnCredentialsHandler(req, res);
   });
 
   app.post('/api/ai/generate', async (req: Request, res: Response) => {
@@ -228,7 +183,7 @@ async function startServer(): Promise<void> {
     }
 
     const fallbackModel: AllowedRoleplayModel =
-      opts.model === 'gemma-3-27b-it' ? 'gemini-2.5-flash' : 'gemma-3-27b-it';
+      opts.imageBase64 || opts.model === 'gemma-3-27b-it' ? 'gemini-2.5-flash' : 'gemma-3-27b-it';
 
     const ai = new GoogleGenAI({
       apiKey,
@@ -248,7 +203,7 @@ async function startServer(): Promise<void> {
       res.json({ text, modelUsed: opts.model, retriedFrom429: false });
     } catch (primaryErr) {
       const parsedPrimary = extractApiError(primaryErr);
-      if (parsedPrimary.status === 429) {
+      if (parsedPrimary.status === 429 && fallbackModel !== opts.model) {
         try {
           const retryText = await generateGeneralWithSdk(ai, fallbackModel, opts);
           if (retryText) {

@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Cloud, Menu } from 'lucide-react';
+import { Cloud, Menu, Minimize2, Search } from 'lucide-react';
 import { CustomizationProvider } from './core/contexts/CustomizationProvider';
 import { ContextMenuProvider } from './shared/ui/ContextMenu';
 import { Sidebar } from './shared/layout/Sidebar';
 import { MobileHeaderModeBar } from './shared/layout/MobileHeaderModeBar';
+import { MobileBottomNav } from './shared/layout/MobileBottomNav';
+import { AccessibleTooltip } from './shared/ui';
 import { getModuleAccentCss, getUniverseModules } from './core/registry/workspaceFormats';
 import type { ArtModuleId } from './core/types/vault';
 import {
@@ -94,6 +96,7 @@ function ODirãShell() {
   const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
   const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
   const [showBaseHub, setShowBaseHub] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('odira_sidebar_collapsed') === '1';
@@ -174,15 +177,22 @@ function ODirãShell() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && zenMode) {
+        setZenMode(false);
+        return;
+      }
       if (!app.appSettings.interaction.enableKeyboardShortcuts) return;
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
         e.preventDefault();
         setSidebarCollapsed((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setZenMode((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [app.appSettings.interaction.enableKeyboardShortcuts]);
+  }, [app.appSettings.interaction.enableKeyboardShortcuts, zenMode]);
 
   useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
@@ -230,6 +240,7 @@ function ODirãShell() {
               app.appSettings.chrome.sidebarPosition === 'right' ? 'row-reverse' : 'row',
           }}
         >
+          {!zenMode && (
           <Sidebar
             universes={app.vault.universes}
             activeUniverse={app.activeUniverse}
@@ -326,22 +337,25 @@ function ODirãShell() {
               else if (sec === 'cal_professores') app.setStudySubTab('professores');
             }}
           />
+          )}
 
-          {/* Main Content Shell (100vh on desktop, compact drawer trigger on mobile) */}
+          {/* Main Content Shell (100vh on desktop, compact header + bottom nav on mobile) */}
           <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+            {!zenMode && (
             <header
               data-testid="mobile-unified-header"
               className="md:hidden h-12 shrink-0 px-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md flex items-center justify-between gap-1.5"
             >
-              <button
-                type="button"
-                onClick={() => app.setMobileOpen(true)}
-                title="Abrir menu lateral"
-                aria-label="Abrir menu lateral"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] shrink-0"
-              >
-                <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
-              </button>
+              <AccessibleTooltip content="Abrir menu lateral" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => app.setMobileOpen(true)}
+                  aria-label="Abrir menu lateral"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] shrink-0 cursor-pointer"
+                >
+                  <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                </button>
+              </AccessibleTooltip>
 
               {app.activeUniverse && app.activeSection === 'inicio' && !isViewingBase ? (
                 <MobileHeaderModeBar
@@ -371,40 +385,61 @@ function ODirãShell() {
                   }}
                 />
               ) : (
-                <div className="flex-1" />
+                <div className="flex-1 min-w-0 px-1 flex items-center">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {app.activeUniverse?.name || 'O-DIRÃ'}
+                  </span>
+                </div>
               )}
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    app.setSettingsInitialTab('drive');
-                    app.setActiveSection('configuracoes');
-                  }}
-                  title={
+                <AccessibleTooltip content="Buscar em espaços, módulos e comandos" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => app.setSearchOpen(true)}
+                    aria-label="Abrir busca global"
+                    data-testid="mobile-search-trigger"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+                  >
+                    <Search className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                  </button>
+                </AccessibleTooltip>
+
+                <AccessibleTooltip
+                  content={
                     app.driveConnected
                       ? app.firebaseSyncing
                         ? 'Sincronizando alterações com o Google Drive...'
                         : 'Conectado ao Google Drive'
                       : 'Conectar conta Google para sincronizar na nuvem'
                   }
-                  aria-label="Sincronizar na nuvem"
-                  className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition"
+                  side="bottom"
                 >
-                  <Cloud
-                    className={`w-[16px] h-[16px] ${
-                      app.driveConnected
-                        ? 'text-emerald-500 dark:text-emerald-400'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                    strokeWidth={1.75}
-                  />
-                  {app.firebasePending && (
-                    <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      app.setSettingsInitialTab('drive');
+                      app.setActiveSection('configuracoes');
+                    }}
+                    aria-label="Sincronizar na nuvem"
+                    className="relative w-9 h-9 flex items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+                  >
+                    <Cloud
+                      className={`w-[17px] h-[17px] ${
+                        app.driveConnected
+                          ? 'text-emerald-500 dark:text-emerald-400'
+                          : 'text-[var(--text-secondary)]'
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    {app.firebasePending && (
+                      <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
               </div>
             </header>
+            )}
 
             {/* Transparent workspace stage over unified animated background + cursor glow */}
             <main className="flex-1 min-h-0 overflow-hidden relative isolate bg-transparent odira-bg-stage">
@@ -736,7 +771,49 @@ function ODirãShell() {
                 </Suspense>
               </div>
             </main>
+
+            {!zenMode && (
+              <MobileBottomNav
+                activeUniverse={app.activeUniverse}
+                activeSection={app.activeSection}
+                activeArtModule={app.activeArtModule}
+                showingBase={isViewingBase}
+                settings={app.appSettings}
+                onGoHome={handleGoHome}
+                onSelectArtModule={(modId) => {
+                  setShowBaseHub(false);
+                  app.handleSelectArtModule(modId);
+                }}
+                onNavigate={(sec) => {
+                  setShowBaseHub(false);
+                  app.setActiveSection(sec);
+                }}
+                onOpenSettings={() => {
+                  setShowBaseHub(false);
+                  app.setSettingsInitialTab('aparencia');
+                  app.setActiveSection('configuracoes');
+                }}
+                onOpenCrossSpace={() => {
+                  playUiSound('click');
+                  setCrossSpacePickerOpen(true);
+                }}
+              />
+            )}
           </div>
+
+          {zenMode && (
+            <AccessibleTooltip content="Sair do modo foco (Zen)" shortcut="Esc" side="left">
+              <button
+                type="button"
+                onClick={() => setZenMode(false)}
+                aria-label="Sair do modo foco"
+                data-testid="exit-zen-mode-btn"
+                className="fixed top-3 right-3 z-50 w-9 h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/90 backdrop-blur-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] shadow-[var(--shadow-elevated)] flex items-center justify-center transition-[transform,opacity,color] duration-150 active:scale-[0.95] cursor-pointer"
+              >
+                <Minimize2 className="w-[16px] h-[16px]" strokeWidth={1.75} />
+              </button>
+            </AccessibleTooltip>
+          )}
 
           {/* Global Modals & Overlays */}
           <CommandPalette
@@ -753,7 +830,10 @@ function ODirãShell() {
             maps={app.spaceMaps}
             trees={app.spaceTrees}
             settings={app.appSettings}
-            onToggleFocus={() => undefined}
+            zenMode={zenMode}
+            onToggleFocus={() => setZenMode((v) => !v)}
+            onOpenCrossSpace={() => setCrossSpacePickerOpen(true)}
+            onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
             onNavigateTarget={(target) => {
               setShowBaseHub(false);
               app.navigateToGlobalTarget(target);
@@ -878,7 +958,7 @@ function ODirãShell() {
               type="button"
               onClick={() => void app.handleDrivePillSync()}
               disabled={app.firebaseSyncing}
-              className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition cursor-pointer disabled:opacity-60"
+              className="fixed bottom-[64px] md:bottom-4 right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition-[transform,opacity,background-color] cursor-pointer disabled:opacity-60"
             >
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
               {app.firebaseSyncing ? 'Sincronizando Drive...' : 'Sincronizar Drive'}
@@ -889,7 +969,7 @@ function ODirãShell() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-[72px] md:bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
+              className="fixed bottom-[112px] md:bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
             >
               {app.notice}
             </div>

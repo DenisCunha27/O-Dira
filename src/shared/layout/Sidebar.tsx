@@ -4,10 +4,12 @@ import {
   ChevronDown,
   Cloud,
   Copy,
+  Download,
   FolderCheck,
   GripVertical,
   HardDrive,
   Home,
+  Layers,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
@@ -17,6 +19,8 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -51,7 +55,7 @@ import type { LocalFolderStatus } from '../../core/store/localFolderDb';
 import { DynamicIcon } from '../../core/registry/IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from '../ui/ContextMenu';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
-import { AccessibleTooltip } from '../ui';
+import { AccessibleTooltip, BaseModal, Button, Input } from '../ui';
 import { playUiSound } from '../../services/uiSoundService';
 
 interface SidebarProps {
@@ -136,6 +140,7 @@ export function Sidebar({
   onToggleSpaceModule,
   onNavigate,
   onOpenSearch,
+  onExportJson,
   onOpenSettings,
   onReorderUniverses,
   driveStatus,
@@ -164,6 +169,8 @@ export function Sidebar({
   const [universeMenuOpen, setUniverseMenuOpen] = useState(false);
   const [dragUnivId, setDragUnivId] = useState<string | null>(null);
   const [dropUnivId, setDropUnivId] = useState<string | null>(null);
+  const [renamingUniverse, setRenamingUniverse] = useState<Universe | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const isRightSide = settings.chrome.sidebarPosition === 'right';
   const sidebarWidth = Math.max(220, Math.min(340, settings.chrome.sidebarWidth || 256));
@@ -203,10 +210,8 @@ export function Sidebar({
               label: 'Renomear',
               icon: <Pencil className="w-3.5 h-3.5" />,
               onSelect: () => {
-                const next = window.prompt('Novo nome do espaço:', u.name);
-                if (next && next.trim()) {
-                  onRenameUniverse(u.id, next.trim());
-                }
+                setRenamingUniverse(u);
+                setRenameDraft(u.name);
               },
             } as ContextMenuEntry,
           ]
@@ -331,37 +336,33 @@ export function Sidebar({
       {/* Topo: Busca rápida ao lado do botão de recolher a sidebar */}
       <div className="px-3 pt-3 pb-2.5 border-b border-[var(--border-subtle)] space-y-2.5">
         <div className="flex items-center gap-1.5">
-          {activeUniverse ? (
-            <AccessibleTooltip
-              content="Buscar em todos os espaços, módulos e itens"
-              shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
-              side="right"
+          <AccessibleTooltip
+            content="Buscar em todos os espaços, módulos e comandos"
+            shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
+            side="right"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSearch();
+                onCloseMobile();
+              }}
+              data-custom-id="sb:search"
+              data-custom-label="Buscar"
+              data-custom-icon="search"
+              className="flex-1 min-w-0 h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/50 transition-colors cursor-pointer"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenSearch();
-                  onCloseMobile();
-                }}
-                data-custom-id="sb:search"
-                data-custom-label="Buscar"
-                data-custom-icon="search"
-                className="flex-1 min-w-0 h-[34px] flex items-center justify-between gap-2 px-2.5 text-xs text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg hover:text-[var(--text-primary)] hover:border-[var(--accent-primary)]/50 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <Search className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Buscar</span>
-                </span>
-                {settings.interaction.enableKeyboardShortcuts && (
-                  <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0">
-                    Ctrl K
-                  </kbd>
-                )}
-              </button>
-            </AccessibleTooltip>
-          ) : (
-            <div className="flex-1" />
-          )}
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Buscar</span>
+              </span>
+              {settings.interaction.enableKeyboardShortcuts && (
+                <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] shrink-0">
+                  Ctrl K
+                </kbd>
+              )}
+            </button>
+          </AccessibleTooltip>
 
           {onToggleCollapse && (
             <AccessibleTooltip content="Recolher barra lateral" shortcut="Ctrl+\" side="right">
@@ -711,7 +712,6 @@ export function Sidebar({
                             })
                           }
                           aria-label={cMeta?.ariaTitle || label}
-                          title={cMeta?.ariaTitle || label}
                           data-custom-id={`sb_vis:${id}`}
                           data-custom-label={label}
                           data-custom-icon="palette"
@@ -769,7 +769,6 @@ export function Sidebar({
                               })
                             }
                             aria-label={cMeta?.ariaTitle || label}
-                            title={cMeta?.ariaTitle || label}
                             data-custom-id={`sb_lit:${id}`}
                             data-custom-label={label}
                             data-custom-icon="book-open"
@@ -804,34 +803,34 @@ export function Sidebar({
                       <div className="space-y-0.5 pt-1.5 border-t border-[var(--border-subtle)]/70">
                         <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Estante</div>
                         {libraryData.books.slice(0, 6).map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            onClick={() => {
-                              onNavigate('inicio');
-                              onSelectLiteraryTool('biblioteca');
-                              onSelectBook?.(b.id);
-                              onCloseMobile();
-                            }}
-                            title={b.title}
-                            aria-label={b.title}
-                            style={
-                              activeBookId === b.id
-                                ? {
-                                    backgroundColor: `color-mix(in srgb, ${activeModColor} 14%, transparent)`,
-                                    color: activeModColor,
-                                  }
-                                : undefined
-                            }
-                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg text-left cursor-pointer ${
-                              activeBookId === b.id
-                                ? 'font-medium'
-                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                            }`}
-                          >
-                            <BookOpen className="w-3.5 h-3.5 shrink-0 opacity-65" />
-                            <span className="truncate">{b.title}</span>
-                          </button>
+                          <AccessibleTooltip key={b.id} content={b.title} side={isRightSide ? 'left' : 'right'}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onNavigate('inicio');
+                                onSelectLiteraryTool('biblioteca');
+                                onSelectBook?.(b.id);
+                                onCloseMobile();
+                              }}
+                              aria-label={b.title}
+                              style={
+                                activeBookId === b.id
+                                  ? {
+                                      backgroundColor: `color-mix(in srgb, ${activeModColor} 14%, transparent)`,
+                                      color: activeModColor,
+                                    }
+                                  : undefined
+                              }
+                              className={`w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg text-left cursor-pointer ${
+                                activeBookId === b.id
+                                  ? 'font-medium'
+                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                              }`}
+                            >
+                              <BookOpen className="w-3.5 h-3.5 shrink-0 opacity-65" />
+                              <span className="truncate">{b.title}</span>
+                            </button>
+                          </AccessibleTooltip>
                         ))}
                       </div>
                     )}
@@ -870,7 +869,6 @@ export function Sidebar({
                             })
                           }
                           aria-label={cMeta?.ariaTitle || label}
-                          title={cMeta?.ariaTitle || label}
                           data-custom-id={`sb_mus:${id}`}
                           data-custom-label={label}
                           data-custom-icon="music"
@@ -935,7 +933,6 @@ export function Sidebar({
                               })
                             }
                             aria-label={cMeta?.ariaTitle || label}
-                            title={cMeta?.ariaTitle || label}
                             data-custom-id={`sb_cal:${id}`}
                             data-custom-label={label}
                             data-custom-icon="calendar"
@@ -1002,6 +999,70 @@ export function Sidebar({
                 name={settings.icons.sections.configuracoes || 'settings'}
                 className="w-[17px] h-[17px]"
               />
+            </button>
+          </AccessibleTooltip>
+
+          {activeUniverse && onOpenCrossSpace && (
+            <AccessibleTooltip
+              title="Ativos do Cofre"
+              content="Abrir itens e obras de outros espaços"
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCrossSpace();
+                  onCloseMobile();
+                }}
+                aria-label="Abrir ativos de outros espaços"
+                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+              >
+                <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              </button>
+            </AccessibleTooltip>
+          )}
+
+          {onToggleUiSound && (
+            <AccessibleTooltip
+              title="Sons da Interface"
+              content={uiSoundOn ? 'Sons UI ativados (clique para silenciar)' : 'Sons UI silenciados'}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onToggleUiSound}
+                aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
+                aria-pressed={uiSoundOn}
+                className={`min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer ${
+                  uiSoundOn
+                    ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                    : 'text-[var(--text-secondary)]/55 hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                }`}
+              >
+                {uiSoundOn ? (
+                  <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                ) : (
+                  <VolumeX className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                )}
+              </button>
+            </AccessibleTooltip>
+          )}
+
+          <AccessibleTooltip
+            title="Backup Rápido (.json)"
+            content="Exportar cópia completa do cofre local"
+            side="top"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onExportJson();
+                onCloseMobile();
+              }}
+              aria-label="Exportar backup JSON do cofre"
+              className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+            >
+              <Download className="w-[17px] h-[17px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
 
@@ -1206,23 +1267,21 @@ export function Sidebar({
           </AccessibleTooltip>
         )}
 
-        {activeUniverse && (
-          <AccessibleTooltip
-            content="Buscar em todos os espaços, módulos e itens"
-            shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
-            side={isRightSide ? 'left' : 'right'}
-            delayMs={200}
+        <AccessibleTooltip
+          content="Buscar em todos os espaços, módulos e comandos"
+          shortcut={settings.interaction.enableKeyboardShortcuts ? 'Ctrl K' : undefined}
+          side={isRightSide ? 'left' : 'right'}
+          delayMs={200}
+        >
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Abrir busca global"
+            className="w-10 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
           >
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              aria-label="Abrir busca global"
-              className="w-10 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-all cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-          </AccessibleTooltip>
-        )}
+            <Search className="w-4 h-4" />
+          </button>
+        </AccessibleTooltip>
       </div>
 
       {/* Chat + Ícone do Espaço Ativo */}
@@ -1441,8 +1500,48 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Rodapé: Nuvem e Configurações */}
+      {/* Rodapé: Ativos, Som, Nuvem e Configurações */}
       <div className="pt-2 border-t border-[var(--border-subtle)] w-full flex flex-col items-center gap-1">
+        {activeUniverse && onOpenCrossSpace && (
+          <AccessibleTooltip
+            title="Ativos do Cofre"
+            content="Abrir itens e obras de outros espaços"
+            side={isRightSide ? 'left' : 'right'}
+            delayMs={200}
+          >
+            <button
+              type="button"
+              onClick={onOpenCrossSpace}
+              aria-label="Abrir ativos de outros espaços"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+            >
+              <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        {onToggleUiSound && (
+          <AccessibleTooltip
+            title="Sons da Interface"
+            content={uiSoundOn ? 'Sons UI ativados' : 'Sons UI silenciados'}
+            side={isRightSide ? 'left' : 'right'}
+            delayMs={200}
+          >
+            <button
+              type="button"
+              onClick={onToggleUiSound}
+              aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
+              aria-pressed={uiSoundOn}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+            >
+              {uiSoundOn ? (
+                <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              ) : (
+                <VolumeX className="w-[17px] h-[17px] opacity-60" strokeWidth={1.75} />
+              )}
+            </button>
+          </AccessibleTooltip>
+        )}
         {onOpenDrive && (
           <AccessibleTooltip
             title="Sincronizar na Nuvem"
@@ -1505,6 +1604,70 @@ export function Sidebar({
               />
             </button>
           </AccessibleTooltip>
+
+          {activeUniverse && onOpenCrossSpace && (
+            <AccessibleTooltip
+              title="Ativos do Cofre"
+              content="Abrir itens e obras de outros espaços"
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCrossSpace();
+                  onCloseMobile();
+                }}
+                aria-label="Abrir ativos de outros espaços"
+                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+              >
+                <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
+              </button>
+            </AccessibleTooltip>
+          )}
+
+          {onToggleUiSound && (
+            <AccessibleTooltip
+              title="Sons da Interface"
+              content={uiSoundOn ? 'Sons UI ativados (clique para silenciar)' : 'Sons UI silenciados'}
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={onToggleUiSound}
+                aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
+                aria-pressed={uiSoundOn}
+                className={`min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer ${
+                  uiSoundOn
+                    ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                    : 'text-[var(--text-secondary)]/55 hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                }`}
+              >
+                {uiSoundOn ? (
+                  <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                ) : (
+                  <VolumeX className="w-[17px] h-[17px]" strokeWidth={1.75} />
+                )}
+              </button>
+            </AccessibleTooltip>
+          )}
+
+          <AccessibleTooltip
+            title="Backup Rápido (.json)"
+            content="Exportar cópia completa do cofre local"
+            side="top"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onExportJson();
+                onCloseMobile();
+              }}
+              aria-label="Exportar backup JSON do cofre"
+              className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
+            >
+              <Download className="w-[17px] h-[17px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
         </div>
       </div>
     </aside>
@@ -1525,6 +1688,51 @@ export function Sidebar({
           <div className="h-full shadow-2xl max-w-[86vw]">{sidebarContent}</div>
         </div>
       )}
+
+      <BaseModal
+        open={Boolean(renamingUniverse)}
+        title="Renomear espaço"
+        onClose={() => setRenamingUniverse(null)}
+        maxWidthClass="max-w-sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setRenamingUniverse(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!renameDraft.trim()}
+              onClick={() => {
+                if (renamingUniverse && renameDraft.trim() && onRenameUniverse) {
+                  onRenameUniverse(renamingUniverse.id, renameDraft.trim());
+                }
+                setRenamingUniverse(null);
+              }}
+            >
+              Salvar
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (renamingUniverse && renameDraft.trim() && onRenameUniverse) {
+              onRenameUniverse(renamingUniverse.id, renameDraft.trim());
+              setRenamingUniverse(null);
+            }
+          }}
+        >
+          <Input
+            autoFocus
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            placeholder="Nome do espaço"
+            aria-label="Novo nome do espaço"
+          />
+        </form>
+      </BaseModal>
     </>
   );
 }

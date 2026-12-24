@@ -300,19 +300,30 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
   const next: VaultDatabase = {
     ...createEmptyVault(mergeSettings(record.settings)),
     version: 4,
+    schemaVersion: Math.max(CURRENT_VAULT_SCHEMA_VERSION, Number(record.schemaVersion) || 0),
+    tombstones:
+      record.tombstones && typeof record.tombstones === 'object' ? { ...record.tombstones } : {},
+    migrations:
+      record.migrations && typeof record.migrations === 'object' ? { ...record.migrations } : {},
     activeUniverseId: keptIds.has(record.activeUniverseId)
       ? record.activeUniverseId
       : migratedUniverses[0]?.id || '',
     universes: migratedUniverses,
-    folders: Array.isArray(record.folders) ? record.folders : [],
-    locations: Array.isArray(record.locations) ? record.locations : [],
+    folders: Array.isArray(record.folders)
+      ? record.folders.filter((f) => keptIds.has(f.universeId))
+      : [],
+    locations: Array.isArray(record.locations)
+      ? record.locations.filter((l) => keptIds.has(l.universeId))
+      : [],
     worldBibleEntries: Array.isArray(record.worldBibleEntries)
-      ? record.worldBibleEntries.filter((e) => keptIds.has(e.universeId))
+      ? record.worldBibleEntries.filter((e) => e.universeId === 'local' || keptIds.has(e.universeId))
       : [],
     conlangDictionaries: Array.isArray(record.conlangDictionaries)
       ? record.conlangDictionaries.filter((d) => keptIds.has(d.universeId))
       : [],
-    characterAvatars: Array.isArray(record.characterAvatars) ? record.characterAvatars : [],
+    characterAvatars: Array.isArray(record.characterAvatars)
+      ? record.characterAvatars.filter((a) => !a.universeId || keptIds.has(a.universeId))
+      : [],
     notes: (record.notes || []).filter((n) => keptIds.has(n.universeId)),
     timelineEvents: (record.timelineEvents || []).filter((e) => keptIds.has(e.universeId)),
     maps: (record.maps || []).filter((m) => keptIds.has(m.universeId)),
@@ -322,6 +333,9 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
     inboxItems: (record.inboxItems || []).filter((i) => keptIds.has(i.universeId)),
     quickNotes: Array.isArray(record.quickNotes)
       ? record.quickNotes.filter((q) => !q.universeId || keptIds.has(q.universeId))
+      : [],
+    crossLinks: Array.isArray(record.crossLinks)
+      ? record.crossLinks.filter((l) => !l.universeId || keptIds.has(l.universeId))
       : [],
     visualData: record.visualData || {},
     musicData: record.musicData || {},

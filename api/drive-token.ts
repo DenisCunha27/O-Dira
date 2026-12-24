@@ -49,7 +49,20 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const isSecure = req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
 
-  const parsed = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  let parsed: { action?: 'exchange' | 'refresh' | 'logout'; code?: string } = {};
+  if (typeof req.body === 'string') {
+    try {
+      const rawParsed: unknown = JSON.parse(req.body || '{}');
+      if (rawParsed && typeof rawParsed === 'object') {
+        parsed = rawParsed as typeof parsed;
+      }
+    } catch {
+      res.status(400).json({ error: 'Malformed JSON body' });
+      return;
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    parsed = req.body;
+  }
   const action = parsed.action;
 
   if (action === 'logout') {

@@ -893,6 +893,17 @@ export interface StudyAiFlashcard {
   updatedAt?: string;
 }
 
+export interface StudyFlashcardReviewEntry {
+  status: 'remembered' | 'review';
+  difficulty: number;
+  stability: number;
+  reps: number;
+  lapses: number;
+  lastReviewAt: number;
+  dueAt: number;
+  intervalDays: number;
+}
+
 export interface CalendarWorkspaceData {
   events: CalendarEvent[];
   todos: CalendarTodo[];
@@ -902,6 +913,7 @@ export interface CalendarWorkspaceData {
   studyDocs: StudyDocument[];
   blackboardPhotos?: BlackboardPhoto[];
   aiFlashcards?: StudyAiFlashcard[];
+  flashcardReviews?: Record<string, StudyFlashcardReviewEntry>;
   firstDayOfWeek: 0 | 1;
 }
 
