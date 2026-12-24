@@ -420,34 +420,6 @@ input[type="range"].odira-range.odira-range-compact::-moz-range-thumb {
   -webkit-backdrop-filter: none !important;
 }
 
-/* Arkanyamon TCG Arena combat feedback */
-@keyframes ark-lunge-right {
-  0% { transform: translateX(0) scale(1); }
-  38% { transform: translateX(22px) scale(1.04) rotate(1.5deg); }
-  100% { transform: translateX(0) scale(1); }
-}
-@keyframes ark-lunge-left {
-  0% { transform: translateX(0) scale(1); }
-  38% { transform: translateX(-22px) scale(1.04) rotate(-1.5deg); }
-  100% { transform: translateX(0) scale(1); }
-}
-@keyframes ark-hit-shake {
-  0%, 100% { transform: translateX(0); filter: brightness(1); }
-  20% { transform: translateX(-8px) rotate(-1.5deg); filter: brightness(1.35) saturate(1.4); }
-  45% { transform: translateX(8px) rotate(1.5deg); filter: brightness(1.25); }
-  70% { transform: translateX(-5px); }
-}
-@keyframes ark-float-pop {
-  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.75); }
-  22% { opacity: 1; transform: translate(-50%, -14px) scale(1.1); }
-  80% { opacity: 1; transform: translate(-50%, -32px) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -44px) scale(0.95); }
-}
-.ark-anim-avanco-dir { animation: ark-lunge-right 0.36s ease; }
-.ark-anim-avanco-esq { animation: ark-lunge-left 0.36s ease; }
-.ark-anim-dano { animation: ark-hit-shake 0.4s ease; }
-.ark-flutuante { animation: ark-float-pop 0.95s ease forwards; }
-
 /* Element legend visibility toggle (accessible labels stay on aria-label / title) */
 :root[data-cg-legends="off"] .cg-legend {
   display: none !important;
@@ -894,10 +866,6 @@ html.odira-reduced-motion .odira-solid-blooms {
 .odira-mod-card[data-mod="musico"][data-selected="true"] .odira-mod-icon {
   animation: odira-icon-bounce-note 1.45s ease-in-out infinite;
 }
-.odira-mod-card[data-mod="casual"]:hover .odira-mod-icon,
-.odira-mod-card[data-mod="casual"][data-selected="true"] .odira-mod-icon {
-  animation: odira-icon-tilt 1.35s ease-in-out infinite;
-}
 .odira-mod-card[data-mod="pontual"]:hover .odira-mod-icon,
 .odira-mod-card[data-mod="pontual"][data-selected="true"] .odira-mod-icon {
   animation: odira-icon-pulse-soft 1.9s ease-in-out infinite;
@@ -1143,8 +1111,7 @@ html.odira-reduced-motion *::after {
 
 /* ==========================================================================
    Official Per-Module Accent Color Schemes (dark + light, respects iridescent)
-   Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399
-   Casual: #A78BFA | Pontual: #38BDF8
+   Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399 | Pontual: #38BDF8
    ========================================================================== */
 :root:not([data-cg-iridescent-accent="1"]) [data-odira-module="visual"] {
   --cg-accent: #EF4444;
@@ -1197,23 +1164,6 @@ html.odira-reduced-motion *::after {
   --accent-contrast: #FFFFFF;
 }
 
-:root:not([data-cg-iridescent-accent="1"]) [data-odira-module="casual"] {
-  --cg-accent: #A78BFA;
-  --cg-accent-hover: #8B5CF6;
-  --cg-accent-soft: rgba(167, 139, 250, 0.14);
-  --cg-accent-text: #DDD6FE;
-  --accent-primary: #A78BFA;
-  --accent-contrast: #09090B;
-}
-:root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="casual"] {
-  --cg-accent: #7C3AED;
-  --cg-accent-hover: #6D28D9;
-  --cg-accent-soft: rgba(124, 58, 237, 0.12);
-  --cg-accent-text: #6D28D9;
-  --accent-primary: #7C3AED;
-  --accent-contrast: #FFFFFF;
-}
-
 :root:not([data-cg-iridescent-accent="1"]) [data-odira-module="pontual"] {
   --cg-accent: #38BDF8;
   --cg-accent-hover: #0EA5E9;
@@ -1229,99 +1179,6 @@ html.odira-reduced-motion *::after {
   --cg-accent-text: #0369A1;
   --accent-primary: #0284C7;
   --accent-contrast: #FFFFFF;
-}
-
-/* ==========================================================================
-   QUIMÊ UNIFIED PIXEL UI (9-Slice, Zero Blur, Zero Mixels, Escopo Isolado)
-   ========================================================================== */
-.quime-pixel-ui {
-  font-family: 'Silkscreen', 'Press Start 2P', 'IBM Plex Mono', monospace;
-  font-smooth: never;
-  -webkit-font-smoothing: none;
-  -moz-osx-font-smoothing: grayscale;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  letter-spacing: 0.01em;
-}
-
-.quime-pixel-ui canvas,
-.quime-pixel-ui img.quime-pixel-sprite,
-.quime-pixel-canvas {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-}
-
-.quime-pixel-panel {
-  border-style: solid;
-  border-width: 3px;
-  border-radius: 0 !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background-color: #242038;
-  border-color: #565078;
-  box-shadow:
-    inset 2px 2px 0 rgba(159, 166, 201, 0.2),
-    inset -2px -2px 0 #181425,
-    4px 4px 0 #181425;
-}
-
-.quime-pixel-card {
-  border-style: solid;
-  border-width: 2px;
-  border-radius: 0 !important;
-  background-color: #191528;
-  border-color: #3E3959;
-  box-shadow:
-    inset 2px 2px 0 rgba(159, 166, 201, 0.14),
-    3px 3px 0 #181425;
-}
-
-.quime-pixel-btn {
-  border-style: solid;
-  border-width: 2px;
-  border-radius: 0 !important;
-  transition: transform 60ms steps(2), filter 60ms steps(2);
-}
-
-.quime-pixel-btn:not(:disabled):hover {
-  filter: brightness(1.1);
-}
-
-.quime-pixel-btn:not(:disabled):active {
-  transform: translate(2px, 2px);
-}
-
-.quime-pixel-backdrop {
-  background-color: rgba(18, 15, 32, 0.84);
-}
-
-/* Override suave para paineis internos dentro de .quime-pixel-shell */
-.quime-pixel-shell [class*="rounded-2xl"],
-.quime-pixel-shell [class*="rounded-xl"],
-.quime-pixel-shell [class*="rounded-lg"],
-.quime-pixel-shell [class*="rounded-md"],
-.quime-pixel-shell .rounded-full {
-  border-radius: 0 !important;
-}
-
-.quime-pixel-shell [class*="backdrop-blur"] {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-.quime-pixel-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.quime-pixel-scroll::-webkit-scrollbar-track {
-  background: #120F20;
-  border-left: 2px solid #242038;
-}
-
-.quime-pixel-scroll::-webkit-scrollbar-thumb {
-  background: #565078;
-  border: 2px solid #120F20;
 }
 
 /* ==========================================================================

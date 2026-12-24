@@ -21,7 +21,6 @@ import {
   setUiSoundEnabled,
   setUiSoundVolume,
 } from '../../services/uiSoundService';
-import { configureGemmaRuntime } from '../../services/gemmaCityAi';
 import { MusicAudioHub } from '../../modules/musico/engine/audioHub';
 
 interface CustomizationContextValue {
@@ -110,7 +109,7 @@ export function CustomizationProvider({
     settings.chrome.reducedTransparency,
   ]);
 
-  // Sync real global audio and Gemma AI runtime settings
+  // Sync real global audio settings
   useEffect(() => {
     const masterVol = settings.audio?.masterVolume ?? 0.85;
     const masterMuted = Boolean(settings.audio?.muted);
@@ -121,13 +120,7 @@ export function CustomizationProvider({
     setUiSoundEnabled(uiEnabled);
     setUiSoundVolume(uiVol);
     MusicAudioHub.setMasterVolume(masterMuted ? 0 : masterVol);
-
-    configureGemmaRuntime({
-      enabled: settings.ai?.npcAiEnabled !== false,
-      minCooldownMs: settings.ai?.gemmaMinCooldownMs ?? 4500,
-      maxCallsPerMinute: settings.ai?.gemmaMaxCallsPerMinute ?? 10,
-    });
-  }, [settings.audio, settings.ai]);
+  }, [settings.audio]);
 
   const showLegends = settings.chrome.showElementLegends !== false;
 

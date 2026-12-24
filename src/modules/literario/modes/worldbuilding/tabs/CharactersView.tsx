@@ -3,8 +3,6 @@ import {
   ArrowUpRight,
   BookOpen,
   Box,
-  ChevronDown,
-  ChevronRight,
   Folder,
   Image as ImageIcon,
   LayoutGrid,

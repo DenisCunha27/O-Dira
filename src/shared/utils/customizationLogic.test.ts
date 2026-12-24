@@ -47,8 +47,8 @@ test('buildGradientCss handles radial gradients safely', () => {
 });
 
 test('reorderIdList and applyCustomElementOrder rearrange elements stably', () => {
-  const reordered = reorderIdList(['visual', 'literario', 'musico', 'casual'], 'casual', 'literario');
-  assert.deepEqual(reordered, ['visual', 'casual', 'literario', 'musico']);
+  const reordered = reorderIdList(['visual', 'literario', 'musico', 'pontual'], 'pontual', 'literario');
+  assert.deepEqual(reordered, ['visual', 'pontual', 'literario', 'musico']);
 
   const items = [
     { id: 'visual', name: 'Visual' },

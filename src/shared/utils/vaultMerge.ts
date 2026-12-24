@@ -483,7 +483,6 @@ function mergeAppSettings(
     cloud: { ...(secondary.cloud ?? {}), ...(primary.cloud ?? {}) } as AppSettings['cloud'],
     library: { ...(secondary.library ?? {}), ...(primary.library ?? {}) } as AppSettings['library'],
     audio: { ...(secondary.audio ?? {}), ...(primary.audio ?? {}) } as AppSettings['audio'],
-    ai: { ...(secondary.ai ?? {}), ...(primary.ai ?? {}) } as AppSettings['ai'],
     accessibility: {
       ...(secondary.accessibility ?? {}),
       ...(primary.accessibility ?? {}),

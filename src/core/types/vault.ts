@@ -1956,11 +1956,6 @@ export interface AppSettings {
     uiSoundsEnabled: boolean;
     uiSoundsVolume: number;
   };
-  ai?: {
-    npcAiEnabled: boolean;
-    gemmaMinCooldownMs: number;
-    gemmaMaxCallsPerMinute: number;
-  };
   accessibility?: {
     highContrast: boolean;
   };
@@ -2108,9 +2103,6 @@ export interface VaultDatabase {
   libraryData?: Record<string, LibraryWorkspaceData>;
   studioData?: Record<string, StudioWorkspaceData>;
   galleryData?: Record<string, GalleryWorkspaceData>;
-  passwordData?: Record<string, any>;
-  programmingData?: Record<string, any>;
-  financeData?: Record<string, any>;
   settings?: AppSettings;
 }
 

@@ -6,7 +6,6 @@ import {
   Copy,
   Disc3,
   Download,
-  Gamepad2,
   Mic,
   Pause,
   Play,
@@ -20,8 +19,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
-import { saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
+import { AccessibleTooltip } from '../../../../../shared/ui';
+import { triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
@@ -73,12 +72,10 @@ export interface DawStudioViewProps {
   onConsumeIncomingClip?: () => void;
   onPublishToVinyl?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onPublishToSfx?: (payload: { title: string; blob: Blob; duration: number }) => void;
-  onExportToFnf?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onNotify?: (msg: string) => void;
 }
 
 const TRACK_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
-const FNF_CUSTOM_TRACKS_KEY = 'odira_fnf_custom_tracks';
 
 function dbToGain(db: number): number {
   if (db <= -48) return 0;
@@ -109,7 +106,6 @@ export function DawStudioView({
   onConsumeIncomingClip,
   onPublishToVinyl,
   onPublishToSfx,
-  onExportToFnf,
   onNotify,
 }: DawStudioViewProps) {
   const custom = useCustomization();
@@ -548,7 +544,7 @@ export function DawStudioView({
     return { blob: encodeWav16Bit(rendered), duration };
   }, [tracks, bpm]);
 
-  const handleAction = async (target: 'download' | 'vinyl' | 'sfx' | 'fnf') => {
+  const handleAction = async (target: 'download' | 'vinyl' | 'sfx') => {
     setRendering(true);
     try {
       const { blob, duration } = await renderMixdownWav();
@@ -560,32 +556,6 @@ export function DawStudioView({
         onPublishToVinyl?.({ title, blob, duration, bpm });
       } else if (target === 'sfx') {
         onPublishToSfx?.({ title, blob, duration });
-      } else if (target === 'fnf') {
-        const blobId = generateId('fnf_wav');
-        await saveBlob(blobId, blob, { name: `${title}.wav`, type: 'audio/wav' });
-        try {
-          const existing = JSON.parse(localStorage.getItem(FNF_CUSTOM_TRACKS_KEY) || '[]') as Array<{
-            id: string;
-            title: string;
-            bpm: number;
-            duration: number;
-            blobId: string;
-            createdAt: string;
-          }>;
-          existing.unshift({
-            id: generateId('fnf_song'),
-            title,
-            bpm,
-            duration,
-            blobId,
-            createdAt: new Date().toISOString(),
-          });
-          localStorage.setItem(FNF_CUSTOM_TRACKS_KEY, JSON.stringify(existing.slice(0, 20)));
-        } catch {
-          // ignore storage quota
-        }
-        onExportToFnf?.({ title, blob, duration, bpm });
-        onNotify?.(`"${title}" exportada para Five Night Fucking Slá!`);
       }
     } finally {
       setRendering(false);
@@ -837,18 +807,6 @@ export function DawStudioView({
             >
               <Sparkles className="h-3.5 w-3.5" />
               SFX
-            </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip content="Exportar para Five Night Fucking Slá" side="bottom">
-            <button
-              type="button"
-              disabled={rendering}
-              onClick={() => void handleAction('fnf')}
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-            >
-              <Gamepad2 className="h-3.5 w-3.5" />
-              FNF
             </button>
           </AccessibleTooltip>
         </div>

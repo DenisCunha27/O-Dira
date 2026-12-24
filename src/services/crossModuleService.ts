@@ -1,5 +1,5 @@
 // Cross-module integration engine connecting Visual, Literário, Músico,
-// Casual, and Pontual assets, wiki-links, and Obsidian-style backlinks.
+// and Pontual assets, wiki-links, and Obsidian-style backlinks.
 
 import type {
   ArtModuleId,

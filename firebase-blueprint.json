@@ -131,7 +131,7 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Mensagem do Chat Global com texto, compartilhamento de arquivo/criação ou convite para jogo casual.",
+      "description": "Mensagem do Chat Global com texto ou compartilhamento de arquivo/criação.",
       "type": "object",
       "properties": {
         "roomId": {
@@ -154,7 +154,7 @@
         },
         "kind": {
           "type": "string",
-          "enum": ["text", "file", "game_invite"]
+          "enum": ["text", "file"]
         },
         "text": {
           "type": "string",
@@ -176,71 +176,12 @@
           "type": "string",
           "maxLength": 180000
         },
-        "inviteId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "inviteGameId": {
-          "type": "string",
-          "maxLength": 40
-        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
         }
       },
       "required": ["roomId", "senderId", "senderName", "senderPhoto", "kind", "text", "createdAt"]
-    },
-    "GameInvite": {
-      "title": "GameInvite",
-      "description": "Convite em tempo real para jogar módulos Casuais entre amigos no Chat Global.",
-      "type": "object",
-      "properties": {
-        "roomId": {
-          "type": "string",
-          "enum": ["global"]
-        },
-        "gameId": {
-          "type": "string",
-          "enum": ["arkanyamon", "xadrez", "snake", "dino", "velha", "memoria"]
-        },
-        "gameLabel": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "hostId": {
-          "type": "string",
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "hostName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "guestId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "guestName": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "status": {
-          "type": "string",
-          "enum": ["open", "accepted", "cancelled"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["roomId", "gameId", "gameLabel", "hostId", "hostName", "guestId", "guestName", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -262,11 +203,7 @@
     },
     "/chat_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Mensagens, anexos compartilhados e convites no Chat Global."
-    },
-    "/game_invites/{inviteId}": {
-      "schema": { "$ref": "#/entities/GameInvite" },
-      "description": "Estado de convites para partidas Casuais."
+      "description": "Mensagens e anexos compartilhados no Chat Global."
     }
   }
 }

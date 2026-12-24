@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import { sanitizeAssetUrl } from '../../services/storageService';
 import {
@@ -14,15 +14,12 @@ import {
 } from 'lucide-react';
 import { auth } from '../../services/firebaseClient';
 import {
-  cancelGameInvite,
   deleteChatMessage,
   sendChatAttachment,
   sendChatText,
-  subscribeGameInvites,
   subscribeGlobalMessages,
   syncChatUserProfile,
   type GlobalChatMessage,
-  type GlobalGameInvite,
 } from '../../services/chatService';
 import type {
   ArtModuleId,
@@ -97,7 +94,6 @@ export function GlobalChatView({
 }: GlobalChatViewProps) {
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
   const [messages, setMessages] = useState<GlobalChatMessage[]>([]);
-  const [invites, setInvites] = useState<GlobalGameInvite[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -118,7 +114,6 @@ export function GlobalChatView({
   useEffect(() => {
     if (!user) {
       setMessages([]);
-      setInvites([]);
       return;
     }
     setChatError(null);
@@ -130,33 +125,14 @@ export function GlobalChatView({
         setChatError(err.message);
       }
     );
-    const unsubInvites = subscribeGameInvites(
-      (list) => {
-        setInvites(list);
-      },
-      (err) => {
-        setChatError(err.message);
-      }
-    );
     return () => {
       unsubMsgs();
-      unsubInvites();
     };
   }, [user]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
-
-  const inviteById = useMemo(
-    () => new Map(invites.map((inv) => [inv.id, inv])),
-    [invites]
-  );
-
-  const openInvites = useMemo(
-    () => invites.filter((inv) => inv.status === 'open').slice(0, 4),
-    [invites]
-  );
 
   const handleSendText = async (e: FormEvent) => {
     e.preventDefault();
@@ -215,14 +191,6 @@ export function GlobalChatView({
       onNotify('Não foi possível compartilhar o arquivo.');
     } finally {
       setSending(false);
-    }
-  };
-
-  const handleCancelInvite = async (inviteId: string) => {
-    try {
-      await cancelGameInvite(inviteId);
-    } catch {
-      onNotify('Não foi possível cancelar o convite.');
     }
   };
 
@@ -295,12 +263,11 @@ export function GlobalChatView({
       <div className="flex-1 overflow-y-auto px-4 md:px-5 pt-4 pb-24 space-y-3 odira-scroll">
         {messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-center text-xs text-[var(--cg-ink-muted)]">
-            Nenhuma mensagem ainda. Comece uma conversa, compartilhe uma arte ou convide alguém para jogar.
+            Nenhuma mensagem ainda. Comece uma conversa ou compartilhe uma arte.
           </div>
         ) : (
           messages.map((msg) => {
             const mine = msg.senderId === user.uid;
-            const invite = msg.inviteId ? inviteById.get(msg.inviteId) : undefined;
             return (
               <div
                 key={msg.id}

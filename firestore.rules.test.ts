@@ -22,7 +22,6 @@ test('Dirty Dozen & Security Spec invariants are strictly enforced in Firestore 
   assert.match(rulesText, /match \/vault\/meta/);
   assert.match(rulesText, /match \/spaces\/\{spaceId\}/);
   assert.match(rulesText, /data\.senderId == request\.auth\.uid/);
-  assert.match(rulesText, /incoming\(\)\.hostId == request\.auth\.uid/);
 
   // 4. Strict key allowlisting against shadow fields
   assert.match(rulesText, /data\.keys\(\)\.hasAll\(/);
@@ -39,10 +38,7 @@ test('Dirty Dozen & Security Spec invariants are strictly enforced in Firestore 
   assert.match(rulesText, /incoming\(\)\.createdAt == request\.time/);
   assert.match(rulesText, /incoming\(\)\.updatedAt == request\.time/);
 
-  // 7. Terminal state locking on game_invites
-  assert.match(rulesText, /existing\(\)\.status == 'open'/);
-
-  // 8. Query enforcer on allow list
+  // 7. Query enforcer on allow list
   assert.match(rulesText, /allow list:\s*if isSignedIn\(\) && existing\(\)\.roomId == 'global'/);
   assert.match(rulesText, /allow list:\s*if isValidId\(userId\) && isOwner\(userId\) && existing\(\)\.uid == request\.auth\.uid/);
   assert.equal(/allow list:\s*if isSignedIn\(\);/.test(rulesText), false);

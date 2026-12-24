@@ -82,46 +82,19 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'roomId', 'senderId', 'senderName', 'senderPhoto', 'kind', 'text',
           'attachmentName', 'attachmentModule', 'attachmentSummary', 'attachmentDataUrl',
-          'inviteId', 'inviteGameId', 'createdAt'
+          'createdAt'
         ])
         && data.roomId is string && data.roomId == 'global'
         && data.senderId is string && data.senderId.size() <= 128 && data.senderId == request.auth.uid
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && data.senderPhoto is string && data.senderPhoto.size() <= 500
-        && data.kind is string && (data.kind in ['text', 'file', 'game_invite'])
+        && data.kind is string && (data.kind in ['text', 'file'])
         && data.text is string && data.text.size() <= 2000
         && (!('attachmentName' in data) || (data.attachmentName is string && data.attachmentName.size() <= 140))
         && (!('attachmentModule' in data) || (data.attachmentModule is string && data.attachmentModule.size() <= 40))
         && (!('attachmentSummary' in data) || (data.attachmentSummary is string && data.attachmentSummary.size() <= 300))
         && (!('attachmentDataUrl' in data) || (data.attachmentDataUrl is string && data.attachmentDataUrl.size() <= 180000))
-        && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
-        && (!('inviteGameId' in data) || (data.inviteGameId is string && data.inviteGameId.size() <= 40))
         && data.createdAt is timestamp;
-    }
-
-    function isValidGameInvite(data) {
-      return data.keys().hasAll([
-          'roomId', 'gameId', 'gameLabel', 'hostId', 'hostName',
-          'guestId', 'guestName', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'roomId', 'gameId', 'gameLabel', 'hostId', 'hostName',
-          'guestId', 'guestName', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.roomId is string && data.roomId == 'global'
-        && data.gameId is string && (data.gameId in [
-          'arkanyamon', 'fogo_agua', 'playground', 'vizinho',
-          'pocket_monsters', 'xadrez', 'snake', 'dino', 'velha',
-          'memoria', 'fnaf1', 'campo_minado'
-        ])
-        && data.gameLabel is string && data.gameLabel.size() >= 1 && data.gameLabel.size() <= 60
-        && data.hostId is string && isValidId(data.hostId)
-        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
-        && data.guestId is string && data.guestId.size() <= 128
-        && data.guestName is string && data.guestName.size() <= 80
-        && data.status is string && (data.status in ['open', 'accepted', 'cancelled'])
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
     }
 
     function isValidBookChunk(data, userId) {
@@ -259,44 +232,6 @@ service cloud.firestore {
       allow delete: if isValidId(messageId)
         && isVerifiedUser()
         && existing().senderId == request.auth.uid;
-    }
-
-    match /game_invites/{inviteId} {
-      allow get: if isValidId(inviteId) && isSignedIn() && existing().roomId == 'global';
-      allow list: if isSignedIn() && existing().roomId == 'global';
-      allow create: if isValidId(inviteId)
-        && isVerifiedUser()
-        && isValidGameInvite(incoming())
-        && incoming().hostId == request.auth.uid
-        && incoming().guestId == ''
-        && incoming().guestName == ''
-        && incoming().status == 'open'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(inviteId)
-        && isVerifiedUser()
-        && isValidGameInvite(incoming())
-        && existing().status == 'open'
-        && incoming().hostId == existing().hostId
-        && incoming().roomId == existing().roomId
-        && incoming().gameId == existing().gameId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          (
-            incoming().status == 'accepted'
-            && incoming().guestId == request.auth.uid
-            && incoming().guestName.size() >= 1
-            && incoming().diff(existing()).affectedKeys().hasOnly(['guestId', 'guestName', 'status', 'updatedAt'])
-          ) || (
-            existing().hostId == request.auth.uid
-            && incoming().status == 'cancelled'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          )
-        );
-      allow delete: if isValidId(inviteId)
-        && isVerifiedUser()
-        && existing().hostId == request.auth.uid;
     }
   }
 }

@@ -1,7 +1,6 @@
-import { BookOpen, Gamepad2, Music, Palette, RotateCcw } from 'lucide-react';
+import { BookOpen, Music, Palette } from 'lucide-react';
 import type { AppSettings } from '../../core/types/vault';
 import {
-  SETTINGS_BTN_SECONDARY_CLS,
   SettingsRangeRow,
   SettingsSectionCard,
   SettingsSelectRow,

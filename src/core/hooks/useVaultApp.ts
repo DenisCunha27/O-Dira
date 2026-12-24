@@ -300,7 +300,7 @@ export function useVaultApp() {
     return () => clearTimeout(t);
   }, [vault, hydrated, showNotice, autoSaveDelayMs]);
 
-  // Flush pending local & Drive saves when the tab is hidden or closing (critical for mobile & Quimê)
+  // Flush pending local & Drive saves when the tab is hidden or closing (critical for mobile)
   useEffect(() => {
     if (!hydrated) return;
     const flushNow = () => {

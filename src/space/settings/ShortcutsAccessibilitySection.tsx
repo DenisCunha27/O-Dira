@@ -15,8 +15,6 @@ const KEYBOARD_SHORTCUTS_LIST: Array<{ keys: string; description: string }> = [
   { keys: 'Ctrl / Cmd + K', description: 'Abrir Busca Global e Comandos Rápidos' },
   { keys: 'Ctrl / Cmd + Shift + N', description: 'Abrir Captura Rápida de Nota/Tarefa' },
   { keys: 'Ctrl / Cmd + \\', description: 'Recolher ou expandir a barra lateral' },
-  { keys: 'W A S D / Setas', description: 'Movimentação do personagem em Quimê e jogos' },
-  { keys: 'E / Espaço / Enter', description: 'Interagir com NPCs, placas e prédios em Quimê' },
   { keys: 'Esc', description: 'Fechar modais, menus ou paleta de busca' },
 ];
 

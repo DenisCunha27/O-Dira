@@ -75,7 +75,7 @@ test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX
             embedded: 'Veja file:///home/user/foto.png aqui',
             safeHttps: 'https://cdn.example.com/art.webp',
             safeData: 'data:image/png;base64,AAAA',
-            safeRelative: '/arkanyamon/img/Costas.png',
+            safeRelative: '/models/mannequin.glb',
             safeText: 'Texto normal sem caminhos locais.',
           },
         ],
@@ -104,7 +104,7 @@ test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX
   assert.equal(note.embedded, '');
   assert.equal(note.safeHttps, 'https://cdn.example.com/art.webp');
   assert.equal(note.safeData, 'data:image/png;base64,AAAA');
-  assert.equal(note.safeRelative, '/arkanyamon/img/Costas.png');
+  assert.equal(note.safeRelative, '/models/mannequin.glb');
   assert.equal(note.safeText, 'Texto normal sem caminhos locais.');
   assert.deepEqual(clean.nestedArrays, [['', 'https://ok.test/b.png'], ['']]);
   assert.deepEqual(clean.counts, { total: 42, active: true, empty: null });

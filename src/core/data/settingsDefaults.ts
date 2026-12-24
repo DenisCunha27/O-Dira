@@ -741,11 +741,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     uiSoundsEnabled: true,
     uiSoundsVolume: 0.7,
   },
-  ai: {
-    npcAiEnabled: true,
-    gemmaMinCooldownMs: 4500,
-    gemmaMaxCallsPerMinute: 10,
-  },
   accessibility: {
     highContrast: false,
   },
@@ -836,7 +831,6 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     cloud: mergedCloud,
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
     audio: { ...DEFAULT_SETTINGS.audio!, ...(partial.audio || {}) },
-    ai: { ...DEFAULT_SETTINGS.ai!, ...(partial.ai || {}) },
     accessibility: { ...DEFAULT_SETTINGS.accessibility!, ...(partial.accessibility || {}) },
     literary: { ...DEFAULT_SETTINGS.literary!, ...(partial.literary || {}) },
     visual: { ...DEFAULT_SETTINGS.visual!, ...(partial.visual || {}) },

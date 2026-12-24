@@ -8,7 +8,6 @@ import {
   Cloud,
   Database,
   Download,
-  Gamepad2,
   Grid2x2,
   Heading,
   Image as ImageIcon,

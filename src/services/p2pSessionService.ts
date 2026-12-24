@@ -8,10 +8,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
 
-type QuimeAvatarConfig = Record<string, unknown>;
-type QuimePocketMonsterSave = Record<string, unknown>;
-
-export type P2pRoomKind = 'game' | 'coop' | 'listen' | 'transfer';
+export type P2pRoomKind = 'coop' | 'listen' | 'transfer';
 
 export interface P2pPeerInfo {
   peerId: string;
@@ -42,7 +39,6 @@ export interface ReceivedP2pFile {
 
 export type P2pPacket =
   | { type: 'peer_hello'; peerId: string; name: string }
-  | { type: 'game_input'; gameId: string; payload: Record<string, unknown> }
   | {
       type: 'cursor_move';
       peerId: string;
@@ -73,50 +69,7 @@ export type P2pPacket =
       senderName: string;
     }
   | { type: 'file_chunk'; transferId: string; index: number; dataBase64: string }
-  | { type: 'file_complete'; transferId: string }
-  | {
-      type: 'quime_state';
-      peerId: string;
-      name: string;
-      x: number;
-      y: number;
-      facing: 'up' | 'down' | 'left' | 'right';
-      state: 'idle' | 'walk' | 'run';
-      scene: string;
-      avatar: QuimeAvatarConfig;
-      followerDex: number | null;
-      sentAt: number;
-    }
-  | {
-      type: 'quime_chat';
-      peerId: string;
-      name: string;
-      text: string;
-      isEmote?: boolean;
-      sentAt: number;
-    }
-  | {
-      type: 'quime_pvp_challenge';
-      fromPeerId: string;
-      fromName: string;
-      toPeerId: string;
-      party: QuimePocketMonsterSave[];
-    }
-  | {
-      type: 'quime_pvp_accept';
-      fromPeerId: string;
-      fromName: string;
-      toPeerId: string;
-      party: QuimePocketMonsterSave[];
-    }
-  | {
-      type: 'quime_pvp_move';
-      fromPeerId: string;
-      toPeerId: string;
-      turn: number;
-      moveIndex: number;
-    }
-  | { type: 'quime_leave'; peerId: string };
+  | { type: 'file_complete'; transferId: string };
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [

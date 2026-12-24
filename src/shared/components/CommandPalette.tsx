@@ -5,8 +5,6 @@ import {
   Clock,
   Download,
   FilePlus,
-  Film,
-  Gamepad2,
   GitFork,
   Home,
   Image as ImageIcon,
@@ -841,7 +839,6 @@ export function CommandPalette({
     if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;
     if (entry.icon === 'gallery') return <ImageIcon className="w-4 h-4" />;
     if (entry.icon === 'music') return <Music2 className="w-4 h-4" />;
-    if (entry.icon === 'game') return <Gamepad2 className="w-4 h-4" />;
     if (entry.icon === 'chat') return <MessageSquare className="w-4 h-4" />;
     if (entry.icon === 'event') return <Clock className="w-4 h-4" />;
     if (entry.icon === 'map') return <MapIcon className="w-4 h-4" />;
