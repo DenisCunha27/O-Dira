@@ -1592,7 +1592,7 @@ export function Sidebar({
               type="button"
               onClick={onOpenSettings}
               aria-label={`Abrir ${getSectionLabel(settings, 'configuracoes')}`}
-              className={`w-9 h-9 rounded-lg flex items-center justify-center active:scale-[0.97] transition-all cursor-pointer ${
+              className={`w-9 h-9 rounded-lg flex items-center justify-center active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer ${
                 isSettingsOpen
                   ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-sm'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
@@ -1602,70 +1602,6 @@ export function Sidebar({
                 name={settings.icons.sections.configuracoes || 'settings'}
                 className="w-[17px] h-[17px]"
               />
-            </button>
-          </AccessibleTooltip>
-
-          {activeUniverse && onOpenCrossSpace && (
-            <AccessibleTooltip
-              title="Ativos do Cofre"
-              content="Abrir itens e obras de outros espaços"
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenCrossSpace();
-                  onCloseMobile();
-                }}
-                aria-label="Abrir ativos de outros espaços"
-                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
-              >
-                <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
-              </button>
-            </AccessibleTooltip>
-          )}
-
-          {onToggleUiSound && (
-            <AccessibleTooltip
-              title="Sons da Interface"
-              content={uiSoundOn ? 'Sons UI ativados (clique para silenciar)' : 'Sons UI silenciados'}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={onToggleUiSound}
-                aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
-                aria-pressed={uiSoundOn}
-                className={`min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer ${
-                  uiSoundOn
-                    ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                    : 'text-[var(--text-secondary)]/55 hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                }`}
-              >
-                {uiSoundOn ? (
-                  <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
-                ) : (
-                  <VolumeX className="w-[17px] h-[17px]" strokeWidth={1.75} />
-                )}
-              </button>
-            </AccessibleTooltip>
-          )}
-
-          <AccessibleTooltip
-            title="Backup Rápido (.json)"
-            content="Exportar cópia completa do cofre local"
-            side="top"
-          >
-            <button
-              type="button"
-              onClick={() => {
-                onExportJson();
-                onCloseMobile();
-              }}
-              aria-label="Exportar backup JSON do cofre"
-              className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
-            >
-              <Download className="w-[17px] h-[17px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
         </div>
