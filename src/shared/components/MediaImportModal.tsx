@@ -40,11 +40,14 @@ interface MediaImportModalProps {
   onImport: (items: ImportedMediaResult[]) => void | Promise<void>;
 }
 
+const CLIPBOARD_FALLBACK_FN =
+  "const cp=(out,msg)=>navigator.clipboard.writeText(out).then(()=>alert(msg)).catch(()=>{if(typeof copy==='function'){copy(out);alert(msg);return;}const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif';const b=document.createElement('div');b.style.cssText='background:#18181b;color:#fff;padding:16px;border-radius:12px;max-width:480px;width:100%;border:1px solid #3f3f46';const p=document.createElement('p');p.textContent=msg+' Clique em Copiar abaixo:';p.style.margin='0 0 8px';const ta=document.createElement('textarea');ta.value=out;ta.rows=6;ta.style.cssText='width:100%;background:#09090b;color:#e4e4e7;border:1px solid #3f3f46;border-radius:8px;padding:8px;font-size:11px';const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:10px';const btn=document.createElement('button');btn.textContent='Copiar';btn.style.cssText='background:#e60023;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600';btn.onclick=()=>{ta.select();navigator.clipboard.writeText(out).then(()=>{btn.textContent='Copiado!';setTimeout(()=>d.remove(),700);});};const cls=document.createElement('button');cls.textContent='Fechar';cls.style.cssText='background:#27272a;color:#fff;border:0;border-radius:8px;padding:8px 12px;cursor:pointer';cls.onclick=()=>d.remove();row.append(cls,btn);b.append(p,ta,row);d.append(b);document.body.append(d);ta.select();});";
+
 const PINTEREST_BOOKMARKLET =
-  "javascript:(()=>{const u=[...new Set([...document.querySelectorAll('img')].map(i=>i.src).filter(s=>s.includes('pinimg.com')&&!s.includes('/75x75')&&!s.includes('/30x30')).map(s=>s.replace(/\\/\\d+x\\//,'/originals/')))];navigator.clipboard.writeText(u.join('\\n')).then(()=>alert(u.length+' pins copiados!'));})();";
+  `javascript:(()=>{${CLIPBOARD_FALLBACK_FN}const t=(document.querySelector('h1,[data-test-id="board-name"]')?.textContent||document.title.replace(/\\s*\\|\\s*Pinterest.*$/i,'')||'Pasta Pinterest').trim();const u=[...new Set([...document.querySelectorAll('img')].map(i=>i.src).filter(s=>s.includes('pinimg.com')&&!s.includes('/75x75')&&!s.includes('/30x30')).map(s=>s.replace(/\\/\\d+x\\//,'/736x/')))];const out='PASTA:'+t+'\\n'+u.join('\\n');cp(out,u.length+' pins da pasta \"'+t+'\"!');})();`;
 
 const GOOGLE_PHOTOS_ALBUM_BOOKMARKLET =
-  "javascript:(()=>{const t=(document.querySelector('h1,[role=heading]')?.textContent||'Album Google Photos').trim();const urls=[...new Set([...document.querySelectorAll('img')].map(i=>i.src).filter(s=>s.includes('googleusercontent.com')&&!s.includes('=s32')&&!s.includes('=s48')&&!s.includes('=s64')&&!s.includes('=w36')).map(s=>s.replace(/=[^=?]+$/,'=w1600-h1600-no')))];const out='ALBUM:'+t+'\\n'+urls.join('\\n');navigator.clipboard.writeText(out).then(()=>alert(urls.length+' foto(s) do álbum \"'+t+'\" copiadas!'));})();";
+  `javascript:(()=>{${CLIPBOARD_FALLBACK_FN}const t=(document.querySelector('h1,[role=heading]')?.textContent||'Album Google Photos').trim();const urls=[...new Set([...document.querySelectorAll('img')].map(i=>i.src).filter(s=>s.includes('googleusercontent.com')&&!s.includes('=s32')&&!s.includes('=s48')&&!s.includes('=s64')&&!s.includes('=w36')).map(s=>s.replace(/=[^=?]+$/,'=w1600-h1600-no')))];const out='ALBUM:'+t+'\\n'+urls.join('\\n');cp(out,urls.length+' foto(s) do álbum \"'+t+'\"!');})();`;
 
 export function extractSafeImageUrls(rawText: string): string[] {
   const matches = rawText.match(/https:\/\/[^\s"'<>()]+/gi) || [];
@@ -206,6 +209,10 @@ export function MediaImportModal({
 
   const handleParsePins = async (overrideInput?: string) => {
     const raw = overrideInput ?? pinInput;
+    const pastaMatch = raw.match(/^PASTA:\s*(.+)$/im);
+    if (pastaMatch && !pinFolderName.trim()) {
+      setPinFolderName(pastaMatch[1].trim());
+    }
     const lines = raw
       .split(/\r?\n/)
       .map((l) => l.trim())
