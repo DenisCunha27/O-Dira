@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { Copy, Download, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
-import type { SfxAudioItem } from '../../../../../core/types/vault';
-import { getBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
+import type { MusicSequencerState, SfxAudioItem } from '../../../../../core/types/vault';
+import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
+import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
 
@@ -17,6 +18,7 @@ interface DrumPieceConfig {
   volume: number; // 0..1
   muted: boolean;
   customSampleName?: string;
+  customSampleBlobId?: string;
 }
 
 // 0 = off, 1 = normal, 2 = accented
@@ -135,6 +137,8 @@ function triggerSynthDrum(
 
 export interface SequencerViewProps {
   bpm?: number;
+  initialState?: MusicSequencerState;
+  onChangeState?: (next: MusicSequencerState) => void;
   sfxItems?: SfxAudioItem[];
   onExportWavToDaw?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onNotify?: (msg: string) => void;
@@ -142,23 +146,85 @@ export interface SequencerViewProps {
 
 export function SequencerView({
   bpm: initialBpm,
+  initialState,
+  onChangeState,
   sfxItems = [],
   onExportWavToDaw,
   onNotify,
 }: SequencerViewProps) {
   const custom = useCustomization();
   const defaultBpm = initialBpm ?? Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 115)));
-  const [bpm, setBpm] = useState(defaultBpm);
-  const [swing, setSwing] = useState(12); // 0..60%
-  const [kit, setKit] = useState<DrumKitId>('lofi_trap');
-  const [activeSlot, setActiveSlot] = useState<PatternSlot>('A');
-  const [patterns, setPatterns] = useState<Record<PatternSlot, StepState[][]>>(() => ({
-    A: createStarterPatternA(),
-    B: createEmptyGrid(),
-    C: createEmptyGrid(),
-    D: createEmptyGrid(),
-  }));
-  const [pieces, setPieces] = useState<DrumPieceConfig[]>(INITIAL_PIECES);
+  const [bpm, setBpm] = useState(() => initialState?.bpm ?? defaultBpm);
+  const [swing, setSwing] = useState(() => initialState?.swing ?? 12); // 0..60%
+  const [kit, setKit] = useState<DrumKitId>(
+    () => (initialState?.kit as DrumKitId | undefined) ?? 'lofi_trap'
+  );
+  const [activeSlot, setActiveSlot] = useState<PatternSlot>(
+    () => (initialState?.activeSlot as PatternSlot | undefined) ?? 'A'
+  );
+  const [patterns, setPatterns] = useState<Record<PatternSlot, StepState[][]>>(() => {
+    const p = initialState?.patterns;
+    const toGrid = (g?: number[][]): StepState[][] | null =>
+      Array.isArray(g) && g.length > 0
+        ? g.map((row) => row.map((v) => (v === 2 ? 2 : v === 1 ? 1 : 0)))
+        : null;
+    return {
+      A: toGrid(p?.A) || createStarterPatternA(),
+      B: toGrid(p?.B) || createEmptyGrid(),
+      C: toGrid(p?.C) || createEmptyGrid(),
+      D: toGrid(p?.D) || createEmptyGrid(),
+    };
+  });
+  const [pieces, setPieces] = useState<DrumPieceConfig[]>(() =>
+    initialState?.pieces?.length
+      ? initialState.pieces.map((pc) => ({ ...pc }))
+      : INITIAL_PIECES
+  );
+
+  // Persist Sequencer changes (debounced + flush on unmount)
+  const onChangeStateRef = useRef(onChangeState);
+  onChangeStateRef.current = onChangeState;
+  const didMountSeqRef = useRef(false);
+  const seqDirtyRef = useRef(false);
+  const latestSeqSnapshotRef = useRef<MusicSequencerState | null>(null);
+  latestSeqSnapshotRef.current = {
+    bpm,
+    swing,
+    kit,
+    activeSlot,
+    patterns: {
+      A: patterns.A.map((r) => [...r]),
+      B: patterns.B.map((r) => [...r]),
+      C: patterns.C.map((r) => [...r]),
+      D: patterns.D.map((r) => [...r]),
+    },
+    pieces: pieces.map((pc) => ({ ...pc })),
+    updatedAt: new Date().toISOString(),
+  };
+
+  useEffect(() => {
+    if (!didMountSeqRef.current) {
+      didMountSeqRef.current = true;
+      return;
+    }
+    if (!onChangeStateRef.current) return;
+    seqDirtyRef.current = true;
+    const t = window.setTimeout(() => {
+      seqDirtyRef.current = false;
+      if (latestSeqSnapshotRef.current) {
+        onChangeStateRef.current?.(latestSeqSnapshotRef.current);
+      }
+    }, 200);
+    return () => window.clearTimeout(t);
+  }, [bpm, swing, kit, activeSlot, patterns, pieces]);
+
+  useEffect(() => {
+    return () => {
+      if (seqDirtyRef.current && latestSeqSnapshotRef.current) {
+        onChangeStateRef.current?.(latestSeqSnapshotRef.current);
+      }
+    };
+  }, []);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState<number | null>(null);
   const [rendering, setRendering] = useState(false);
@@ -189,6 +255,31 @@ export function SequencerView({
 
   useEffect(() => {
     const unregister = MusicAudioHub.registerCleanup('sequencer', stopSequencer);
+    const customPieces = pieces.filter((p) => p.customSampleBlobId);
+    if (customPieces.length > 0) {
+      let alive = true;
+      void (async () => {
+        for (const pc of customPieces) {
+          if (!pc.customSampleBlobId || customBuffersRef.current[pc.id]) continue;
+          try {
+            const blob = await getBlob(pc.customSampleBlobId);
+            if (!blob || !alive) continue;
+            const ctx = MusicAudioHub.getContext();
+            const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+            if (alive) customBuffersRef.current[pc.id] = decoded;
+          } catch {
+            // ignore broken sample decode
+          }
+        }
+      })();
+      return () => {
+        alive = false;
+        unregister();
+        stopSequencer();
+        ctxRef.current = null;
+      };
+    }
+
     return () => {
       unregister();
       stopSequencer();
@@ -262,9 +353,13 @@ export function SequencerView({
       const ctx = ensureCtx();
       const arr = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arr);
+      const blobId = generateId('seq_smp');
+      await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/wav' });
       customBuffersRef.current[pieceId] = decoded;
       setPieces((prev) =>
-        prev.map((p) => (p.id === pieceId ? { ...p, customSampleName: file.name } : p))
+        prev.map((p) =>
+          p.id === pieceId ? { ...p, customSampleName: file.name, customSampleBlobId: blobId } : p
+        )
       );
       onNotify?.(`Sample "${file.name}" carregado na peça.`);
     } catch {
@@ -283,7 +378,11 @@ export function SequencerView({
       const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
       customBuffersRef.current[pieceId] = decoded;
       setPieces((prev) =>
-        prev.map((p) => (p.id === pieceId ? { ...p, customSampleName: item.name } : p))
+        prev.map((p) =>
+          p.id === pieceId
+            ? { ...p, customSampleName: item.name, customSampleBlobId: item.blobId }
+            : p
+        )
       );
       onNotify?.(`SFX "${item.name}" vinculado ao pad.`);
     } catch {

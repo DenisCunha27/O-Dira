@@ -182,8 +182,8 @@ describe('Drag-and-drop / Reorder mode & Quick Notes helpers', () => {
 
     const migrated = normalizeLoadedVault(rawVault);
     assert.equal(migrated.schemaVersion, 6);
-    assert.equal(migrated.universes[0].kind, 'arte');
-    assert.deepEqual(migrated.universes[0].modules, ['base', 'visual', 'musico']);
+    assert.equal((migrated.universes[0] as unknown as Record<string, unknown>).kind, undefined);
+    assert.equal((migrated.universes[0] as unknown as Record<string, unknown>).modules, undefined);
     assert.equal(migrated.studioData?.u_cin.projects[0].name, 'Meu Filme Legado');
     assert.equal(migrated.quickNotes?.[0].moduleTag, 'visual');
     assert.equal(migrated.crossLinks?.[0].fromModule, 'visual');

@@ -13,7 +13,6 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../shared/ui';
-import { playUiSound } from '../../../../services/uiSoundService';
 import { canvasToWebpBlob, downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 
 export interface IkTargetVec3 {
@@ -412,7 +411,6 @@ export function Studio3DView({ onNotify, onExportSpriteSheet }: Studio3DViewProp
   );
 
   const handleAddKeyframe = useCallback(() => {
-    playUiSound('click');
     const nextTime = keyframes.length === 0 ? 0 : keyframes[keyframes.length - 1].timeSec + 1;
     setKeyframes((prev) => [
       ...prev,

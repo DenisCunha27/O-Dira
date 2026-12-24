@@ -73,9 +73,7 @@ export function GlobalAudioProvider({
   const [crackleEnabled, setCrackleEnabled] = useState<boolean>(
     () => custom?.settings.music?.vinylCrackleDefault ?? false
   );
-  const [volume, setVolume] = useState<number>(
-    () => custom?.settings.audio?.masterVolume ?? 0.8
-  );
+  const [volume, setVolume] = useState<number>(0.8);
   const [currentTimeSec, setCurrentTimeSec] = useState<number>(0);
   const [durationSec, setDurationSec] = useState<number>(0);
 
@@ -144,16 +142,8 @@ export function GlobalAudioProvider({
     };
   }, [crackleEnabled, isPlaying]);
 
-  // Sync vinyl crackle default and master volume/mute from AppSettings
-  const settingsMasterVol = custom?.settings.audio?.masterVolume;
-  const settingsMuted = custom?.settings.audio?.muted;
+  // Sync vinyl crackle default from AppSettings
   const settingsCrackleDefault = custom?.settings.music?.vinylCrackleDefault;
-
-  useEffect(() => {
-    if (typeof settingsMasterVol === 'number') {
-      setVolume(settingsMasterVol);
-    }
-  }, [settingsMasterVol]);
 
   useEffect(() => {
     if (typeof settingsCrackleDefault === 'boolean') {
@@ -161,14 +151,13 @@ export function GlobalAudioProvider({
     }
   }, [settingsCrackleDefault]);
 
-  // Keep HTMLAudioElement volume, mute & RPM playbackRate synced
+  // Keep HTMLAudioElement volume & RPM playbackRate synced
   useEffect(() => {
     if (audioElRef.current) {
       audioElRef.current.volume = Math.max(0, Math.min(1, volume));
-      audioElRef.current.muted = Boolean(settingsMuted);
       audioElRef.current.playbackRate = rpm === '45' ? 1.35 : 1.0;
     }
-  }, [volume, rpm, settingsMuted]);
+  }, [volume, rpm]);
 
   // Cleanup object URL only on full app unmount
   useEffect(() => {

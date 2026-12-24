@@ -94,12 +94,6 @@ import {
   applyExpressionToGlbRig,
   MANNEQUIN_EXPRESSION_PRESETS,
 } from './mannequinExpressions';
-import {
-  attachGarmentsToGlbRig,
-  GARMENT_BOTTOM_OPTIONS,
-  GARMENT_TOP_OPTIONS,
-  updateMannequinClothPhysics,
-} from './mannequinGarments';
 
 interface Visual3DViewProps {
   sceneData: Scene3DData;
@@ -440,7 +434,6 @@ export function Visual3DView({
   const custom = useCustomization();
   const threeDQuality = custom?.settings.visual?.threeDQuality || 'equilibrado';
   const threeDShadows = custom?.settings.visual?.threeDShadows !== false;
-  const threeDClothPhysics = custom?.settings.visual?.threeDClothPhysics !== false;
   const shadowFloorRef = useRef<THREE.Mesh | null>(null);
   const isSoftwareRef = useRef(false);
 
@@ -508,7 +501,6 @@ export function Visual3DView({
     Map<string, { obj: THREE.Object3D; rig: LoadedMannequinRig; sig: string; deform: MannequinDeform }>
   >(new Map());
   const glbRigRef = useRef<LoadedMannequinRig | null>(null);
-  const garmentSigRef = useRef<string>('');
   const expressionSigRef = useRef<string>('');
   const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const hoveredJointRef = useRef<{ key: string; label: string } | null>(null);
@@ -759,16 +751,6 @@ export function Visual3DView({
         lastPose = pose;
         applySampledPoseDirect(pose);
       }
-      if (heroModelIdRef.current) {
-        const entry = modelEntriesRef.current.get(heroModelIdRef.current);
-        const heroInst = sceneDataRef.current.models.find((m) => m.id === heroModelIdRef.current);
-        if (entry && heroInst?.clothPhysics) {
-          updateMannequinClothPhysics(entry.obj, dt, curr, true);
-          if (rendererRef.current && sceneRef.current && cameraRef.current) {
-            rendererRef.current.render(sceneRef.current, cameraRef.current);
-          }
-        }
-      }
       rafId = requestAnimationFrame(tick);
     };
 
@@ -801,46 +783,6 @@ export function Visual3DView({
     applySampledPoseDirect,
     updateModel,
   ]);
-
-  // Lightweight O(1) Cloth Physics Loop when clothPhysics is active and animation is idle
-  useEffect(() => {
-    const heroId = heroModel?.id;
-    const clothEnabled = Boolean(heroModel?.clothPhysics) && threeDClothPhysics;
-    if (!heroId) return;
-
-    const entry = modelEntriesRef.current.get(heroId);
-    if (!clothEnabled) {
-      if (entry) {
-        updateMannequinClothPhysics(entry.obj, 0.016, 0, false);
-        requestRender();
-      }
-      return;
-    }
-
-    if (animPlaying) return;
-
-    let rafId = 0;
-    let lastTs = performance.now();
-    let elapsed = 0;
-
-    const stepCloth = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
-      elapsed += dt;
-
-      const curEntry = modelEntriesRef.current.get(heroId);
-      if (curEntry) {
-        updateMannequinClothPhysics(curEntry.obj, dt, elapsed, true);
-        if (rendererRef.current && sceneRef.current && cameraRef.current) {
-          rendererRef.current.render(sceneRef.current, cameraRef.current);
-        }
-      }
-      rafId = requestAnimationFrame(stepCloth);
-    };
-
-    rafId = requestAnimationFrame(stepCloth);
-    return () => cancelAnimationFrame(rafId);
-  }, [heroModel?.id, heroModel?.clothPhysics, heroModel?.garmentTop, heroModel?.garmentBottom, animPlaying, requestRender]);
 
   // Initialize Three.js WebGL stage once with software-renderer & headless safety
   useEffect(() => {
@@ -1035,7 +977,6 @@ export function Visual3DView({
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
       glbRigRef.current = null;
-      garmentSigRef.current = '';
       expressionSigRef.current = '';
       disposeSharedGltfLoader();
 
@@ -1124,14 +1065,6 @@ export function Visual3DView({
           currentRootYaw
         );
         applyFingerCurlsToGlbRig(rig, liveInst.leftFingers, liveInst.rightFingers);
-
-        attachGarmentsToGlbRig(rig, liveInst);
-        garmentSigRef.current = JSON.stringify({
-          top: liveInst.garmentTop ?? 'nenhum',
-          bottom: liveInst.garmentBottom ?? 'nenhum',
-          c1: liveInst.garmentColor ?? '#3B4252',
-          c2: liveInst.garmentSecondaryColor ?? '#88A0B8',
-        });
 
         applyExpressionToGlbRig(
           rig,
@@ -1259,17 +1192,6 @@ export function Visual3DView({
         currentRootYaw
       );
       applyFingerCurlsToGlbRig(rig, inst.leftFingers, inst.rightFingers);
-
-      const nextGarmentSig = JSON.stringify({
-        top: inst.garmentTop ?? 'nenhum',
-        bottom: inst.garmentBottom ?? 'nenhum',
-        c1: inst.garmentColor ?? '#3B4252',
-        c2: inst.garmentSecondaryColor ?? '#88A0B8',
-      });
-      if (garmentSigRef.current !== nextGarmentSig) {
-        attachGarmentsToGlbRig(rig, inst);
-        garmentSigRef.current = nextGarmentSig;
-      }
 
       const nextExprSig = JSON.stringify({
         expr: inst.expression ?? 'neutro',
@@ -3945,14 +3867,13 @@ export function Visual3DView({
                       </div>
                     </div>
 
-                    {/* Roupas & Expressão (Estudo) */}
+                    {/* Expressão Facial (Estudo) */}
                     <div className="pt-2 border-t border-[var(--cg-border)] space-y-2.5">
                       <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] block">
-                        Roupas &amp; Expressão (Estudo)
+                        Expressão Facial (Estudo)
                       </span>
 
                       <div className="space-y-1">
-                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Expressão Facial</span>
                         <div className="grid grid-cols-3 gap-1">
                           {MANNEQUIN_EXPRESSION_PRESETS.map((expr) => {
                             const active = (heroModel.expression ?? 'neutro') === expr.id;
@@ -3974,104 +3895,6 @@ export function Visual3DView({
                             );
                           })}
                         </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Peça Superior</span>
-                        <div className="grid grid-cols-4 gap-1">
-                          {GARMENT_TOP_OPTIONS.map((opt) => {
-                            const active = (heroModel.garmentTop ?? 'nenhum') === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  updateModel(heroModel.id, (m) => ({ ...m, garmentTop: opt.id }))
-                                }
-                                className={`px-1 py-1 rounded border text-[10px] font-medium transition-colors ${
-                                  active
-                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
-                                    : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <span className="text-[10px] text-[var(--cg-ink-muted)] block">Peça Inferior / Corpo</span>
-                        <div className="grid grid-cols-4 gap-1">
-                          {GARMENT_BOTTOM_OPTIONS.map((opt) => {
-                            const active = (heroModel.garmentBottom ?? 'nenhum') === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  updateModel(heroModel.id, (m) => ({ ...m, garmentBottom: opt.id }))
-                                }
-                                className={`px-1 py-1 rounded border text-[10px] font-medium transition-colors ${
-                                  active
-                                    ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
-                                    : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                                }`}
-                              >
-                                {opt.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-[var(--cg-ink-muted)]">Cor</span>
-                          <input
-                            type="color"
-                            value={heroModel.garmentColor || '#3B4252'}
-                            onChange={(e) =>
-                              updateModel(heroModel.id, (m) => ({ ...m, garmentColor: e.target.value }))
-                            }
-                            aria-label="Cor principal da roupa"
-                            className="w-6 h-5 rounded cursor-pointer border border-[var(--cg-border)]"
-                          />
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-[var(--cg-ink-muted)]">Detalhe</span>
-                          <input
-                            type="color"
-                            value={heroModel.garmentSecondaryColor || '#88A0B8'}
-                            onChange={(e) =>
-                              updateModel(heroModel.id, (m) => ({
-                                ...m,
-                                garmentSecondaryColor: e.target.value,
-                              }))
-                            }
-                            aria-label="Cor secundária da roupa"
-                            className="w-6 h-5 rounded cursor-pointer border border-[var(--cg-border)]"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-[var(--cg-ink-muted)]">Física de Tecido</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateModel(heroModel.id, (m) => ({ ...m, clothPhysics: !m.clothPhysics }))
-                          }
-                          aria-label="Alternar física de tecido"
-                          className={`px-2 py-0.5 rounded border text-[10px] font-medium transition-colors ${
-                            heroModel.clothPhysics
-                              ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
-                              : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
-                          }`}
-                        >
-                          {heroModel.clothPhysics ? 'Ativa' : 'Desligada'}
-                        </button>
                       </div>
                     </div>
                   </div>

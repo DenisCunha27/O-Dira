@@ -632,7 +632,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     reducedTransparency: false,
     showElementLegends: true,
     showCardDescriptions: false,
-    defaultWorkspaceKind: 'visual',
     showArchiveTree: true,
     showEntityCounts: true,
     showEntityIconsInTree: true,
@@ -735,12 +734,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     defaultPdfViewMode: 'single',
     autoUploadBooksToDrive: true,
   },
-  audio: {
-    masterVolume: 0.85,
-    muted: false,
-    uiSoundsEnabled: true,
-    uiSoundsVolume: 0.7,
-  },
   accessibility: {
     highContrast: false,
   },
@@ -752,7 +745,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   visual: {
     threeDQuality: 'equilibrado',
     threeDShadows: true,
-    threeDClothPhysics: true,
     moodboardZoomSensitivity: 1.0,
     avatarZoomSensitivity: 1.0,
   },
@@ -830,7 +822,6 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     interaction: { ...DEFAULT_SETTINGS.interaction, ...(partial.interaction || {}) },
     cloud: mergedCloud,
     library: { ...DEFAULT_SETTINGS.library!, ...(partial.library || {}) },
-    audio: { ...DEFAULT_SETTINGS.audio!, ...(partial.audio || {}) },
     accessibility: { ...DEFAULT_SETTINGS.accessibility!, ...(partial.accessibility || {}) },
     literary: { ...DEFAULT_SETTINGS.literary!, ...(partial.literary || {}) },
     visual: { ...DEFAULT_SETTINGS.visual!, ...(partial.visual || {}) },

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Universe } from '../../core/types/vault';
 import { IconPickerButton } from '../../core/registry/IconRegistry';
-import { getUniverseModules, resolveAutoSpaceIcon } from '../../core/registry/workspaceFormats';
+import { resolveSpaceIcon } from '../../core/registry/workspaceFormats';
 import { AccessibleTooltip } from '../../shared/ui';
 import { SETTINGS_FIELD_CLS, SettingsSectionCard } from './SettingsUiPrimitives';
 
@@ -71,8 +71,7 @@ export function CreatedSpacesSection({
       ) : (
         <div className="space-y-1.5">
           {universes.map((u) => {
-            const mods = getUniverseModules(u);
-            const iconName = u.autoIcon || resolveAutoSpaceIcon(mods);
+            const iconName = resolveSpaceIcon(u);
             const isActive = u.id === activeUniverseId;
             const isConfirming = confirmDeleteId === u.id;
             const isEditing = editingId === u.id;

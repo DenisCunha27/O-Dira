@@ -1,7 +1,6 @@
 import type { AppSettings, Universe, VaultDatabase } from '../types/vault';
 import { createEmptyVault, mergeSettings } from '../data/settingsDefaults';
-import { getUniverseModules, resolveAutoSpaceIcon } from '../registry/workspaceFormats';
-import { normalizeWorkspaceKind } from '../../shared/utils/calendarLogic';
+import { DEFAULT_SPACE_ICON } from '../registry/workspaceFormats';
 import { deepSanitizeVault } from '../../shared/utils/assetUrlSanitizer';
 
 const DB_NAME = 'cosmografo_local_vault';
@@ -250,20 +249,15 @@ function openIdb(): Promise<IDBDatabase> {
 }
 
 function migrateUniverseRecord(u: Universe): { universe: Universe; changed: boolean } {
-  const nk = normalizeWorkspaceKind(u.kind);
-  const modules = getUniverseModules({ kind: nk, modules: u.modules });
-  const autoIcon = u.autoIcon || resolveAutoSpaceIcon(modules);
-  const changed =
-    u.kind !== nk ||
-    !u.modules ||
-    u.modules.length !== modules.length ||
-    u.autoIcon !== autoIcon;
+  const rawRecord = u as Universe & { kind?: unknown; modules?: unknown };
+  const autoIcon = u.autoIcon || DEFAULT_SPACE_ICON;
+  const hasLegacyFields = rawRecord.kind !== undefined || rawRecord.modules !== undefined;
+  const changed = hasLegacyFields || u.autoIcon !== autoIcon;
   if (!changed) return { universe: u, changed: false };
+  const { kind: _k, modules: _m, ...clean } = rawRecord;
   return {
     universe: {
-      ...u,
-      kind: nk,
-      modules,
+      ...clean,
       autoIcon,
     },
     changed: true,

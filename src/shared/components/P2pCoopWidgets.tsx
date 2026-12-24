@@ -11,7 +11,6 @@ import {
 } from '../../services/p2pSessionService';
 import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../ui';
-import { playUiSound } from '../../services/uiSoundService';
 
 const CURSOR_COLORS = ['#38bdf8', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#fb7185'];
 
@@ -261,10 +260,7 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
       >
         <button
           type="button"
-          onClick={() => {
-            playUiSound('click');
-            setOpen((v) => !v);
-          }}
+          onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-label="Abrir ou fechar Listen Party Ouvir Juntos"
           className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap shrink-0 transition cursor-pointer ${

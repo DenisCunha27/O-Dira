@@ -528,7 +528,7 @@ export function PdfEditorOverlay({
         </AccessibleTooltip>
 
         <span className="hidden sm:inline text-xs font-semibold truncate max-w-[160px]">
-          PdfCraft · {bookTitle}
+          Editor de PDF · {bookTitle}
         </span>
 
         <div className="hidden sm:block h-5 w-px bg-[var(--cg-border)] mx-0.5 shrink-0" />

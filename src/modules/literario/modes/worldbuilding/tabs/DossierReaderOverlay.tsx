@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import type { CharacterAvatar, VaultNote, WorldBibleEntry } from '../../../../../core/types/vault';
 import type { BacklinkMatch } from '../../../../../services/crossModuleService';
-import { playUiSound } from '../../../../../services/uiSoundService';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
 import { getBibleCategorySchema } from '../bibleSchemas';
@@ -125,10 +124,7 @@ export function CharacterDossierView({
             <button
               type="button"
               aria-label="Voltar à edição"
-              onClick={() => {
-                playUiSound('click');
-                onExitDossier();
-              }}
+              onClick={onExitDossier}
               className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] hover:border-[var(--wb-accent-ring)] text-xs font-medium text-[var(--text-primary)] active:scale-[0.97] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -616,10 +612,7 @@ export function BibleDossierView({
             <button
               type="button"
               aria-label="Voltar à edição"
-              onClick={() => {
-                playUiSound('click');
-                onExitDossier();
-              }}
+              onClick={onExitDossier}
               className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] hover:border-[var(--wb-accent-ring)] text-xs font-medium text-[var(--text-primary)] active:scale-[0.97] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60"
             >
               <Edit3 className="w-3.5 h-3.5" />

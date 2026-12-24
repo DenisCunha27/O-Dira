@@ -1,3 +1,4 @@
+import { normalizeMusicStudioState } from './workspaceExtrasLogic';
 import type {
   AppSettings,
   CalendarWorkspaceData,
@@ -233,12 +234,35 @@ function mergeVisualSpace(
   };
 }
 
+function pickNewerStudioSlice<T extends { updatedAt?: string }>(
+  localSlice: T | undefined,
+  remoteSlice: T | undefined
+): T | undefined {
+  if (!localSlice) return remoteSlice;
+  if (!remoteSlice) return localSlice;
+  const localTs = localSlice.updatedAt || '';
+  const remoteTs = remoteSlice.updatedAt || '';
+  return localTs >= remoteTs ? localSlice : remoteSlice;
+}
+
 function mergeMusicSpace(
   spaceId: string,
   localSpace: MusicWorkspaceData | undefined,
   remoteSpace: MusicWorkspaceData | undefined,
   tombstones: Record<string, string>
 ): MusicWorkspaceData {
+  const localStudio = localSpace?.studio;
+  const remoteStudio = remoteSpace?.studio;
+  const mergedStudio =
+    localStudio || remoteStudio
+      ? normalizeMusicStudioState({
+          activeTab: localStudio?.activeTab ?? remoteStudio?.activeTab ?? 'daw',
+          daw: pickNewerStudioSlice(localStudio?.daw, remoteStudio?.daw),
+          pianoRoll: pickNewerStudioSlice(localStudio?.pianoRoll, remoteStudio?.pianoRoll),
+          sequencer: pickNewerStudioSlice(localStudio?.sequencer, remoteStudio?.sequencer),
+        })
+      : undefined;
+
   return {
     ...remoteSpace,
     ...localSpace,
@@ -272,6 +296,7 @@ function mergeMusicSpace(
       remoteSpace?.sfxItems,
       tombstones
     ),
+    ...(mergedStudio ? { studio: mergedStudio } : {}),
   };
 }
 
@@ -494,7 +519,6 @@ function mergeAppSettings(
     interaction: { ...secondary.interaction, ...primary.interaction },
     cloud: { ...(secondary.cloud ?? {}), ...(primary.cloud ?? {}) } as AppSettings['cloud'],
     library: { ...(secondary.library ?? {}), ...(primary.library ?? {}) } as AppSettings['library'],
-    audio: { ...(secondary.audio ?? {}), ...(primary.audio ?? {}) } as AppSettings['audio'],
     accessibility: {
       ...(secondary.accessibility ?? {}),
       ...(primary.accessibility ?? {}),

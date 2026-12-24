@@ -33,6 +33,7 @@ import { todayIsoDate } from '../shared/utils/vaultLogic';
 import { deepSanitizeVault, sanitizeAssetUrl } from '../shared/utils/assetUrlSanitizer';
 import { migrateLocationsToBible } from '../shared/utils/literaryMigrations';
 import { migrateGalleryTreesToMoodBoards } from '../shared/utils/visualMigrations';
+import { readMergeRecoveryHistory } from '../shared/utils/vaultMerge';
 
 export {
   clearLocalVaultStorage,
@@ -114,31 +115,9 @@ export function migrateLegacyModuleId(id: string): ArtModuleId {
 }
 
 function migrateLegacyUniverse(u: Universe): Universe {
-  const rawKind = String(u.kind || '');
-  const nextKind = rawKind === 'cinematico' ? 'arte' : u.kind;
-  let nextModules = u.modules;
-
-  if (Array.isArray(u.modules)) {
-    const out: ArtModuleId[] = [];
-    for (const mod of u.modules as string[]) {
-      if (mod === 'cinematico') {
-        if (!out.includes('visual')) out.push('visual');
-        if (!out.includes('musico')) out.push('musico');
-      } else {
-        const cast = mod as ArtModuleId;
-        if (!out.includes(cast)) out.push(cast);
-      }
-    }
-    nextModules = out;
-  } else if (rawKind === 'cinematico') {
-    nextModules = ['base', 'visual', 'musico'];
-  }
-
-  return {
-    ...u,
-    kind: nextKind,
-    ...(nextModules ? { modules: nextModules } : {}),
-  };
+  const legacy = u as Universe & { kind?: unknown; modules?: unknown };
+  const { kind: _kind, modules: _modules, ...rest } = legacy;
+  return rest;
 }
 
 export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
@@ -279,6 +258,25 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
   return migrateGalleryTreesToMoodBoards(migrateLocationsToBible(normalized));
 }
 
+function collectBlobIdsFromUnknown(node: unknown, ids: Set<string>): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectBlobIdsFromUnknown(item, ids);
+    return;
+  }
+  for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+    if (
+      typeof val === 'string' &&
+      val.trim() &&
+      (key === 'blobId' || key.endsWith('BlobId') || key.endsWith('blobId'))
+    ) {
+      ids.add(val);
+    } else if (val && typeof val === 'object') {
+      collectBlobIdsFromUnknown(val, ids);
+    }
+  }
+}
+
 export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
   const ids = new Set<string>();
   for (const lib of Object.values(vault.libraryData || {})) {
@@ -289,6 +287,9 @@ export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
   for (const gal of Object.values(vault.galleryData || {})) {
     for (const item of gal?.items || []) {
       if (item.blobId) ids.add(item.blobId);
+      for (const model of item.scene3dData?.models || []) {
+        if (model.externalBlobId) ids.add(model.externalBlobId);
+      }
     }
   }
   for (const st of Object.values(vault.studioData || {})) {
@@ -315,6 +316,14 @@ export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
     for (const s of mus?.sfxItems || []) {
       if (s.blobId) ids.add(s.blobId);
     }
+    for (const track of mus?.studio?.daw?.tracks || []) {
+      for (const clip of track.clips || []) {
+        if (clip.blobId) ids.add(clip.blobId);
+      }
+    }
+    for (const piece of mus?.studio?.sequencer?.pieces || []) {
+      if (piece.customSampleBlobId) ids.add(piece.customSampleBlobId);
+    }
   }
   for (const cal of Object.values(vault.calendarData || {})) {
     for (const bp of cal?.blackboardPhotos || []) {
@@ -327,11 +336,19 @@ export function collectReferencedBlobIds(vault: VaultDatabase): Set<string> {
   for (const wsBg of Object.values(vault.settings?.perWorkspaceBackgrounds || {})) {
     if (wsBg?.imageBlobId) ids.add(wsBg.imageBlobId);
   }
+  for (const recovery of readMergeRecoveryHistory()) {
+    if (recovery?.snapshot) {
+      collectBlobIdsFromUnknown(recovery.snapshot, ids);
+    }
+  }
   return ids;
 }
 
-export async function pruneVaultOrphanBlobs(vault: VaultDatabase) {
-  return pruneOrphanBlobs(collectReferencedBlobIds(vault));
+export async function pruneVaultOrphanBlobs(
+  vault: VaultDatabase,
+  options?: { minAgeMs?: number }
+) {
+  return pruneOrphanBlobs(collectReferencedBlobIds(vault), options);
 }
 
 export function exportVaultBackupJson(vault: VaultDatabase): void {

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import driveTokenHandler from './api/drive-token';
 import turnCredentialsHandler from './api/turn-credentials';
+import pinterestBoardHandler from './api/pinterest-board';
 
 type AllowedRoleplayModel = 'gemma-3-27b-it' | 'gemini-2.5-flash';
 
@@ -165,6 +166,10 @@ async function startServer(): Promise<void> {
 
   app.all('/api/turn-credentials', async (req: Request, res: Response) => {
     await turnCredentialsHandler(req, res);
+  });
+
+  app.all('/api/pinterest-board', async (req: Request, res: Response) => {
+    await pinterestBoardHandler(req as never, res as never);
   });
 
   app.post('/api/ai/generate', async (req: Request, res: Response) => {

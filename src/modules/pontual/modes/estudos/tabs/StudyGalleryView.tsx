@@ -298,8 +298,8 @@ export function StudyGalleryView({
             <button
               type="button"
               onClick={() => setWordCraftMode((v) => !v)}
-              title={wordCraftMode ? 'Voltar ao modo blocos' : 'Modo WordCraft (página + .docx)'}
-              aria-label="Modo WordCraft"
+              title={wordCraftMode ? 'Voltar ao modo blocos' : 'Modo Editor de Página (página + .docx)'}
+              aria-label="Modo Editor de Página"
               aria-pressed={wordCraftMode}
               className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors ${
                 wordCraftMode

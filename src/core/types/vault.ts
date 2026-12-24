@@ -475,24 +475,6 @@ export type ArtModuleId =
   | 'musico'
   | 'pontual';
 
-export type WorkspaceKind =
-  | ArtModuleId
-  | 'universo'
-  | 'arquivo'
-  | 'calendario'
-  | 'arte';
-
-export type LegacyWorkspaceKind =
-  | WorkspaceKind
-  | 'cinematico'
-  | 'biblioteca'
-  | 'galeria'
-  | 'estudio'
-  | 'figcraft'
-  | 'cofre_senhas'
-  | 'programacao'
-  | 'gerenciador';
-
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
 export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
@@ -704,12 +686,7 @@ export interface Scene3DModelInstance {
   joints?: Record<string, [number, number, number]>; // Euler XYZ radians for neck, spine, shoulders, elbows, wrists, hips, knees, ankles
   leftFingers?: MannequinFingerCurl;
   rightFingers?: MannequinFingerCurl;
-  garmentTop?: 'nenhum' | 'camiseta' | 'jaqueta' | 'capa';
-  garmentBottom?: 'nenhum' | 'calca' | 'saia' | 'vestido';
-  garmentColor?: string;
-  garmentSecondaryColor?: string;
   expression?: 'neutro' | 'feliz' | 'serio' | 'surpreso' | 'triste' | 'raiva';
-  clothPhysics?: boolean;
   usdzPreset?: 'procedural';
   externalFormat?: 'obj' | 'gltf' | 'glb';
   externalBlobId?: string;
@@ -1271,6 +1248,155 @@ export interface MusicPlaylist {
   createdAt: string;
 }
 
+export type MusicStudioTabId = 'daw' | 'pianoroll' | 'sequencer';
+
+export type DawTrackKind = 'synth' | 'drum' | 'audio' | 'mic';
+export type DawSnapDivision = '1/4' | '1/8' | '1/16' | 'tercina';
+export type DawTimeSignature = '4/4' | '3/4' | '6/8';
+
+export interface DawClipData {
+  id: string;
+  name: string;
+  startBeat: number;
+  lengthBeats: number;
+  blobId?: string;
+  color: string;
+}
+
+export interface DawAutomationPoint {
+  beat: number;
+  value: number;
+}
+
+export interface DawTrackData {
+  id: string;
+  name: string;
+  kind: DawTrackKind;
+  color: string;
+  muted: boolean;
+  solo: boolean;
+  armed: boolean;
+  volumeDb: number;
+  pan: number;
+  clips: DawClipData[];
+  showAutomation: boolean;
+  automationLane: 'volume' | 'pan';
+  volumeAutomation: DawAutomationPoint[];
+  panAutomation: DawAutomationPoint[];
+}
+
+export interface MusicDawState {
+  projectTitle: string;
+  bpm: number;
+  timeSig: DawTimeSignature;
+  snap: DawSnapDivision;
+  zoomX: number;
+  trackHeight: number;
+  metronomeOn: boolean;
+  loopEnabled: boolean;
+  loopStartBeat: number;
+  loopEndBeat: number;
+  tracks: DawTrackData[];
+  updatedAt?: string;
+}
+
+export type PianoRollScaleId =
+  | 'maior'
+  | 'menor_natural'
+  | 'menor_harmonica'
+  | 'dorica'
+  | 'frigia'
+  | 'lidia'
+  | 'pentatonica';
+
+export type PianoRollChordStampId =
+  | 'single'
+  | 'triad_maj'
+  | 'triad_min'
+  | 'seventh_maj'
+  | 'seventh_min';
+
+export type MusicSynthPresetId =
+  | 'electric_piano'
+  | 'ethereal_pad'
+  | 'sub_bass'
+  | 'saw_lead'
+  | 'fm_bell'
+  | 'fantasy_organ'
+  | 'chiptune_8bit'
+  | 'synth_strings';
+
+export interface MusicSynthParamsData {
+  presetId: MusicSynthPresetId;
+  attack: number;
+  decay: number;
+  sustain: number;
+  release: number;
+  filterType: 'lowpass' | 'highpass';
+  filterFreq: number;
+  filterQ: number;
+  vibratoRate: number;
+  vibratoDepth: number;
+  volume: number;
+}
+
+export interface MusicPianoRollNoteData {
+  id: string;
+  midi: number;
+  startStep: number;
+  durationSteps: number;
+  velocity: number;
+}
+
+export interface MusicPianoRollState {
+  bpm: number;
+  synthParams: MusicSynthParamsData;
+  scaleId: PianoRollScaleId;
+  rootPitchClass: number;
+  chordStamp: PianoRollChordStampId;
+  noteLengthSteps: number;
+  keyboardEnabled: boolean;
+  notes: MusicPianoRollNoteData[];
+  updatedAt?: string;
+}
+
+export type SequencerPatternSlot = 'A' | 'B' | 'C' | 'D';
+export type SequencerDrumKitId =
+  | 'lofi_trap'
+  | 'rock_metal'
+  | 'synthwave'
+  | 'chiptune_8bit'
+  | 'epic_taiko';
+export type SequencerStepState = 0 | 1 | 2;
+
+export interface SequencerPieceConfigData {
+  id: string;
+  label: string;
+  pitchSemitones: number;
+  volume: number;
+  muted: boolean;
+  customSampleName?: string;
+  customSampleBlobId?: string;
+}
+
+export interface MusicSequencerState {
+  bpm: number;
+  swing: number;
+  kit: SequencerDrumKitId;
+  activeSlot: SequencerPatternSlot;
+  patterns: Record<SequencerPatternSlot, SequencerStepState[][]>;
+  pieces: SequencerPieceConfigData[];
+  updatedAt?: string;
+}
+
+export interface MusicStudioWorkspaceState {
+  activeTab: MusicStudioTabId;
+  daw: MusicDawState;
+  pianoRoll: MusicPianoRollState;
+  sequencer: MusicSequencerState;
+  updatedAt?: string;
+}
+
 export interface MusicWorkspaceData {
   albums: MusicAlbum[];
   tracks: MusicTrack[];
@@ -1278,9 +1404,10 @@ export interface MusicWorkspaceData {
   sfxFolders: SfxFolder[];
   sfxItems: SfxAudioItem[];
   activePlayerTrackId?: string | null;
+  studio?: MusicStudioWorkspaceState;
 }
 
-// --- WordCraft document comments ---
+// --- Document comments ---
 
 export interface DocCommentReply {
   id: string;
@@ -1769,8 +1896,6 @@ export interface UniverseWorldIdentity {
 
 export interface Universe {
   id: string;
-  kind?: WorkspaceKind;
-  modules?: ArtModuleId[];
   autoIcon?: string;
   name: string;
   tagline: string;
@@ -1859,7 +1984,6 @@ export interface AppSettings {
     reducedTransparency?: boolean;
     showElementLegends?: boolean;
     showCardDescriptions?: boolean;
-    defaultWorkspaceKind?: WorkspaceKind;
     showArchiveTree: boolean;
     showEntityCounts: boolean;
     showEntityIconsInTree: boolean;
@@ -1962,12 +2086,6 @@ export interface AppSettings {
     defaultPdfViewMode: LibraryPdfViewMode;
     autoUploadBooksToDrive: boolean;
   };
-  audio?: {
-    masterVolume: number;
-    muted: boolean;
-    uiSoundsEnabled: boolean;
-    uiSoundsVolume: number;
-  };
   accessibility?: {
     highContrast: boolean;
   };
@@ -1979,7 +2097,6 @@ export interface AppSettings {
   visual?: {
     threeDQuality: 'performance' | 'equilibrado' | 'alta';
     threeDShadows: boolean;
-    threeDClothPhysics: boolean;
     moodboardZoomSensitivity: number;
     avatarZoomSensitivity: number;
   };

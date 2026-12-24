@@ -22,7 +22,6 @@ import type {
 import { computeBookProgress } from '../../shared/utils/craftLogic';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
-import { playUiSound } from '../../services/uiSoundService';
 
 interface LiteraryHomeViewProps {
   universe: Universe;
@@ -92,7 +91,6 @@ export function LiteraryHomeView({
   const customization = useCustomization();
 
   const jump = (tool: LiterarySubTool) => {
-    playUiSound('switch');
     onSelectTool(tool);
   };
 
@@ -406,10 +404,7 @@ export function LiteraryHomeView({
             </div>
             <button
               type="button"
-              onClick={() => {
-                playUiSound('click');
-                onCreateDocument();
-              }}
+              onClick={onCreateDocument}
               aria-label="Criar novo documento"
               className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#F59E0B] text-zinc-950 hover:brightness-105 active:scale-[0.98] transition cursor-pointer shrink-0"
             >
@@ -452,10 +447,7 @@ export function LiteraryHomeView({
                       <button
                         key={b.id}
                         type="button"
-                        onClick={() => {
-                          playUiSound('switch');
-                          onOpenBook(b.id);
-                        }}
+                        onClick={() => onOpenBook(b.id)}
                         className="flex items-center gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#F59E0B]/60 text-left transition cursor-pointer"
                       >
                         <div
@@ -510,10 +502,7 @@ export function LiteraryHomeView({
                     <button
                       key={d.id}
                       type="button"
-                      onClick={() => {
-                        playUiSound('switch');
-                        onOpenNote(d.id);
-                      }}
+                      onClick={() => onOpenNote(d.id)}
                       className="w-full flex items-center gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#F59E0B]/60 text-left transition cursor-pointer"
                     >
                       <FileText className="w-4 h-4 text-[#F59E0B] shrink-0" />

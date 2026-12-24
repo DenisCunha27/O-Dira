@@ -16,12 +16,6 @@ import {
 } from '../../shared/utils/customizationLogic';
 import { mergeDefaultOrder } from '../../shared/utils/reorderLogic';
 import { resolveFontStack } from '../data/settingsDefaults';
-import {
-  setGlobalUiAudioMultiplier,
-  setUiSoundEnabled,
-  setUiSoundVolume,
-} from '../../services/uiSoundService';
-import { MusicAudioHub } from '../../modules/musico/engine/audioHub';
 
 interface CustomizationContextValue {
   settings: AppSettings;
@@ -108,19 +102,6 @@ export function CustomizationProvider({
     settings.chrome.backdropBlurPx,
     settings.chrome.reducedTransparency,
   ]);
-
-  // Sync real global audio settings
-  useEffect(() => {
-    const masterVol = settings.audio?.masterVolume ?? 0.85;
-    const masterMuted = Boolean(settings.audio?.muted);
-    const uiEnabled = settings.audio?.uiSoundsEnabled !== false;
-    const uiVol = settings.audio?.uiSoundsVolume ?? 0.7;
-
-    setGlobalUiAudioMultiplier(masterVol, masterMuted);
-    setUiSoundEnabled(uiEnabled);
-    setUiSoundVolume(uiVol);
-    MusicAudioHub.setMasterVolume(masterMuted ? 0 : masterVol);
-  }, [settings.audio]);
 
   const showLegends = settings.chrome.showElementLegends !== false;
 

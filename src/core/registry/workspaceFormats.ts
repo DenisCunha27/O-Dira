@@ -1,15 +1,12 @@
 import {
   BookOpen,
   Calendar,
-  Compass,
   Home,
-  Layers,
   Music,
   Palette,
-  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
-import type { ArtModuleId, Universe, WorkspaceKind } from '../types/vault';
+import type { ArtModuleId, Universe } from '../types/vault';
 
 export interface ArtModuleMeta {
   id: ArtModuleId;
@@ -26,8 +23,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
     id: 'base',
     label: 'Início',
     subtitle: 'Acesso Rápido · Módulos do Espaço',
-    description:
-      'Tela inicial limpa para acessar diretamente os módulos do seu espaço.',
+    description: 'Tela inicial limpa para acessar todos os módulos do seu espaço.',
     icon: Home,
     iconName: 'home',
     accentColor: '#A855F7',
@@ -78,63 +74,30 @@ export const ART_MODULE_MAP: Record<ArtModuleId, ArtModuleMeta> = Object.fromEnt
   ART_MODULES.map((m) => [m.id, m])
 ) as Record<ArtModuleId, ArtModuleMeta>;
 
+export const DEFAULT_SPACE_ICON = 'sparkles';
+
+export const SPACE_ICON_PRESETS: Array<{ id: string; label: string }> = [
+  { id: 'sparkles', label: 'Estrela' },
+  { id: 'compass', label: 'Bússola' },
+  { id: 'globe', label: 'Mundo' },
+  { id: 'book-open', label: 'Livro' },
+  { id: 'palette', label: 'Arte' },
+  { id: 'music', label: 'Música' },
+  { id: 'calendar', label: 'Agenda' },
+  { id: 'layers', label: 'Acervo' },
+];
+
+export function resolveSpaceIcon(u?: Pick<Universe, 'autoIcon'> | null): string {
+  return u?.autoIcon?.trim() || DEFAULT_SPACE_ICON;
+}
+
 export function getArtModuleMeta(id: ArtModuleId): ArtModuleMeta {
   return ART_MODULE_MAP[id] || ART_MODULES[0];
 }
 
-/**
- * Contrast-safe CSS color value for a module.
- * Início uses purple across dark and light themes via CSS token.
- */
 export function getModuleAccentCss(id: ArtModuleId): string {
   if (id === 'base') return 'var(--odira-mod-base-color, #A855F7)';
   return getArtModuleMeta(id).accentColor;
-}
-
-export function resolveAutoSpaceIcon(modules: ArtModuleId[]): string {
-  if (modules.length === 0) return 'compass';
-  if (modules.length === 1) return getArtModuleMeta(modules[0]).iconName;
-  if (modules.length >= 5) return 'sparkles';
-  if (modules.includes('visual') && modules.includes('literario')) return 'layers';
-  return 'compass';
-}
-
-export function getUniverseModules(u?: Pick<Universe, 'kind' | 'modules'> | null): ArtModuleId[] {
-  if (u?.modules && Array.isArray(u.modules) && u.modules.length > 0) {
-    const valid = u.modules.filter((m): m is ArtModuleId => m in ART_MODULE_MAP);
-    if (valid.length > 0) return valid;
-  }
-
-  let list: ArtModuleId[] = [];
-  switch (u?.kind) {
-    case 'base':
-      list = ['base'];
-      break;
-    case 'visual':
-      list = ['visual'];
-      break;
-    case 'literario':
-    case 'universo':
-      list = ['literario'];
-      break;
-    case 'musico':
-      list = ['musico'];
-      break;
-    case 'pontual':
-    case 'calendario':
-      list = ['pontual'];
-      break;
-    case 'arquivo':
-      list = ['visual', 'literario'];
-      break;
-    case 'arte':
-      list = ['visual', 'musico'];
-      break;
-    default:
-      list = ['visual'];
-      break;
-  }
-  return list.includes('base') ? list : ['base', ...list];
 }
 
 export function nextDefaultSpaceName(existingUniverses: Array<{ name: string }>): string {
@@ -144,54 +107,4 @@ export function nextDefaultSpaceName(existingUniverses: Array<{ name: string }>)
     idx += 1;
   }
   return `Espaço ${idx}`;
-}
-
-export interface WorkspaceFormatMeta {
-  kind: WorkspaceKind;
-  label: string;
-  title: string;
-  placeholder: string;
-  icon: LucideIcon;
-}
-
-export const WORKSPACE_FORMATS: WorkspaceFormatMeta[] = [
-  ...ART_MODULES.map((m) => ({
-    kind: m.id as WorkspaceKind,
-    label: m.label,
-    title: m.subtitle,
-    placeholder: 'Descrição (opcional)',
-    icon: m.icon,
-  })),
-  {
-    kind: 'universo',
-    label: 'Universo',
-    title: 'Literário completo com worldbuilding',
-    placeholder: 'Premissa (opcional)',
-    icon: Compass,
-  },
-  {
-    kind: 'arquivo',
-    label: 'Acervo',
-    title: 'Visual + Literário',
-    placeholder: 'Acervo (opcional)',
-    icon: Layers,
-  },
-  {
-    kind: 'calendario',
-    label: 'Pontual',
-    title: 'Calendário e Estudos',
-    placeholder: 'Período (opcional)',
-    icon: Calendar,
-  },
-  {
-    kind: 'arte',
-    label: 'Estúdio',
-    title: 'Visual + Músico',
-    placeholder: 'Coleção (opcional)',
-    icon: Sparkles,
-  },
-];
-
-export function getWorkspaceFormatMeta(kind: WorkspaceKind): WorkspaceFormatMeta {
-  return WORKSPACE_FORMATS.find((f) => f.kind === kind) || WORKSPACE_FORMATS[0];
 }

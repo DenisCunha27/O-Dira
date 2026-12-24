@@ -120,7 +120,7 @@ export function LiterarySettingsSection({ settings, onUpdateSettings }: ModuleSe
       </SettingsSectionCard>
 
       <SettingsSectionCard
-        title="Editor WordCraft e Escrita"
+        title="Editor de Documentos e Escrita"
         icon={<BookOpen className="w-4 h-4" />}
       >
         <SettingsToggleRow
@@ -172,7 +172,6 @@ export function VisualSettingsSection({ settings, onUpdateSettings }: ModuleSect
   const visual = settings.visual ?? {
     threeDQuality: 'equilibrado',
     threeDShadows: true,
-    threeDClothPhysics: true,
     moodboardZoomSensitivity: 1.0,
     avatarZoomSensitivity: 1.0,
   };
@@ -181,7 +180,7 @@ export function VisualSettingsSection({ settings, onUpdateSettings }: ModuleSect
     <div className="space-y-4">
       <SettingsSectionCard
         title="Estúdio 3D"
-        description="Ajusta resolução de renderização, sombras e física de tecidos em tempo real."
+        description="Ajusta resolução de renderização e sombras em tempo real."
         icon={<Palette className="w-4 h-4" />}
       >
         <SettingsSelectRow
@@ -207,16 +206,6 @@ export function VisualSettingsSection({ settings, onUpdateSettings }: ModuleSect
             onUpdateSettings((prev) => ({
               ...prev,
               visual: { ...visual, ...(prev.visual || {}), threeDShadows: next },
-            }))
-          }
-        />
-        <SettingsToggleRow
-          label="Física de tecidos e vestimentas"
-          checked={visual.threeDClothPhysics}
-          onChange={(next) =>
-            onUpdateSettings((prev) => ({
-              ...prev,
-              visual: { ...visual, ...(prev.visual || {}), threeDClothPhysics: next },
             }))
           }
         />

@@ -14,7 +14,6 @@ import {
   PONTUAL_MODES,
   VISUAL_MODES,
 } from '../../core/registry/moduleModesRegistry';
-import { playUiSound } from '../../services/uiSoundService';
 import { AccessibleTooltip } from '../ui';
 
 interface ModeShortcut {
@@ -62,10 +61,7 @@ export function MobileHeaderModeBar({
       label: shortLabel || label,
       icon,
       active: cur === id,
-      onClick: () => {
-        playUiSound('switch');
-        onSelectVisualTool(id);
-      },
+      onClick: () => onSelectVisualTool(id),
     }));
   } else if (activeArtModule === 'literario') {
     items = LITERARY_MODES.map(({ id, label, icon }) => ({
@@ -74,7 +70,6 @@ export function MobileHeaderModeBar({
       icon,
       active: literaryTool === id,
       onClick: () => {
-        playUiSound('switch');
         onSelectLiteraryTool(id);
         if (id === 'biblioteca') onClearActiveBook();
       },
@@ -85,10 +80,7 @@ export function MobileHeaderModeBar({
       label: shortLabel || label,
       icon,
       active: musicTool === id || (id === 'banco_sfx' && musicTool === 'sfx_pasta'),
-      onClick: () => {
-        playUiSound('switch');
-        onSelectMusicTool(id);
-      },
+      onClick: () => onSelectMusicTool(id),
     }));
   } else if (activeArtModule === 'pontual') {
     items = PONTUAL_MODES.map(({ id, icon }) => {
@@ -102,10 +94,7 @@ export function MobileHeaderModeBar({
         label: CALENDAR_SECTION_LABELS[id],
         icon,
         active: calendarSection === id || isEstudosMatch,
-        onClick: () => {
-          playUiSound('switch');
-          onNavigateCalendar(id);
-        },
+        onClick: () => onNavigateCalendar(id),
       };
     });
   }

@@ -20,7 +20,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../../shared/ui';
-import { triggerBlobDownload } from '../../../../../core/store/blobDb';
+import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
+import type { DawTrackData, MusicDawState } from '../../../../../core/types/vault';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
@@ -34,6 +35,7 @@ export interface DawClip {
   name: string;
   startBeat: number;
   lengthBeats: number;
+  blobId?: string;
   blob?: Blob;
   color: string;
 }
@@ -68,6 +70,8 @@ export interface DawIncomingClip {
 }
 
 export interface DawStudioViewProps {
+  initialState?: MusicDawState;
+  onChangeState?: (next: MusicDawState) => void;
   incomingClip?: DawIncomingClip | null;
   onConsumeIncomingClip?: () => void;
   onPublishToVinyl?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
@@ -101,7 +105,35 @@ function getBeatsPerBar(ts: TimeSignature): number {
   return 4;
 }
 
+function serializeDawTracks(tracks: DawTrack[]): DawTrackData[] {
+  return tracks.map((t) => ({
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    color: t.color,
+    muted: t.muted,
+    solo: t.solo,
+    armed: t.armed,
+    volumeDb: t.volumeDb,
+    pan: t.pan,
+    clips: t.clips.map((c) => ({
+      id: c.id,
+      name: c.name,
+      startBeat: c.startBeat,
+      lengthBeats: c.lengthBeats,
+      ...(c.blobId ? { blobId: c.blobId } : {}),
+      color: c.color,
+    })),
+    showAutomation: t.showAutomation,
+    automationLane: t.automationLane,
+    volumeAutomation: t.volumeAutomation,
+    panAutomation: t.panAutomation,
+  }));
+}
+
 export function DawStudioView({
+  initialState,
+  onChangeState,
   incomingClip,
   onConsumeIncomingClip,
   onPublishToVinyl,
@@ -112,17 +144,21 @@ export function DawStudioView({
   const defaultBpm = Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 120)));
   const defaultMetronome = custom?.settings.music?.metronomeDefaultOn !== false;
 
-  const [projectTitle, setProjectTitle] = useState('Projeto O-DIRÃ Studio');
-  const [bpm, setBpm] = useState(defaultBpm);
-  const [timeSig, setTimeSig] = useState<TimeSignature>('4/4');
-  const [snap, setSnap] = useState<SnapDivision>('1/4');
-  const [zoomX, setZoomX] = useState(36); // px per beat
-  const [trackHeight, setTrackHeight] = useState(64);
+  const [projectTitle, setProjectTitle] = useState(
+    () => initialState?.projectTitle || 'Projeto O-DIRÃ Studio'
+  );
+  const [bpm, setBpm] = useState(() => initialState?.bpm ?? defaultBpm);
+  const [timeSig, setTimeSig] = useState<TimeSignature>(() => initialState?.timeSig ?? '4/4');
+  const [snap, setSnap] = useState<SnapDivision>(() => initialState?.snap ?? '1/4');
+  const [zoomX, setZoomX] = useState(() => initialState?.zoomX ?? 36); // px per beat
+  const [trackHeight, setTrackHeight] = useState(() => initialState?.trackHeight ?? 64);
   const [bladeMode, setBladeMode] = useState(false);
-  const [metronomeOn, setMetronomeOn] = useState(defaultMetronome);
-  const [loopEnabled, setLoopEnabled] = useState(true);
-  const [loopStartBeat, setLoopStartBeat] = useState(0);
-  const [loopEndBeat, setLoopEndBeat] = useState(16);
+  const [metronomeOn, setMetronomeOn] = useState(
+    () => initialState?.metronomeOn ?? defaultMetronome
+  );
+  const [loopEnabled, setLoopEnabled] = useState(() => initialState?.loopEnabled ?? true);
+  const [loopStartBeat, setLoopStartBeat] = useState(() => initialState?.loopStartBeat ?? 0);
+  const [loopEndBeat, setLoopEndBeat] = useState(() => initialState?.loopEndBeat ?? 16);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [countInBeat, setCountInBeat] = useState<number | null>(null);
@@ -131,75 +167,194 @@ export function DawStudioView({
   const [rendering, setRendering] = useState(false);
   const [meterLevel, setMeterLevel] = useState(0);
 
-  const [tracks, setTracks] = useState<DawTrack[]>(() => [
-    {
-      id: generateId('trk'),
-      name: 'Synth Lead',
-      kind: 'synth',
-      color: '#6366f1',
-      muted: false,
-      solo: false,
-      armed: false,
-      volumeDb: -3,
-      pan: 0,
-      clips: [{ id: generateId('clp'), name: 'Melodia Intro', startBeat: 0, lengthBeats: 8, color: '#6366f1' }],
-      showAutomation: false,
-      automationLane: 'volume',
-      volumeAutomation: [
-        { beat: 0, value: 0.75 },
-        { beat: 8, value: 0.9 },
-        { beat: 16, value: 0.7 },
-      ],
-      panAutomation: [
-        { beat: 0, value: 0.5 },
-        { beat: 16, value: 0.5 },
-      ],
-    },
-    {
-      id: generateId('trk'),
-      name: 'Bateria / Beat',
-      kind: 'drum',
-      color: '#10b981',
-      muted: false,
-      solo: false,
-      armed: false,
-      volumeDb: -2,
-      pan: 0,
-      clips: [{ id: generateId('clp'), name: 'Groove Principal', startBeat: 0, lengthBeats: 16, color: '#10b981' }],
-      showAutomation: false,
-      automationLane: 'volume',
-      volumeAutomation: [
-        { beat: 0, value: 0.85 },
-        { beat: 16, value: 0.85 },
-      ],
-      panAutomation: [
-        { beat: 0, value: 0.5 },
-        { beat: 16, value: 0.5 },
-      ],
-    },
-    {
-      id: generateId('trk'),
-      name: 'Voz / Microfone',
-      kind: 'mic',
-      color: '#ec4899',
-      muted: false,
-      solo: false,
-      armed: true,
-      volumeDb: 0,
-      pan: 0,
-      clips: [],
-      showAutomation: false,
-      automationLane: 'volume',
-      volumeAutomation: [
-        { beat: 0, value: 0.8 },
-        { beat: 16, value: 0.8 },
-      ],
-      panAutomation: [
-        { beat: 0, value: 0.5 },
-        { beat: 16, value: 0.5 },
-      ],
-    },
+  const [tracks, setTracks] = useState<DawTrack[]>(() => {
+    if (initialState && Array.isArray(initialState.tracks)) {
+      return initialState.tracks.map((t) => ({
+        ...t,
+        clips: (t.clips || []).map((c) => ({ ...c })),
+      }));
+    }
+    return [
+      {
+        id: generateId('trk'),
+        name: 'Synth Lead',
+        kind: 'synth',
+        color: '#6366f1',
+        muted: false,
+        solo: false,
+        armed: false,
+        volumeDb: -3,
+        pan: 0,
+        clips: [{ id: generateId('clp'), name: 'Melodia Intro', startBeat: 0, lengthBeats: 8, color: '#6366f1' }],
+        showAutomation: false,
+        automationLane: 'volume',
+        volumeAutomation: [
+          { beat: 0, value: 0.75 },
+          { beat: 8, value: 0.9 },
+          { beat: 16, value: 0.7 },
+        ],
+        panAutomation: [
+          { beat: 0, value: 0.5 },
+          { beat: 16, value: 0.5 },
+        ],
+      },
+      {
+        id: generateId('trk'),
+        name: 'Bateria / Beat',
+        kind: 'drum',
+        color: '#10b981',
+        muted: false,
+        solo: false,
+        armed: false,
+        volumeDb: -2,
+        pan: 0,
+        clips: [{ id: generateId('clp'), name: 'Groove Principal', startBeat: 0, lengthBeats: 16, color: '#10b981' }],
+        showAutomation: false,
+        automationLane: 'volume',
+        volumeAutomation: [
+          { beat: 0, value: 0.85 },
+          { beat: 16, value: 0.85 },
+        ],
+        panAutomation: [
+          { beat: 0, value: 0.5 },
+          { beat: 16, value: 0.5 },
+        ],
+      },
+      {
+        id: generateId('trk'),
+        name: 'Voz / Microfone',
+        kind: 'mic',
+        color: '#ec4899',
+        muted: false,
+        solo: false,
+        armed: true,
+        volumeDb: 0,
+        pan: 0,
+        clips: [],
+        showAutomation: false,
+        automationLane: 'volume',
+        volumeAutomation: [
+          { beat: 0, value: 0.8 },
+          { beat: 16, value: 0.8 },
+        ],
+        panAutomation: [
+          { beat: 0, value: 0.5 },
+          { beat: 16, value: 0.5 },
+        ],
+      },
+    ];
+  });
+
+  // Hydrate persisted clip blobs from IndexedDB on mount
+  useEffect(() => {
+    const missingBlobIds = new Set<string>();
+    for (const trk of tracksRef.current) {
+      for (const clp of trk.clips) {
+        if (clp.blobId && !clp.blob) missingBlobIds.add(clp.blobId);
+      }
+    }
+    if (missingBlobIds.size === 0) return;
+    let alive = true;
+    void Promise.all(
+      Array.from(missingBlobIds).map(async (blobId) => ({
+        blobId,
+        blob: await getBlob(blobId),
+      }))
+    ).then((loaded) => {
+      if (!alive) return;
+      const blobMap = new Map<string, Blob>();
+      for (const entry of loaded) {
+        if (entry.blob) blobMap.set(entry.blobId, entry.blob);
+      }
+      if (blobMap.size === 0) return;
+      setTracks((prev) =>
+        prev.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) =>
+            c.blobId && !c.blob && blobMap.has(c.blobId)
+              ? { ...c, blob: blobMap.get(c.blobId) }
+              : c
+          ),
+        }))
+      );
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Persist DAW state changes (debounced + flush on unmount)
+  const onChangeStateRef = useRef(onChangeState);
+  onChangeStateRef.current = onChangeState;
+  const didMountDawRef = useRef(false);
+  const dawDirtyRef = useRef(false);
+  const buildDawSnapshot = useCallback(
+    (): MusicDawState => ({
+      projectTitle,
+      bpm,
+      timeSig,
+      snap,
+      zoomX,
+      trackHeight,
+      metronomeOn,
+      loopEnabled,
+      loopStartBeat,
+      loopEndBeat,
+      tracks: serializeDawTracks(tracks),
+      updatedAt: new Date().toISOString(),
+    }),
+    [
+      projectTitle,
+      bpm,
+      timeSig,
+      snap,
+      zoomX,
+      trackHeight,
+      metronomeOn,
+      loopEnabled,
+      loopStartBeat,
+      loopEndBeat,
+      tracks,
+    ]
+  );
+  const latestDawSnapshotRef = useRef<MusicDawState | null>(null);
+  latestDawSnapshotRef.current = buildDawSnapshot();
+
+  useEffect(() => {
+    if (!didMountDawRef.current) {
+      didMountDawRef.current = true;
+      return;
+    }
+    if (!onChangeStateRef.current) return;
+    dawDirtyRef.current = true;
+    const t = window.setTimeout(() => {
+      dawDirtyRef.current = false;
+      if (latestDawSnapshotRef.current) {
+        onChangeStateRef.current?.(latestDawSnapshotRef.current);
+      }
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [
+    projectTitle,
+    bpm,
+    timeSig,
+    snap,
+    zoomX,
+    trackHeight,
+    metronomeOn,
+    loopEnabled,
+    loopStartBeat,
+    loopEndBeat,
+    tracks,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (dawDirtyRef.current && latestDawSnapshotRef.current) {
+        onChangeStateRef.current?.(latestDawSnapshotRef.current);
+      }
+    };
+  }, []);
 
   const ctxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -407,11 +562,15 @@ export function DawStudioView({
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
         const blob = new Blob(recordedChunksRef.current, { type: 'audio/webm' });
+        const blobId = generateId('daw_mic');
+        const clipName = `Take Mic ${new Date().toLocaleTimeString().slice(0, 5)}`;
+        void saveBlob(blobId, blob, { name: `${clipName}.webm`, type: 'audio/webm' });
         const newClip: DawClip = {
           id: generateId('clp'),
-          name: `Take Mic ${new Date().toLocaleTimeString().slice(0, 5)}`,
+          name: clipName,
           startBeat: Math.round(startBeatSnapshot * 4) / 4,
           lengthBeats: Math.max(2, Math.round((playheadBeat - startBeatSnapshot) * 4) / 4 || 4),
+          blobId,
           blob,
           color: armedTrack.color,
         };

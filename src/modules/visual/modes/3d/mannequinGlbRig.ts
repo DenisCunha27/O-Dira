@@ -102,7 +102,7 @@ export interface LoadedMannequinRig {
   fingerRestQuats: Map<THREE.Bone, THREE.Quaternion>;
   /** All meshes in the loaded GLB that have morph targets */
   morphMeshes: MorphTargetMeshRef[];
-  /** All meshes belonging to the GLB mannequin body (excluding garments/expressions) */
+  /** All meshes belonging to the GLB mannequin body (excluding expression overlays) */
   bodyMeshes: THREE.Mesh[];
   /** Current logical Euler rotations [rx, ry, rz] per UI jointKey */
   currentJoints: Record<string, [number, number, number]>;
@@ -111,8 +111,7 @@ export interface LoadedMannequinRig {
   currentRootYaw: number;
   /** Measured body proportions in normalized 1.75m meters */
   measurements: MannequinMeasurements;
-  /** Active anchors attached to bones for garments / expressions (for clean disposal) */
-  garmentAnchors: THREE.Group[];
+  /** Active anchor attached to head bone for facial expressions */
   expressionAnchor: THREE.Group | null;
   /** Count of mapped core joints for UI feedback */
   mappedBoneCount: number;
@@ -449,7 +448,6 @@ export async function loadGlbMannequin(
     currentRootY: 0,
     currentRootYaw: 0,
     measurements,
-    garmentAnchors: [],
     expressionAnchor: null,
     mappedBoneCount,
     sourceLabel,

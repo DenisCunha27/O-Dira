@@ -223,7 +223,7 @@ export async function applyPdfEditsAndSave(
 
   if (options.metadata?.title) outDoc.setTitle(sanitizePdfText(options.metadata.title));
   if (options.metadata?.author) outDoc.setAuthor(sanitizePdfText(options.metadata.author));
-  outDoc.setProducer('O-Dirã PdfCraft');
+  outDoc.setProducer('O-Dirã PDF');
 
   const saved = await outDoc.save();
   const safeCopy = new Uint8Array(saved.byteLength);

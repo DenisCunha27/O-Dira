@@ -21,7 +21,6 @@ import {
   Search,
   Settings,
   Sun,
-  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -49,9 +48,8 @@ import {
   VISUAL_MODES,
   WORLD_SUBTABS_REGISTRY,
 } from '../../core/registry/moduleModesRegistry';
-import { ART_MODULES, getArtModuleMeta, getUniverseModules } from '../../core/registry/workspaceFormats';
+import { ART_MODULES } from '../../core/registry/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
-import { playUiSound, toggleUiSound } from '../../services/uiSoundService';
 import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../ui';
 
@@ -94,7 +92,6 @@ export interface CommandPaletteProps {
   settings?: AppSettings;
   zenMode?: boolean;
   onToggleFocus: () => void;
-  onOpenCrossSpace?: () => void;
   onOpenNewUniverse?: () => void;
   onSwitchUniverse?: (id: string) => void;
   onSelectModule?: (mod: ArtModuleId) => void;
@@ -146,7 +143,6 @@ export function CommandPalette({
   settings,
   zenMode = false,
   onToggleFocus,
-  onOpenCrossSpace,
   onOpenNewUniverse,
   onSwitchUniverse,
   onSelectModule,
@@ -168,7 +164,6 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    playUiSound('palette');
     setQuery('');
     setActiveIndex(0);
     const timer = setTimeout(() => inputRef.current?.focus(), 20);
@@ -207,18 +202,17 @@ export function CommandPalette({
     if (allUniverses.length > 0 && (onNavigateTarget || onSwitchUniverse)) {
       for (const u of allUniverses) {
         if (!q || normalizeText(`${u.name} ${u.genre || ''} ${u.tagline || ''}`).includes(q)) {
-          const mods = getUniverseModules(u);
           list.push({
             id: `space_${u.id}`,
             group: 'Espaços',
             label: u.name,
-            meta: u.id === resolvedActiveUniverseId ? `${u.name} · Espaço ativo` : u.genre || 'Alternar espaço',
+            meta: u.id === resolvedActiveUniverseId ? `${u.name} · Espaço ativo` : u.tagline || 'Alternar espaço',
             icon: 'space',
             onRun: () =>
               runTarget(
                 {
                   universeId: u.id,
-                  moduleId: mods[0] || 'base',
+                  moduleId: 'base',
                   itemType: 'space',
                   itemId: u.id,
                 },
@@ -229,14 +223,13 @@ export function CommandPalette({
       }
     }
 
-    // 2. Módulos & Modos (global quando pesquisando, e espaço ativo sempre disponível)
+    // 2. Módulos & Modos (todos os módulos sempre disponíveis em qualquer espaço)
     if (vault && onNavigateTarget) {
       for (const u of allUniverses) {
         const isCurrentSpace = u.id === resolvedActiveUniverseId;
         if (!q && !isCurrentSpace) continue;
-        const mods = getUniverseModules(u);
-        for (const modId of mods) {
-          const modMeta = getArtModuleMeta(modId);
+        for (const modMeta of ART_MODULES) {
+          const modId = modMeta.id;
           if (!q || normalizeText(`${u.name} ${modMeta.label} ${modMeta.subtitle}`).includes(q)) {
             list.push({
               id: `mod_${u.id}_${modId}`,
@@ -847,26 +840,11 @@ export function CommandPalette({
               id: 'act_new_space',
               group: 'Ações rápidas',
               label: 'Criar novo espaço',
-              meta: 'Combinar módulos em um novo espaço',
+              meta: 'Criar um novo espaço de trabalho',
               icon: 'space' as const,
               onRun: () => {
                 onClose();
                 onOpenNewUniverse();
-              },
-            },
-          ]
-        : []),
-      ...(onOpenCrossSpace
-        ? [
-            {
-              id: 'act_cross_space',
-              group: 'Ações rápidas',
-              label: 'Abrir ativos entre espaços',
-              meta: 'Importar ou consultar itens de outros espaços',
-              icon: 'space' as const,
-              onRun: () => {
-                onClose();
-                onOpenCrossSpace();
               },
             },
           ]
@@ -932,7 +910,6 @@ export function CommandPalette({
     onSelectNote,
     onSwitchUniverse,
     onToggleFocus,
-    onOpenCrossSpace,
     onOpenNewUniverse,
     zenMode,
   ]);
@@ -950,7 +927,6 @@ export function CommandPalette({
     if (entry.id === 'act_export') return <Download className="w-4 h-4" />;
     if (entry.id === 'act_audio') return audio.isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />;
     if (entry.id === 'act_theme') return <Sun className="w-4 h-4" />;
-    if (entry.id === 'act_ui_sound') return <Volume2 className="w-4 h-4" />;
     if (entry.id === 'nav_diario') return <Calendar className="w-4 h-4" />;
     if (entry.id === 'mod_base') return <Home className="w-4 h-4" />;
     if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
@@ -1001,7 +977,6 @@ export function CommandPalette({
                 );
               } else if (e.key === 'Enter' && entries[activeIndex]) {
                 e.preventDefault();
-                playUiSound('click');
                 entries[activeIndex].onRun();
               }
             }}
@@ -1027,7 +1002,6 @@ export function CommandPalette({
             <button
               type="button"
               onClick={() => {
-                playUiSound('click');
                 void audio.togglePlayPause();
               }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
@@ -1036,24 +1010,11 @@ export function CommandPalette({
               <span>{audio.isPlaying ? 'Pausar Vitrola' : 'Tocar Vitrola'}</span>
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip content="Ativar ou silenciar os efeitos sonoros da interface" side="bottom">
-            <button
-              type="button"
-              onClick={() => toggleUiSound()}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
-            >
-              <Volume2 className="w-3 h-3" />
-              <span>Sons UI</span>
-            </button>
-          </AccessibleTooltip>
           {onToggleTheme && (
             <AccessibleTooltip content="Alternar entre tema claro e escuro" side="bottom">
               <button
                 type="button"
-                onClick={() => {
-                  playUiSound('toggle');
-                  onToggleTheme();
-                }}
+                onClick={onToggleTheme}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:bg-[var(--hover-tint)] text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 <Sun className="w-3 h-3" />

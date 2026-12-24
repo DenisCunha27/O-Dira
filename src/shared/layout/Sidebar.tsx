@@ -9,7 +9,6 @@ import {
   GripVertical,
   HardDrive,
   Home,
-  Layers,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
@@ -19,8 +18,6 @@ import {
   Settings,
   Sparkles,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -44,11 +41,9 @@ import {
   VISUAL_MODES,
 } from '../../core/registry/moduleModesRegistry';
 import {
-  ART_MODULES,
   getArtModuleMeta,
   getModuleAccentCss,
-  getUniverseModules,
-  resolveAutoSpaceIcon,
+  resolveSpaceIcon,
 } from '../../core/registry/workspaceFormats';
 import { getSectionLabel } from '../../core/data/settingsDefaults';
 import type { LocalFolderStatus } from '../../core/store/localFolderDb';
@@ -56,7 +51,6 @@ import { DynamicIcon } from '../../core/registry/IconRegistry';
 import { useContextMenu, type ContextMenuEntry } from '../ui/ContextMenu';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { AccessibleTooltip, BaseModal, Button, Input } from '../ui';
-import { playUiSound } from '../../services/uiSoundService';
 
 interface SidebarProps {
   universes: Universe[];
@@ -78,7 +72,6 @@ interface SidebarProps {
   onSelectArtModule: (modId: ArtModuleId) => void;
   openModules?: ArtModuleId[];
   onCloseOpenModule?: (modId: ArtModuleId) => void;
-  onToggleSpaceModule: (modId: ArtModuleId) => void;
   onNavigate: (section: ActiveSection) => void;
   onOpenSearch: () => void;
   onExportJson: () => void;
@@ -93,9 +86,6 @@ interface SidebarProps {
   onOpenDrive?: () => void;
   localFolderStatus: LocalFolderStatus;
   onPickLocalFolder: (forceNew?: boolean) => void;
-  onOpenCrossSpace?: () => void;
-  uiSoundOn?: boolean;
-  onToggleUiSound?: () => void;
   // Sub-tools per module
   visualTool: VisualSubTool;
   onSelectVisualTool: (tool: VisualSubTool) => void;
@@ -137,7 +127,6 @@ export function Sidebar({
   onSelectArtModule,
   openModules = [],
   onCloseOpenModule,
-  onToggleSpaceModule,
   onNavigate,
   onOpenSearch,
   onExportJson,
@@ -147,9 +136,6 @@ export function Sidebar({
   onOpenDrive,
   localFolderStatus,
   onPickLocalFolder,
-  onOpenCrossSpace,
-  uiSoundOn = true,
-  onToggleUiSound,
   visualTool,
   onSelectVisualTool,
   literaryTool,
@@ -174,22 +160,8 @@ export function Sidebar({
 
   const isRightSide = settings.chrome.sidebarPosition === 'right';
   const sidebarWidth = Math.max(220, Math.min(340, settings.chrome.sidebarWidth || 256));
-  const rawEnabledModules = useMemo(() => getUniverseModules(activeUniverse), [activeUniverse]);
-  const enabledModules = useMemo(
-    () =>
-      customization
-        ? customization.orderItems('sidebar_modules', rawEnabledModules, (m) => m)
-        : rawEnabledModules,
-    [customization, rawEnabledModules]
-  );
-  const activeSpaceIcon = activeUniverse
-    ? activeUniverse.autoIcon || resolveAutoSpaceIcon(enabledModules)
-    : 'compass';
+  const activeSpaceIcon = activeUniverse ? resolveSpaceIcon(activeUniverse) : 'compass';
   const activeModMeta = getArtModuleMeta(activeArtModule);
-  const hasInicioModule = Boolean(activeUniverse && rawEnabledModules.includes('base'));
-  const homeShortcutTooltip = hasInicioModule
-    ? 'Ir para o Início deste espaço'
-    : 'Ir para a Base (criar ou gerenciar espaços)';
   const isChatOpen = activeSection === 'chat';
   const isSettingsOpen = activeSection === 'configuracoes';
 
@@ -450,8 +422,7 @@ export function Sidebar({
                 {universeMenuOpen && (
                   <div className="absolute left-0 right-0 mt-1 z-30 bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md border border-[var(--border-subtle)] rounded-xl shadow-[var(--shadow-elevated)] py-1 odira-popover-enter">
                     {universes.map((u) => {
-                      const mods = getUniverseModules(u);
-                      const uIcon = u.autoIcon || resolveAutoSpaceIcon(mods);
+                      const uIcon = resolveSpaceIcon(u);
                       return (
                         <button
                           key={u.id}
@@ -669,7 +640,6 @@ export function Sidebar({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  playUiSound('click');
                                   onCloseOpenModule(modId);
                                 }}
                                 aria-label={`Fechar ${modMeta.label}`}
@@ -974,7 +944,7 @@ export function Sidebar({
 
       </div>
 
-      {/* Rodapé equilibrado em grade: Configurações, Ativos do cofre, Som, Nuvem, Pasta Local */}
+      {/* Rodapé equilibrado em grade: Configurações, Backup, Nuvem, Pasta Local */}
       <div className="px-2 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/40">
         <div className="grid grid-flow-col auto-cols-fr gap-1 items-center">
           <AccessibleTooltip
@@ -1001,52 +971,6 @@ export function Sidebar({
               />
             </button>
           </AccessibleTooltip>
-
-          {activeUniverse && onOpenCrossSpace && (
-            <AccessibleTooltip
-              title="Ativos do Cofre"
-              content="Abrir itens e obras de outros espaços"
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenCrossSpace();
-                  onCloseMobile();
-                }}
-                aria-label="Abrir ativos de outros espaços"
-                className="min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
-              >
-                <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
-              </button>
-            </AccessibleTooltip>
-          )}
-
-          {onToggleUiSound && (
-            <AccessibleTooltip
-              title="Sons da Interface"
-              content={uiSoundOn ? 'Sons UI ativados (clique para silenciar)' : 'Sons UI silenciados'}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={onToggleUiSound}
-                aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
-                aria-pressed={uiSoundOn}
-                className={`min-h-[38px] md:min-h-[34px] w-full flex items-center justify-center rounded-lg active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer ${
-                  uiSoundOn
-                    ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                    : 'text-[var(--text-secondary)]/55 hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
-                }`}
-              >
-                {uiSoundOn ? (
-                  <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
-                ) : (
-                  <VolumeX className="w-[17px] h-[17px]" strokeWidth={1.75} />
-                )}
-              </button>
-            </AccessibleTooltip>
-          )}
 
           <AccessibleTooltip
             title="Backup Rápido (.json)"
@@ -1500,48 +1424,8 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Rodapé: Ativos, Som, Nuvem e Configurações */}
+      {/* Rodapé: Nuvem e Configurações */}
       <div className="pt-2 border-t border-[var(--border-subtle)] w-full flex flex-col items-center gap-1">
-        {activeUniverse && onOpenCrossSpace && (
-          <AccessibleTooltip
-            title="Ativos do Cofre"
-            content="Abrir itens e obras de outros espaços"
-            side={isRightSide ? 'left' : 'right'}
-            delayMs={200}
-          >
-            <button
-              type="button"
-              onClick={onOpenCrossSpace}
-              aria-label="Abrir ativos de outros espaços"
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
-            >
-              <Layers className="w-[17px] h-[17px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-        )}
-
-        {onToggleUiSound && (
-          <AccessibleTooltip
-            title="Sons da Interface"
-            content={uiSoundOn ? 'Sons UI ativados' : 'Sons UI silenciados'}
-            side={isRightSide ? 'left' : 'right'}
-            delayMs={200}
-          >
-            <button
-              type="button"
-              onClick={onToggleUiSound}
-              aria-label={uiSoundOn ? 'Silenciar sons da interface' : 'Ativar sons da interface'}
-              aria-pressed={uiSoundOn}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] active:scale-[0.97] transition-[transform,background-color,color] cursor-pointer"
-            >
-              {uiSoundOn ? (
-                <Volume2 className="w-[17px] h-[17px]" strokeWidth={1.75} />
-              ) : (
-                <VolumeX className="w-[17px] h-[17px] opacity-60" strokeWidth={1.75} />
-              )}
-            </button>
-          </AccessibleTooltip>
-        )}
         {onOpenDrive && (
           <AccessibleTooltip
             title="Sincronizar na Nuvem"

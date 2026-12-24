@@ -279,20 +279,23 @@ export async function getBlobStorageStats(): Promise<{ count: number; totalBytes
 }
 
 export async function pruneOrphanBlobs(
-  referencedIds: Set<string>
+  referencedIds: Set<string>,
+  options?: { minAgeMs?: number }
 ): Promise<{ removed: number; freedBytes: number }> {
   let removed = 0;
   let freedBytes = 0;
+  const minAgeMs = Math.max(0, options?.minAgeMs ?? 0);
+  const cutoffMs = minAgeMs > 0 ? Date.now() - minAgeMs : Number.POSITIVE_INFINITY;
 
   for (const [id, blob] of Array.from(idbFailedFallback.entries())) {
-    if (!referencedIds.has(id)) {
+    if (!referencedIds.has(id) && minAgeMs === 0) {
       freedBytes += blob.size;
       removed += 1;
       idbFailedFallback.delete(id);
     }
   }
   for (const id of Array.from(hotLruCache.keys())) {
-    if (!referencedIds.has(id)) lruDelete(id);
+    if (!referencedIds.has(id) && minAgeMs === 0) lruDelete(id);
   }
 
   try {
@@ -306,12 +309,20 @@ export async function pruneOrphanBlobs(
         const key = String(cursor.key);
         if (!referencedIds.has(key)) {
           const val = cursor.value;
+          if (minAgeMs > 0 && isStoredBinaryRecord(val) && val.savedAt) {
+            const savedMs = Date.parse(val.savedAt);
+            if (Number.isFinite(savedMs) && savedMs > cutoffMs) {
+              cursor.continue();
+              return;
+            }
+          }
           if (isStoredBinaryRecord(val)) {
             freedBytes += val.size || val.buffer.byteLength;
           } else if (val instanceof Blob) {
             freedBytes += val.size;
           }
           removed += 1;
+          lruDelete(key);
           cursor.delete();
         }
         cursor.continue();

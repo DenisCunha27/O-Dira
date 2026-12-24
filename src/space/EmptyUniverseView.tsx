@@ -1,30 +1,32 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Check,
+  ArrowRight,
   FolderCheck,
   FolderOpen,
   HardDrive,
   LogOut,
+  Plus,
   RefreshCw,
   Upload,
 } from 'lucide-react';
 import type { AppSettings, ArtModuleId, Universe } from '../core/types/vault';
 import {
   ART_MODULES,
+  DEFAULT_SPACE_ICON,
   getModuleAccentCss,
   nextDefaultSpaceName,
-  resolveAutoSpaceIcon,
+  SPACE_ICON_PRESETS,
 } from '../core/registry/workspaceFormats';
 import type { LocalFolderStatus } from '../core/store/localFolderDb';
 import { DynamicIcon } from '../core/registry/IconRegistry';
 import { GoogleDriveIcon, GoogleIcon } from '../shared/components/FirebaseCloudPanel';
-import { useCustomization } from '../core/contexts/CustomizationProvider';
 import { AccessibleTooltip } from '../shared/ui';
 
 export interface CreateWorkspacePayload {
-  modules: ArtModuleId[];
   name: string;
   tagline?: string;
+  autoIcon?: string;
+  initialModule?: ArtModuleId;
 }
 
 interface EmptyUniverseViewProps {
@@ -44,6 +46,8 @@ interface EmptyUniverseViewProps {
   onImportVaultFile: (file: File) => void;
 }
 
+const STUDIO_SHORTCUTS = ART_MODULES.filter((m) => m.id !== 'base');
+
 export function EmptyUniverseView({
   settings,
   existingUniverses,
@@ -60,57 +64,47 @@ export function EmptyUniverseView({
   onCreateUniverse,
   onImportVaultFile,
 }: EmptyUniverseViewProps) {
-  const [selectedModules, setSelectedModules] = useState<ArtModuleId[]>([]);
-  const [dragModId, setDragModId] = useState<ArtModuleId | null>(null);
-  const [dropModId, setDropModId] = useState<ArtModuleId | null>(null);
+  const defaultName = nextDefaultSpaceName(existingUniverses);
+  const [nameDraft, setNameDraft] = useState(defaultName);
+  const [taglineDraft, setTaglineDraft] = useState('');
+  const [selectedIcon, setSelectedIcon] = useState<string>(DEFAULT_SPACE_ICON);
   const fileRef = useRef<HTMLInputElement>(null);
-  const customization = useCustomization();
   const showCardDescriptions = Boolean(settings.chrome.showCardDescriptions);
 
-  const orderedModules = customization
-    ? customization.orderItems('empty_modules', ART_MODULES, (m) => m.id)
-    : ART_MODULES;
-  const defaultModIds = ART_MODULES.map((m) => m.id);
+  useEffect(() => {
+    setNameDraft(defaultName);
+  }, [defaultName]);
 
-  const defaultName = nextDefaultSpaceName(existingUniverses);
-
-  const toggleModuleSelection = (id: ArtModuleId) => {
-    setSelectedModules((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleQuickCreateModule = (id: ArtModuleId) => {
+  const createSpace = (initialModule: ArtModuleId = 'base') => {
     onCreateUniverse({
-      modules: [id],
-      name: defaultName,
+      name: nameDraft.trim() || defaultName,
+      tagline: taglineDraft.trim(),
+      autoIcon: selectedIcon,
+      initialModule,
     });
   };
 
-  const handleCreateCombined = () => {
-    const mods: ArtModuleId[] = selectedModules.length > 0 ? selectedModules : ['visual'];
-    onCreateUniverse({
-      modules: mods,
-      name: defaultName,
-    });
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    createSpace('base');
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-transparent flex items-start sm:items-center justify-center px-4 pt-12 pb-10 sm:py-8">
-      <div className="w-full max-w-4xl space-y-6 my-auto">
-        {/* Cabeçalho de boas-vindas com destaque animado nas cores dos módulos */}
+    <div className="h-full overflow-y-auto bg-transparent flex items-start sm:items-center justify-center px-4 pt-10 pb-20 sm:py-8 odira-scroll">
+      <div className="w-full max-w-3xl space-y-6 my-auto odira-view-enter">
+        {/* Cabeçalho de boas-vindas */}
         <div className="text-center space-y-2">
           <h1 className="font-editorial tracking-tight leading-[1.02]">
             <span className="block text-2xl sm:text-3xl font-medium text-[var(--text-secondary)]">
               Bem Vinde ao
             </span>
             <span className="block mt-1.5">
-              <AccessibleTooltip content="Voltar ao Início ou Base" side="bottom">
+              <AccessibleTooltip content="Voltar ao Início" side="bottom">
                 <button
                   type="button"
                   onClick={onGoHome}
-                  aria-label="O-DIRÃ — Ir para o Início ou Base"
-                  className="text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] font-extrabold tracking-tight leading-[0.98] odira-brand-shimmer px-1 pb-1 rounded-xl cursor-pointer transition-transform duration-200 hover:scale-[1.015] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)]"
+                  aria-label="O-DIRÃ — Ir para o Início"
+                  className="text-5xl sm:text-6xl md:text-7xl font-extrabold tracking-tight leading-[0.98] odira-brand-shimmer px-1 pb-1 rounded-xl cursor-pointer transition-transform duration-200 hover:scale-[1.015] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)]"
                 >
                   O-DIRÃ
                 </button>
@@ -125,187 +119,135 @@ export function EmptyUniverseView({
           )}
         </div>
 
-        {/* Caixa principal */}
+        {/* Painel principal de Criação de Espaço & Armazenamento */}
         <div className="rounded-2xl odira-surface-card bg-[var(--cg-surface)] border border-[var(--cg-border)] p-4 sm:p-6 space-y-5 shadow-xl">
-          {/* Seção 1: Criar novo espaço */}
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 min-h-[30px]">
-              <AccessibleTooltip
-                title="Criação rápida ou combinada"
-                content="Clique em um módulo para criar um espaço na hora, ou marque vários para combinar ferramentas."
-                side="right"
-              >
-                <h2
-                  tabIndex={0}
-                  className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--cg-ink)] inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] rounded"
-                >
-                  NOVO ESPAÇO
-                </h2>
-              </AccessibleTooltip>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink)]">
+                Novo Espaço
+              </span>
 
-              {selectedModules.length >= 1 && (
-                <button
-                  type="button"
-                  onClick={handleCreateCombined}
-                  className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium text-[var(--accent-contrast)] bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <DynamicIcon
-                    name={resolveAutoSpaceIcon(selectedModules)}
-                    className="w-3.5 h-3.5"
-                  />
-                  <span>
-                    Criar {defaultName}
-                    {selectedModules.length > 1 ? ` (${selectedModules.length})` : ''}
-                  </span>
-                </button>
-              )}
+              {/* Seletor visual de ícone do espaço */}
+              <div
+                role="radiogroup"
+                aria-label="Ícone do espaço"
+                className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]"
+              >
+                {SPACE_ICON_PRESETS.map((preset) => {
+                  const active = selectedIcon === preset.id;
+                  return (
+                    <AccessibleTooltip key={preset.id} content={`Ícone: ${preset.label}`} side="top">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-label={`Ícone ${preset.label}`}
+                        onClick={() => setSelectedIcon(preset.id)}
+                        className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-[transform,background-color,color] cursor-pointer active:scale-[0.95] ${
+                          active
+                            ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                        }`}
+                      >
+                        <DynamicIcon name={preset.id} className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {orderedModules.map((mod) => {
-                const cMeta = customization?.getElementMeta(`empty_mod:${mod.id}`, {
-                  label: mod.label,
-                  description: mod.description,
-                });
-                if (cMeta?.hidden) return null;
-                const Icon = mod.icon;
-                const checked = selectedModules.includes(mod.id);
-                const modColor = getModuleAccentCss(mod.id);
-                const isBaseWhite = mod.id === 'base';
+            {/* Linha principal: Ícone ativo + Nome + Subtítulo opcional + Botão Criar */}
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-center">
+              <div className="relative flex items-center">
+                <span className="pointer-events-none absolute left-3 text-[var(--accent-primary)] flex items-center">
+                  <DynamicIcon name={selectedIcon} className="w-4 h-4" />
+                </span>
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder={defaultName}
+                  aria-label="Nome do novo espaço"
+                  className="w-full h-10 pl-9 pr-3 text-sm font-medium rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none focus:border-[var(--cg-accent)]"
+                />
+              </div>
 
-                const cardStyle: CSSProperties = {
-                  ...cMeta?.style,
-                  ['--mod-color' as string]: modColor,
-                };
+              <input
+                type="text"
+                value={taglineDraft}
+                onChange={(e) => setTaglineDraft(e.target.value)}
+                placeholder="Premissa ou tema (opcional)"
+                aria-label="Premissa ou tema do espaço"
+                className="w-full h-10 px-3 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none focus:border-[var(--cg-accent)]"
+              />
 
-                return (
-                  <div
-                    key={mod.id}
-                    draggable
-                    onDragStart={(e) => {
-                      setDragModId(mod.id);
-                      e.dataTransfer.setData('text/plain', mod.id);
-                      e.dataTransfer.effectAllowed = 'move';
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dropModId !== mod.id) setDropModId(mod.id);
-                    }}
-                    onDragLeave={() => {
-                      if (dropModId === mod.id) setDropModId(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const src = (dragModId || e.dataTransfer.getData('text/plain')) as ArtModuleId;
-                      if (src && src !== mod.id) {
-                        customization?.reorderGroup('empty_modules', defaultModIds, src, mod.id);
-                      }
-                      setDragModId(null);
-                      setDropModId(null);
-                    }}
-                    onDragEnd={() => {
-                      setDragModId(null);
-                      setDropModId(null);
-                    }}
-                    data-mod={mod.id}
-                    data-selected={checked ? 'true' : 'false'}
-                    data-custom-id={`empty_mod:${mod.id}`}
-                    data-custom-label={mod.label}
-                    data-custom-icon={mod.iconName}
-                    style={cardStyle}
-                    className={`odira-mod-card group relative rounded-xl border bg-[var(--cg-surface-soft)] ${
-                      dropModId === mod.id && dragModId !== mod.id
-                        ? 'ring-2 ring-[var(--cg-accent)]'
-                        : ''
-                    } ${checked ? '' : 'border-[var(--cg-border)]'}`}
-                  >
+              <button
+                type="submit"
+                data-testid="create-space-primary-btn"
+                className="h-10 px-4 inline-flex items-center justify-center gap-2 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 active:scale-[0.98] transition-[transform,opacity] cursor-pointer whitespace-nowrap shadow-sm"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.2} />
+                <span>Criar espaço</span>
+              </button>
+            </div>
+
+            {/* Entrada direta opcional em qualquer um dos 4 estúdios (todos sempre inclusos no espaço) */}
+            <div className="pt-1 space-y-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {STUDIO_SHORTCUTS.map((mod) => {
+                  const Icon = mod.icon;
+                  const modColor = getModuleAccentCss(mod.id);
+                  return (
                     <AccessibleTooltip
-                      title={cMeta?.label || mod.label}
-                      content={`${mod.subtitle} — ${mod.description}`}
+                      key={mod.id}
+                      title={`Criar e abrir ${mod.label}`}
+                      content={mod.subtitle}
                       side="top"
                     >
                       <button
                         type="button"
-                        onClick={() => handleQuickCreateModule(mod.id)}
-                        aria-label={`Criar ${defaultName} com ${cMeta?.label || mod.label}`}
-                        className="relative z-10 w-full h-full text-left p-2.5 pr-12 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] cursor-pointer"
+                        onClick={() => createSpace(mod.id)}
+                        aria-label={`Criar espaço e abrir ${mod.label}`}
+                        className="group flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:bg-[var(--bg-surface-elevated)] transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 cursor-pointer text-left"
+                        style={{
+                          borderColor: `color-mix(in srgb, ${modColor} 24%, var(--cg-border))`,
+                        }}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div
-                            className="odira-mod-icon-badge w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border"
                             style={{
                               backgroundColor: `color-mix(in srgb, ${modColor} 15%, transparent)`,
-                              borderColor: `color-mix(in srgb, ${modColor} 28%, transparent)`,
+                              borderColor: `color-mix(in srgb, ${modColor} 30%, transparent)`,
                               color: modColor,
                             }}
                           >
-                            {cMeta?.override?.icon ? (
-                              <DynamicIcon
-                                name={cMeta.override.icon}
-                                className="w-4 h-4 odira-mod-icon"
-                              />
-                            ) : (
-                              <Icon className="w-4 h-4 odira-mod-icon" strokeWidth={1.7} />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">
-                              {cMeta?.label || mod.label}
-                            </div>
-                            {showCardDescriptions && (
-                              <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                                {mod.subtitle}
-                              </div>
-                            )}
-                          </div>
-                        </div>
+                            <Icon className="w-3.5 h-3.5" strokeWidth={1.8} />
+                          </span>
+                          <span className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                            {mod.label}
+                          </span>
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] opacity-55 group-hover:opacity-100 group-hover:translate-x-0.5 transition-[transform,opacity] shrink-0" />
                       </button>
                     </AccessibleTooltip>
-
-                    <AccessibleTooltip content="Marcar para combinar módulos neste espaço" side="top">
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={checked}
-                        aria-label={`Combinar módulo ${mod.label}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleModuleSelection(mod.id);
-                        }}
-                        style={
-                          checked
-                            ? {
-                                backgroundColor: modColor,
-                                borderColor: modColor,
-                                color: isBaseWhite ? 'var(--cg-bg)' : '#FFFFFF',
-                              }
-                            : undefined
-                        }
-                        className={`absolute top-1/2 -translate-y-1/2 right-2.5 z-20 w-7 h-7 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] ${
-                          checked
-                            ? 'shadow-xs scale-[1.02]'
-                            : 'border-[var(--text-secondary)]/50 bg-[var(--cg-surface)]/90 text-transparent hover:border-[var(--text-primary)]/80 hover:scale-105'
-                        }`}
-                      >
-                        <Check className="w-4 h-4" strokeWidth={2.75} />
-                      </button>
-                    </AccessibleTooltip>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </section>
+          </form>
 
           <div className="border-t border-[var(--cg-border)]" />
 
-          {/* Seção 2: Armazenamento (Nuvem em destaque + Save Local compacto) */}
+          {/* Seção 2: Armazenamento */}
           <section className="space-y-2.5">
-            <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-[var(--cg-ink)]">
-              ARMAZENAMENTO
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink)]">
+              Armazenamento
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-[1.55fr_1fr] gap-3 items-stretch">
-              {/* Drive & Nuvem (símbolo Google no lugar da palavra) */}
+              {/* Drive & Nuvem */}
               <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-3.5 flex flex-col justify-between gap-3">
                 <AccessibleTooltip
                   title="Sincronizar na Nuvem"
@@ -378,7 +320,7 @@ export function EmptyUniverseView({
                 )}
               </div>
 
-              {/* Save Local (mais compacto e discreto, com Restaurar Backup dentro) */}
+              {/* Save Local */}
               <div className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/70 p-3 flex flex-col justify-between gap-2">
                 <AccessibleTooltip
                   title="Save Local"
@@ -473,7 +415,7 @@ export function EmptyUniverseView({
                           type="button"
                           onClick={() => fileRef.current?.click()}
                           aria-label="Restaurar backup (.json)"
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors whitespace-nowrap cursor-pointer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors whitespace-nowrap cursor-pointer"
                         >
                           <Upload className="w-3 h-3" />
                           <span>Restaurar .json</span>

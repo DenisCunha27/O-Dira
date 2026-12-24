@@ -39,10 +39,8 @@ import {
   mergeSettings,
 } from '../data/settingsDefaults';
 import {
-  getArtModuleMeta,
-  getUniverseModules,
+  DEFAULT_SPACE_ICON,
   nextDefaultSpaceName,
-  resolveAutoSpaceIcon,
 } from '../registry/workspaceFormats';
 import {
   checkLocalFolderPermission,
@@ -266,7 +264,7 @@ export function useVaultApp() {
         normalized.universes.find((u) => u.id === normalized.activeUniverseId) ||
         normalized.universes[0];
       if (firstUniv) {
-        setActiveArtModule(getUniverseModules(firstUniv)[0]);
+        setActiveArtModule('base');
       }
       setHydrated(true);
     })();
@@ -432,6 +430,7 @@ export function useVaultApp() {
             if (!result.skipped) {
               setFirebaseLastSyncedAt(result.syncedAt);
               broadcastVaultSyncEvent('drive_synced', result.hash);
+              void pruneVaultOrphanBlobs(data, { minAgeMs: 5 * 60 * 1000 });
             }
             const cached = readCachedDriveFolders(uid);
             if (cached?.rootFolderId) {
@@ -458,6 +457,7 @@ export function useVaultApp() {
                   setFirebaseError(null);
                   setFirebaseLastSyncedAt(mergedRes.syncedAt);
                   broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
+                  void pruneVaultOrphanBlobs(merged, { minAgeMs: 5 * 60 * 1000 });
                   return;
                 }
               } catch (mergeErr) {
@@ -525,7 +525,7 @@ export function useVaultApp() {
         const u =
           normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
           normalized.universes[0];
-        if (u) setActiveArtModule(getUniverseModules(u)[0]);
+        if (u) setActiveArtModule('base');
         setFirebaseLastSyncedAt(new Date().toISOString());
         setPendingDriveSync(false);
         setFirebasePending(false);
@@ -543,12 +543,6 @@ export function useVaultApp() {
         setVault(merged);
         saveStoredSettings(mergeSettings(merged.settings));
         await saveVaultToStorage(merged);
-        const u =
-          merged.universes.find((x) => x.id === merged.activeUniverseId) ||
-          merged.universes[0];
-        if (u && !getUniverseModules(u).includes(activeArtModule)) {
-          setActiveArtModule(getUniverseModules(u)[0]);
-        }
       }
 
       if (mergedHash !== remoteHash) {
@@ -563,6 +557,7 @@ export function useVaultApp() {
         setPendingDriveSync(false);
         setFirebasePending(false);
         broadcastVaultSyncEvent('drive_synced', pushRes.hash);
+        void pruneVaultOrphanBlobs(merged, { minAgeMs: 5 * 60 * 1000 });
         return 'merged';
       }
 
@@ -571,7 +566,7 @@ export function useVaultApp() {
       setFirebasePending(false);
       return mergedHash !== localHash ? 'merged' : 'unchanged';
     },
-    [activeArtModule]
+    []
   );
 
   const runBackgroundDriveSync = useCallback(
@@ -695,6 +690,7 @@ export function useVaultApp() {
       setFirebasePending(false);
       setFirebaseLastSyncedAt(result.syncedAt);
       broadcastVaultSyncEvent('drive_synced', result.hash);
+      void pruneVaultOrphanBlobs(vaultRef.current, { minAgeMs: 5 * 60 * 1000 });
       showNotice('Cofre sincronizado com o Google Drive!');
     } catch (err) {
       if (err instanceof DriveConflictError) {
@@ -716,6 +712,7 @@ export function useVaultApp() {
             setFirebaseError(null);
             setFirebaseLastSyncedAt(mergedRes.syncedAt);
             broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
+            void pruneVaultOrphanBlobs(merged, { minAgeMs: 5 * 60 * 1000 });
             showNotice('Cofre sincronizado e mesclado automaticamente!');
             return;
           }
@@ -872,8 +869,11 @@ export function useVaultApp() {
           setDriveFolderId(cached.rootFolderId);
         }
         setDriveConnected(true);
+        setPendingDriveSync(false);
         setFirebasePending(false);
         setFirebaseLastSyncedAt(result.syncedAt);
+        broadcastVaultSyncEvent('drive_synced', result.hash);
+        void pruneVaultOrphanBlobs(vaultRef.current, { minAgeMs: 5 * 60 * 1000 });
         showNotice(`Cofre sincronizado na pasta "${DRIVE_ROOT_FOLDER_NAME}" no Google Drive.`);
       } catch (err) {
         if (err instanceof DriveConflictError) {
@@ -944,7 +944,7 @@ export function useVaultApp() {
       const u =
         normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
         normalized.universes[0];
-      if (u) setActiveArtModule(getUniverseModules(u)[0]);
+      if (u) setActiveArtModule('base');
       if (hash) {
         driveSaverRef.current?.setLastHash(hash);
       }
@@ -1022,7 +1022,7 @@ export function useVaultApp() {
             const u =
               normalized.universes.find((x) => x.id === normalized.activeUniverseId) ||
               normalized.universes[0];
-            if (u) setActiveArtModule(getUniverseModules(u)[0]);
+            if (u) setActiveArtModule('base');
             showNotice(`Pasta "${picked.name}" conectada e espaços restaurados.`);
           } else {
             const wrote = await writeVaultToLocalFolder(picked, vaultRef.current);
@@ -1065,14 +1065,6 @@ export function useVaultApp() {
     [vault.universes, vault.activeUniverseId]
   );
   const activeSpaceId = activeUniverse?.id || '';
-
-  useEffect(() => {
-    if (!activeUniverse) return;
-    const mods = getUniverseModules(activeUniverse);
-    if (!mods.includes(activeArtModule)) {
-      setActiveArtModule(mods[0]);
-    }
-  }, [activeUniverse, activeArtModule]);
 
   const resetModuleToHome = useCallback(
     (modId: ArtModuleId, overrideSpaceId?: string) => {
@@ -1132,9 +1124,8 @@ export function useVaultApp() {
       const target = vaultRef.current.universes.find((u) => u.id === id);
       if (!target) return;
       updateVault((prev) => ({ ...prev, activeUniverseId: id }));
-      const mods = getUniverseModules(target);
-      resetModuleToHome(mods[0], id);
-      setActiveArtModule(mods[0]);
+      resetModuleToHome('base', id);
+      setActiveArtModule('base');
       setActiveSection('inicio');
       setActiveNoteId(null);
       setActiveBookId(null);
@@ -1147,21 +1138,19 @@ export function useVaultApp() {
   );
 
   const handleCreateWorkspace = useCallback(
-    ({ modules, name, tagline }: CreateWorkspacePayload) => {
-      const safeModules: ArtModuleId[] = modules.length > 0 ? modules : ['visual'];
+    ({ name, tagline, autoIcon, initialModule }: CreateWorkspacePayload) => {
       const spaceId = generateId('esp');
       const finalName = name.trim() || nextDefaultSpaceName(vaultRef.current.universes);
-      const autoIcon = resolveAutoSpaceIcon(safeModules);
+      const resolvedIcon = autoIcon?.trim() || DEFAULT_SPACE_ICON;
+      const startModule: ArtModuleId = initialModule || 'base';
       const now = new Date().toISOString();
 
       const newSpace: Universe = {
         id: spaceId,
         name: finalName,
-        kind: safeModules[0],
-        modules: safeModules,
-        autoIcon,
+        autoIcon: resolvedIcon,
         tagline: tagline?.trim() || '',
-        genre: safeModules.map((m) => getArtModuleMeta(m).label).join(' + '),
+        genre: '',
         calendarName:
           vaultRef.current.settings?.interaction.defaultCalendarName || 'Era Comum',
         description: '',
@@ -1188,7 +1177,7 @@ export function useVaultApp() {
         true
       );
 
-      setActiveArtModule(safeModules[0]);
+      setActiveArtModule(startModule);
       setActiveSection('inicio');
       setVisualTool('inicio');
       setLiteraryTool('inicio');
@@ -1201,54 +1190,7 @@ export function useVaultApp() {
     [updateVault, showNotice]
   );
 
-  const handleToggleSpaceModule = useCallback(
-    (modId: ArtModuleId) => {
-      if (!activeUniverse) return;
-      const current = getUniverseModules(activeUniverse);
-      let next: ArtModuleId[];
-      if (current.includes(modId)) {
-        if (current.length <= 1) {
-          showNotice('O espaço precisa ter pelo menos um módulo ativo.');
-          return;
-        }
-        next = current.filter((m) => m !== modId);
-      } else {
-        next = [...current, modId];
-      }
-      const nextIcon = resolveAutoSpaceIcon(next);
-      const now = new Date().toISOString();
-      updateVault(
-        (prev) => ({
-          ...prev,
-          universes: prev.universes.map((u) =>
-            u.id === activeUniverse.id
-              ? {
-                  ...u,
-                  modules: next,
-                  kind: next[0],
-                  autoIcon: nextIcon,
-                  genre: next.map((m) => getArtModuleMeta(m).label).join(' + '),
-                  updatedAt: now,
-                }
-              : u
-          ),
-        }),
-        true
-      );
-      if (!next.includes(activeArtModule)) {
-        resetModuleToHome(next[0]);
-        setActiveArtModule(next[0]);
-        setActiveSection('inicio');
-      } else if (!current.includes(modId)) {
-        resetModuleToHome(modId);
-        setActiveArtModule(modId);
-        setActiveSection('inicio');
-      }
-    },
-    [activeUniverse, activeArtModule, updateVault, showNotice, resetModuleToHome]
-  );
-
-  const ensureModuleAndOpen = useCallback(
+  const openArtModule = useCallback(
     (modId: ArtModuleId, after?: () => void) => {
       const currentUniv =
         vaultRef.current.universes.find((u) => u.id === vaultRef.current.activeUniverseId) ||
@@ -1256,39 +1198,18 @@ export function useVaultApp() {
 
       if (!currentUniv) {
         handleCreateWorkspace({
-          modules: [modId],
           name: nextDefaultSpaceName(vaultRef.current.universes),
+          initialModule: modId,
         });
         after?.();
         return;
       }
 
-      const mods = getUniverseModules(currentUniv);
-      if (!mods.includes(modId)) {
-        const nextMods = [...mods, modId];
-        const now = new Date().toISOString();
-        updateVault(
-          (prev) => ({
-            ...prev,
-            universes: prev.universes.map((u) =>
-              u.id === currentUniv.id
-                ? {
-                    ...u,
-                    modules: nextMods,
-                    autoIcon: resolveAutoSpaceIcon(nextMods),
-                    updatedAt: now,
-                  }
-                : u
-            ),
-          }),
-          true
-        );
-      }
       setActiveArtModule(modId);
       setActiveSection('inicio');
       after?.();
     },
-    [handleCreateWorkspace, updateVault]
+    [handleCreateWorkspace]
   );
 
   // Scoped space data slices
@@ -1629,10 +1550,10 @@ export function useVaultApp() {
       updateVault((prev) => ({ ...prev, notes: [created, ...prev.notes] }), true);
       setActiveNoteId(created.id);
       setLiteraryTool('documentos');
-      ensureModuleAndOpen('literario');
+      openArtModule('literario');
       showNotice(`"${created.title}" criado.`);
     },
-    [activeUniverse, pendingDocFolderId, updateVault, ensureModuleAndOpen, showNotice]
+    [activeUniverse, pendingDocFolderId, updateVault, openArtModule, showNotice]
   );
 
   const handleCreateLinkedNote = useCallback(
@@ -2035,7 +1956,7 @@ export function useVaultApp() {
           normalized.universes.find((u) => u.id === normalized.activeUniverseId) ||
           normalized.universes[0];
         if (firstU) {
-          setActiveArtModule(getUniverseModules(firstU)[0]);
+          setActiveArtModule('base');
           setActiveSection('inicio');
         }
         markMajorChange();
@@ -2511,29 +2432,6 @@ export function useVaultApp() {
       if (targetUniverse && targetUniverse.id !== vaultRef.current.activeUniverseId) {
         updateVault((prev) => ({ ...prev, activeUniverseId: targetUniverse.id }));
       }
-      if (targetUniverse) {
-        const mods = getUniverseModules(targetUniverse);
-        if (!mods.includes(target.moduleId)) {
-          const nextMods = [...mods, target.moduleId];
-          const now = new Date().toISOString();
-          updateVault(
-            (prev) => ({
-              ...prev,
-              universes: prev.universes.map((u) =>
-                u.id === targetUniverse.id
-                  ? {
-                      ...u,
-                      modules: nextMods,
-                      autoIcon: resolveAutoSpaceIcon(nextMods),
-                      updatedAt: now,
-                    }
-                  : u
-              ),
-            }),
-            true
-          );
-        }
-      }
       setActiveArtModule(target.moduleId);
       setActiveSection('inicio');
 
@@ -2697,8 +2595,7 @@ export function useVaultApp() {
     // Handlers
     handleSwitchUniverse,
     handleCreateWorkspace,
-    handleToggleSpaceModule,
-    ensureModuleAndOpen,
+    openArtModule,
     handleUpdateVisual,
     handleUpdateGallery,
     handleUpdateLibrary,

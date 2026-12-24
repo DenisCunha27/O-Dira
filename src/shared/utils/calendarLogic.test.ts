@@ -10,7 +10,6 @@ import {
   getMonthGrid,
   getWeekDays,
   getWorkloadLevel,
-  getWorkspaceKind,
   serializeStudyDocToMarkdown,
   shiftIsoDate,
   shiftMonth,
@@ -106,7 +105,6 @@ test('timetable slot duration, defaults, workspace kind fallback, and study doc 
   assert.equal(defaults.professors.length, 0);
   assert.ok(defaults.timeSlots.length >= 5);
   assert.equal(computeSlotDurationMinutes({ id: 's', start: '07:30', end: '08:20' }), 50);
-  assert.equal(getWorkspaceKind(undefined), 'universo');
 
   const doc: StudyDocument = {
     id: 'doc1',

@@ -12,7 +12,6 @@ import {
   MUSIC_STUDIO_SUBTABS_REGISTRY,
   type MusicStudioSubViewId,
 } from '../../core/registry/moduleModesRegistry';
-import { playUiSound } from '../../services/uiSoundService';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
 import { AccessibleTooltip } from '../../shared/ui';
@@ -37,7 +36,6 @@ export function MusicHomeView({
   const customization = useCustomization();
 
   const jump = (tool: MusicSubTool) => {
-    playUiSound('switch');
     onSelectTool(tool);
   };
 
@@ -269,10 +267,7 @@ export function MusicHomeView({
               <AccessibleTooltip key={sub.id} content={sub.tip} side="bottom">
                 <button
                   type="button"
-                  onClick={() => {
-                    playUiSound('switch');
-                    onOpenStudioSubView(sub.id);
-                  }}
+                  onClick={() => onOpenStudioSubView(sub.id)}
                   aria-label={sub.tip}
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/60 text-xs font-semibold text-[var(--cg-ink)] transition-colors cursor-pointer"
                 >

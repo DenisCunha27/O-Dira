@@ -26,7 +26,6 @@ import {
   type ImageExportFormat,
 } from '../utils/mediaConvert';
 import { AccessibleTooltip } from '../ui';
-import { playUiSound } from '../../services/uiSoundService';
 
 export type ConverterDomain = 'image' | 'audio' | 'video' | 'document';
 
@@ -92,10 +91,7 @@ export function ModuleFormatConverterButton({
       <AccessibleTooltip title={meta.title} content={meta.subtitle} side="bottom">
         <button
           type="button"
-          onClick={() => {
-            playUiSound('click');
-            setOpen(true);
-          }}
+          onClick={() => setOpen(true)}
           aria-label={meta.title}
           className={`inline-flex items-center gap-1.5 ${
             compact ? 'px-2.5 py-1.5' : 'px-3 py-2'

@@ -42,7 +42,11 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  DawTrackData,
   MusicAlbum,
+  MusicDawState,
+  MusicPianoRollState,
+  MusicSequencerState,
   MusicSubTool,
   MusicTrack,
   MusicWorkspaceData,
@@ -69,9 +73,10 @@ import { generateId } from '../../shared/utils/vaultLogic';
 import { AccessibleTooltip, Button, IconButton } from '../../shared/ui';
 import { ListenPartyBar } from '../../shared/components/P2pCoopWidgets';
 import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
-import { DawStudioView, type DawIncomingClip } from './modes/estudio/tabs/DawStudioView';
+import { DawStudioView } from './modes/estudio/tabs/DawStudioView';
 import { PianoRollEditor } from './modes/estudio/tabs/PianoRollEditor';
 import { SequencerView } from './modes/estudio/tabs/SequencerView';
+import { normalizeMusicStudioState } from '../../shared/utils/workspaceExtrasLogic';
 import { MusicHomeView } from './MusicHomeView';
 import { AudioModeView } from './modes/audio/AudioModeView';
 import { ModuleShell } from '../../shared/ui/ModuleShell';
@@ -193,9 +198,114 @@ export function MusicModuleView({
   onNotify,
   onMajorChange,
 }: MusicModuleViewProps) {
-  // Studio sub-views
-  const [studioView, setStudioView] = useState<StudioSubView>('daw');
-  const [incomingDawClip, setIncomingDawClip] = useState<DawIncomingClip | null>(null);
+  // Persisted Studio sub-views & editor states
+  const studioState = useMemo(() => normalizeMusicStudioState(data.studio), [data.studio]);
+  const studioView: StudioSubView = studioState.activeTab || 'daw';
+
+  const setStudioView = useCallback(
+    (nextTab: StudioSubView) => {
+      onUpdateData((prev) => {
+        const cur = normalizeMusicStudioState(prev.studio);
+        return { ...prev, studio: { ...cur, activeTab: nextTab } };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const handleUpdateDawState = useCallback(
+    (nextDaw: MusicDawState) => {
+      onUpdateData((prev) => {
+        const cur = normalizeMusicStudioState(prev.studio);
+        return { ...prev, studio: { ...cur, daw: nextDaw } };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const handleUpdatePianoRollState = useCallback(
+    (nextPianoRoll: MusicPianoRollState) => {
+      onUpdateData((prev) => {
+        const cur = normalizeMusicStudioState(prev.studio);
+        return { ...prev, studio: { ...cur, pianoRoll: nextPianoRoll } };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const handleUpdateSequencerState = useCallback(
+    (nextSequencer: MusicSequencerState) => {
+      onUpdateData((prev) => {
+        const cur = normalizeMusicStudioState(prev.studio);
+        return { ...prev, studio: { ...cur, sequencer: nextSequencer } };
+      });
+    },
+    [onUpdateData]
+  );
+
+  const handleExportClipToDaw = useCallback(
+    async (clip: { title: string; blob: Blob; duration: number; bpm: number }) => {
+      const blobId = generateId('daw_clip');
+      await saveBlob(blobId, clip.blob, {
+        name: `${clip.title}.wav`,
+        type: clip.blob.type || 'audio/wav',
+      });
+      const clipBeats = Math.max(
+        2,
+        Math.round((clip.duration / (60 / Math.max(40, clip.bpm || 120))) * 4) / 4
+      );
+      const colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
+      onUpdateData((prev) => {
+        const cur = normalizeMusicStudioState(prev.studio);
+        const existingTracks = cur.daw.tracks || [];
+        const color = colors[existingTracks.length % colors.length];
+        const newTrack: DawTrackData = {
+          id: generateId('trk'),
+          name: clip.title,
+          kind: 'audio',
+          color,
+          muted: false,
+          solo: false,
+          armed: false,
+          volumeDb: -2,
+          pan: 0,
+          clips: [
+            {
+              id: generateId('clp'),
+              name: clip.title,
+              startBeat: 0,
+              lengthBeats: clipBeats,
+              blobId,
+              color,
+            },
+          ],
+          showAutomation: false,
+          automationLane: 'volume',
+          volumeAutomation: [
+            { beat: 0, value: 0.85 },
+            { beat: clipBeats, value: 0.85 },
+          ],
+          panAutomation: [
+            { beat: 0, value: 0.5 },
+            { beat: clipBeats, value: 0.5 },
+          ],
+        };
+        return {
+          ...prev,
+          studio: {
+            ...cur,
+            activeTab: 'daw',
+            daw: {
+              ...cur.daw,
+              tracks: [...existingTracks, newTrack],
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      });
+      onMajorChange?.();
+    },
+    [onUpdateData, onMajorChange]
+  );
 
   // Persistent Global Audio Engine (lives at App.tsx root)
   const {
@@ -685,8 +795,8 @@ export function MusicModuleView({
 
           {studioView === 'daw' && (
             <DawStudioView
-              incomingClip={incomingDawClip}
-              onConsumeIncomingClip={() => setIncomingDawClip(null)}
+              initialState={studioState.daw}
+              onChangeState={handleUpdateDawState}
               onPublishToVinyl={(p) => void handlePublishToVinyl(p)}
               onPublishToSfx={(p) =>
                 void handleSaveSfxToLibrary({
@@ -703,21 +813,19 @@ export function MusicModuleView({
 
           {studioView === 'pianoroll' && (
             <PianoRollEditor
-              onExportWavToDaw={(clip) => {
-                setIncomingDawClip(clip);
-                setStudioView('daw');
-              }}
+              initialState={studioState.pianoRoll}
+              onChangeState={handleUpdatePianoRollState}
+              onExportWavToDaw={(clip) => void handleExportClipToDaw(clip)}
               onNotify={onNotify}
             />
           )}
 
           {studioView === 'sequencer' && (
             <SequencerView
+              initialState={studioState.sequencer}
+              onChangeState={handleUpdateSequencerState}
               sfxItems={data.sfxItems}
-              onExportWavToDaw={(clip) => {
-                setIncomingDawClip(clip);
-                setStudioView('daw');
-              }}
+              onExportWavToDaw={(clip) => void handleExportClipToDaw(clip)}
               onNotify={onNotify}
             />
           )}

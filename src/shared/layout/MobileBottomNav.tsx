@@ -1,12 +1,7 @@
-import { Layers, MessageCircle, Settings } from 'lucide-react';
+import { MessageCircle, Settings } from 'lucide-react';
 import type { ActiveSection, AppSettings, ArtModuleId, Universe } from '../../core/types/vault';
-import {
-  ART_MODULES,
-  getModuleAccentCss,
-  getUniverseModules,
-} from '../../core/registry/workspaceFormats';
+import { ART_MODULES, getModuleAccentCss } from '../../core/registry/workspaceFormats';
 import { AccessibleTooltip } from '../ui';
-import { playUiSound } from '../../services/uiSoundService';
 
 export interface MobileBottomNavProps {
   activeUniverse: Universe | null;
@@ -18,7 +13,6 @@ export interface MobileBottomNavProps {
   onSelectArtModule: (modId: ArtModuleId) => void;
   onNavigate: (section: ActiveSection) => void;
   onOpenSettings: () => void;
-  onOpenCrossSpace?: () => void;
 }
 
 export function MobileBottomNav({
@@ -31,14 +25,9 @@ export function MobileBottomNav({
   onSelectArtModule,
   onNavigate,
   onOpenSettings,
-  onOpenCrossSpace,
 }: MobileBottomNavProps) {
-  const enabledModules = activeUniverse
-    ? getUniverseModules(activeUniverse)
-    : (['base'] as ArtModuleId[]);
-
   const visibleModules = activeUniverse
-    ? ART_MODULES.filter((m) => m.id === 'base' || enabledModules.includes(m.id))
+    ? ART_MODULES
     : ART_MODULES.filter((m) => m.id === 'base');
 
   const isChatOpen = activeSection === 'chat';
@@ -65,7 +54,6 @@ export function MobileBottomNav({
             <button
               type="button"
               onClick={() => {
-                playUiSound('switch');
                 if (mod.id === 'base') {
                   onGoHome();
                 } else {
@@ -104,28 +92,11 @@ export function MobileBottomNav({
         );
       })}
 
-      {activeUniverse && onOpenCrossSpace && (
-        <AccessibleTooltip content="Ativos entre espaços" side="top">
-          <button
-            type="button"
-            onClick={onOpenCrossSpace}
-            aria-label="Ativos entre espaços"
-            data-testid="mobile-nav-cross-space"
-            className="w-9 h-9 inline-flex items-center justify-center shrink-0 rounded-xl border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] transition-[transform,background-color,color] duration-150 active:scale-[0.95] cursor-pointer"
-          >
-            <Layers className="w-[18px] h-[18px]" strokeWidth={1.75} />
-          </button>
-        </AccessibleTooltip>
-      )}
-
       {settings.modules.chat !== false && (
         <AccessibleTooltip content="Chat Global" side="top">
           <button
             type="button"
-            onClick={() => {
-              playUiSound('switch');
-              onNavigate('chat');
-            }}
+            onClick={() => onNavigate('chat')}
             aria-label="Chat Global"
             aria-current={isChatOpen ? 'page' : undefined}
             data-testid="mobile-nav-chat"
@@ -143,10 +114,7 @@ export function MobileBottomNav({
       <AccessibleTooltip content="Configurações" side="top">
         <button
           type="button"
-          onClick={() => {
-            playUiSound('switch');
-            onOpenSettings();
-          }}
+          onClick={onOpenSettings}
           aria-label="Configurações"
           aria-current={isSettingsOpen ? 'page' : undefined}
           data-testid="mobile-nav-settings"

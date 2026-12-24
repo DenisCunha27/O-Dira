@@ -5,8 +5,6 @@ import type {
   StudyDocument,
   TimetableSlot,
   TimetableWeekday,
-  Universe,
-  WorkspaceKind,
 } from '../../core/types/vault';
 
 export const CALENDAR_EVENT_COLORS: Array<{ hex: string; label: string }> = [
@@ -82,41 +80,6 @@ export const WEEKDAY_FULL_PT = [
   'Sexta-feira',
   'Sábado',
 ];
-
-export function normalizeWorkspaceKind(raw: string | null | undefined): WorkspaceKind {
-  switch (raw) {
-    case 'visual':
-    case 'programacao':
-    case 'figcraft':
-    case 'gerenciador':
-    case 'cofre_senhas':
-      return 'visual';
-    case 'literario':
-    case 'biblioteca':
-      return 'literario';
-    case 'musico':
-      return 'musico';
-    case 'cinematico':
-      return 'arte';
-    case 'pontual':
-    case 'calendario':
-      return 'pontual';
-    case 'universo':
-      return 'universo';
-    case 'arquivo':
-    case 'galeria':
-      return 'arquivo';
-    case 'arte':
-    case 'estudio':
-      return 'arte';
-    default:
-      return 'universo';
-  }
-}
-
-export function getWorkspaceKind(u: Universe | null | undefined): WorkspaceKind {
-  return normalizeWorkspaceKind(u?.kind);
-}
 
 export function createDefaultCalendarData(): CalendarWorkspaceData {
   return {

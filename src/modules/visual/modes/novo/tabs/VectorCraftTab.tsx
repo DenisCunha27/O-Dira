@@ -1272,7 +1272,7 @@ export function VectorCraftTab({
       { id: 'exp_png', label: 'Baixar PNG', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(false) },
       { id: 'exp_png_t', label: 'Baixar PNG transparente', icon: <Download className="w-3.5 h-3.5" />, onSelect: () => handleExportPng(true) },
     ];
-    openMenu(e, entries, 'VectorCraft');
+    openMenu(e, entries, 'Editor Vetorial');
   };
 
   const handleSvgPointerDown = (e: PointerEvent<SVGSVGElement>) => {

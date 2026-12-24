@@ -6,7 +6,7 @@ import { Sidebar } from './shared/layout/Sidebar';
 import { MobileHeaderModeBar } from './shared/layout/MobileHeaderModeBar';
 import { MobileBottomNav } from './shared/layout/MobileBottomNav';
 import { AccessibleTooltip } from './shared/ui';
-import { getModuleAccentCss, getUniverseModules } from './core/registry/workspaceFormats';
+import { getModuleAccentCss } from './core/registry/workspaceFormats';
 import type { ArtModuleId } from './core/types/vault';
 import {
   closeModuleWindow,
@@ -16,7 +16,6 @@ import {
 import { EmptyUniverseView } from './space/EmptyUniverseView';
 import { DriveVaultStatusCard, FirebaseCloudPanel } from './shared/components/FirebaseCloudPanel';
 import { CommandPalette } from './shared/components/CommandPalette';
-import { CrossSpaceAssetModal } from './shared/components/CrossSpaceAssetModal';
 import { NewNoteModal, NewUniverseModal, QuickCaptureModal } from './shared/components/QuickModals';
 import { ModuleErrorBoundary } from './shared/components/ModuleErrorBoundary';
 import { ConfirmDialog } from './shared/ui/ConfirmDialog';
@@ -26,12 +25,6 @@ import { CursorAmbientGlow, useCursorGlowTracker } from './shared/components/Cur
 import { GlobalAudioProvider, GlobalMiniPlayer, useGlobalAudio } from './core/contexts/GlobalAudioContext';
 import { useVaultApp } from './core/hooks/useVaultApp';
 import { applyCuratedTheme, DEFAULT_SETTINGS, mergeSettings } from './core/data/settingsDefaults';
-import {
-  isUiSoundEnabled,
-  playUiSound,
-  subscribeUiSound,
-  toggleUiSound,
-} from './services/uiSoundService';
 import {
   BLOCKED_ASSET_URL_EVENT,
   LOCAL_FILE_URL_WARNING,
@@ -93,8 +86,6 @@ function PlaybackTabWatcher({
 function ODirãShell() {
   const app = useVaultApp();
   useCursorGlowTracker();
-  const [uiSoundOn, setUiSoundOn] = useState<boolean>(() => isUiSoundEnabled());
-  const [crossSpacePickerOpen, setCrossSpacePickerOpen] = useState(false);
   const [showBaseHub, setShowBaseHub] = useState(false);
   const [zenMode, setZenMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -123,13 +114,10 @@ function ODirãShell() {
 
   const handleGoHome = useCallback(() => {
     if (app.activeUniverse) {
-      const mods = getUniverseModules(app.activeUniverse);
-      if (mods.includes('base')) {
-        setShowBaseHub(false);
-        app.setActiveArtModule('base');
-        app.setActiveSection('inicio');
-        return;
-      }
+      setShowBaseHub(false);
+      app.setActiveArtModule('base');
+      app.setActiveSection('inicio');
+      return;
     }
     setShowBaseHub(true);
     app.setActiveSection('inicio');
@@ -193,8 +181,6 @@ function ODirãShell() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [app.appSettings.interaction.enableKeyboardShortcuts, zenMode]);
-
-  useEffect(() => subscribeUiSound(setUiSoundOn), []);
 
   useEffect(() => {
     const onBlockedUrl = (event: Event) => {
@@ -267,7 +253,6 @@ function ODirãShell() {
             }}
             openModules={openModules}
             onCloseOpenModule={handleCloseOpenModule}
-            onToggleSpaceModule={app.handleToggleSpaceModule}
             onNavigate={(sec) => {
               setShowBaseHub(false);
               app.setActiveSection(sec);
@@ -303,12 +288,6 @@ function ODirãShell() {
             }}
             localFolderStatus={app.localFolderStatus}
             onPickLocalFolder={app.handlePickLocalFolder}
-            onOpenCrossSpace={() => {
-              playUiSound('click');
-              setCrossSpacePickerOpen(true);
-            }}
-            uiSoundOn={uiSoundOn}
-            onToggleUiSound={() => toggleUiSound()}
             visualTool={app.visualTool}
             onSelectVisualTool={(tool) => {
               setShowBaseHub(false);
@@ -588,44 +567,44 @@ function ODirãShell() {
                           calendarData={app.activeCalendarData}
                           onJumpToModule={(mod) => {
                             setShowBaseHub(false);
-                            app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
+                            app.openArtModule(mod, () => app.resetModuleToHome(mod));
                           }}
                           onOpenVisualTool={(tool) => {
                             setShowBaseHub(false);
                             app.handleSelectVisualTool(tool);
-                            app.ensureModuleAndOpen('visual');
+                            app.openArtModule('visual');
                           }}
                           onOpenLiteraryTool={(tool) => {
                             setShowBaseHub(false);
                             app.handleSelectLiteraryTool(tool);
-                            app.ensureModuleAndOpen('literario');
+                            app.openArtModule('literario');
                           }}
                           onOpenBook={(bookId) => {
                             setShowBaseHub(false);
                             app.setActiveBookId(bookId);
                             app.setLiteraryTool('biblioteca');
-                            app.ensureModuleAndOpen('literario');
+                            app.openArtModule('literario');
                           }}
                           onOpenNote={(noteId) => {
                             setShowBaseHub(false);
                             app.setActiveNoteId(noteId);
                             app.setLiteraryTool('documentos');
-                            app.ensureModuleAndOpen('literario');
+                            app.openArtModule('literario');
                           }}
                           onCreateNewChapter={() => {
                             setShowBaseHub(false);
-                            app.ensureModuleAndOpen('literario');
+                            app.openArtModule('literario');
                             app.setNewNoteOpen(true);
                           }}
                           onOpenMusicTool={(tool) => {
                             setShowBaseHub(false);
                             app.setMusicTool(tool);
-                            app.ensureModuleAndOpen('musico');
+                            app.openArtModule('musico');
                           }}
                           onOpenCalendarSection={(sec) => {
                             setShowBaseHub(false);
                             app.setCalendarSection(sec);
-                            app.ensureModuleAndOpen('pontual');
+                            app.openArtModule('pontual');
                           }}
                           onToggleTodo={(todoId) => {
                             app.handleUpdateCalendar((prev) => ({
@@ -654,7 +633,7 @@ function ODirãShell() {
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyToCharacterNote={app.handleApplyAvatarToNote}
                           onJumpToModule={(mod) =>
-                            app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod))
+                            app.openArtModule(mod, () => app.resetModuleToHome(mod))
                           }
                           onNotify={app.showNotice}
                           onMajorChange={app.markMajorChange}
@@ -793,10 +772,6 @@ function ODirãShell() {
                   app.setSettingsInitialTab('aparencia');
                   app.setActiveSection('configuracoes');
                 }}
-                onOpenCrossSpace={() => {
-                  playUiSound('click');
-                  setCrossSpacePickerOpen(true);
-                }}
               />
             )}
           </div>
@@ -832,7 +807,6 @@ function ODirãShell() {
             settings={app.appSettings}
             zenMode={zenMode}
             onToggleFocus={() => setZenMode((v) => !v)}
-            onOpenCrossSpace={() => setCrossSpacePickerOpen(true)}
             onOpenNewUniverse={() => app.setNewUniverseOpen(true)}
             onNavigateTarget={(target) => {
               setShowBaseHub(false);
@@ -844,19 +818,19 @@ function ODirãShell() {
             }}
             onSelectModule={(mod) => {
               setShowBaseHub(false);
-              app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
+              app.openArtModule(mod, () => app.resetModuleToHome(mod));
             }}
             onSelectBook={(bookId) => {
               setShowBaseHub(false);
               app.setActiveBookId(bookId);
               app.setLiteraryTool('biblioteca');
-              app.ensureModuleAndOpen('literario');
+              app.openArtModule('literario');
             }}
             onSelectNote={(noteId) => {
               setShowBaseHub(false);
               app.setActiveNoteId(noteId);
               app.setLiteraryTool('documentos');
-              app.ensureModuleAndOpen('literario');
+              app.openArtModule('literario');
             }}
             onNavigate={(sec) => {
               setShowBaseHub(false);
@@ -865,10 +839,10 @@ function ODirãShell() {
               } else if (sec === 'cronologia' || sec === 'mapas') {
                 app.setWorldSubTab(sec === 'mapas' ? 'mapas' : 'cronologia');
                 app.setLiteraryTool('worldbuilding');
-                app.ensureModuleAndOpen('literario');
+                app.openArtModule('literario');
               } else if (sec === 'diario') {
                 app.setCalendarSection('cal_agenda');
-                app.ensureModuleAndOpen('pontual');
+                app.openArtModule('pontual');
               } else {
                 app.setActiveSection('inicio');
               }
@@ -889,30 +863,9 @@ function ODirãShell() {
             }}
           />
 
-          <CrossSpaceAssetModal
-            open={crossSpacePickerOpen}
-            onClose={() => setCrossSpacePickerOpen(false)}
-            vault={app.vault}
-            activeUniverseId={app.activeSpaceId}
-            onSelect={(asset) => {
-              setShowBaseHub(false);
-              if (asset.kind === 'note') {
-                app.setActiveNoteId(asset.id.replace(/^note:/, ''));
-                app.setLiteraryTool('documentos');
-                app.ensureModuleAndOpen('literario');
-              } else if (asset.category === 'audio') {
-                app.ensureModuleAndOpen('musico');
-              } else {
-                app.ensureModuleAndOpen('visual');
-              }
-              app.showNotice(`Ativo "${asset.title}" aberto a partir de ${asset.universeName}!`);
-            }}
-          />
-
           <NewUniverseModal
             open={app.newUniverseOpen}
             existingUniverses={app.vault.universes}
-            defaultModule={app.activeArtModule}
             onClose={() => app.setNewUniverseOpen(false)}
             onCreate={(data) => {
               setShowBaseHub(false);
@@ -948,7 +901,7 @@ function ODirãShell() {
           <GlobalMiniPlayer
             onOpenTurntable={() => {
               setShowBaseHub(false);
-              app.ensureModuleAndOpen('musico');
+              app.openArtModule('musico');
               app.setMusicTool('albuns');
             }}
           />

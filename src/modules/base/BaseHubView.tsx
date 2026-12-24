@@ -30,11 +30,7 @@ import type {
   WorldBibleEntry,
   WorldMap,
 } from '../../core/types/vault';
-import {
-  ART_MODULES,
-  getModuleAccentCss,
-  getUniverseModules,
-} from '../../core/registry/workspaceFormats';
+import { ART_MODULES, getModuleAccentCss } from '../../core/registry/workspaceFormats';
 import { computeBookProgress } from '../../shared/utils/craftLogic';
 import { AccessibleTooltip } from '../../shared/ui';
 
@@ -100,7 +96,6 @@ export function BaseHubView({
 
   const firstName = (userDisplayName || 'Criador').trim().split(/\s+/)[0] || 'Criador';
   const baseAccent = getModuleAccentCss('base');
-  const enabledModules = useMemo(() => new Set(getUniverseModules(universe)), [universe]);
 
   const proseDocs = useMemo(
     () =>
@@ -153,9 +148,6 @@ export function BaseHubView({
     onAddQuickNote(clean, { moduleTag: 'base', color: '#A855F7' });
     setQuickDraft('');
   };
-
-  const showWorkspacePulse =
-    Boolean(latestDoc || latestBook) || pendingTodos.length > 0 || quickNotes.length > 0 || enabledModules.size > 1;
 
   return (
     <div className="h-full overflow-y-auto px-4 pt-4 pb-20 sm:px-8 sm:py-10 md:px-12 md:py-12 odira-scroll">
@@ -257,7 +249,6 @@ export function BaseHubView({
             {HUB_MODULES.map((mod) => {
               const Icon = mod.icon;
               const modColor = getModuleAccentCss(mod.id);
-              const isEnabled = enabledModules.has(mod.id);
               const count = moduleCounts[mod.id as Exclude<ArtModuleId, 'base'>];
               return (
                 <button
@@ -265,9 +256,7 @@ export function BaseHubView({
                   type="button"
                   data-testid={`inicio-module-btn-${mod.id}`}
                   onClick={() => onJumpToModule(mod.id)}
-                  className={`group relative flex flex-col justify-between gap-3 sm:gap-5 p-3.5 sm:p-5 rounded-2xl border bg-[var(--cg-surface)] hover:bg-[var(--cg-surface-soft)] text-left transition-[transform,border-color,background-color,opacity] duration-200 hover:-translate-y-0.5 cursor-pointer overflow-hidden ${
-                    isEnabled ? 'border-[var(--cg-border)]' : 'border-[var(--cg-border)]/70 opacity-85 hover:opacity-100'
-                  }`}
+                  className="group relative flex flex-col justify-between gap-3 sm:gap-5 p-3.5 sm:p-5 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:bg-[var(--cg-surface-soft)] text-left transition-[transform,border-color,background-color,opacity] duration-200 hover:-translate-y-0.5 cursor-pointer overflow-hidden"
                   style={{
                     boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03)',
                   }}
@@ -314,11 +303,10 @@ export function BaseHubView({
         </section>
 
         {/* Workspace Pulse: Quick Resume, Today's Todos & Instant Quick Note Capture */}
-        {showWorkspacePulse && (
-          <section
-            aria-label="Pulso do espaço"
-            className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"
-          >
+        <section
+          aria-label="Pulso do espaço"
+          className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"
+        >
             {/* 1. Continuar Escrevendo / Lendo */}
             <div className="odira-surface-card rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5 space-y-2.5 flex flex-col justify-between">
               <div className="flex items-center justify-between gap-2">
@@ -488,8 +476,7 @@ export function BaseHubView({
                 </div>
               )}
             </div>
-          </section>
-        )}
+        </section>
       </div>
     </div>
   );

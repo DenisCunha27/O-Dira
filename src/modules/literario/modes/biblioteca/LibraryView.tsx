@@ -2186,7 +2186,7 @@ function BookReaderView({
                 <button
                   type="button"
                   onClick={() => setEditorOpen(true)}
-                  title="Editar PDF (PdfCraft: texto, marca-texto, tarja, caneta, carimbos, páginas e mesclar)"
+                  title="Editar PDF (texto, marca-texto, tarja, caneta, carimbos, páginas e mesclar)"
                   aria-label="Editar PDF"
                   className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium"
                 >
@@ -3091,7 +3091,7 @@ function BookReaderView({
                           <button
                             type="button"
                             onClick={() => onExtractExcerptToNote(book.title, excerptPayload)}
-                            title="Extrair trecho para nota no WordCraft"
+                            title="Extrair trecho para nota nos Documentos"
                             aria-label="Extrair trecho para nota"
                             className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] transition-colors"
                           >

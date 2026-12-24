@@ -23,12 +23,10 @@ import {
   Type,
   Upload,
   User,
-  Volume2,
   X,
 } from 'lucide-react';
 import { VaultStoragePersistenceCard } from '../shared/components/VaultStoragePersistenceCard';
 import { GoogleDriveIcon } from '../shared/components/FirebaseCloudPanel';
-import { AudioSettingsSection } from './settings/AudioSettingsSection';
 import { AiSettingsSection } from './settings/AiSettingsSection';
 import { VaultRecoverySection } from './settings/VaultRecoverySection';
 import { CreatedSpacesSection } from './settings/CreatedSpacesSection';
@@ -39,7 +37,6 @@ import {
   VisualSettingsSection,
 } from './settings/ModuleSettingsSections';
 import type {
-  ActiveSection,
   AppSettings,
   CanvasPatternId,
   CornerStyleId,
@@ -74,7 +71,6 @@ import { AccessibleTooltip } from '../shared/ui';
 
 export type SettingsTab =
   | 'aparencia'
-  | 'audio'
   | 'ia'
   | 'acessibilidade'
   | 'drive'
@@ -85,7 +81,6 @@ export type SettingsTab =
 
 const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'aparencia',
-  'audio',
   'ia',
   'acessibilidade',
   'drive',
@@ -124,19 +119,6 @@ interface SettingsViewProps {
   onRestoreMergeRecoveryItem?: (item: VaultMergeRecoveryItem) => void;
   onNotify: (msg: string) => void;
 }
-
-const ALL_SECTIONS: Array<Exclude<ActiveSection, 'configuracoes'>> = [
-  'inicio',
-  'notas',
-  'bases',
-  'cronologia',
-  'mapas',
-  'genealogia',
-  'avatar',
-  'quadro',
-  'diario',
-  'chat',
-];
 
 const FIELD_CLS =
   'w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] transition-colors';
@@ -337,6 +319,7 @@ export function SettingsView({
   driveConnected,
   firebaseUid,
   drivePanel,
+  driveStatusCard,
   onUpdateSettings,
   onResetSettings,
   onOpenNewUniverse,
@@ -498,7 +481,6 @@ export function SettingsView({
     icon: typeof Palette;
   }> = [
     { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', group: 'global', icon: Palette },
-    { id: 'audio', label: 'Áudio Global', desc: 'Volume geral, mudo e sons de interface', group: 'global', icon: Volume2 },
     { id: 'ia', label: 'IA & Gemma', desc: 'Chave local da API Gemma e limites', group: 'global', icon: Bot },
     { id: 'acessibilidade', label: 'Acessibilidade & Atalhos', desc: 'Contraste, movimento e produtividade', group: 'global', icon: Accessibility },
     { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', group: 'global', icon: Cloud },
@@ -510,7 +492,7 @@ export function SettingsView({
 
   const handleExportPrefs = () => {
     triggerFileDownload(
-      'cosmografo-preferencias.json',
+      'odira-preferencias.json',
       JSON.stringify(settings, null, 2),
       'application/json;charset=utf-8'
     );
@@ -750,6 +732,77 @@ export function SettingsView({
       checked: settings.modules.chat,
       toggle: (v: boolean) =>
         onUpdateSettings((p) => ({ ...p, modules: { ...p.modules, chat: v } })),
+    },
+    {
+      key: 'lit_wordcount',
+      label: 'Contador de palavras e tempo de leitura',
+      group: 'Literário',
+      hint: 'Exibe estatísticas discretas no editor de documentos.',
+      checked: settings.editor.showWordCount,
+      toggle: (v: boolean) =>
+        onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, showWordCount: v } })),
+    },
+    {
+      key: 'lit_spell',
+      label: 'Verificação ortográfica nativa no editor',
+      group: 'Literário',
+      hint: 'Sublinha erros de ortografia no editor.',
+      checked: settings.editor.spellCheck,
+      toggle: (v: boolean) =>
+        onUpdateSettings((p) => ({ ...p, editor: { ...p.editor, spellCheck: v } })),
+    },
+    {
+      key: 'vis_3d_shadows',
+      label: 'Sombras em tempo real no 3D',
+      group: 'Visual',
+      hint: 'Ativa sombras projetadas no estúdio 3D.',
+      checked: settings.visual?.threeDShadows !== false,
+      toggle: (v: boolean) =>
+        onUpdateSettings((p) => ({
+          ...p,
+          visual: {
+            threeDQuality: p.visual?.threeDQuality ?? 'equilibrado',
+            threeDShadows: v,
+            moodboardZoomSensitivity: p.visual?.moodboardZoomSensitivity ?? 1,
+            avatarZoomSensitivity: p.visual?.avatarZoomSensitivity ?? 1,
+          },
+        })),
+    },
+    {
+      key: 'mus_continue',
+      label: 'Continuar reprodução ao trocar de módulo',
+      group: 'Músico',
+      hint: 'Mantém a Vitrola tocando ao navegar por outros módulos.',
+      checked: settings.music?.continuePlaybackAcrossTabs !== false,
+      toggle: (v: boolean) =>
+        onUpdateSettings((p) => ({
+          ...p,
+          music: {
+            continuePlaybackAcrossTabs: v,
+            showGlobalMiniPlayer: p.music?.showGlobalMiniPlayer ?? true,
+            defaultBpm: p.music?.defaultBpm ?? 120,
+            metronomeDefaultOn: p.music?.metronomeDefaultOn ?? true,
+            vinylCrackleDefault: p.music?.vinylCrackleDefault ?? false,
+          },
+        })),
+    },
+    {
+      key: 'mus_miniplayer',
+      label: 'Exibir Mini-Player flutuante global',
+      group: 'Músico',
+      hint: 'Mostra o controle flutuante da Vitrola fora do módulo Músico.',
+      checked: settings.music?.showGlobalMiniPlayer !== false,
+      toggle: (v: boolean) =>
+        onUpdateSettings((p) => ({
+          ...p,
+          music: {
+            continuePlaybackAcrossTabs: p.music?.continuePlaybackAcrossTabs ?? true,
+            showGlobalMiniPlayer: v,
+            defaultBpm: p.music?.defaultBpm ?? 120,
+            metronomeDefaultOn: p.music?.metronomeDefaultOn ?? true,
+            vinylCrackleDefault: p.music?.vinylCrackleDefault ?? false,
+          },
+        })),
     },
   ];
 
@@ -2174,7 +2227,7 @@ export function SettingsView({
                         className={BTN_SECONDARY_CLS}
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Cofre (.json)
+                        Exportar cofre
                       </button>
                     </AccessibleTooltip>
                     <AccessibleTooltip
@@ -2189,7 +2242,7 @@ export function SettingsView({
                         className={BTN_SECONDARY_CLS}
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        Cofre (.json)
+                        Importar cofre
                       </button>
                     </AccessibleTooltip>
                     <input
@@ -2215,7 +2268,7 @@ export function SettingsView({
                         className={BTN_SECONDARY_CLS}
                       >
                         <Download className="w-3.5 h-3.5" />
-                        Preferências
+                        Exportar preferências
                       </button>
                     </AccessibleTooltip>
                     <AccessibleTooltip
@@ -2230,7 +2283,7 @@ export function SettingsView({
                         className={BTN_SECONDARY_CLS}
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        Preferências
+                        Importar preferências
                       </button>
                     </AccessibleTooltip>
                     <input
@@ -2344,13 +2397,6 @@ export function SettingsView({
               </>
             )}
 
-            {tab === 'audio' && (
-              <AudioSettingsSection
-                settings={settings}
-                onUpdateSettings={onUpdateSettings}
-              />
-            )}
-
             {tab === 'ia' && (
               <AiSettingsSection
                 settings={settings}
@@ -2389,6 +2435,7 @@ export function SettingsView({
 
             {tab === 'drive' && (
               <div className="space-y-5">
+                {driveStatusCard}
                 {drivePanel}
                 <SectionCard
                   title={

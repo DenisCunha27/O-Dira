@@ -89,6 +89,9 @@ export function MediaImportModal({
   const [error, setError] = useState<string | null>(null);
 
   const [pinInput, setPinInput] = useState('');
+  const [pinFolderName, setPinFolderName] = useState('');
+  const [fetchingBoard, setFetchingBoard] = useState(false);
+  const [fetchProgressText, setFetchProgressText] = useState<string | null>(null);
   const [photosInput, setPhotosInput] = useState('');
   const [albumNameInput, setAlbumNameInput] = useState('');
   const [parsedUrls, setParsedUrls] = useState<string[]>([]);
@@ -116,8 +119,94 @@ export function MediaImportModal({
 
   if (!open) return null;
 
-  const handleParsePins = () => {
-    const lines = pinInput
+  const isPinterestPageUrl = (u: string): boolean =>
+    /(?:pinterest\.[a-z.]+|pin\.it)\//i.test(u) && !/pinimg\.com/i.test(u);
+
+  const fetchFullPinterestBoard = async (boardUrl: string) => {
+    setFetchingBoard(true);
+    setFetchProgressText('Conectando ao Pinterest...');
+    setError(null);
+    const collected: string[] = [];
+    const seen = new Set<string>();
+    let detectedBoardName = '';
+    let cursor: unknown = undefined;
+    let totalExpected: number | undefined;
+    const MAX_PINS = 600;
+
+    try {
+      for (let page = 0; page < 6; page++) {
+        const res = await fetch('/api/pinterest-board', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(page === 0 ? { url: boardUrl } : { cursor }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          boardName?: string;
+          totalPinCount?: number;
+          pins?: Array<{ imageUrl: string }>;
+          hasMore?: boolean;
+          nextCursor?: unknown;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          throw new Error(
+            data.error ||
+              'Não foi possível ler esta pasta do Pinterest. Se ela for privada, use o coletor de pasta abaixo.'
+          );
+        }
+        if (data.boardName && !detectedBoardName) {
+          detectedBoardName = data.boardName;
+        }
+        if (typeof data.totalPinCount === 'number' && !totalExpected) {
+          totalExpected = data.totalPinCount;
+        }
+        for (const p of data.pins || []) {
+          if (p.imageUrl && !seen.has(p.imageUrl)) {
+            seen.add(p.imageUrl);
+            collected.push(p.imageUrl);
+          }
+        }
+        setFetchProgressText(
+          totalExpected
+            ? `Carregados ${collected.length} de ~${totalExpected} pins...`
+            : `Carregados ${collected.length} pins...`
+        );
+        if (!data.hasMore || !data.nextCursor || collected.length >= MAX_PINS) {
+          break;
+        }
+        cursor = data.nextCursor;
+      }
+
+      if (collected.length === 0) {
+        setError('Nenhum pin encontrado nesta pasta do Pinterest.');
+        setParsedUrls([]);
+        setSelectedUrls(new Set());
+        return;
+      }
+
+      if (detectedBoardName) {
+        setPinFolderName((prev) => prev.trim() || detectedBoardName);
+      }
+      setParsedUrls(collected);
+      setSelectedUrls(new Set(multiple ? collected : collected.slice(0, 1)));
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível buscar a pasta do Pinterest.'
+      );
+      setParsedUrls([]);
+      setSelectedUrls(new Set());
+    } finally {
+      setFetchingBoard(false);
+      setFetchProgressText(null);
+    }
+  };
+
+  const handleParsePins = async (overrideInput?: string) => {
+    const raw = overrideInput ?? pinInput;
+    const lines = raw
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
@@ -127,24 +216,18 @@ export function MediaImportModal({
       setSelectedUrls(new Set());
       return;
     }
-    const urls = extractSafeImageUrls(pinInput);
-    const pinBoardUrls = urls.filter(
-      (u) => /pinterest\.[^/]+\//i.test(u) && !/pinimg\.com/i.test(u)
-    );
+    const urls = extractSafeImageUrls(raw);
+    const pinBoardUrls = urls.filter(isPinterestPageUrl);
     const directUrls = urls.filter((u) => !pinBoardUrls.includes(u));
     const upgraded = directUrls.map((u) =>
       u.includes('pinimg.com') ? u.replace(/\/\d+x\//, '/736x/') : u
     );
     if (upgraded.length === 0 && pinBoardUrls.length > 0) {
-      setError(
-        'Links de pasta/página do Pinterest bloqueiam acesso direto (CORS). Abra a pasta no Pinterest, use o coletor de 1 clique abaixo para copiar as imagens e cole aqui.'
-      );
-      setParsedUrls([]);
-      setSelectedUrls(new Set());
+      await fetchFullPinterestBoard(pinBoardUrls[0]);
       return;
     }
     if (upgraded.length === 0) {
-      setError('Nenhuma URL HTTPS de imagem encontrada.');
+      setError('Nenhuma URL HTTPS de pasta ou imagem do Pinterest encontrada.');
       setParsedUrls([]);
       setSelectedUrls(new Set());
       return;
@@ -212,47 +295,75 @@ export function MediaImportModal({
     if (list.length === 0) return;
     setImporting(true);
     setError(null);
-    const resolvedAlbum = sourceMode === 'google_photos' ? albumNameInput.trim() || undefined : undefined;
+    const resolvedAlbum =
+      sourceMode === 'google_photos'
+        ? albumNameInput.trim() || undefined
+        : pinFolderName.trim() || undefined;
     try {
-      const results: ImportedMediaResult[] = [];
-      for (let i = 0; i < list.length; i++) {
-        const url = list[i];
-        const fallbackName =
-          sourceMode === 'google_photos'
-            ? `${resolvedAlbum ? `${resolvedAlbum}-` : 'foto-'}${i + 1}.jpg`
-            : `pin-${i + 1}.jpg`;
-        const rawTail = decodeURIComponent(url.split('/').pop()?.split('?')[0] || '');
-        const guessedName =
-          rawTail && /\.(jpe?g|png|webp|gif|svg)$/i.test(rawTail) ? rawTail : fallbackName;
-        let blob: Blob | undefined;
-        let dataUrl = url;
-        let mimeType = 'image/jpeg';
-        try {
-          const res = await fetch(url, { mode: 'cors' });
-          if (res.ok) {
-            blob = await res.blob();
-            mimeType = blob.type || mimeType;
-            dataUrl = await blobToDataUrl(blob);
-          }
-        } catch {
-          // CORS-restricted host — fallback to direct HTTPS image URL
-        }
-        results.push({
-          name: guessedName,
-          mimeType,
-          blob,
-          dataUrl,
-          source:
+      const results: Array<ImportedMediaResult | null> = new Array(list.length).fill(null);
+      let cursorIdx = 0;
+      const CONCURRENCY = 4;
+
+      const worker = async () => {
+        while (cursorIdx < list.length) {
+          const i = cursorIdx++;
+          const url = list[i];
+          const fallbackName =
             sourceMode === 'google_photos'
-              ? 'google_photos'
-              : url.includes('pinimg.com')
-                ? 'pinterest'
-                : 'url',
-          sourceUrl: url,
-          albumName: resolvedAlbum,
-        });
-      }
-      await onImport(results);
+              ? `${resolvedAlbum ? `${resolvedAlbum}-` : 'foto-'}${i + 1}.jpg`
+              : `pin-${i + 1}.jpg`;
+          const rawTail = decodeURIComponent(url.split('/').pop()?.split('?')[0] || '');
+          const guessedName =
+            rawTail && /\.(jpe?g|png|webp|gif|svg)$/i.test(rawTail) ? rawTail : fallbackName;
+          let blob: Blob | undefined;
+          let dataUrl = url;
+          let mimeType = 'image/jpeg';
+          try {
+            const res = await fetch(url, { mode: 'cors' });
+            if (res.ok) {
+              blob = await res.blob();
+              mimeType = blob.type || mimeType;
+              dataUrl = await blobToDataUrl(blob);
+            }
+          } catch {
+            // Try server-side proxy for i.pinimg.com when browser CORS blocks direct fetch
+            if (url.includes('pinimg.com')) {
+              try {
+                const proxyRes = await fetch(
+                  `/api/pinterest-board?proxyImage=${encodeURIComponent(url)}`
+                );
+                if (proxyRes.ok) {
+                  blob = await proxyRes.blob();
+                  mimeType = blob.type || mimeType;
+                  dataUrl = await blobToDataUrl(blob);
+                }
+              } catch {
+                // Keep direct HTTPS URL fallback
+              }
+            }
+          }
+          results[i] = {
+            name: guessedName,
+            mimeType,
+            blob,
+            dataUrl,
+            source:
+              sourceMode === 'google_photos'
+                ? 'google_photos'
+                : url.includes('pinimg.com')
+                  ? 'pinterest'
+                  : 'url',
+            sourceUrl: url,
+            albumName: resolvedAlbum,
+          };
+        }
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker())
+      );
+
+      await onImport(results.filter((r): r is ImportedMediaResult => Boolean(r)));
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao importar imagens.');
@@ -419,23 +530,49 @@ export function MediaImportModal({
                 </AccessibleTooltip>
               </div>
 
+              <div className="flex items-center gap-2">
+                <FolderPlus className="w-4 h-4 text-[#ff4d67] shrink-0" />
+                <input
+                  type="text"
+                  value={pinFolderName}
+                  onChange={(e) => setPinFolderName(e.target.value)}
+                  placeholder="Nome da pasta na Galeria (preenchido automaticamente com o nome da pasta)"
+                  aria-label="Nome da pasta do Pinterest na Galeria"
+                  className="flex-1 px-3 py-1.5 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[#e60023]"
+                />
+              </div>
+
               <textarea
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
-                rows={4}
-                placeholder="Cole um ou vários links diretos de pins ou imagens (https://i.pinimg.com/...) — um por linha..."
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData('text') || '';
+                  if (pasted && isPinterestPageUrl(pasted) && !pasted.includes('\n')) {
+                    setTimeout(() => void handleParsePins(pasted), 0);
+                  }
+                }}
+                rows={3}
+                placeholder="Cole o link da pasta do Pinterest (https://www.pinterest.com/usuario/pasta/) ou URLs diretas..."
                 className="w-full p-3 text-xs font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] resize-none"
               />
 
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleParsePins}
-                  disabled={!pinInput.trim()}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 cursor-pointer"
-                >
-                  Pré-visualizar pins
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleParsePins()}
+                    disabled={!pinInput.trim() || fetchingBoard}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs font-medium text-[var(--cg-ink)] hover:border-[#e60023] disabled:opacity-40 cursor-pointer"
+                  >
+                    {fetchingBoard && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#e60023]" />}
+                    {fetchingBoard ? 'Buscando pasta...' : 'Buscar pasta / pins'}
+                  </button>
+                  {fetchProgressText && (
+                    <span className="text-[11px] text-[var(--cg-ink-muted)] tabular-nums">
+                      {fetchProgressText}
+                    </span>
+                  )}
+                </div>
                 {parsedUrls.length > 0 && multiple && (
                   <button
                     type="button"

@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { AccessibleTooltip } from '../../shared/ui';
 
 export const SETTINGS_FIELD_CLS =
   'w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] transition-colors';
@@ -27,7 +26,7 @@ export function SettingsSectionCard({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-4 space-y-3 shadow-sm">
+    <div className="odira-surface-card rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3 shadow-sm">
       <div className="flex items-start gap-2.5 border-b border-[var(--border-subtle)]/60 pb-2.5">
         {icon && (
           <span className="mt-0.5 text-[var(--accent-primary)] shrink-0">{icon}</span>
@@ -59,7 +58,7 @@ export function SettingsToggleRow({
   onChange: (next: boolean) => void;
   disabled?: boolean;
 }) {
-  const row = (
+  return (
     <div className="flex items-center justify-between gap-4 py-2 border-b border-[var(--border-subtle)]/60 last:border-b-0">
       <div className="min-w-0">
         <div className="text-xs sm:text-sm font-medium text-[var(--text-primary)]">{label}</div>
@@ -85,14 +84,6 @@ export function SettingsToggleRow({
         />
       </button>
     </div>
-  );
-
-  return hint ? (
-    <AccessibleTooltip content={hint} side="top">
-      {row}
-    </AccessibleTooltip>
-  ) : (
-    row
   );
 }
 
@@ -137,7 +128,7 @@ export function SettingsRangeRow({
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
         style={rangeProgressStyle(value, min, max)}
-        className="w-full accent-[var(--accent-primary)] cursor-pointer disabled:opacity-40"
+        className="odira-range w-full cursor-pointer disabled:opacity-40"
         aria-label={label}
       />
     </div>

@@ -1,9 +1,15 @@
 import type {
+  DawTrackData,
   GalleryFolder,
   GalleryWorkspaceData,
   MoodBoard,
+  MusicDawState,
+  MusicPianoRollState,
+  MusicSequencerState,
+  MusicStudioWorkspaceState,
   MusicWorkspaceData,
   Scene3DData,
+  SequencerStepState,
   VisualPaintProject,
   VisualWorkspaceData,
 } from '../../core/types/vault';
@@ -280,6 +286,222 @@ export function normalizeVisualData(raw?: Partial<VisualWorkspaceData> | null): 
 
 // --- Músico ---
 
+export function createDefaultDawTracks(): DawTrackData[] {
+  return [
+    {
+      id: uid('trk'),
+      name: 'Synth Lead',
+      kind: 'synth',
+      color: '#6366f1',
+      muted: false,
+      solo: false,
+      armed: false,
+      volumeDb: -3,
+      pan: 0,
+      clips: [{ id: uid('clp'), name: 'Melodia Intro', startBeat: 0, lengthBeats: 8, color: '#6366f1' }],
+      showAutomation: false,
+      automationLane: 'volume',
+      volumeAutomation: [
+        { beat: 0, value: 0.75 },
+        { beat: 8, value: 0.9 },
+        { beat: 16, value: 0.7 },
+      ],
+      panAutomation: [
+        { beat: 0, value: 0.5 },
+        { beat: 16, value: 0.5 },
+      ],
+    },
+    {
+      id: uid('trk'),
+      name: 'Bateria / Beat',
+      kind: 'drum',
+      color: '#10b981',
+      muted: false,
+      solo: false,
+      armed: false,
+      volumeDb: -2,
+      pan: 0,
+      clips: [{ id: uid('clp'), name: 'Groove Principal', startBeat: 0, lengthBeats: 16, color: '#10b981' }],
+      showAutomation: false,
+      automationLane: 'volume',
+      volumeAutomation: [
+        { beat: 0, value: 0.85 },
+        { beat: 16, value: 0.85 },
+      ],
+      panAutomation: [
+        { beat: 0, value: 0.5 },
+        { beat: 16, value: 0.5 },
+      ],
+    },
+    {
+      id: uid('trk'),
+      name: 'Voz / Microfone',
+      kind: 'mic',
+      color: '#ec4899',
+      muted: false,
+      solo: false,
+      armed: true,
+      volumeDb: 0,
+      pan: 0,
+      clips: [],
+      showAutomation: false,
+      automationLane: 'volume',
+      volumeAutomation: [
+        { beat: 0, value: 0.8 },
+        { beat: 16, value: 0.8 },
+      ],
+      panAutomation: [
+        { beat: 0, value: 0.5 },
+        { beat: 16, value: 0.5 },
+      ],
+    },
+  ];
+}
+
+function createDefaultStarterDrumGrid(): SequencerStepState[][] {
+  return [
+    [2, 0, 0, 0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0, 1, 0],
+    [0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 1],
+    [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
+    Array<SequencerStepState>(16).fill(0),
+    [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+    Array<SequencerStepState>(16).fill(0),
+  ];
+}
+
+function createEmptyDrumGrid(): SequencerStepState[][] {
+  return Array.from({ length: 6 }, () => Array<SequencerStepState>(16).fill(0));
+}
+
+export function createDefaultMusicStudioState(defaultBpm = 120): MusicStudioWorkspaceState {
+  const daw: MusicDawState = {
+    projectTitle: 'Projeto O-DIRÃ Studio',
+    bpm: defaultBpm,
+    timeSig: '4/4',
+    snap: '1/4',
+    zoomX: 36,
+    trackHeight: 64,
+    metronomeOn: true,
+    loopEnabled: true,
+    loopStartBeat: 0,
+    loopEndBeat: 16,
+    tracks: createDefaultDawTracks(),
+  };
+  const pianoRoll: MusicPianoRollState = {
+    bpm: defaultBpm,
+    synthParams: {
+      presetId: 'electric_piano',
+      attack: 0.01,
+      decay: 0.45,
+      sustain: 0.25,
+      release: 0.55,
+      filterType: 'lowpass',
+      filterFreq: 3800,
+      filterQ: 1.2,
+      vibratoRate: 4.5,
+      vibratoDepth: 6,
+      volume: 0.78,
+    },
+    scaleId: 'maior',
+    rootPitchClass: 0,
+    chordStamp: 'single',
+    noteLengthSteps: 2,
+    keyboardEnabled: true,
+    notes: [
+      { id: uid('note'), midi: 60, startStep: 0, durationSteps: 4, velocity: 0.85 },
+      { id: uid('note'), midi: 64, startStep: 0, durationSteps: 4, velocity: 0.78 },
+      { id: uid('note'), midi: 67, startStep: 0, durationSteps: 4, velocity: 0.75 },
+      { id: uid('note'), midi: 72, startStep: 4, durationSteps: 4, velocity: 0.88 },
+      { id: uid('note'), midi: 69, startStep: 8, durationSteps: 4, velocity: 0.82 },
+      { id: uid('note'), midi: 67, startStep: 12, durationSteps: 4, velocity: 0.8 },
+    ],
+  };
+  const sequencer: MusicSequencerState = {
+    bpm: defaultBpm,
+    swing: 12,
+    kit: 'lofi_trap',
+    activeSlot: 'A',
+    patterns: {
+      A: createDefaultStarterDrumGrid(),
+      B: createEmptyDrumGrid(),
+      C: createEmptyDrumGrid(),
+      D: createEmptyDrumGrid(),
+    },
+    pieces: [
+      { id: 'kick', label: 'Bumbo', pitchSemitones: 0, volume: 0.92, muted: false },
+      { id: 'snare', label: 'Caixa', pitchSemitones: 0, volume: 0.84, muted: false },
+      { id: 'chh', label: 'Chimbal Fech.', pitchSemitones: 0, volume: 0.68, muted: false },
+      { id: 'ohh', label: 'Chimbal Aber.', pitchSemitones: 0, volume: 0.62, muted: false },
+      { id: 'clap', label: 'Palmas / Rim', pitchSemitones: 0, volume: 0.74, muted: false },
+      { id: 'tom', label: 'Tom / Taiko', pitchSemitones: 0, volume: 0.78, muted: false },
+    ],
+  };
+  return {
+    activeTab: 'daw',
+    daw,
+    pianoRoll,
+    sequencer,
+  };
+}
+
+export function normalizeMusicStudioState(
+  raw?: Partial<MusicStudioWorkspaceState> | null
+): MusicStudioWorkspaceState {
+  const def = createDefaultMusicStudioState();
+  if (!raw || typeof raw !== 'object') return def;
+
+  const rawDaw = raw.daw;
+  const daw: MusicDawState = rawDaw && typeof rawDaw === 'object'
+    ? {
+        ...def.daw,
+        ...rawDaw,
+        tracks: Array.isArray(rawDaw.tracks) ? rawDaw.tracks : def.daw.tracks,
+      }
+    : def.daw;
+
+  const rawPiano = raw.pianoRoll;
+  const pianoRoll: MusicPianoRollState = rawPiano && typeof rawPiano === 'object'
+    ? {
+        ...def.pianoRoll,
+        ...rawPiano,
+        notes: Array.isArray(rawPiano.notes) ? rawPiano.notes : def.pianoRoll.notes,
+      }
+    : def.pianoRoll;
+
+  const rawSeq = raw.sequencer;
+  const sequencer: MusicSequencerState = rawSeq && typeof rawSeq === 'object'
+    ? {
+        ...def.sequencer,
+        ...rawSeq,
+        patterns:
+          rawSeq.patterns && typeof rawSeq.patterns === 'object'
+            ? {
+                A: Array.isArray(rawSeq.patterns.A) ? rawSeq.patterns.A : def.sequencer.patterns.A,
+                B: Array.isArray(rawSeq.patterns.B) ? rawSeq.patterns.B : def.sequencer.patterns.B,
+                C: Array.isArray(rawSeq.patterns.C) ? rawSeq.patterns.C : def.sequencer.patterns.C,
+                D: Array.isArray(rawSeq.patterns.D) ? rawSeq.patterns.D : def.sequencer.patterns.D,
+              }
+            : def.sequencer.patterns,
+        pieces:
+          Array.isArray(rawSeq.pieces) && rawSeq.pieces.length > 0
+            ? rawSeq.pieces
+            : def.sequencer.pieces,
+      }
+    : def.sequencer;
+
+  const activeTab =
+    raw.activeTab === 'daw' || raw.activeTab === 'pianoroll' || raw.activeTab === 'sequencer'
+      ? raw.activeTab
+      : 'daw';
+
+  return {
+    activeTab,
+    daw,
+    pianoRoll,
+    sequencer,
+  };
+}
+
 export function createDefaultMusicData(): MusicWorkspaceData {
   const albumId = uid('alb');
   return {
@@ -309,6 +531,7 @@ export function createDefaultMusicData(): MusicWorkspaceData {
     sfxFolders: createDefaultSfxFolders(),
     sfxItems: [],
     activePlayerTrackId: null,
+    studio: createDefaultMusicStudioState(),
   };
 }
 
@@ -326,6 +549,7 @@ export function normalizeMusicData(raw?: Partial<MusicWorkspaceData> | null): Mu
     sfxFolders: mergedFolders,
     sfxItems: assignMissingSfxItemFolders(rawItems, mergedFolders),
     activePlayerTrackId: raw.activePlayerTrackId || null,
+    studio: normalizeMusicStudioState(raw.studio),
   };
 }
 

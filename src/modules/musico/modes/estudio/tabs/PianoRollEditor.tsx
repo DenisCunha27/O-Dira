@@ -3,6 +3,7 @@ import { useCustomization } from '../../../../../core/contexts/CustomizationProv
 import { Download, Keyboard, Play, Plus, Square, Trash2, Wand2 } from 'lucide-react';
 import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import { triggerBlobDownload } from '../../../../../core/store/blobDb';
+import type { MusicPianoRollState } from '../../../../../core/types/vault';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { MusicAudioHub } from '../../../engine/audioHub';
 import {
@@ -85,38 +86,103 @@ const TOTAL_STEPS = 32;
 
 export interface PianoRollEditorProps {
   bpm?: number;
+  initialState?: MusicPianoRollState;
+  onChangeState?: (next: MusicPianoRollState) => void;
   onExportWavToDaw?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onNotify?: (msg: string) => void;
 }
 
 export function PianoRollEditor({
   bpm: initialBpm,
+  initialState,
+  onChangeState,
   onExportWavToDaw,
   onNotify,
 }: PianoRollEditorProps) {
   const custom = useCustomization();
   const defaultBpm = initialBpm ?? Math.max(40, Math.min(240, Number(custom?.settings.music?.defaultBpm ?? 120)));
-  const [bpm, setBpm] = useState(defaultBpm);
+  const [bpm, setBpm] = useState(() => initialState?.bpm ?? defaultBpm);
   const [synthParams, setSynthParams] = useState<SynthParams>(() =>
-    createDefaultSynthParams('electric_piano')
+    initialState?.synthParams
+      ? {
+          ...createDefaultSynthParams(initialState.synthParams.presetId as SynthPresetId),
+          ...initialState.synthParams,
+        }
+      : createDefaultSynthParams('electric_piano')
   );
-  const [scaleId, setScaleId] = useState<ScaleId>('maior');
-  const [rootPitchClass, setRootPitchClass] = useState<number>(0); // C
-  const [chordStamp, setChordStamp] = useState<ChordStampId>('single');
-  const [noteLengthSteps, setNoteLengthSteps] = useState<number>(2);
-  const [keyboardEnabled, setKeyboardEnabled] = useState<boolean>(true);
+  const [scaleId, setScaleId] = useState<ScaleId>(
+    () => (initialState?.scaleId as ScaleId | undefined) ?? 'maior'
+  );
+  const [rootPitchClass, setRootPitchClass] = useState<number>(
+    () => initialState?.rootPitchClass ?? 0
+  ); // C
+  const [chordStamp, setChordStamp] = useState<ChordStampId>(
+    () => (initialState?.chordStamp as ChordStampId | undefined) ?? 'single'
+  );
+  const [noteLengthSteps, setNoteLengthSteps] = useState<number>(
+    () => initialState?.noteLengthSteps ?? 2
+  );
+  const [keyboardEnabled, setKeyboardEnabled] = useState<boolean>(
+    () => initialState?.keyboardEnabled ?? true
+  );
   const [activeKeys, setActiveKeys] = useState<Set<number>>(() => new Set());
   const [isPlaying, setIsPlaying] = useState(false);
   const [playheadStep, setPlayheadStep] = useState<number | null>(null);
   const [rendering, setRendering] = useState(false);
-  const [notes, setNotes] = useState<PianoRollNote[]>(() => [
-    { id: generateId('note'), midi: 60, startStep: 0, durationSteps: 4, velocity: 0.85 },
-    { id: generateId('note'), midi: 64, startStep: 0, durationSteps: 4, velocity: 0.78 },
-    { id: generateId('note'), midi: 67, startStep: 0, durationSteps: 4, velocity: 0.75 },
-    { id: generateId('note'), midi: 72, startStep: 4, durationSteps: 4, velocity: 0.88 },
-    { id: generateId('note'), midi: 69, startStep: 8, durationSteps: 4, velocity: 0.82 },
-    { id: generateId('note'), midi: 67, startStep: 12, durationSteps: 4, velocity: 0.8 },
-  ]);
+  const [notes, setNotes] = useState<PianoRollNote[]>(() =>
+    initialState && Array.isArray(initialState.notes)
+      ? initialState.notes.map((n) => ({ ...n }))
+      : [
+          { id: generateId('note'), midi: 60, startStep: 0, durationSteps: 4, velocity: 0.85 },
+          { id: generateId('note'), midi: 64, startStep: 0, durationSteps: 4, velocity: 0.78 },
+          { id: generateId('note'), midi: 67, startStep: 0, durationSteps: 4, velocity: 0.75 },
+          { id: generateId('note'), midi: 72, startStep: 4, durationSteps: 4, velocity: 0.88 },
+          { id: generateId('note'), midi: 69, startStep: 8, durationSteps: 4, velocity: 0.82 },
+          { id: generateId('note'), midi: 67, startStep: 12, durationSteps: 4, velocity: 0.8 },
+        ]
+  );
+
+  // Persist Piano-Roll changes (debounced + flush on unmount)
+  const onChangeStateRef = useRef(onChangeState);
+  onChangeStateRef.current = onChangeState;
+  const didMountPianoRef = useRef(false);
+  const pianoDirtyRef = useRef(false);
+  const latestPianoSnapshotRef = useRef<MusicPianoRollState | null>(null);
+  latestPianoSnapshotRef.current = {
+    bpm,
+    synthParams: { ...synthParams },
+    scaleId,
+    rootPitchClass,
+    chordStamp,
+    noteLengthSteps,
+    keyboardEnabled,
+    notes: notes.map((n) => ({ ...n })),
+    updatedAt: new Date().toISOString(),
+  };
+
+  useEffect(() => {
+    if (!didMountPianoRef.current) {
+      didMountPianoRef.current = true;
+      return;
+    }
+    if (!onChangeStateRef.current) return;
+    pianoDirtyRef.current = true;
+    const t = window.setTimeout(() => {
+      pianoDirtyRef.current = false;
+      if (latestPianoSnapshotRef.current) {
+        onChangeStateRef.current?.(latestPianoSnapshotRef.current);
+      }
+    }, 200);
+    return () => window.clearTimeout(t);
+  }, [bpm, synthParams, scaleId, rootPitchClass, chordStamp, noteLengthSteps, keyboardEnabled, notes]);
+
+  useEffect(() => {
+    return () => {
+      if (pianoDirtyRef.current && latestPianoSnapshotRef.current) {
+        onChangeStateRef.current?.(latestPianoSnapshotRef.current);
+      }
+    };
+  }, []);
 
   const synthRef = useRef<PolySynthEngine | null>(null);
   const playTimerRef = useRef<number | null>(null);

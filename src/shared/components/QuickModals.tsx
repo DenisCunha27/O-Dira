@@ -1,12 +1,11 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
-import { Check, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
 import {
-  ART_MODULES,
-  getModuleAccentCss,
+  DEFAULT_SPACE_ICON,
   nextDefaultSpaceName,
-  resolveAutoSpaceIcon,
+  SPACE_ICON_PRESETS,
 } from '../../core/registry/workspaceFormats';
-import type { ArtModuleId, Universe } from '../../core/types/vault';
+import type { Universe } from '../../core/types/vault';
 import { DynamicIcon } from '../../core/registry/IconRegistry';
 import { AccessibleTooltip } from '../ui';
 
@@ -262,64 +261,45 @@ export function QuickCaptureModal({
 interface NewUniverseModalProps {
   open: boolean;
   existingUniverses: Universe[];
-  defaultModule?: ArtModuleId;
   onClose: () => void;
   onCreate: (data: {
-    modules: ArtModuleId[];
     name: string;
     tagline?: string;
+    autoIcon?: string;
   }) => void;
 }
 
 export function NewUniverseModal({
   open,
   existingUniverses,
-  defaultModule = 'visual',
   onClose,
   onCreate,
 }: NewUniverseModalProps) {
-  const [selectedModules, setSelectedModules] = useState<ArtModuleId[]>([defaultModule]);
   const [name, setName] = useState(() => nextDefaultSpaceName(existingUniverses));
   const [tagline, setTagline] = useState('');
-  const [error, setError] = useState('');
+  const [selectedIcon, setSelectedIcon] = useState<string>(DEFAULT_SPACE_ICON);
 
   useEffect(() => {
     if (!open) return;
-    setSelectedModules([defaultModule]);
     setName(nextDefaultSpaceName(existingUniverses));
     setTagline('');
-    setError('');
+    setSelectedIcon(DEFAULT_SPACE_ICON);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, defaultModule, existingUniverses, onClose]);
+  }, [open, existingUniverses, onClose]);
 
   if (!open) return null;
-
-  const autoIcon = resolveAutoSpaceIcon(selectedModules);
-
-  const toggleModule = (modId: ArtModuleId) => {
-    setSelectedModules((prev) => {
-      if (prev.includes(modId)) {
-        return prev.length > 1 ? prev.filter((m) => m !== modId) : prev;
-      }
-      return [...prev, modId];
-    });
-  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanName = name.trim() || nextDefaultSpaceName(existingUniverses);
-    if (selectedModules.length === 0) {
-      setError('Selecione pelo menos um módulo.');
-      return;
-    }
     onCreate({
-      modules: selectedModules,
       name: cleanName,
       tagline: tagline.trim(),
+      autoIcon: selectedIcon,
     });
     onClose();
   };
@@ -336,12 +316,12 @@ export function NewUniverseModal({
         role="dialog"
         aria-modal="true"
         aria-label="Criar novo espaço"
-        className="w-full max-w-xl odira-surface-elevated odira-popover-enter border border-[var(--border-subtle)] rounded-2xl shadow-2xl p-4 sm:p-5 space-y-3.5"
+        className="w-full max-w-md odira-surface-elevated odira-popover-enter border border-[var(--border-subtle)] rounded-2xl shadow-2xl p-4 sm:p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
-              <DynamicIcon name={autoIcon} className="w-4 h-4" />
+              <DynamicIcon name={selectedIcon} className="w-4 h-4" />
             </div>
             <h2 className="text-base font-semibold text-[var(--text-primary)]">Novo espaço</h2>
           </div>
@@ -358,60 +338,29 @@ export function NewUniverseModal({
         </div>
 
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-[var(--text-secondary)]">
-            Módulos
-          </span>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {ART_MODULES.map((mod) => {
-              const Icon = mod.icon;
-              const active = selectedModules.includes(mod.id);
-              const modColor = getModuleAccentCss(mod.id);
-              const isBaseWhite = mod.id === 'base';
+          <span className="block text-xs font-medium text-[var(--text-secondary)]">Ícone</span>
+          <div
+            role="radiogroup"
+            aria-label="Ícone do espaço"
+            className="grid grid-cols-8 gap-1.5 p-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]"
+          >
+            {SPACE_ICON_PRESETS.map((preset) => {
+              const active = selectedIcon === preset.id;
               return (
-                <AccessibleTooltip
-                  key={mod.id}
-                  title={mod.label}
-                  content={`${mod.subtitle} — ${mod.description}`}
-                  side="top"
-                >
+                <AccessibleTooltip key={preset.id} content={preset.label} side="top">
                   <button
                     type="button"
-                    aria-pressed={active}
-                    data-mod={mod.id}
-                    data-selected={active ? 'true' : 'false'}
-                    style={{ ['--mod-color' as string]: modColor } as CSSProperties}
-                    onClick={() => toggleModule(mod.id)}
-                    className={`odira-mod-card flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={preset.label}
+                    onClick={() => setSelectedIcon(preset.id)}
+                    className={`h-8 rounded-lg flex items-center justify-center transition-[transform,background-color,color] cursor-pointer active:scale-[0.95] ${
                       active
-                        ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)]'
-                        : 'bg-[var(--bg-surface-elevated)]/60 text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
                     }`}
                   >
-                    <Icon
-                      className="w-4 h-4 shrink-0 odira-mod-icon relative z-10"
-                      strokeWidth={1.7}
-                      style={{ color: modColor, opacity: active ? 1 : 0.85 }}
-                    />
-                    <span className="text-xs font-medium truncate flex-1 relative z-10">{mod.label}</span>
-                    <span
-                      aria-hidden="true"
-                      style={
-                        active
-                          ? {
-                              backgroundColor: modColor,
-                              borderColor: modColor,
-                              color: isBaseWhite ? 'var(--cg-bg)' : '#FFFFFF',
-                            }
-                          : undefined
-                      }
-                      className={`relative z-10 w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all ${
-                        active
-                          ? 'shadow-xs'
-                          : 'border-[var(--text-secondary)]/45 bg-[var(--bg-surface)]/80 text-transparent'
-                      }`}
-                    >
-                      <Check className="w-3.5 h-3.5" strokeWidth={2.75} />
-                    </span>
+                    <DynamicIcon name={preset.id} className="w-4 h-4" />
                   </button>
                 </AccessibleTooltip>
               );
@@ -428,15 +377,11 @@ export function NewUniverseModal({
             type="text"
             autoFocus
             value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              if (error) setError('');
-            }}
+            onChange={(e) => setName(e.target.value)}
             placeholder={nextDefaultSpaceName(existingUniverses)}
             aria-label="Nome do espaço"
             className="w-full px-3 py-2 text-sm rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
           />
-          {error && <p className="text-xs text-rose-500 dark:text-rose-400">{error}</p>}
         </div>
 
         <input
@@ -444,7 +389,7 @@ export function NewUniverseModal({
           type="text"
           value={tagline}
           onChange={(e) => setTagline(e.target.value)}
-          placeholder="Descrição ou foco criativo (opcional)"
+          placeholder="Premissa ou foco criativo (opcional)"
           aria-label="Descrição do espaço"
           className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
         />

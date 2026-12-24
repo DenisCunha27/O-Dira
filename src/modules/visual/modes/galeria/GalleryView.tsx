@@ -1747,7 +1747,7 @@ export function GalleryView({
                 galleryId: activeGalleryId,
                 name: albumName,
                 parentId: currentFolderId,
-                color: '#3B82F6',
+                color: imported.some((imp) => imp.source === 'pinterest') ? '#E60023' : '#3B82F6',
                 createdAt: new Date().toISOString(),
               };
               targetFolderId = createdFolder.id;
