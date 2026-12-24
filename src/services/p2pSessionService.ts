@@ -7,7 +7,9 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, guardFirestoreWrite, isFirestoreCircuitOpen } from './firebaseClient';
-import type { QuimeAvatarConfig, QuimePocketMonsterSave } from '../core/types/vault';
+
+type QuimeAvatarConfig = Record<string, unknown>;
+type QuimePocketMonsterSave = Record<string, unknown>;
 
 export type P2pRoomKind = 'game' | 'coop' | 'listen' | 'transfer';
 

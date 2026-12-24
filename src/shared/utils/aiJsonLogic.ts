@@ -1,5 +1,3 @@
-import type { ChessMove, ChessPieceType } from './casualGamesLogic';
-
 export interface ParsedAiFlashcard {
   id: string;
   subject: string;
@@ -199,10 +197,16 @@ export function pairToChessCoord(pair: [number, number]): string {
   return `${FILES[pair[1]] ?? 'a'}${8 - pair[0]}`;
 }
 
+export interface ChessMoveRef {
+  from: [number, number];
+  to: [number, number];
+  promotion?: 'Q' | 'R' | 'B' | 'N';
+}
+
 export function parseChessBotMoveJson(
   raw: string,
-  legalMoves: ChessMove[]
-): { move: ChessMove | null; reaction: string } {
+  legalMoves: ChessMoveRef[]
+): { move: ChessMoveRef | null; reaction: string } {
   const parsed = safeJsonParse(raw);
   if (!isRecord(parsed)) return { move: null, reaction: '' };
 
@@ -227,7 +231,7 @@ export function parseChessBotMoveJson(
   if (!matched) return { move: null, reaction };
 
   const rawPromo = typeof parsed.promotion === 'string' ? parsed.promotion.trim().toUpperCase() : '';
-  const promotion: ChessPieceType | undefined =
+  const promotion: ChessMoveRef['promotion'] =
     rawPromo === 'Q' || rawPromo === 'R' || rawPromo === 'B' || rawPromo === 'N'
       ? rawPromo
       : undefined;

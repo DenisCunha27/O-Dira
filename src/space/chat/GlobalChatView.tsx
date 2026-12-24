@@ -3,12 +3,10 @@ import type { User } from 'firebase/auth';
 import { sanitizeAssetUrl } from '../../services/storageService';
 import {
   FileText,
-  Gamepad2,
   Image as ImageIcon,
   Music2,
   Paperclip,
   Send,
-  Swords,
   Trash2,
   Upload,
   Users,
@@ -16,23 +14,18 @@ import {
 } from 'lucide-react';
 import { auth } from '../../services/firebaseClient';
 import {
-  acceptGameInvite,
   cancelGameInvite,
   deleteChatMessage,
   sendChatAttachment,
   sendChatText,
-  sendGameInvite,
   subscribeGameInvites,
   subscribeGlobalMessages,
-  subscribeLocalQuimeInvites,
   syncChatUserProfile,
   type GlobalChatMessage,
   type GlobalGameInvite,
-  type LocalQuimeChatInvite,
 } from '../../services/chatService';
 import type {
   ArtModuleId,
-  CasualGameId,
   GalleryMediaItem,
   LibraryBook,
   MusicTrack,
@@ -42,25 +35,8 @@ import { GoogleSignInButton } from '../../shared/components/GoogleSignInButton';
 import { AccessibleTooltip } from '../../shared/ui';
 import { P2pFileTransferBar } from '../../shared/components/P2pCoopWidgets';
 
-const CASUAL_GAMES_FOR_CHAT: Array<{ id: CasualGameId; label: string; desc: string }> = [
-  { id: 'arkanyamon', label: 'Arkanyamon', desc: 'Duelo de cartas e essências' },
-  { id: 'fogo_agua', label: 'SharkLava e BoyGirl', desc: 'Templo cooperativo de 5 fases' },
-  { id: 'vizinho', label: 'Três Batidinhas Na Porta', desc: 'Detecte doppelgängers na portaria' },
-  { id: 'pocket_monsters', label: 'Poké Sabor', desc: 'Rotas, grama alta, captura e ginásio' },
-  { id: 'xadrez', label: 'Xadrez', desc: 'Partida estratégica clássica' },
-  { id: 'snake', label: 'Lúcia, A Cobra', desc: 'Desafio de pontuação 60 FPS' },
-  { id: 'dino', label: 'Jurassir: Projeto Verão', desc: 'Corrida com skins desbloqueáveis' },
-  { id: 'velha', label: 'Asilo', desc: 'Clássico & Modo Infinito' },
-  { id: 'memoria', label: 'Alzheimer', desc: 'Encontre os pares no menor tempo' },
-  { id: 'fnaf1', label: 'PHP Extreme', desc: 'Ultimate Custom Night (12 animatrônicos) + Crie sua Pizzaria' },
-  { id: 'campo_minado', label: 'Menção Honrosa', desc: 'Quebra-cabeça clássico de minas' },
-  { id: 'fnf', label: 'Five Night Fucking Slá', desc: 'Desafio de ritmo 60 FPS' },
-  { id: 'soul_battle', label: 'Conto de Baixo', desc: 'Combate em turnos + bullet-hell' },
-];
-
 interface GlobalChatViewProps {
   onRequestGoogleSignIn: () => void;
-  onJoinGameInvite: (gameId: CasualGameId, invite: GlobalGameInvite) => void;
   shareableGalleryItems: GalleryMediaItem[];
   shareableNotes: VaultNote[];
   shareableBooks: LibraryBook[];
@@ -113,7 +89,6 @@ async function scaleImageFileToDataUrl(file: File): Promise<string | undefined> 
 
 export function GlobalChatView({
   onRequestGoogleSignIn,
-  onJoinGameInvite,
   shareableGalleryItems,
   shareableNotes,
   shareableBooks,
@@ -126,14 +101,9 @@ export function GlobalChatView({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteNote, setInviteNote] = useState('');
   const [chatError, setChatError] = useState<string | null>(null);
-  const [localQuimeInvites, setLocalQuimeInvites] = useState<LocalQuimeChatInvite[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const localFileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => subscribeLocalQuimeInvites(setLocalQuimeInvites), []);
 
   useEffect(() => {
     const unsub = auth.onAuthStateChanged((nextUser) => {
@@ -248,33 +218,6 @@ export function GlobalChatView({
     }
   };
 
-  const handleCreateInvite = async (gameId: CasualGameId, gameLabel: string) => {
-    if (!user) return;
-    setInviteOpen(false);
-    setSending(true);
-    try {
-      await sendGameInvite(user, gameId, gameLabel, inviteNote.trim() || undefined);
-      setInviteNote('');
-      onNotify(`Convite para ${gameLabel} enviado!`);
-    } catch {
-      onNotify('Erro ao enviar convite de jogo.');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleAcceptInvite = async (invite: GlobalGameInvite) => {
-    if (!user) return;
-    try {
-      if (invite.hostId !== user.uid && invite.status === 'open') {
-        await acceptGameInvite(invite.id, user);
-      }
-      onJoinGameInvite(invite.gameId, invite);
-    } catch {
-      onNotify('Não foi possível entrar na partida.');
-    }
-  };
-
   const handleCancelInvite = async (inviteId: string) => {
     try {
       await cancelGameInvite(inviteId);
@@ -282,48 +225,6 @@ export function GlobalChatView({
       onNotify('Não foi possível cancelar o convite.');
     }
   };
-
-  const renderLocalQuimeCards = () =>
-    localQuimeInvites.length > 0 ? (
-      <div className="space-y-2 w-full">
-        {localQuimeInvites.map((inv) => (
-          <div
-            key={inv.id}
-            className="rounded-xl border border-pink-500/40 bg-pink-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-left"
-          >
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-[var(--cg-ink)] truncate">
-                {inv.hostName} te convidou para explorar Quimê!
-              </div>
-              <div className="text-[11px] text-emerald-300 font-medium">
-                Online • {inv.playerCount}/4 jogadores · Sala {inv.roomCode}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onJoinGameInvite('pocket_monsters', {
-                  id: inv.id,
-                  roomId: 'global',
-                  gameId: 'pocket_monsters',
-                  gameLabel: 'Mundo Quimê',
-                  hostId: inv.hostName,
-                  hostName: inv.hostName,
-                  guestId: '',
-                  guestName: '',
-                  status: 'open',
-                  quimeRoomCode: inv.roomCode,
-                  quimePlayerCount: inv.playerCount,
-                })
-              }
-              className="px-3 py-1.5 rounded-lg bg-[#EC4899] hover:brightness-110 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
-            >
-              Entrar na Sala
-            </button>
-          </div>
-        ))}
-      </div>
-    ) : null;
 
   if (!user) {
     return (
@@ -335,7 +236,6 @@ export function GlobalChatView({
           <h2 className="font-editorial text-lg font-semibold text-[var(--cg-ink)]">
             Chat Global
           </h2>
-          {renderLocalQuimeCards()}
           <div className="flex justify-center">
             <AccessibleTooltip
               content="Entre com sua conta Google para conversar em tempo real, compartilhar obras e convidar amigos."
@@ -357,9 +257,6 @@ export function GlobalChatView({
   return (
     <div className="h-full flex flex-col bg-transparent overflow-hidden">
       <P2pFileTransferBar displayName={user.displayName || user.email || 'Usuário'} />
-      {localQuimeInvites.length > 0 && (
-        <div className="px-4 pt-2 shrink-0">{renderLocalQuimeCards()}</div>
-      )}
       {/* Barra superior do chat */}
       <div className="shrink-0 px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
@@ -383,55 +280,10 @@ export function GlobalChatView({
               <span>Compartilhar</span>
             </button>
           </AccessibleTooltip>
-
-          <AccessibleTooltip content="Enviar convite para uma partida nos jogos casuais" side="bottom">
-            <button
-              type="button"
-              onClick={() => setInviteOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[var(--cg-accent)] text-[var(--accent-contrast)] hover:bg-[var(--cg-accent-hover)] transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Gamepad2 className="w-3.5 h-3.5" />
-              <span>Convidar</span>
-            </button>
-          </AccessibleTooltip>
         </div>
       </div>
 
-      {/* Convites abertos no topo */}
-      {openInvites.length > 0 && (
-        <div className="shrink-0 px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center gap-2 overflow-x-auto">
-          {openInvites.map((inv) => (
-            <div
-              key={inv.id}
-              className="shrink-0 flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs"
-            >
-              <Swords className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-              <span className="font-medium text-[var(--cg-ink)] whitespace-nowrap">
-                {inv.hostName} · {inv.gameLabel}
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleAcceptInvite(inv)}
-                className="px-2 py-0.5 rounded-md bg-[var(--cg-accent)] text-[var(--accent-contrast)] text-[11px] font-medium hover:bg-[var(--cg-accent-hover)] whitespace-nowrap cursor-pointer"
-              >
-                {inv.hostId === user.uid ? 'Abrir' : 'Jogar'}
-              </button>
-              {inv.hostId === user.uid && (
-                <AccessibleTooltip content="Cancelar convite" side="bottom">
-                  <button
-                    type="button"
-                    aria-label="Cancelar convite"
-                    onClick={() => void handleCancelInvite(inv.id)}
-                    className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </AccessibleTooltip>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Campo de envio com margem segura para o Mini-Player Global */}
 
       {chatError && (
         <div className="mx-5 mt-3 px-3.5 py-2 rounded-xl bg-[#3A181B] border border-[#6B272D] text-xs text-[#FECACA]">
@@ -540,53 +392,6 @@ export function GlobalChatView({
                     );
                   })()}
 
-                  {msg.kind === 'game_invite' && msg.inviteGameId && (
-                    <div className="rounded-xl bg-[var(--cg-bg)]/80 border border-[var(--cg-border)] p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Gamepad2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold truncate">
-                            {invite?.gameLabel ||
-                              CASUAL_GAMES_FOR_CHAT.find((g) => g.id === msg.inviteGameId)?.label ||
-                              msg.inviteGameId}
-                          </div>
-                          <div className="text-[11px] text-[var(--cg-ink-muted)]">
-                            {invite?.status === 'accepted'
-                              ? `Aceito por ${invite.guestName || 'jogador'}`
-                              : invite?.status === 'cancelled'
-                              ? 'Convite cancelado'
-                              : 'Aguardando oponente'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {(!invite || invite.status !== 'cancelled') && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            invite
-                              ? void handleAcceptInvite(invite)
-                              : onJoinGameInvite(msg.inviteGameId!, {
-                                  id: msg.inviteId || msg.id,
-                                  roomId: 'global',
-                                  gameId: msg.inviteGameId!,
-                                  gameLabel: msg.inviteGameId!,
-                                  hostId: msg.senderId,
-                                  hostName: msg.senderName,
-                                  quimeRoomCode: msg.quimeRoomCode,
-                                  quimePlayerCount: msg.quimePlayerCount,
-                                  guestId: user.uid,
-                                  guestName: user.displayName || 'Jogador',
-                                  status: 'open',
-                                })
-                          }
-                          className="px-3 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium hover:bg-[var(--cg-accent-hover)] whitespace-nowrap"
-                        >
-                          {invite?.hostId === user.uid ? 'Abrir mesa' : 'Aceitar e jogar'}
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -752,54 +557,6 @@ export function GlobalChatView({
                   ))}
                 </div>
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Convidar para Jogo */}
-      {inviteOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/55"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setInviteOpen(false);
-          }}
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--cg-ink)]">
-                Convidar para jogar
-              </h3>
-              <button
-                type="button"
-                onClick={() => setInviteOpen(false)}
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <input
-              type="text"
-              value={inviteNote}
-              onChange={(e) => setInviteNote(e.target.value)}
-              maxLength={120}
-              placeholder="Mensagem opcional do convite (ex: Bora uma partida agora?)"
-              className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            />
-
-            <div className="grid sm:grid-cols-2 gap-2">
-              {CASUAL_GAMES_FOR_CHAT.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => void handleCreateInvite(g.id, g.label)}
-                  className="p-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-left space-y-0.5 transition-colors"
-                >
-                  <div className="text-xs font-semibold text-[var(--cg-ink)]">{g.label}</div>
-                  <div className="text-[11px] text-[var(--cg-ink-muted)]">{g.desc}</div>
-                </button>
-              ))}
             </div>
           </div>
         </div>

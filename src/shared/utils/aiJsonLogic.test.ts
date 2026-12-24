@@ -9,8 +9,8 @@ import {
   parseDailyChallengeJson,
   parseNeighborProfileJson,
   parsePocketEncounterJson,
+  type ChessMoveRef as ChessMove,
 } from './aiJsonLogic.ts';
-import type { ChessMove } from './casualGamesLogic.ts';
 
 describe('aiJsonLogic', () => {
   it('extracts JSON wrapped in markdown fences and conversational prose', () => {

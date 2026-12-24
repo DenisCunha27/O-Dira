@@ -1,5 +1,4 @@
 import type { VaultNote } from '../core/types/vault';
-import { getPokemonSpeciesById } from '../shared/utils/quimePokemonCatalog';
 
 export const LOCAL_GEMMA_KEY_STORAGE = 'odira_gemma_api_key';
 export const LOCAL_GEMMA_MODEL_STORAGE = 'odira_gemma_model_override';
@@ -1062,51 +1061,28 @@ function pickDeterministic<T>(items: readonly T[], seedText: string): T {
  */
 export function buildStrictCharacterContext(sheet: VaultNote): string {
   const p = sheet.characterProfile;
-  const quime = p?.quime;
-  const syncEnabled = quime?.sincronizarCamposFicha !== false;
   const lines: string[] = [];
 
   const nome = (p?.fullName?.trim() || sheet.title.trim() || 'Personagem').slice(0, 80);
   lines.push(`Nome: ${nome}`);
 
-  if (syncEnabled) {
-    const epiteto = [sheet.properties?.papel, p?.aliases, p?.occupation]
-      .map((v) => v?.trim())
-      .filter(Boolean)
-      .join(' · ');
-    if (epiteto) lines.push(`Epíteto/Papel: ${epiteto.slice(0, 120)}`);
-    if (p?.appearance?.trim()) lines.push(`Aparência: ${p.appearance.trim().slice(0, 160)}`);
-    if (p?.personality?.trim()) lines.push(`Personalidade: ${p.personality.trim().slice(0, 180)}`);
-    if (p?.voiceTone?.trim()) lines.push(`Tom de voz: ${p.voiceTone.trim().slice(0, 100)}`);
+  const epiteto = [sheet.properties?.papel, p?.aliases, p?.occupation]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(' · ');
+  if (epiteto) lines.push(`Epíteto/Papel: ${epiteto.slice(0, 120)}`);
+  if (p?.appearance?.trim()) lines.push(`Aparência: ${p.appearance.trim().slice(0, 160)}`);
+  if (p?.personality?.trim()) lines.push(`Personalidade: ${p.personality.trim().slice(0, 180)}`);
+  if (p?.voiceTone?.trim()) lines.push(`Tom de voz: ${p.voiceTone.trim().slice(0, 100)}`);
 
-    const relations = (p?.relations ?? [])
-      .map((r) => `${r.targetName} (${r.kind})`)
-      .filter(Boolean)
-      .slice(0, 5);
-    if (relations.length > 0) lines.push(`Relações: ${relations.join(', ').slice(0, 160)}`);
+  const relations = (p?.relations ?? [])
+    .map((r) => `${r.targetName} (${r.kind})`)
+    .filter(Boolean)
+    .slice(0, 5);
+  if (relations.length > 0) lines.push(`Relações: ${relations.join(', ').slice(0, 160)}`);
 
-    const summary = sheet.summary?.trim();
-    if (summary) lines.push(`Resumo: ${summary.slice(0, 220)}`);
-  }
-
-  const team = quime?.pokemonTeam ?? [];
-  if (team.length > 0) {
-    const teamLabels = team.map((slot, idx) => {
-      const sp = getPokemonSpeciesById(slot.speciesId);
-      const label = slot.nickname?.trim() || sp?.name || slot.speciesId;
-      const isFollower =
-        quime?.followerIndex === idx || (quime?.followerIndex === undefined && idx === 0);
-      return `${label} Nv.${slot.level}${isFollower ? ' [Companheiro]' : ''}`;
-    });
-    lines.push(`Time Pokémon: ${teamLabels.join(', ').slice(0, 180)}`);
-  }
-
-  if (quime?.estiloDeFala?.trim()) {
-    lines.push(`Estilo de fala: ${quime.estiloDeFala.trim().slice(0, 120)}`);
-  }
-  if (quime?.regrasExtrasQuime?.trim()) {
-    lines.push(`Regras extras: ${quime.regrasExtrasQuime.trim().slice(0, 140)}`);
-  }
+  const summary = sheet.summary?.trim();
+  if (summary) lines.push(`Resumo: ${summary.slice(0, 220)}`);
 
   const joined = lines.join('\n');
   return joined.length > 1100 ? `${joined.slice(0, 1097)}...` : joined;

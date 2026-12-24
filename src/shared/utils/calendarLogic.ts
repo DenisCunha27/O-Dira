@@ -98,9 +98,6 @@ export function normalizeWorkspaceKind(raw: string | null | undefined): Workspac
       return 'musico';
     case 'cinematico':
       return 'arte';
-    case 'casual':
-    case 'arkanyamon':
-      return 'casual';
     case 'pontual':
     case 'calendario':
       return 'pontual';

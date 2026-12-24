@@ -35,7 +35,6 @@ import { VaultRecoverySection } from './settings/VaultRecoverySection';
 import { CreatedSpacesSection } from './settings/CreatedSpacesSection';
 import { ShortcutsAccessibilitySection } from './settings/ShortcutsAccessibilitySection';
 import {
-  CasualQuimeSettingsSection,
   LiterarySettingsSection,
   MusicSettingsSection,
   VisualSettingsSection,
@@ -83,8 +82,7 @@ export type SettingsTab =
   | 'cofre'
   | 'literario'
   | 'visual'
-  | 'musico'
-  | 'casual';
+  | 'musico';
 
 const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'aparencia',
@@ -96,7 +94,6 @@ const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'literario',
   'visual',
   'musico',
-  'casual',
 ]);
 
 function normalizeSettingsTab(tab?: SettingsTab): SettingsTab {
@@ -126,7 +123,6 @@ interface SettingsViewProps {
   onClearEntireVault: () => void;
   onPruneOrphanBlobs?: () => Promise<{ removed: number; freedBytes: number }>;
   onRestoreMergeRecoveryItem?: (item: VaultMergeRecoveryItem) => void;
-  onResetQuimePosition?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -353,7 +349,6 @@ export function SettingsView({
   onClearEntireVault,
   onPruneOrphanBlobs,
   onRestoreMergeRecoveryItem,
-  onResetQuimePosition,
   onNotify,
 }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>(() => normalizeSettingsTab(initialTab));
@@ -512,7 +507,6 @@ export function SettingsView({
     { id: 'literario', label: 'Literário', desc: 'Mapas, Bíblia, Dicionário e Editor', group: 'modulos', icon: BookOpen },
     { id: 'visual', label: 'Visual', desc: '3D, Moodboard e Criador de Personagem', group: 'modulos', icon: ImageIcon },
     { id: 'musico', label: 'Músico', desc: 'Reprodução entre abas, Mini-Player e BPM', group: 'modulos', icon: Music },
-    { id: 'casual', label: 'Casual & Quimê', desc: 'Jogos, controles, NPCs e posição', group: 'modulos', icon: Gamepad2 },
   ];
 
   const handleExportPrefs = () => {
@@ -2391,14 +2385,6 @@ export function SettingsView({
               <MusicSettingsSection
                 settings={settings}
                 onUpdateSettings={onUpdateSettings}
-              />
-            )}
-
-            {tab === 'casual' && (
-              <CasualQuimeSettingsSection
-                settings={settings}
-                onUpdateSettings={onUpdateSettings}
-                onResetQuimePosition={onResetQuimePosition}
               />
             )}
 

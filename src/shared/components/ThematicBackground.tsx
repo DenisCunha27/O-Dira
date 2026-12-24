@@ -9,7 +9,6 @@ export type ThematicBackgroundContext =
   | 'mapa_mental'
   | 'visual'
   | 'musico'
-  | 'casual'
   | 'pontual';
 
 interface ThematicBackgroundProps {
@@ -45,7 +44,7 @@ export const ThematicBackground = memo(function ThematicBackground({
       <svg className="w-full h-full text-[var(--cg-ink)]" xmlns="http://www.w3.org/2000/svg">
         <defs>
           {context === 'base' && (
-            /* Base & Início: tapeçaria unificada com os 5 módulos (Visual, Literário, Músico, Casual, Pontual) */
+            /* Base & Início: tapeçaria unificada com os 4 módulos (Visual, Literário, Músico, Pontual) */
             <pattern id={patternId} width="240" height="240" patternUnits="userSpaceOnUse">
               {/* Visual: curva bezier + nós de âncora */}
               <path d="M18 58 C34 18 66 18 82 58" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
@@ -75,16 +74,6 @@ export const ThematicBackground = memo(function ThematicBackground({
               <rect x="79.5" y="108" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
               <rect x="79.5" y="121" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
               <rect x="79.5" y="134" width="5" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="0.75" />
-
-              {/* Casual: controle arcade D-pad e dado */}
-              <rect x="36" y="180" width="46" height="24" rx="11" fill="none" stroke="currentColor" strokeWidth="1" />
-              <path d="M45 192 H55 M50 187 V197" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-              <circle cx="68" cy="189" r="1.8" fill="currentColor" />
-              <circle cx="73" cy="194" r="1.8" fill="currentColor" />
-              <rect x="108" y="178" width="22" height="22" rx="5" fill="none" stroke="currentColor" strokeWidth="0.95" />
-              <circle cx="114.5" cy="184.5" r="1.5" fill="currentColor" />
-              <circle cx="119" cy="189" r="1.5" fill="currentColor" />
-              <circle cx="123.5" cy="193.5" r="1.5" fill="currentColor" />
 
               {/* Pontual: relógio minimalista com ponteiros */}
               <circle cx="186" cy="188" r="20" fill="none" stroke="currentColor" strokeWidth="1" />
@@ -174,23 +163,6 @@ export const ThematicBackground = memo(function ThematicBackground({
               <circle cx="61.5" cy="36" r="4.5" fill="currentColor" />
             </pattern>
           )}
-
-          {context === 'casual' && (
-            /* Casual: ícones arcade/tabuleiro estilizados */
-            <pattern id={patternId} width="152" height="152" patternUnits="userSpaceOnUse">
-              <rect x="20" y="28" width="58" height="32" rx="14" fill="none" stroke="currentColor" strokeWidth="1.05" />
-              <path d="M31 44 H43 M37 38 V50" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              <circle cx="59" cy="40" r="2.4" fill="currentColor" />
-              <circle cx="66" cy="46" r="2.4" fill="currentColor" />
-              <rect x="98" y="24" width="30" height="30" rx="7" fill="none" stroke="currentColor" strokeWidth="1.1" />
-              <circle cx="107" cy="33" r="2" fill="currentColor" />
-              <circle cx="119" cy="45" r="2" fill="currentColor" />
-              <circle cx="113" cy="39" r="2" fill="currentColor" />
-              <path d="M34 114 L46 92 L58 114 Z" fill="none" stroke="currentColor" strokeWidth="1.05" />
-              <polygon points="112,92 117,103 129,104 120,112 122,124 112,118 102,124 104,112 95,104 107,103" fill="none" stroke="currentColor" strokeWidth="0.95" />
-            </pattern>
-          )}
-
 
           {context === 'mapa_mental' && (
             /* Mapa Mental: nós conectados em constelação */

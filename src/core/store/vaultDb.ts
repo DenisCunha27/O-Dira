@@ -325,12 +325,10 @@ function migrateVaultIfNeeded(record: VaultDatabase): { vault: VaultDatabase; ch
       : [],
     visualData: record.visualData || {},
     musicData: record.musicData || {},
-    casualData: record.casualData || {},
     calendarData: record.calendarData || {},
     libraryData: record.libraryData || {},
     studioData: record.studioData || {},
     galleryData: record.galleryData || {},
-    arkanyamonData: record.arkanyamonData || {},
     settings: mergeSettings(record.settings),
   };
 

@@ -17,15 +17,15 @@ test('openModuleWindow appends new non-base modules without duplicates', () => {
 });
 
 test('closeModuleWindow closes active module and falls back to neighbor or base', () => {
-  const res1 = closeModuleWindow(['literario', 'visual', 'casual'], 'visual', 'visual');
-  assert.deepEqual(res1.openModules, ['literario', 'casual']);
+  const res1 = closeModuleWindow(['literario', 'visual', 'musico'], 'visual', 'visual');
+  assert.deepEqual(res1.openModules, ['literario', 'musico']);
   assert.equal(res1.nextActive, 'literario');
 
-  const res2 = closeModuleWindow(['literario', 'casual'], 'literario', 'literario');
-  assert.deepEqual(res2.openModules, ['casual']);
-  assert.equal(res2.nextActive, 'casual');
+  const res2 = closeModuleWindow(['literario', 'musico'], 'literario', 'literario');
+  assert.deepEqual(res2.openModules, ['musico']);
+  assert.equal(res2.nextActive, 'musico');
 
-  const res3 = closeModuleWindow(['casual'], 'casual', 'casual');
+  const res3 = closeModuleWindow(['musico'], 'musico', 'musico');
   assert.deepEqual(res3.openModules, []);
   assert.equal(res3.nextActive, 'base');
 });

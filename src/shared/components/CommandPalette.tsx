@@ -30,7 +30,6 @@ import type {
   ActiveSection,
   AppSettings,
   ArtModuleId,
-  CasualGameId,
   GalleryMediaItem,
   GenealogyTree,
   LibraryBook,
@@ -55,22 +54,6 @@ import { playUiSound, toggleUiSound } from '../../services/uiSoundService';
 import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
 import { AccessibleTooltip } from '../ui';
 
-const ALL_CASUAL_GAMES: Array<{ id: CasualGameId; label: string; meta: string }> = [
-  { id: 'arkanyamon', label: 'Arkanyamon', meta: 'Casual · Quimê > Guilda Arkanyamon · Cartas, baralhos e Arena 2P' },
-  { id: 'pocket_monsters', label: 'Poké Sabor', meta: 'Casual · Quimê > Zonas Selvagens · Rotas, capturas e evoluções' },
-  { id: 'fogo_agua', label: 'SharkLava e BoyGirl', meta: 'Casual · Quimê > Templo SharkLava & BoyGirl · Cooperativo elemental' },
-  { id: 'vizinho', label: 'Três Batidinhas Na Porta', meta: 'Casual · Quimê > Portaria Três Batidinhas · Inspeção de doppelgängers' },
-  { id: 'xadrez', label: 'Xadrez', meta: 'Casual · Quimê > Casa de Repouso · Partida clássica completa' },
-  { id: 'snake', label: 'Lúcia, A Cobra', meta: 'Casual · Quimê > Arcade Lúcia Cobra · Arcade 60 FPS' },
-  { id: 'dino', label: 'Jurassir: Projeto Verão', meta: 'Casual · Quimê > Museu Jurassir · Corrida infinita com skins' },
-  { id: 'velha', label: 'Asilo', meta: 'Casual · Quimê > Casa de Repouso · Clássico & Infinito' },
-  { id: 'memoria', label: 'Alzheimer', meta: 'Casual · Quimê > Casa de Repouso · Pares cronometrado' },
-  { id: 'fnaf1', label: 'PHP Extreme', meta: 'Casual · Quimê > Pizzaria PHP Extreme · 12 animatrônicos + construtor' },
-  { id: 'campo_minado', label: 'Menção Honrosa', meta: 'Casual · Quimê > Oficina Menção Honrosa · Dedução lógica' },
-  { id: 'fnf', label: 'Five Night Fucking Slá', meta: 'Casual · Quimê > Batalha Musical no Mundo · Ritmo 60 FPS e Chart Editor' },
-  { id: 'soul_battle', label: 'Conto de Baixo', meta: 'Casual · Quimê > Encontros no Mundo · Turnos + bullet-hell' },
-];
-
 export interface GlobalSearchTarget {
   universeId: string;
   moduleId: ArtModuleId;
@@ -89,8 +72,7 @@ export interface GlobalSearchTarget {
     | 'moodboard'
     | 'gallery'
     | 'track'
-    | 'task'
-    | 'game';
+    | 'task';
   itemId?: string;
 }
 
@@ -112,7 +94,6 @@ export interface CommandPaletteProps {
   onToggleFocus: () => void;
   onSwitchUniverse?: (id: string) => void;
   onSelectModule?: (mod: ArtModuleId) => void;
-  onSelectGame?: (gameId: CasualGameId) => void;
   onSelectBook?: (bookId: string) => void;
   onSelectNote?: (noteId: string) => void;
   onNavigate: (section: ActiveSection) => void;
@@ -162,7 +143,6 @@ export function CommandPalette({
   onToggleFocus,
   onSwitchUniverse,
   onSelectModule,
-  onSelectGame,
   onSelectBook,
   onSelectNote,
   onNavigate,
@@ -603,31 +583,6 @@ export function CommandPalette({
         }
       }
 
-      if (onSelectGame || onNavigateTarget) {
-        for (const g of ALL_CASUAL_GAMES) {
-          if (normalizeText(`${g.label} ${g.meta} jogo casual quime`).includes(q)) {
-            list.push({
-              id: `game_${g.id}`,
-              group: `Jogos Casual (${ALL_CASUAL_GAMES.length})`,
-              label: g.label,
-              meta: g.meta,
-              icon: 'game',
-              onRun: () =>
-                runTarget(
-                  {
-                    universeId: resolvedActiveUniverseId,
-                    moduleId: 'casual',
-                    subTool: g.id,
-                    itemType: 'game',
-                    itemId: g.id,
-                  },
-                  () => onSelectGame?.(g.id)
-                ),
-            });
-          }
-        }
-      }
-
       const allEvents = vault ? vault.timelineEvents : events;
       for (const ev of allEvents) {
         if (normalizeText(`${ev.title} ${ev.dateLabel} ${ev.track}`).includes(q)) {
@@ -857,7 +812,6 @@ export function CommandPalette({
     onOpenNewNote,
     onOpenQuickCapture,
     onSelectBook,
-    onSelectGame,
     onSelectModule,
     onSelectNote,
     onSwitchUniverse,
@@ -882,7 +836,6 @@ export function CommandPalette({
     if (entry.id === 'mod_base') return <Home className="w-4 h-4" />;
     if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
     if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
-    if (entry.id === 'mod_casual') return <Gamepad2 className="w-4 h-4" />;
     if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
     if (entry.icon === 'space') return <Layers className="w-4 h-4" />;
     if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;

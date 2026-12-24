@@ -40,7 +40,6 @@ const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
 const LiteraryModuleView = lazy(() => import('./modules/literario'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
-const CasualModuleView = lazy(() => import('./modules/casual'));
 const PontualModuleView = lazy(() => import('./modules/pontual'));
 const GlobalChatView = lazy(() =>
   import('./space/chat/GlobalChatView').then((m) => ({ default: m.GlobalChatView }))
@@ -153,24 +152,6 @@ function ODirãShell() {
     },
     [openModules, app.activeArtModule, app.setActiveArtModule, app.setActiveSection, handleGoHome]
   );
-
-  const [pendingQuimeRoom, setPendingQuimeRoom] = useState<{ roomId: string; isHost: boolean } | null>(() => {
-    try {
-      const code = new URLSearchParams(window.location.search).get('quimeRoom');
-      return code ? { roomId: code.trim().toUpperCase(), isHost: false } : null;
-    } catch {
-      return null;
-    }
-  });
-
-  useEffect(() => {
-    if (!pendingQuimeRoom) return;
-    setShowBaseHub(false);
-    app.ensureModuleAndOpen('casual', () => {
-      app.setActiveCasualGame('pocket_monsters');
-      app.setCasualShowHub(true);
-    });
-  }, [pendingQuimeRoom]);
 
   const isViewingBase =
     app.showEmptyHome ||
@@ -381,11 +362,6 @@ function ODirãShell() {
                     setShowBaseHub(false);
                     app.setMusicTool(tool);
                   }}
-                  casualShowHub={app.casualShowHub}
-                  onSelectCasualHub={() => {
-                    setShowBaseHub(false);
-                    app.setCasualShowHub(true);
-                  }}
                   calendarSection={app.calendarSection}
                   onNavigateCalendar={(sec) => {
                     setShowBaseHub(false);
@@ -526,7 +502,6 @@ function ODirãShell() {
                       onClearEntireVault={app.handleClearEntireVault}
                       onPruneOrphanBlobs={app.handlePruneOrphanBlobs}
                       onRestoreMergeRecoveryItem={app.handleRestoreMergeRecoveryItem}
-                      onResetQuimePosition={app.handleResetQuimePosition}
                       onNotify={app.showNotice}
                     />
                   )}
@@ -534,24 +509,6 @@ function ODirãShell() {
                   {app.activeSection === 'chat' && (
                     <GlobalChatView
                       onRequestGoogleSignIn={app.handleFirebaseSignIn}
-                      onJoinGameInvite={(gameId, invite) => {
-                        app.setActiveSection('inicio');
-                        setShowBaseHub(false);
-                        if (invite.quimeRoomCode) {
-                          setPendingQuimeRoom({ roomId: invite.quimeRoomCode, isHost: false });
-                          app.ensureModuleAndOpen('casual', () => {
-                            app.setActiveCasualGame('pocket_monsters');
-                            app.setCasualShowHub(true);
-                          });
-                          app.showNotice(`Entrando na sala P2P ${invite.quimeRoomCode} de Quimê!`);
-                          return;
-                        }
-                        app.ensureModuleAndOpen('casual', () => {
-                          app.setActiveCasualGame(gameId);
-                          app.setCasualShowHub(false);
-                        });
-                        app.showNotice('Abrindo jogo do convite!');
-                      }}
                       shareableGalleryItems={app.activeGalleryData.items}
                       shareableNotes={app.spaceNotes}
                       shareableBooks={app.activeLibraryData.books}
@@ -594,8 +551,6 @@ function ODirãShell() {
                           libraryData={app.activeLibraryData}
                           musicData={app.activeMusicData}
                           calendarData={app.activeCalendarData}
-                          casualData={app.activeCasualData}
-                          activeCasualGame={app.activeCasualGame}
                           onJumpToModule={(mod) => {
                             setShowBaseHub(false);
                             app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
@@ -631,13 +586,6 @@ function ODirãShell() {
                             setShowBaseHub(false);
                             app.setMusicTool(tool);
                             app.ensureModuleAndOpen('musico');
-                          }}
-                          onOpenCasualGame={(gid) => {
-                            setShowBaseHub(false);
-                            app.ensureModuleAndOpen('casual', () => {
-                              app.setActiveCasualGame(gid);
-                              app.setCasualShowHub(false);
-                            });
                           }}
                           onOpenCalendarSection={(sec) => {
                             setShowBaseHub(false);
@@ -765,42 +713,6 @@ function ODirãShell() {
                         />
                       )}
 
-                      {app.activeArtModule === 'casual' && (
-                        <CasualModuleView
-                          key={app.activeSpaceId}
-                          data={app.activeCasualData}
-                          arkanyamonData={app.activeArkData}
-                          activeGame={app.activeCasualGame}
-                          showHub={app.casualShowHub}
-                          onShowHubChange={app.setCasualShowHub}
-                          onSelectGame={(gid) => {
-                            app.setActiveCasualGame(gid);
-                            app.setCasualShowHub(false);
-                          }}
-                          onUpdateCasual={app.handleUpdateCasual}
-                          onUpdateArkanyamon={app.handleUpdateArkanyamon}
-                          onInviteFriend={() => {
-                            app.setActiveSection('chat');
-                            app.showNotice('Use "Convidar para Jogo" no Chat Global!');
-                          }}
-                          onNotify={app.showNotice}
-                          onRequestGoogleSignIn={app.handleFirebaseSignIn}
-                          onMajorChange={app.markMajorChange}
-                          quimeHighlightTarget={app.quimeHighlightTarget}
-                          onClearQuimeHighlight={() => app.setQuimeHighlightTarget(null)}
-                          pendingQuimeRoom={pendingQuimeRoom}
-                          onConsumePendingQuimeRoom={() => setPendingQuimeRoom(null)}
-                          allCharacterNotes={app.vault.notes.filter((n) => n.type === 'personagem')}
-                          activeUniverseId={app.activeSpaceId}
-                          onOpenCharacters={() => {
-                            setShowBaseHub(false);
-                            app.ensureModuleAndOpen('literario', () => {
-                              app.handleSelectLiteraryTool('personagens');
-                            });
-                          }}
-                        />
-                      )}
-
                       {app.activeArtModule === 'pontual' && (
                         <PontualModuleView
                           key={app.activeSpaceId}
@@ -853,13 +765,6 @@ function ODirãShell() {
             onSelectModule={(mod) => {
               setShowBaseHub(false);
               app.ensureModuleAndOpen(mod, () => app.resetModuleToHome(mod));
-            }}
-            onSelectGame={(gid) => {
-              setShowBaseHub(false);
-              app.ensureModuleAndOpen('casual', () => {
-                app.setActiveCasualGame(gid);
-                app.setCasualShowHub(false);
-              });
             }}
             onSelectBook={(bookId) => {
               setShowBaseHub(false);

@@ -48,7 +48,6 @@ export {
   deleteChatMessage,
   sendChatAttachment,
   sendChatText,
-  sendGameInvite,
   subscribeGameInvites,
   subscribeGlobalMessages,
   syncChatUserProfile,

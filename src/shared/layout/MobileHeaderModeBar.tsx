@@ -3,7 +3,6 @@ import {
   CALENDAR_SECTION_LABELS,
   type ArtModuleId,
   type CalendarSection,
-  type CasualGameId,
   type LiterarySubTool,
   type MusicSubTool,
   type VisualSubTool,
@@ -34,10 +33,6 @@ export interface MobileHeaderModeBarProps {
   onClearActiveBook: () => void;
   musicTool: MusicSubTool;
   onSelectMusicTool: (tool: MusicSubTool) => void;
-  activeCasualGame?: CasualGameId;
-  casualShowHub: boolean;
-  onSelectCasualHub: () => void;
-  onSelectCasualGame?: (gid: CasualGameId) => void;
   calendarSection: CalendarSection;
   onNavigateCalendar: (sec: CalendarSection) => void;
 }
@@ -51,8 +46,6 @@ export function MobileHeaderModeBar({
   onClearActiveBook,
   musicTool,
   onSelectMusicTool,
-  casualShowHub,
-  onSelectCasualHub,
   calendarSection,
   onNavigateCalendar,
 }: MobileHeaderModeBarProps) {
@@ -96,19 +89,6 @@ export function MobileHeaderModeBar({
         onSelectMusicTool(id);
       },
     }));
-  } else if (activeArtModule === 'casual') {
-    items = [
-      {
-        id: 'cas_inicio',
-        label: 'Quimê — Mundo Casual',
-        icon: Home,
-        active: casualShowHub,
-        onClick: () => {
-          playUiSound('switch');
-          onSelectCasualHub();
-        },
-      },
-    ];
   } else if (activeArtModule === 'pontual') {
     items = PONTUAL_MODES.map(({ id, icon }) => {
       const isEstudosMatch =

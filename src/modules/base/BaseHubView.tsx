@@ -4,8 +4,6 @@ import type {
   ArtModuleId,
   CalendarSection,
   CalendarWorkspaceData,
-  CasualGameId,
-  CasualWorkspaceData,
   CharacterAvatar,
   GalleryWorkspaceData,
   LibraryWorkspaceData,
@@ -43,8 +41,6 @@ export interface BaseHubViewProps {
   libraryData: LibraryWorkspaceData;
   musicData: MusicWorkspaceData;
   calendarData: CalendarWorkspaceData;
-  casualData: CasualWorkspaceData;
-  activeCasualGame: CasualGameId;
   onJumpToModule: (mod: ArtModuleId) => void;
   onOpenVisualTool: (tool: VisualSubTool) => void;
   onOpenLiteraryTool: (tool: LiterarySubTool) => void;
@@ -52,7 +48,6 @@ export interface BaseHubViewProps {
   onOpenNote: (noteId: string) => void;
   onCreateNewChapter: () => void;
   onOpenMusicTool: (tool: MusicSubTool) => void;
-  onOpenCasualGame: (gid: CasualGameId) => void;
   onOpenCalendarSection: (sec: CalendarSection) => void;
   onToggleTodo: (todoId: string) => void;
 }

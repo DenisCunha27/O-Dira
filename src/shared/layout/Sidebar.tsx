@@ -53,7 +53,6 @@ import {
   type AppSettings,
   type ArtModuleId,
   type CalendarSection,
-  type CasualGameId,
   type GalleryWorkspaceData,
   type LibraryWorkspaceData,
   type LiterarySubTool,
@@ -133,10 +132,6 @@ interface SidebarProps {
   onSelectMusicTool: (tool: MusicSubTool) => void;
   musicData?: MusicWorkspaceData;
   galleryData?: GalleryWorkspaceData;
-  activeCasualGame?: CasualGameId | null;
-  casualShowHub?: boolean;
-  onSelectCasualHub?: () => void;
-  onSelectCasualGame?: (gameId: CasualGameId | null) => void;
   calendarSection?: CalendarSection;
   onNavigateCalendar?: (section: CalendarSection) => void;
 }
@@ -714,7 +709,7 @@ export function Sidebar({
                           )}
                         </div>
 
-                        {isModActive && modId !== 'casual' && (
+                        {isModActive && (
                           <div className="pl-2 space-y-1">
                             {(() => {
                               const activeModColor = modColor;

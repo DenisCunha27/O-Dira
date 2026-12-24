@@ -21,11 +21,6 @@ import {
   setUiSoundEnabled,
   setUiSoundVolume,
 } from '../../services/uiSoundService';
-import {
-  setCasualAudioMuted,
-  setCasualAudioVolume,
-  setCasualGlobalMultiplier,
-} from '../../shared/utils/casualAudio';
 import { configureGemmaRuntime } from '../../services/gemmaCityAi';
 import { MusicAudioHub } from '../../modules/musico/engine/audioHub';
 
@@ -115,7 +110,7 @@ export function CustomizationProvider({
     settings.chrome.reducedTransparency,
   ]);
 
-  // Sync real global audio, casual SFX, and Gemma AI runtime settings
+  // Sync real global audio and Gemma AI runtime settings
   useEffect(() => {
     const masterVol = settings.audio?.masterVolume ?? 0.85;
     const masterMuted = Boolean(settings.audio?.muted);
@@ -127,18 +122,12 @@ export function CustomizationProvider({
     setUiSoundVolume(uiVol);
     MusicAudioHub.setMasterVolume(masterMuted ? 0 : masterVol);
 
-    const casualVol = settings.casual?.gameAudioVolume ?? 0.8;
-    const casualMuted = Boolean(settings.casual?.gameAudioMuted);
-    setCasualGlobalMultiplier(masterVol, masterMuted);
-    setCasualAudioVolume(casualVol);
-    setCasualAudioMuted(casualMuted);
-
     configureGemmaRuntime({
       enabled: settings.ai?.npcAiEnabled !== false,
       minCooldownMs: settings.ai?.gemmaMinCooldownMs ?? 4500,
       maxCallsPerMinute: settings.ai?.gemmaMaxCallsPerMinute ?? 10,
     });
-  }, [settings.audio, settings.casual, settings.ai]);
+  }, [settings.audio, settings.ai]);
 
   const showLegends = settings.chrome.showElementLegends !== false;
 

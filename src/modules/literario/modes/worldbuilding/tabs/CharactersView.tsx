@@ -56,7 +56,6 @@ import {
   ZodiacVisualSelector,
 } from './CharacterVisualPickers';
 import { CharacterRelationsBoard } from './CharacterRelationsBoard';
-import { CharacterQuimeSection } from './CharacterQuimeSection';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { AccessibleTooltip, Button, SearchInput } from '../../../../../shared/ui';
 import {
@@ -1808,13 +1807,6 @@ export function CharactersView({
               )}
 
               <WbEditorialRule />
-
-              {/* Collapsible Quimê (Cidade) section */}
-              <CharacterQuimeSection
-                note={active}
-                profile={profile}
-                onPatchProfile={patchProfile}
-              />
 
               {/* Collapsible Tópicos Extras */}
               <WbSectionCard

@@ -3,10 +3,8 @@
 // and orphan blob cleanup.
 
 import type {
-  ArkanyamonWorkspaceData,
   ArtModuleId,
   CalendarWorkspaceData,
-  CasualWorkspaceData,
   CrossModuleLink,
   GalleryWorkspaceData,
   LibraryWorkspaceData,
@@ -25,8 +23,6 @@ import {
   normalizeStudioData,
 } from '../shared/utils/craftLogic';
 import {
-  normalizeArkanyamonData,
-  normalizeCasualData,
   normalizeGalleryData,
   normalizeMusicData,
   normalizeVisualData,
@@ -151,12 +147,10 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
   const universes = rawUniverses.map(migrateLegacyUniverse);
   const nextVisual: Record<string, VisualWorkspaceData> = {};
   const nextMusic: Record<string, MusicWorkspaceData> = {};
-  const nextCasual: Record<string, CasualWorkspaceData> = {};
   const nextCalendar: Record<string, CalendarWorkspaceData> = {};
   const nextLibrary: Record<string, LibraryWorkspaceData> = {};
   const nextStudio: Record<string, StudioWorkspaceData> = {};
   const nextGallery: Record<string, GalleryWorkspaceData> = {};
-  const nextArk: Record<string, ArkanyamonWorkspaceData> = {};
 
   for (const u of universes) {
     nextVisual[u.id] = normalizeVisualData(raw.visualData?.[u.id]);
@@ -174,7 +168,6 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
       };
     }
     nextMusic[u.id] = normalizeMusicData(raw.musicData?.[u.id]);
-    nextCasual[u.id] = normalizeCasualData(raw.casualData?.[u.id]);
     nextCalendar[u.id] = normalizeCalendarData(raw.calendarData?.[u.id]);
     nextLibrary[u.id] = normalizeLibraryData(raw.libraryData?.[u.id]);
     nextStudio[u.id] = normalizeStudioData(raw.studioData?.[u.id]);
@@ -189,7 +182,6 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
         ),
       };
     }
-    nextArk[u.id] = normalizeArkanyamonData(raw.arkanyamonData?.[u.id]);
   }
 
   const nextSettings = mergeSettings(raw.settings);
@@ -277,12 +269,10 @@ export function normalizeLoadedVault(rawInput: VaultDatabase): VaultDatabase {
       : [],
     visualData: nextVisual,
     musicData: nextMusic,
-    casualData: nextCasual,
     calendarData: nextCalendar,
     libraryData: nextLibrary,
     studioData: nextStudio,
     galleryData: nextGallery,
-    arkanyamonData: nextArk,
     settings: nextSettings,
   };
 

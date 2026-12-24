@@ -15,7 +15,7 @@ import {
   where,
   type Timestamp,
 } from 'firebase/firestore';
-import type { ArtModuleId, CasualGameId } from '../core/types/vault';
+import type { ArtModuleId } from '../core/types/vault';
 import { deepSanitizeVault } from '../shared/utils/assetUrlSanitizer';
 import {
   db,
@@ -41,34 +41,22 @@ export interface GlobalChatMessage {
   attachmentSummary?: string;
   attachmentDataUrl?: string;
   inviteId?: string;
-  inviteGameId?: CasualGameId;
-  quimeRoomCode?: string;
-  quimePlayerCount?: number;
+  inviteGameId?: string;
   createdAt?: Timestamp | null;
 }
 
 export interface GlobalGameInvite {
   id: string;
   roomId: 'global';
-  gameId: CasualGameId;
+  gameId: string;
   gameLabel: string;
   hostId: string;
   hostName: string;
   guestId: string;
   guestName: string;
   status: 'open' | 'accepted' | 'cancelled';
-  quimeRoomCode?: string;
-  quimePlayerCount?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
-}
-
-export interface LocalQuimeChatInvite {
-  id: string;
-  roomCode: string;
-  hostName: string;
-  playerCount: number;
-  createdAt: number;
 }
 
 const syncedChatProfileUids = new Set<string>();
@@ -296,117 +284,6 @@ export async function sendChatAttachment(
     },
     (error) => handleFirestoreError(error, OperationType.CREATE, colPath)
   );
-}
-
-export async function sendGameInvite(
-  user: User,
-  gameId: CasualGameId,
-  gameLabel: string,
-  note?: string,
-  quimeRoomCode?: string,
-  quimePlayerCount?: number
-): Promise<string> {
-  if (isFirestoreCircuitOpen()) {
-    throw new Error(FIRESTORE_QUOTA_WARNING);
-  }
-  const invitesPath = 'game_invites';
-  const messagesPath = 'chat_messages';
-  const cleanLabel = clampStr(gameLabel, 60) || gameId;
-  const hostName = safeDisplayName(user);
-
-  const inviteId =
-    (await guardFirestoreWrite(
-      async () => {
-        const inviteRef = await addDoc(collection(db, invitesPath), {
-          roomId: 'global',
-          gameId,
-          gameLabel: cleanLabel,
-          hostId: user.uid,
-          hostName,
-          guestId: '',
-          guestName: '',
-          status: 'open',
-          ...(quimeRoomCode ? { quimeRoomCode, quimePlayerCount: quimePlayerCount ?? 1 } : {}),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return inviteRef.id;
-      },
-      (error) => handleFirestoreError(error, OperationType.CREATE, invitesPath)
-    )) || '';
-
-  if (!inviteId || isFirestoreCircuitOpen()) return inviteId;
-
-  await guardFirestoreWrite(
-    async () => {
-      await addDoc(collection(db, messagesPath), {
-        roomId: 'global',
-        senderId: user.uid,
-        senderName: hostName,
-        senderPhoto: safePhotoUrl(user),
-        kind: 'game_invite',
-        text: clampStr(note || `Convidou para jogar ${cleanLabel}!`, 2000),
-        inviteId,
-        inviteGameId: gameId,
-        ...(quimeRoomCode ? { quimeRoomCode, quimePlayerCount: quimePlayerCount ?? 1 } : {}),
-        createdAt: serverTimestamp(),
-      });
-    },
-    (error) => handleFirestoreError(error, OperationType.CREATE, messagesPath)
-  );
-
-  return inviteId;
-}
-
-const LOCAL_QUIME_INVITES_KEY = 'odira_quime_local_invites_v1';
-
-export function publishLocalQuimeInvite(invite: LocalQuimeChatInvite): void {
-  try {
-    const raw = localStorage.getItem(LOCAL_QUIME_INVITES_KEY);
-    const list = raw ? (JSON.parse(raw) as LocalQuimeChatInvite[]) : [];
-    const filtered = list.filter((i) => i.roomCode !== invite.roomCode && Date.now() - i.createdAt < 30 * 60 * 1000);
-    const next = [invite, ...filtered].slice(0, 6);
-    localStorage.setItem(LOCAL_QUIME_INVITES_KEY, JSON.stringify(next));
-    if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel('odira_quime_chat_invites');
-      bc.postMessage({ type: 'invite', invite });
-      bc.close();
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function listLocalQuimeInvites(): LocalQuimeChatInvite[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_QUIME_INVITES_KEY);
-    if (!raw) return [];
-    const list = JSON.parse(raw) as LocalQuimeChatInvite[];
-    return list.filter((i) => Date.now() - i.createdAt < 30 * 60 * 1000);
-  } catch {
-    return [];
-  }
-}
-
-export function subscribeLocalQuimeInvites(cb: (invites: LocalQuimeChatInvite[]) => void): () => void {
-  cb(listLocalQuimeInvites());
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === LOCAL_QUIME_INVITES_KEY) cb(listLocalQuimeInvites());
-  };
-  window.addEventListener('storage', onStorage);
-  let bc: BroadcastChannel | null = null;
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      bc = new BroadcastChannel('odira_quime_chat_invites');
-      bc.onmessage = () => cb(listLocalQuimeInvites());
-    } catch {
-      bc = null;
-    }
-  }
-  return () => {
-    window.removeEventListener('storage', onStorage);
-    bc?.close();
-  };
 }
 
 export async function acceptGameInvite(inviteId: string, user: User): Promise<void> {

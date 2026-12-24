@@ -768,12 +768,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     metronomeDefaultOn: true,
     vinylCrackleDefault: false,
   },
-  casual: {
-    gameAudioVolume: 0.8,
-    gameAudioMuted: false,
-    movementScheme: 'both',
-    quimeGraphicsQuality: 'alto',
-  },
   background: { ...DEFAULT_BACKGROUND_CONFIG },
   perWorkspaceBackgrounds: {},
   customElements: {},
@@ -847,7 +841,6 @@ export function mergeSettings(partial?: Partial<AppSettings> | null): AppSetting
     literary: { ...DEFAULT_SETTINGS.literary!, ...(partial.literary || {}) },
     visual: { ...DEFAULT_SETTINGS.visual!, ...(partial.visual || {}) },
     music: { ...DEFAULT_SETTINGS.music!, ...(partial.music || {}) },
-    casual: { ...DEFAULT_SETTINGS.casual!, ...(partial.casual || {}) },
     background: { ...DEFAULT_BACKGROUND_CONFIG, ...(partial.background || {}) },
     perWorkspaceBackgrounds: { ...(partial.perWorkspaceBackgrounds || {}) },
     customElements: { ...(partial.customElements || {}) },
@@ -878,12 +871,10 @@ export function createEmptyVault(settings?: AppSettings): VaultDatabase {
     quickNotes: [],
     visualData: {},
     musicData: {},
-    casualData: {},
     calendarData: {},
     libraryData: {},
     studioData: {},
     galleryData: {},
-    arkanyamonData: {},
     settings: mergeSettings(settings),
   };
 }

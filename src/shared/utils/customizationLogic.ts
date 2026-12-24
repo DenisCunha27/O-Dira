@@ -372,7 +372,6 @@ export const KNOWN_WORKSPACE_TARGETS: WorkspaceBackgroundTarget[] = [
   { id: 'visual', label: 'Visual', category: 'modulo' },
   { id: 'literario', label: 'Literário', category: 'modulo' },
   { id: 'musico', label: 'Músico', category: 'modulo' },
-  { id: 'casual', label: 'Casual (Jogos)', category: 'modulo' },
   { id: 'pontual', label: 'Pontual', category: 'modulo' },
   { id: 'chat', label: 'Chat Global', category: 'modulo' },
   { id: 'configuracoes', label: 'Configurações', category: 'modulo' },

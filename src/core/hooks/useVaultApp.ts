@@ -2,12 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction 
 import type {
   ActiveSection,
   AppSettings,
-  ArkanyamonWorkspaceData,
   ArtModuleId,
   CalendarSection,
   CalendarWorkspaceData,
-  CasualGameId,
-  CasualWorkspaceData,
   CharacterAvatar,
   ConlangDictionary,
   CrossModuleLink,
@@ -41,7 +38,6 @@ import {
   getThemePreset,
   mergeSettings,
 } from '../data/settingsDefaults';
-import { QUIME_SPAWN } from '../../modules/casual/quime/quimeMapData';
 import {
   getArtModuleMeta,
   getUniverseModules,
@@ -129,13 +125,9 @@ import {
   normalizeStudioData,
 } from '../../shared/utils/craftLogic';
 import {
-  createDefaultArkanyamonData,
-  createDefaultCasualData,
   createDefaultGalleryData,
   createDefaultMusicData,
   createDefaultVisualData,
-  normalizeArkanyamonData,
-  normalizeCasualData,
   normalizeGalleryData,
   normalizeMusicData,
   normalizeVisualData,
@@ -174,9 +166,6 @@ export function useVaultApp() {
   const [worldSubTab, setWorldSubTab] = useState<WorldBuildingSubTab>('biblia');
   const [focusedBibleId, setFocusedBibleId] = useState<string | null>(null);
   const [musicTool, setMusicTool] = useState<MusicSubTool>('inicio');
-  const [activeCasualGame, setActiveCasualGame] = useState<CasualGameId>('arkanyamon');
-  const [casualShowHub, setCasualShowHub] = useState<boolean>(true);
-  const [quimeHighlightTarget, setQuimeHighlightTarget] = useState<{ id: string; ts: number } | null>(null);
   const [calendarSection, setCalendarSection] = useState<CalendarSection>('cal_inicio');
   const [studySubTab, setStudySubTab] = useState<StudySubTab>('horarios');
   const [activeProfessorId, setActiveProfessorId] = useState<string | null>(null);
@@ -1118,9 +1107,6 @@ export function useVaultApp() {
         case 'musico':
           setMusicTool('inicio');
           break;
-        case 'casual':
-          setCasualShowHub(true);
-          break;
         case 'pontual':
           setCalendarSection('cal_inicio');
           break;
@@ -1156,7 +1142,6 @@ export function useVaultApp() {
       setActiveStudyDocId(null);
       setFocusedBibleId(null);
       setPendingDocFolderId(null);
-      setQuimeHighlightTarget(null);
     },
     [updateVault, resetModuleToHome]
   );
@@ -1192,7 +1177,6 @@ export function useVaultApp() {
           universes: [...prev.universes, newSpace],
           visualData: { ...(prev.visualData || {}), [spaceId]: createDefaultVisualData() },
           musicData: { ...(prev.musicData || {}), [spaceId]: createDefaultMusicData() },
-          casualData: { ...(prev.casualData || {}), [spaceId]: createDefaultCasualData() },
           calendarData: { ...(prev.calendarData || {}), [spaceId]: createDefaultCalendarData() },
           libraryData: { ...(prev.libraryData || {}), [spaceId]: createDefaultLibraryData() },
           studioData: {
@@ -1200,10 +1184,6 @@ export function useVaultApp() {
             [spaceId]: createWorkspaceStudioData('inicio'),
           },
           galleryData: { ...(prev.galleryData || {}), [spaceId]: createDefaultGalleryData() },
-          arkanyamonData: {
-            ...(prev.arkanyamonData || {}),
-            [spaceId]: createDefaultArkanyamonData(),
-          },
         }),
         true
       );
@@ -1213,8 +1193,6 @@ export function useVaultApp() {
       setVisualTool('inicio');
       setLiteraryTool('inicio');
       setMusicTool('inicio');
-      setActiveCasualGame('arkanyamon');
-      setCasualShowHub(true);
       setCalendarSection('cal_inicio');
       setActiveNoteId(null);
       setActiveBookId(null);
@@ -1379,14 +1357,6 @@ export function useVaultApp() {
     () => normalizeStudioData(vault.studioData?.[activeSpaceId]),
     [vault.studioData, activeSpaceId]
   );
-  const activeCasualData: CasualWorkspaceData = useMemo(
-    () => normalizeCasualData(vault.casualData?.[activeSpaceId]),
-    [vault.casualData, activeSpaceId]
-  );
-  const activeArkData: ArkanyamonWorkspaceData = useMemo(
-    () => normalizeArkanyamonData(vault.arkanyamonData?.[activeSpaceId]),
-    [vault.arkanyamonData, activeSpaceId]
-  );
   const activeCalendarData: CalendarWorkspaceData = useMemo(
     () => normalizeCalendarData(vault.calendarData?.[activeSpaceId]),
     [vault.calendarData, activeSpaceId]
@@ -1463,39 +1433,6 @@ export function useVaultApp() {
     [activeSpaceId, updateVault]
   );
 
-  const handleUpdateCasual = useCallback(
-    (updater: (prev: CasualWorkspaceData) => CasualWorkspaceData) => {
-      if (!activeSpaceId) return;
-      updateVault((prev) => ({
-        ...prev,
-        casualData: {
-          ...(prev.casualData || {}),
-          [activeSpaceId]: updater(normalizeCasualData(prev.casualData?.[activeSpaceId])),
-        },
-      }));
-    },
-    [activeSpaceId, updateVault]
-  );
-
-  const handleResetQuimePosition = useCallback(() => {
-    if (!activeSpaceId) return;
-    handleUpdateCasual((prev) => ({
-      ...prev,
-      quime: prev.quime
-        ? {
-            ...prev.quime,
-            playerX: QUIME_SPAWN.x,
-            playerY: QUIME_SPAWN.y,
-            facing: 'down',
-            activeInteriorId: null,
-            overworldReturnPos: { x: QUIME_SPAWN.x, y: QUIME_SPAWN.y },
-            updatedAt: new Date().toISOString(),
-          }
-        : undefined,
-    }));
-    showNotice('Posição em Quimê redefinida para a Praça Central.');
-  }, [activeSpaceId, handleUpdateCasual, showNotice]);
-
   const handleRestoreMergeRecoveryItem = useCallback(
     (item: VaultMergeRecoveryItem) => {
       if (!item || !item.snapshot || typeof item.snapshot !== 'object') {
@@ -1541,20 +1478,6 @@ export function useVaultApp() {
       showNotice(`Versão de "${item.title}" restaurada no cofre.`);
     },
     [updateVault, markMajorChange, showNotice]
-  );
-
-  const handleUpdateArkanyamon = useCallback(
-    (updater: (prev: ArkanyamonWorkspaceData) => ArkanyamonWorkspaceData) => {
-      if (!activeSpaceId) return;
-      updateVault((prev) => ({
-        ...prev,
-        arkanyamonData: {
-          ...(prev.arkanyamonData || {}),
-          [activeSpaceId]: updater(normalizeArkanyamonData(prev.arkanyamonData?.[activeSpaceId])),
-        },
-      }));
-    },
-    [activeSpaceId, updateVault]
   );
 
   const handleUpdateCalendar = useCallback(
@@ -2267,10 +2190,6 @@ export function useVaultApp() {
               ...(prev.musicData || {}),
               [newId]: structuredClone(normalizeMusicData(prev.musicData?.[id])),
             },
-            casualData: {
-              ...(prev.casualData || {}),
-              [newId]: structuredClone(normalizeCasualData(prev.casualData?.[id])),
-            },
             calendarData: {
               ...(prev.calendarData || {}),
               [newId]: structuredClone(normalizeCalendarData(prev.calendarData?.[id])),
@@ -2286,10 +2205,6 @@ export function useVaultApp() {
             galleryData: {
               ...(prev.galleryData || {}),
               [newId]: structuredClone(normalizeGalleryData(prev.galleryData?.[id])),
-            },
-            arkanyamonData: {
-              ...(prev.arkanyamonData || {}),
-              [newId]: structuredClone(normalizeArkanyamonData(prev.arkanyamonData?.[id])),
             },
           };
         },
@@ -2341,12 +2256,10 @@ export function useVaultApp() {
           crossLinks: (prev.crossLinks || []).filter((l) => l.universeId !== id),
           visualData: removeKey(prev.visualData),
           musicData: removeKey(prev.musicData),
-          casualData: removeKey(prev.casualData),
           calendarData: removeKey(prev.calendarData),
           libraryData: removeKey(prev.libraryData),
           studioData: removeKey(prev.studioData),
           galleryData: removeKey(prev.galleryData),
-          arkanyamonData: removeKey(prev.arkanyamonData),
         };
       }, true);
       showNotice('Espaço removido.');
@@ -2668,11 +2581,6 @@ export function useVaultApp() {
         }
       } else if (target.moduleId === 'musico') {
         setMusicTool((target.subTool as MusicSubTool) || 'inicio');
-      } else if (target.moduleId === 'casual') {
-        setCasualShowHub(true);
-        if (target.itemType === 'game' && target.itemId) {
-          setQuimeHighlightTarget({ id: String(target.itemId), ts: Date.now() });
-        }
       } else if (target.moduleId === 'pontual') {
         setCalendarSection((target.subTool as CalendarSection) || 'cal_inicio');
       }
@@ -2719,12 +2627,6 @@ export function useVaultApp() {
     navigateToGlobalTarget,
     musicTool,
     setMusicTool,
-    activeCasualGame,
-    setActiveCasualGame,
-    casualShowHub,
-    setCasualShowHub,
-    quimeHighlightTarget,
-    setQuimeHighlightTarget,
     calendarSection,
     setCalendarSection,
     studySubTab,
@@ -2788,8 +2690,6 @@ export function useVaultApp() {
     activeLibraryData,
     activeMusicData,
     activeStudioData,
-    activeCasualData,
-    activeArkData,
     activeCalendarData,
     // Handlers
     handleSwitchUniverse,
@@ -2801,10 +2701,7 @@ export function useVaultApp() {
     handleUpdateLibrary,
     handleUpdateMusic,
     handleUpdateStudio,
-    handleUpdateCasual,
-    handleResetQuimePosition,
     handleRestoreMergeRecoveryItem,
-    handleUpdateArkanyamon,
     handleUpdateCalendar,
     handleSaveAvatar,
     handleDeleteAvatar,

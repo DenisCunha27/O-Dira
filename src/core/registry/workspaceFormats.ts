@@ -2,7 +2,6 @@ import {
   BookOpen,
   Calendar,
   Compass,
-  Gamepad,
   Home,
   Layers,
   Music,
@@ -64,16 +63,6 @@ export const ART_MODULES: ArtModuleMeta[] = [
     accentColor: '#34D399',
   },
   {
-    id: 'casual',
-    label: 'Casual',
-    subtitle: 'Arkanyamon · Poké Sabor · Três Batidinhas Na Porta',
-    description:
-      'Jogos completos com UI limpa para pausas criativas ou desafios pelo Chat.',
-    icon: Gamepad,
-    iconName: 'gamepad-2',
-    accentColor: '#EC4899',
-  },
-  {
     id: 'pontual',
     label: 'Pontual',
     subtitle: 'Hoje · Calendário · Afazeres · Estudos',
@@ -130,9 +119,6 @@ export function getUniverseModules(u?: Pick<Universe, 'kind' | 'modules'> | null
       break;
     case 'musico':
       list = ['musico'];
-      break;
-    case 'casual':
-      list = ['casual'];
       break;
     case 'pontual':
     case 'calendario':

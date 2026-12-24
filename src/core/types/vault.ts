@@ -187,7 +187,6 @@ export interface CharacterProfileData {
   roleplayTone?: string;
   roleplayExamples?: string;
   roleplayGuidelines?: string;
-  quime?: CharacterQuimeConfig;
 }
 
 export interface VaultNote {
@@ -474,7 +473,6 @@ export type ArtModuleId =
   | 'visual'
   | 'literario'
   | 'musico'
-  | 'casual'
   | 'pontual';
 
 export type WorkspaceKind =
@@ -493,8 +491,7 @@ export type LegacyWorkspaceKind =
   | 'figcraft'
   | 'cofre_senhas'
   | 'programacao'
-  | 'gerenciador'
-  | 'arkanyamon';
+  | 'gerenciador';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
 export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';
@@ -510,20 +507,6 @@ export type LiterarySubTool =
   | 'worldbuilding'
   | 'personagens';
 export type MusicSubTool = 'inicio' | 'estudio' | 'audio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
-export type CasualGameId =
-  | 'arkanyamon'
-  | 'fogo_agua'
-  | 'vizinho'
-  | 'pocket_monsters'
-  | 'xadrez'
-  | 'snake'
-  | 'dino'
-  | 'velha'
-  | 'memoria'
-  | 'fnaf1'
-  | 'campo_minado'
-  | 'fnf'
-  | 'soul_battle';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
 
@@ -1285,214 +1268,6 @@ export interface MusicWorkspaceData {
   activePlayerTrackId?: string | null;
 }
 
-// --- Casual Games ---
-
-export interface CasualGameSaves {
-  fireWaterStars?: Record<number, number>;
-  fnafUcnBestPoints?: number;
-  fnafCustomPizzeria?: Record<string, unknown> | null;
-  fnafPizzeriaDecor?: Array<Record<string, unknown>>;
-  fnafProgression?: Record<string, unknown> | null;
-  fnfCustomCharts?: Array<Record<string, unknown>>;
-  minesweeperRecords?: Record<string, number | null>;
-  updatedAt?: string;
-}
-
-export interface CasualWorkspaceData {
-  highScores: {
-    snake: number;
-    dino: number;
-    memoryBestMoves: number;
-    chessWins: number;
-    tttWins: number;
-    fnafNightsCleared?: number;
-    fnafBestCustomTotal?: number;
-    minesweeperIniciante?: number | null;
-    minesweeperIntermediario?: number | null;
-    minesweeperExperiente?: number | null;
-    fireWaterLevelsCleared?: number;
-    neighborShiftsCleared?: number;
-    pocketDexCaught?: number;
-    fnfBestScore?: number;
-    soulBattleWins?: number;
-  };
-  unlockedDinoSkins: string[];
-  selectedDinoSkin: string;
-  quime?: QuimeSaveData;
-  gameSaves?: CasualGameSaves;
-}
-
-export interface QuimeAvatarConfig {
-  trainerName: string;
-  skinTone: string;
-  hairStyle: 'spiky' | 'bob' | 'long' | 'cap' | 'ponytail';
-  hairColor: string;
-  shirtColor: string;
-  pantsColor: string;
-  accentColor: string;
-  outfitStyle?: 'casual' | 'jacket' | 'coat' | 'hoodie' | 'vest';
-  hatStyle?: 'none' | 'cap' | 'beanie' | 'headband' | 'crown' | 'cat_ears';
-  glassesStyle?: 'none' | 'round' | 'shades' | 'visor';
-  shoeColor?: string;
-}
-
-export interface QuimeNpcMemorySave {
-  npcId: string;
-  shortMemories: string[];
-  longSummary: string;
-  affinity: number;
-}
-
-export interface QuimePocketMonsterSave {
-  uid: string;
-  speciesId: string;
-  nickname: string;
-  level: number;
-  xp: number;
-  xpToNext: number;
-  hp: number;
-  maxHp: number;
-  atk: number;
-  def: number;
-  spd: number;
-  status: 'none' | 'par' | 'brn' | 'psn' | 'slp' | 'frz';
-  movePps: number[];
-  isShiny?: boolean;
-}
-
-export type QuimeFavoriteLocation =
-  | 'praca_central'
-  | 'ruas_cidade'
-  | 'bosque_esmeralda'
-  | 'pradaria_dourada'
-  | 'lagoa_safira'
-  | 'ruinas_antigas'
-  | 'canion_rubi'
-  | 'casa_repouso'
-  | 'fnaf1'
-  | 'fogo_agua'
-  | 'vizinho'
-  | 'arkanyamon'
-  | 'snake'
-  | 'dino'
-  | 'campo_minado'
-  | 'poke_center'
-  | 'avatar_studio'
-  | 'poke_mart';
-
-export interface CharacterQuimePokemonSlot {
-  speciesId: string;
-  level: number;
-  nickname?: string;
-}
-
-export interface CharacterQuimeConfig {
-  ativoEmQuime?: boolean;
-  aparenciaQuime?: Omit<QuimeAvatarConfig, 'trainerName'>;
-  localFavorito?: QuimeFavoriteLocation;
-  estiloDeFala?: string;
-  regrasExtrasQuime?: string;
-  sincronizarCamposFicha?: boolean;
-  pokemonTeam?: CharacterQuimePokemonSlot[];
-  /** Índice (0..5) do Pokémon companheiro no time, ou null para Nenhum. Indefinido usa o 1º do time. */
-  followerIndex?: number | null;
-  podeBatalhar?: boolean;
-}
-
-export interface QuimePocketSave {
-  starterChosen: boolean;
-  party: QuimePocketMonsterSave[];
-  storage: QuimePocketMonsterSave[];
-  followerUid?: string | null;
-  seenIds: string[];
-  caughtIds: string[];
-  defeatedTrainers: string[];
-  collectedPickups: string[];
-  badges: number;
-  badgeNames: string[];
-  inventory: {
-    pokeball: number;
-    superball: number;
-    ultraball: number;
-    potion: number;
-    super_potion: number;
-    hyper_potion: number;
-    antidote: number;
-    revive: number;
-    coins: number;
-  };
-}
-
-export interface QuimeEconomyResources {
-  fireCrystals: number;
-  waterCrystals: number;
-  soulFragments: number;
-  fossils: number;
-  pizzaSnacks: number;
-  mysteryKeys: number;
-  tacticalRelics: number;
-  trophies: number;
-}
-
-export interface QuimeEconomyUpgrades {
-  turboSneakers: boolean;
-  treasureDetector: boolean;
-  repelSteps: number;
-  musicalPopularity: number;
-}
-
-export interface QuimeEconomyBuffs {
-  /** Timestamp ms: +25% XP em batalhas Pokémon e -15% consumo de energia no PHP Extreme */
-  menteAfiadaUntil: number;
-  /** Timestamp ms: reduz velocidade/stress dos animatrônicos na UCN */
-  nervosDeAcoUntil: number;
-  /** Timestamp ms: +15% HP/defesa em batalhas */
-  soulGuardUntil: number;
-}
-
-export interface QuimePizzeriaSimState {
-  unlockedAnimatronics: string[];
-  ucnLevels: Record<string, number>;
-  upgrades: {
-    stageLevel: number;
-    tablesLevel: number;
-    kitchenLevel: number;
-    securityLevel: number;
-    autoStaff: boolean;
-  };
-  reputationStars: number;
-  bestUcnScore: number;
-  unlockedTrophies: string[];
-  pizzasProducedTotal: number;
-}
-
-export interface QuimeEconomyState {
-  coins: number;
-  arcadeTokens: number;
-  resources: QuimeEconomyResources;
-  upgrades: QuimeEconomyUpgrades;
-  buffs: QuimeEconomyBuffs;
-  unlockedCosmetics: string[];
-  unlockedArcadeItems: string[];
-  unlockedTracks: string[];
-  extraItems: Record<string, number>;
-  pizzeriaSim?: QuimePizzeriaSimState;
-}
-
-export interface QuimeSaveData {
-  avatar: QuimeAvatarConfig;
-  playerX: number;
-  playerY: number;
-  facing: 'up' | 'down' | 'left' | 'right';
-  activeInteriorId?: string | null;
-  overworldReturnPos?: { x: number; y: number };
-  dayPhase?: 'manha' | 'tarde' | 'noite';
-  pocket: QuimePocketSave;
-  npcMemories: Record<string, QuimeNpcMemorySave>;
-  economy?: QuimeEconomyState;
-  updatedAt?: string;
-}
-
 // --- WordCraft document comments ---
 
 export interface DocCommentReply {
@@ -1973,152 +1748,6 @@ export interface GalleryWorkspaceData {
   viewMode?: 'grid' | 'masonry' | 'timeline' | 'list';
 }
 
-// --- Arkanyamon TCG ---
-
-export type ArkEssenceId =
-  | 'artifize'
-  | 'silicia'
-  | 'fervor'
-  | 'vetor'
-  | 'distincao'
-  | 'transicao';
-
-export type ArkFranchiseId =
-  | 'arkanis'
-  | 'pokemon'
-  | 'fnaf'
-  | 'steven_universo'
-  | 'my_little_pony'
-  | 'ordem_paranormal'
-  | 'miraculous'
-  | 'customizadas';
-
-export type ArkSupportId =
-  | 'leo'
-  | 'MEDO'
-  | 'ruth'
-  | 'hugo'
-  | 'monah'
-  | 'hannya'
-  | 'clara'
-  | 'araldo';
-
-export type ArkAbilityType = 'ativa' | 'passiva' | 'ofensiva' | 'defensiva';
-
-export type ArkAbilityEffect =
-  | 'cura'
-  | 'dano'
-  | 'escudo'
-  | 'bonus_atk'
-  | 'drenar'
-  | 'comprar'
-  | 'enfraquecer'
-  | 'essencia';
-
-export type ArkTcgRarity = 'BASICO' | 'ENTIDADE' | 'CUSTOM';
-
-export interface ArkEssenceCost {
-  tipo: ArkEssenceId;
-  qtd: number;
-}
-
-export interface ArkAccount {
-  id: string;
-  name: string;
-  handle: string;
-  title?: string;
-  bio?: string;
-  avatarUrl?: string;
-  avatarColor: string;
-  bannerColor: string;
-  trayColor?: string;
-  deckCardIds?: string[];
-  deckEssences?: ArkEssenceId[];
-  ownedCardIds: Record<string, number>;
-  createdAt: string;
-}
-
-export interface ArkCardAbility {
-  id: string;
-  name: string;
-  cost?: string;
-  description: string;
-}
-
-export interface ArkCardTrait {
-  id: string;
-  label: string;
-  value: string;
-}
-
-export interface ArkCard {
-  id: string;
-  tcgCode?: string;
-  franchise?: ArkFranchiseId;
-  name: string;
-  subtitle?: string;
-  element: string;
-  archetype: string;
-  rarity: string;
-  tcgRarity?: ArkTcgRarity;
-  creatorAccountId?: string;
-  artUrl?: string;
-  artSigil?: string;
-  soundUrl?: string;
-  colorPrimary: string;
-  colorSecondary: string;
-  corHp?: string;
-  borderStyle: 'classico' | 'ornamentado' | 'minimal' | 'prismático' | 'sombrio';
-  foil?: boolean;
-  customizada?: boolean;
-  hp?: number;
-  atk1?: number;
-  atk2?: number;
-  nomeAtk1?: string;
-  nomeAtk2?: string;
-  custo1?: ArkEssenceCost[];
-  custo2?: ArkEssenceCost[];
-  habNome?: string;
-  habTipo?: ArkAbilityType;
-  habCargaMax?: number;
-  habEfeito?: ArkAbilityEffect;
-  habValor?: number;
-  habDesc?: string;
-  traits: ArkCardTrait[];
-  abilities: ArkCardAbility[];
-  flavorText?: string;
-  lore?: string;
-  tags: string[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ArkDeck {
-  id: string;
-  accountId: string;
-  name: string;
-  description?: string;
-  coverColor: string;
-  cards: Array<{ cardId: string; count: number }>;
-  essences?: ArkEssenceId[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ArkanyamonWorkspaceData {
-  accounts: ArkAccount[];
-  activeAccountId: string;
-  player1AccountId?: string;
-  player2AccountId?: string;
-  cards: ArkCard[];
-  decks: ArkDeck[];
-  customElements: string[];
-  customRarities: string[];
-  audioEnabled?: boolean;
-  audioVolume?: number;
-  arenaAccent?: string;
-}
-
 export interface UniverseWorldIdentity {
   crest: 'compass' | 'crown' | 'flame' | 'moon' | 'shield' | 'star';
   accentHex?: string;
@@ -2354,12 +1983,6 @@ export interface AppSettings {
     metronomeDefaultOn: boolean;
     vinylCrackleDefault: boolean;
   };
-  casual?: {
-    gameAudioVolume: number;
-    gameAudioMuted: boolean;
-    movementScheme: 'both' | 'wasd' | 'arrows';
-    quimeGraphicsQuality: 'alto' | 'performance';
-  };
   background?: {
     mode: 'preset' | 'solid' | 'gradient' | 'image' | 'iridescent';
     solidColor?: string;
@@ -2481,12 +2104,10 @@ export interface VaultDatabase {
   crossLinks?: CrossModuleLink[];
   visualData?: Record<string, VisualWorkspaceData>;
   musicData?: Record<string, MusicWorkspaceData>;
-  casualData?: Record<string, CasualWorkspaceData>;
   calendarData?: Record<string, CalendarWorkspaceData>;
   libraryData?: Record<string, LibraryWorkspaceData>;
   studioData?: Record<string, StudioWorkspaceData>;
   galleryData?: Record<string, GalleryWorkspaceData>;
-  arkanyamonData?: Record<string, ArkanyamonWorkspaceData>;
   passwordData?: Record<string, any>;
   programmingData?: Record<string, any>;
   financeData?: Record<string, any>;
