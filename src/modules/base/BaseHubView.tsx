@@ -77,6 +77,9 @@ export function BaseHubView({
   quickNotes,
   onAddQuickNote,
   notes,
+  events,
+  maps,
+  bibleEntries,
   visualData,
   galleryData,
   libraryData,
@@ -130,9 +133,15 @@ export function BaseHubView({
     [quickNotes]
   );
 
+  const characterCount = useMemo(
+    () => notes.filter((n) => n.type === 'personagem').length,
+    [notes]
+  );
+
   const moduleCounts: Record<Exclude<ArtModuleId, 'base'>, string> = {
     visual: `${galleryData.items.length + visualData.moodboards.length + visualData.paintProjects.length}`,
-    literario: `${proseDocs.length + libraryData.books.length}`,
+    literario: `${proseDocs.length + bibleEntries.length + characterCount + events.length + maps.length}`,
+    biblioteca: `${(libraryData.books || []).length}`,
     musico: `${musicData.albums.length + musicData.tracks.length + musicData.sfxItems.length}`,
     pontual: `${(calendarData.todos || []).filter((t) => !t.checked).length + (calendarData.events || []).length}`,
   };
@@ -243,9 +252,9 @@ export function BaseHubView({
           </div>
         </header>
 
-        {/* Direct Module Access Grid (2-col on mobile, 4-col on desktop) */}
+        {/* Direct Module Access Grid (2-col on mobile, 3-col on tablet, 5-col on desktop) */}
         <section aria-label="Módulos disponíveis">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             {HUB_MODULES.map((mod) => {
               const Icon = mod.icon;
               const modColor = getModuleAccentCss(mod.id);
@@ -343,10 +352,10 @@ export function BaseHubView({
                   <button
                     type="button"
                     onClick={() => onOpenBook(latestBook.id)}
-                    className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#F59E0B]/55 text-left transition-colors cursor-pointer"
+                    className="w-full flex items-center justify-between gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#818CF8]/55 text-left transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <BookOpen className="w-4 h-4 text-[#F59E0B] shrink-0" strokeWidth={1.75} />
+                      <BookOpen className="w-4 h-4 text-[#818CF8] shrink-0" strokeWidth={1.75} />
                       <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
                         {latestBook.title}
                       </span>

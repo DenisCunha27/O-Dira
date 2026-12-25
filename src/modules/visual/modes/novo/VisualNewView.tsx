@@ -73,9 +73,9 @@ import {
   computeKritaBrushPreviewPx,
   DEFAULT_STUDIO_ADJUST,
   hasActiveStudioAdjustments,
-  parseSvgStringToVectorShapes,
   type StudioAdjustState,
 } from '../../../../shared/utils/visualToolsHelpers';
+import { parseSvgToVectorShapes } from '../../shared/svgVectorImporter';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
 import { generateId } from '../../../../shared/utils/vaultLogic';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
@@ -2288,8 +2288,16 @@ export function VisualNewView({
   const applyParsedSvgToVector = useCallback(
     (title: string, svgText: string) => {
       if (!activeProj) return;
-      const parsed = parseSvgStringToVectorShapes(svgText);
+      const parsed = parseSvgToVectorShapes(svgText, {
+        width: activeProj.width || 1080,
+        height: activeProj.height || 1080,
+        fitRatio: 0.88,
+      });
       const cleanName = title.replace(/\.svg$/i, '') || activeProj.name;
+      if (parsed.shapes.length === 0) {
+        onNotify('Nenhuma forma vetorial compatível encontrada no SVG.');
+        return;
+      }
       onUpdatePaintProject(activeProj.id, (p) => ({
         ...p,
         name: cleanName,
@@ -5609,11 +5617,21 @@ export function VisualNewView({
                 return;
               }
               if (target === 'vector') {
-                const parsed = parseSvgStringToVectorShapes(svgText);
                 let targetId = activeProj?.mode === 'vector' ? activeProj.id : '';
+                const targetW = activeProj?.mode === 'vector' ? activeProj.width : 640;
+                const targetH = activeProj?.mode === 'vector' ? activeProj.height : 1280;
                 if (!targetId) {
-                  targetId = onCreatePaintProject('vector', 640, 1280, `${name} (Rig Vetor)`);
+                  targetId = onCreatePaintProject('vector', targetW, targetH, `${name} (Vetor)`);
                   onSelectPaintProject(targetId);
+                }
+                const parsed = parseSvgToVectorShapes(svgText, {
+                  width: targetW,
+                  height: targetH,
+                  fitRatio: 0.88,
+                });
+                if (parsed.shapes.length === 0) {
+                  onNotify('Nenhuma forma vetorial encontrada para enviar.');
+                  return;
                 }
                 onUpdatePaintProject(targetId, (p) => ({
                   ...p,
@@ -5621,7 +5639,7 @@ export function VisualNewView({
                   updatedAt: new Date().toISOString(),
                 }));
                 setMode('vector');
-                onNotify(`"${name}" enviado para o Estúdio Vetorial!`);
+                onNotify(`"${name}" enviado para o Estúdio Vetorial (${parsed.shapes.length} forma(s))!`);
                 return;
               }
               if (target === 'pixel_anim' && pngBlob) {

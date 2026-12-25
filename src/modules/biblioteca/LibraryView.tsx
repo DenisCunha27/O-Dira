@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
-import { useCustomization } from '../../../../core/contexts/CustomizationProvider';
+import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -52,15 +52,15 @@ import {
   type LibraryReaderTheme,
   type LibraryReadStatus,
   type LibraryWorkspaceData,
-} from '../../../../core/types/vault';
-import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
-import { triggerFileDownload } from '../../../../core/store/vaultDb';
+} from '../../core/types/vault';
+import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../core/store/blobDb';
+import { triggerFileDownload } from '../../core/store/vaultDb';
 import {
   deleteAssetFromDrive,
   downloadLibraryBookFromDrive,
   hasDriveConnection,
   uploadLibraryBookToDrive,
-} from '../../../../services/driveService';
+} from '../../services/driveService';
 import {
   compressImageBlobToCover,
   extractPdfMetaAndCover,
@@ -68,24 +68,25 @@ import {
   parseEpubBlob,
   parsePlainTextChapters,
   type ParsedReaderChapter,
-} from '../../../../shared/utils/bookParser';
-import { convertIncompatibleBookFile, type TargetBookFormat } from '../../../../shared/utils/bookConverter';
+} from '../../shared/utils/bookParser';
+import { convertIncompatibleBookFile, type TargetBookFormat } from '../../shared/utils/bookConverter';
 import {
   computeBookProgress,
   detectLibraryFormat,
   LIBRARY_COVER_PALETTE,
   serializeBookNotesToMarkdown,
-} from '../../../../shared/utils/craftLogic';
+} from '../../shared/utils/craftLogic';
 import {
   fetchOnlineDictionaryEntry,
   lookupDictionaryEntry,
   type QuickDictionaryResult,
-} from '../../../../shared/utils/literaryLogic';
-import { formatBytesPt } from '../../../../shared/utils/formatters';
-import { generateId } from '../../../../shared/utils/vaultLogic';
-import { useContextMenu } from '../../../../shared/ui/ContextMenu';
-import { MediaImportModal } from '../../../../shared/components/MediaImportModal';
-import { AccessibleTooltip } from '../../../../shared/ui';
+} from '../../shared/utils/literaryLogic';
+import { formatBytesPt } from '../../shared/utils/formatters';
+import { generateId } from '../../shared/utils/vaultLogic';
+import { useContextMenu } from '../../shared/ui/ContextMenu';
+import { MediaImportModal } from '../../shared/components/MediaImportModal';
+import { AccessibleTooltip } from '../../shared/ui';
+import { estimateRemainingMinutes, formatRemainingTime } from './libraryHelpers';
 const PdfEditorOverlay = lazy(() =>
   import('./PdfEditorOverlay').then((m) => ({ default: m.PdfEditorOverlay }))
 );
@@ -97,6 +98,8 @@ interface LibraryViewProps {
   onUpdateData: (updater: (prev: LibraryWorkspaceData) => LibraryWorkspaceData) => void;
   onNotify: (msg: string) => void;
   uploadSignal?: number;
+  focusPage?: number | null;
+  onConsumedFocusPage?: () => void;
   onMajorChange?: () => void;
   firebaseUid?: string | null;
   onExtractExcerptToNote?: (bookTitle: string, excerpt: string) => void;
@@ -135,6 +138,8 @@ export function LibraryView({
   onUpdateData,
   onNotify,
   uploadSignal = 0,
+  focusPage = null,
+  onConsumedFocusPage,
   onMajorChange,
   firebaseUid = null,
   onExtractExcerptToNote,
@@ -240,6 +245,21 @@ export function LibraryView({
     },
     [onUpdateData]
   );
+
+  // Jump directly to a specific page/unit when opened from Highlights or Home view
+  useEffect(() => {
+    if (!activeBookId || focusPage === null || focusPage === undefined) return;
+    const targetBook = data.books.find((b) => b.id === activeBookId);
+    if (!targetBook) return;
+    const clamped = Math.max(1, Math.min(targetBook.totalUnits || 1, focusPage));
+    updateBook(activeBookId, (b) => ({
+      ...b,
+      currentUnit: clamped,
+      status: b.status === 'quero_ler' ? 'lendo' : b.status,
+      lastReadAt: new Date().toISOString(),
+    }));
+    onConsumedFocusPage?.();
+  }, [activeBookId, data.books, focusPage, onConsumedFocusPage, updateBook]);
 
   const syncBookToCloud = useCallback(
     async (book: LibraryBook, explicitBlob?: Blob, silent = false) => {
@@ -852,6 +872,7 @@ export function LibraryView({
                 book.status === 'quero_ler' && book.currentUnit <= 1
                   ? 0
                   : computeBookProgress(book);
+              const remMin = estimateRemainingMinutes(book);
               const syncing = syncProgress[book.id];
               const isSynced = Boolean(book.driveFileId);
               return (
@@ -1000,69 +1021,86 @@ export function LibraryView({
                       </div>
                     )}
 
-                    {/* Quick hover actions */}
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                    {/* Quick actions (accessible on touch & hover) */}
+                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                       {firebaseUid && (
+                        <AccessibleTooltip
+                          content={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
+                          side="bottom"
+                        >
+                          <button
+                            type="button"
+                            disabled={Boolean(syncing)}
+                            aria-label={`Sincronizar ${book.title} na nuvem`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void syncBookToCloud(book);
+                            }}
+                            className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 disabled:opacity-50 cursor-pointer"
+                          >
+                            <CloudUpload className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                      )}
+                      <AccessibleTooltip content="Alterar capa e detalhes" side="bottom">
                         <button
                           type="button"
-                          disabled={Boolean(syncing)}
-                          title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
-                          aria-label={`Sincronizar ${book.title} na nuvem`}
+                          aria-label={`Alterar capa de ${book.title}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            void syncBookToCloud(book);
+                            setEditingBook(book);
                           }}
-                          className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 disabled:opacity-50"
+                          className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 cursor-pointer"
                         >
-                          <CloudUpload className="w-3 h-3" />
+                          <ImagePlus className="w-3 h-3" />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        title="Alterar capa"
-                        aria-label={`Alterar capa de ${book.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingBook(book);
-                        }}
-                        className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15"
+                      </AccessibleTooltip>
+                      <AccessibleTooltip
+                        content={book.favorite ? 'Remover favorito' : 'Favoritar'}
+                        side="bottom"
                       >
-                        <ImagePlus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        title={book.favorite ? 'Remover favorito' : 'Favoritar'}
-                        aria-label={`Favoritar ${book.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite }));
-                        }}
-                        className={`p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 ${
-                          book.favorite ? 'text-[#FBBF24]' : 'text-white/80 hover:text-white'
-                        }`}
-                      >
-                        <Star className="w-3 h-3" fill={book.favorite ? 'currentColor' : 'none'} />
-                      </button>
+                        <button
+                          type="button"
+                          aria-label={`Favoritar ${book.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite }));
+                          }}
+                          className={`p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 cursor-pointer ${
+                            book.favorite ? 'text-[#FBBF24]' : 'text-white/80 hover:text-white'
+                          }`}
+                        >
+                          <Star className="w-3 h-3" fill={book.favorite ? 'currentColor' : 'none'} />
+                        </button>
+                      </AccessibleTooltip>
                     </div>
 
-                    {/* Progress edge line */}
-                    <div className="absolute inset-x-0 bottom-0 h-1 bg-black/45">
-                      <div
-                        className="h-full bg-[var(--cg-accent)] transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
+                    {/* Apple Books-style Bottom Progress Scrim + Estimated Time Pill */}
+                    <div className="absolute inset-x-0 bottom-0 pt-6 pb-1.5 px-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none">
+                      <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-white/85 mb-1">
+                        <span>{pct}%</span>
+                        {remMin !== null && (
+                          <span className="truncate opacity-85">
+                            {formatRemainingTime(remMin)}
+                          </span>
+                        )}
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-white/20 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#818CF8] transition-[width] duration-300"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
                   </div>
 
                   <div className="px-0.5 min-w-0">
-                    <div
-                      title={book.title}
-                      className="text-xs font-medium text-[var(--cg-ink)] truncate"
-                    >
+                    <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
                       {book.title}
                     </div>
                     <div className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
-                      {book.format.toUpperCase()} · {book.currentUnit}/{book.totalUnits} · {pct}%
+                      {book.format.toUpperCase()} · {book.currentUnit}/{book.totalUnits}
+                      {book.annotations.length > 0 ? ` · ${book.annotations.length} grifos` : ''}
                     </div>
                   </div>
                 </div>
@@ -1076,6 +1114,7 @@ export function LibraryView({
                 book.status === 'quero_ler' && book.currentUnit <= 1
                   ? 0
                   : computeBookProgress(book);
+              const remMin = estimateRemainingMinutes(book);
               const syncing = syncProgress[book.id];
               const isSynced = Boolean(book.driveFileId);
               return (

@@ -192,9 +192,9 @@ export function EmptyUniverseView({
               </button>
             </div>
 
-            {/* Entrada direta opcional em qualquer um dos 4 estúdios (todos sempre inclusos no espaço) */}
+            {/* Entrada direta opcional em qualquer um dos estúdios (todos sempre inclusos no espaço) */}
             <div className="pt-1 space-y-2">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                 {STUDIO_SHORTCUTS.map((mod) => {
                   const Icon = mod.icon;
                   const modColor = getModuleAccentCss(mod.id);

@@ -1,4 +1,5 @@
 import {
+  BookMarked,
   BookOpen,
   Calendar,
   Home,
@@ -41,12 +42,22 @@ export const ART_MODULES: ArtModuleMeta[] = [
   {
     id: 'literario',
     label: 'Literário',
-    subtitle: 'Biblioteca · Documentos · Worldbuilding · Notas Rápidas · Mapa Mental',
+    subtitle: 'Manuscrito · Bíblia · Personagens · Cronologia · Mapas · Dicionário · Ideias',
     description:
-      'Estante de livros com leitura em PDF, editor em prosa para documentos, construção de mundo, notas rápidas e mapa mental.',
+      'Ateliê literário completo para manuscritos, bíblia do mundo, fichas de personagens, cronologia, atlas interativo, dicionários conlang e central de ideias.',
     icon: BookOpen,
     iconName: 'book-open',
     accentColor: '#F59E0B',
+  },
+  {
+    id: 'biblioteca',
+    label: 'Biblioteca',
+    subtitle: 'Lendo Agora · Estantes · Destaques & PDF',
+    description:
+      'Estante digital, leitor PDF/EPUB com anotações, fila de leitura e caderno unificado de destaques.',
+    icon: BookMarked,
+    iconName: 'book-marked',
+    accentColor: '#818CF8',
   },
   {
     id: 'musico',

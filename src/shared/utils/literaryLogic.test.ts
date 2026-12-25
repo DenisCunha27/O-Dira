@@ -260,17 +260,25 @@ test('page_break blocks serialize, paginate, and compile across Markdown, DOCX, 
   assert.ok(docx.size > 400);
 });
 
-test('BOARD_CREATE_OPTION_VALUE and normalizeLiteraryNavigation handle board select sentinel and characters inside WorldBuilding', () => {
+test('BOARD_CREATE_OPTION_VALUE and normalizeLiteraryNavigation handle board select sentinel and first-class literary modes', () => {
   assert.equal(isCreateBoardOption(BOARD_CREATE_OPTION_VALUE), true);
   assert.equal(isCreateBoardOption('board_1'), false);
 
   const fromChar = normalizeLiteraryNavigation('personagens', 'biblia');
-  assert.equal(fromChar.tool, 'worldbuilding');
+  assert.equal(fromChar.tool, 'personagens');
   assert.equal(fromChar.worldSubTab, 'personagens');
 
   const fromWorld = normalizeLiteraryNavigation('worldbuilding', 'mapas');
-  assert.equal(fromWorld.tool, 'worldbuilding');
+  assert.equal(fromWorld.tool, 'mapas');
   assert.equal(fromWorld.worldSubTab, 'mapas');
+
+  const fromLibrary = normalizeLiteraryNavigation('biblioteca', 'biblia');
+  assert.equal(fromLibrary.tool, 'inicio');
+  assert.equal(fromLibrary.redirectModule, 'biblioteca');
+
+  const fromQuickNotes = normalizeLiteraryNavigation('notas_rapidas', 'biblia');
+  assert.equal(fromQuickNotes.tool, 'ideias');
+  assert.equal(fromQuickNotes.ideaTab, 'notas');
 });
 
 test('organizeBibleEntries sorts alphabetically and groups by type or folder', () => {

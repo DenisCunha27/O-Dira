@@ -3,12 +3,14 @@ import {
   CALENDAR_SECTION_LABELS,
   type ArtModuleId,
   type CalendarSection,
+  type LibrarySubTool,
   type LiterarySubTool,
   type MusicSubTool,
   type VisualSubTool,
 } from '../../core/types/vault';
 import { getModuleAccentCss } from '../../core/registry/workspaceFormats';
 import {
+  LIBRARY_MODES,
   LITERARY_MODES,
   MUSIC_MODES,
   PONTUAL_MODES,
@@ -30,6 +32,8 @@ export interface MobileHeaderModeBarProps {
   onSelectVisualTool: (tool: VisualSubTool) => void;
   literaryTool: LiterarySubTool;
   onSelectLiteraryTool: (tool: LiterarySubTool) => void;
+  libraryTool?: LibrarySubTool;
+  onSelectLibraryTool?: (tool: LibrarySubTool) => void;
   onClearActiveBook: () => void;
   musicTool: MusicSubTool;
   onSelectMusicTool: (tool: MusicSubTool) => void;
@@ -43,6 +47,8 @@ export function MobileHeaderModeBar({
   onSelectVisualTool,
   literaryTool,
   onSelectLiteraryTool,
+  libraryTool = 'inicio',
+  onSelectLibraryTool,
   onClearActiveBook,
   musicTool,
   onSelectMusicTool,
@@ -64,14 +70,26 @@ export function MobileHeaderModeBar({
       onClick: () => onSelectVisualTool(id),
     }));
   } else if (activeArtModule === 'literario') {
-    items = LITERARY_MODES.map(({ id, label, icon }) => ({
+    const activeLit =
+      literaryTool === 'notas_rapidas' || literaryTool === 'mapa_mental'
+        ? 'ideias'
+        : literaryTool;
+    items = LITERARY_MODES.map(({ id, label, shortLabel, icon }) => ({
       id: `lit_${id}`,
-      label,
+      label: shortLabel || label,
       icon,
-      active: literaryTool === id,
+      active: activeLit === id,
+      onClick: () => onSelectLiteraryTool(id),
+    }));
+  } else if (activeArtModule === 'biblioteca') {
+    items = LIBRARY_MODES.map(({ id, label, shortLabel, icon }) => ({
+      id: `bib_${id}`,
+      label: shortLabel || label,
+      icon,
+      active: libraryTool === id,
       onClick: () => {
-        onSelectLiteraryTool(id);
-        if (id === 'biblioteca') onClearActiveBook();
+        onSelectLibraryTool?.(id);
+        if (id === 'estante') onClearActiveBook();
       },
     }));
   } else if (activeArtModule === 'musico') {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -19,6 +19,7 @@ import {
   parseWikiTextSegments,
   type WorldBuildingTargetKind,
 } from './worldBuildingWave1Utils';
+import { shouldCloseOnEscape } from '../../literaryStudioHelpers';
 
 interface GraphNode {
   id: string;
@@ -68,6 +69,19 @@ export function UniverseGraphModal({
   const [kindFilter, setKindFilter] = useState<'all' | GraphNode['kind']>('all');
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (shouldCloseOnEscape(open, e.key, e.defaultPrevented)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   const { nodes, edges } = useMemo(() => {
     const characters = notes.filter((n) => n.type === 'personagem');

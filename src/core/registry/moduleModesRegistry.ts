@@ -1,6 +1,6 @@
 import {
   AudioLines,
-  Book,
+  BookMarked,
   BookOpen,
   Box,
   Calendar,
@@ -11,24 +11,23 @@ import {
   FileText,
   Film,
   Folder,
-  GitBranch,
-  Globe,
   Grid2x2,
+  Highlighter,
   Home,
   Image as ImageIcon,
   Languages,
+  Lightbulb,
   Map as MapIcon,
   Music2,
   PenLine,
   Radio,
   SlidersHorizontal,
-  StickyNote,
   Users,
   type LucideIcon,
 } from 'lucide-react';
 import type {
   CalendarSection,
-  LiterarySubTool,
+  LibrarySubTool,
   MusicSubTool,
   StudySubTab,
   VisualSubTool,
@@ -84,13 +83,97 @@ export const VISUAL_MODES: Array<ModuleModeItem<Exclude<VisualSubTool, 'edicao'>
   },
 ];
 
-export const LITERARY_MODES: Array<ModuleModeItem<Exclude<LiterarySubTool, 'personagens'>>> = [
-  { id: 'inicio', label: 'Início', icon: Home },
-  { id: 'biblioteca', label: 'Biblioteca', icon: Book },
-  { id: 'documentos', label: 'Documentos', icon: FileText },
-  { id: 'notas_rapidas', label: 'Notas Rápidas', icon: StickyNote },
-  { id: 'mapa_mental', label: 'Mapa Mental', icon: GitBranch },
-  { id: 'worldbuilding', label: 'WorldBuilding', icon: Globe },
+export type PrimaryLiteraryModeId =
+  | 'inicio'
+  | 'documentos'
+  | 'biblia'
+  | 'personagens'
+  | 'cronologia'
+  | 'mapas'
+  | 'dicionario'
+  | 'ideias';
+
+export const LIBRARY_MODES: Array<ModuleModeItem<LibrarySubTool>> = [
+  {
+    id: 'inicio',
+    label: 'Início',
+    desc: 'Lendo Agora, destaque do dia e fila de leitura.',
+    accent: '#818CF8',
+    icon: Home,
+  },
+  {
+    id: 'estante',
+    label: 'Estantes',
+    desc: 'Acervo completo, estantes personalizadas e leitor PDF/EPUB.',
+    accent: '#6366F1',
+    icon: BookMarked,
+  },
+  {
+    id: 'anotacoes',
+    label: 'Destaques',
+    desc: 'Caderno unificado de citações, grifos e marcadores.',
+    accent: '#A5B4FC',
+    icon: Highlighter,
+  },
+];
+
+export const LITERARY_MODES: Array<ModuleModeItem<PrimaryLiteraryModeId>> = [
+  {
+    id: 'inicio',
+    label: 'Início',
+    desc: 'Ateliê do universo, meta diária e acesso rápido.',
+    accent: '#F59E0B',
+    icon: Home,
+  },
+  {
+    id: 'documentos',
+    label: 'Manuscrito',
+    desc: 'Editor em prosa, quadro de cenas e codex lateral.',
+    accent: '#F59E0B',
+    icon: FileText,
+  },
+  {
+    id: 'biblia',
+    label: 'Bíblia',
+    desc: 'Cânone, locais, facções, sistemas e artefatos.',
+    accent: '#F59E0B',
+    icon: BookOpen,
+  },
+  {
+    id: 'personagens',
+    label: 'Personagens',
+    desc: 'Dossiês, matriz comparativa, relações e estúdio 2D.',
+    accent: '#38BDF8',
+    icon: Users,
+  },
+  {
+    id: 'cronologia',
+    label: 'Cronologia',
+    desc: 'Eras, trilhas paralelas e linha de vida do elenco.',
+    accent: '#A855F7',
+    icon: Clock,
+  },
+  {
+    id: 'mapas',
+    label: 'Mapas',
+    desc: 'Atlas interativo, camadas, rotas e pinos vinculados.',
+    accent: '#10B981',
+    icon: MapIcon,
+  },
+  {
+    id: 'dicionario',
+    label: 'Dicionário',
+    desc: 'Conlangs, léxico, morfologia e barra fonética IPA.',
+    accent: '#34D399',
+    icon: Languages,
+  },
+  {
+    id: 'ideias',
+    label: 'Ideias',
+    desc: 'Notas rápidas e mapas mentais com promoção em 1 clique.',
+    accent: '#FBBF24',
+    icon: Lightbulb,
+  },
 ];
 
 export const WORLD_SUBTABS_REGISTRY: Array<ModuleModeItem<WorldBuildingSubTab>> = [

@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Calendar,
   Clock,
   Download,
   FilePlus,
   GitFork,
+  Highlighter,
   Home,
   Image as ImageIcon,
+  Languages,
   Layers,
   LayoutGrid,
+  Lightbulb,
   Map as MapIcon,
   Maximize2,
   MessageSquare,
@@ -21,6 +25,7 @@ import {
   Search,
   Settings,
   Sun,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -30,6 +35,7 @@ import type {
   GalleryMediaItem,
   GenealogyTree,
   LibraryBook,
+  LibrarySubTool,
   MusicTrack,
   TimelineEvent,
   Universe,
@@ -40,13 +46,13 @@ import type {
 import { CALENDAR_SECTION_LABELS, ENTITY_TYPE_LABELS } from '../../core/types/vault';
 import { getEntitySingular, getSectionLabel } from '../../core/data/settingsDefaults';
 import {
+  LIBRARY_MODES,
   LITERARY_MODES,
   MUSIC_MODES,
   MUSIC_STUDIO_SUBTABS_REGISTRY,
   PONTUAL_MODES,
   STUDY_SUBTABS_REGISTRY,
   VISUAL_MODES,
-  WORLD_SUBTABS_REGISTRY,
 } from '../../core/registry/moduleModesRegistry';
 import { ART_MODULES } from '../../core/registry/workspaceFormats';
 import { fuzzySearchNotes, normalizeText } from '../utils/vaultLogic';
@@ -67,10 +73,16 @@ export interface GlobalSearchTarget {
     | 'map'
     | 'event'
     | 'book'
+    | 'highlight'
+    | 'dictionary'
+    | 'quicknote'
     | 'mindmap'
     | 'moodboard'
     | 'gallery'
     | 'track'
+    | 'album'
+    | 'sfx'
+    | 'study'
     | 'task';
   itemId?: string;
 }
@@ -95,6 +107,7 @@ export interface CommandPaletteProps {
   onOpenNewUniverse?: () => void;
   onSwitchUniverse?: (id: string) => void;
   onSelectModule?: (mod: ArtModuleId) => void;
+  onSelectLibraryTool?: (tool: LibrarySubTool) => void;
   onSelectBook?: (bookId: string) => void;
   onSelectNote?: (noteId: string) => void;
   onNavigate: (section: ActiveSection) => void;
@@ -111,6 +124,7 @@ interface PaletteEntry {
   meta: string;
   icon:
     | 'note'
+    | 'character'
     | 'action'
     | 'event'
     | 'map'
@@ -118,6 +132,9 @@ interface PaletteEntry {
     | 'space'
     | 'module'
     | 'book'
+    | 'highlight'
+    | 'dictionary'
+    | 'idea'
     | 'gallery'
     | 'music'
     | 'game'
@@ -146,6 +163,7 @@ export function CommandPalette({
   onOpenNewUniverse,
   onSwitchUniverse,
   onSelectModule,
+  onSelectLibraryTool,
   onSelectBook,
   onSelectNote,
   onNavigate,
@@ -158,6 +176,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -253,26 +272,46 @@ export function CommandPalette({
           if (!q) continue;
           const modeList =
             modId === 'literario'
-              ? LITERARY_MODES
-              : modId === 'visual'
-                ? VISUAL_MODES
-                : modId === 'musico'
-                  ? MUSIC_MODES
-                  : modId === 'pontual'
-                    ? PONTUAL_MODES.map((p) => ({
-                        id: p.id,
-                        label: CALENDAR_SECTION_LABELS[p.id],
-                      }))
-                    : [];
+              ? LITERARY_MODES.map((m) => ({
+                  id: m.id,
+                  label: m.label,
+                  keywords:
+                    m.id === 'biblia' ||
+                    m.id === 'personagens' ||
+                    m.id === 'cronologia' ||
+                    m.id === 'mapas' ||
+                    m.id === 'dicionario'
+                      ? `worldbuilding ${m.desc || ''}`
+                      : m.id === 'ideias'
+                        ? `notas rapidas mapa mental ${m.desc || ''}`
+                        : m.desc || '',
+                }))
+              : modId === 'biblioteca'
+                ? LIBRARY_MODES.map((m) => ({
+                    id: m.id,
+                    label: m.label,
+                    keywords: `biblioteca leitura pdf epub ${m.desc || ''}`,
+                  }))
+                : modId === 'visual'
+                  ? VISUAL_MODES.map((m) => ({ id: m.id, label: m.label, keywords: m.desc || '' }))
+                  : modId === 'musico'
+                    ? MUSIC_MODES.map((m) => ({ id: m.id, label: m.label, keywords: m.desc || '' }))
+                    : modId === 'pontual'
+                      ? PONTUAL_MODES.map((p) => ({
+                          id: p.id,
+                          label: CALENDAR_SECTION_LABELS[p.id],
+                          keywords: '',
+                        }))
+                      : [];
 
           for (const mode of modeList) {
-            if (normalizeText(`${u.name} ${modMeta.label} ${mode.label}`).includes(q)) {
+            if (normalizeText(`${u.name} ${modMeta.label} ${mode.label} ${mode.keywords}`).includes(q)) {
               list.push({
                 id: `mode_${u.id}_${modId}_${mode.id}`,
                 group: 'Modos & Abas',
                 label: mode.label,
                 meta: `${u.name} > ${modMeta.label} > ${mode.label}`,
-                icon: 'module',
+                icon: modId === 'biblioteca' ? 'book' : 'module',
                 onRun: () =>
                   runTarget(
                     {
@@ -282,35 +321,14 @@ export function CommandPalette({
                       itemType: 'mode',
                       itemId: mode.id,
                     },
-                    () => onSelectModule?.(modId)
+                    () => {
+                      onSelectModule?.(modId);
+                      if (modId === 'biblioteca') {
+                        onSelectLibraryTool?.(mode.id as LibrarySubTool);
+                      }
+                    }
                   ),
               });
-            }
-          }
-
-          if (modId === 'literario') {
-            for (const sub of WORLD_SUBTABS_REGISTRY) {
-              if (normalizeText(`${u.name} worldbuilding ${sub.label} ${sub.desc || ''}`).includes(q)) {
-                list.push({
-                  id: `wb_sub_${u.id}_${sub.id}`,
-                  group: 'Modos & Abas',
-                  label: `WorldBuilding · ${sub.label}`,
-                  meta: `${u.name} > Literário > WorldBuilding > ${sub.label}`,
-                  icon: 'module',
-                  onRun: () =>
-                    runTarget(
-                      {
-                        universeId: u.id,
-                        moduleId: 'literario',
-                        subTool: 'worldbuilding',
-                        subTab: sub.id,
-                        itemType: 'mode',
-                        itemId: sub.id,
-                      },
-                      () => onSelectModule?.('literario')
-                    ),
-                });
-              }
             }
           }
 
@@ -390,19 +408,23 @@ export function CommandPalette({
     const noteHits = fuzzySearchNotes(query, allNotes).slice(0, q ? 10 : 4);
     for (const hit of noteHits) {
       const spaceName = getSpaceName(hit.note.universeId);
+      const isCharacter = hit.note.type === 'personagem';
       const typeLabel = settings ? getEntitySingular(settings, hit.note.type) : ENTITY_TYPE_LABELS[hit.note.type];
       list.push({
         id: `note_${hit.note.id}`,
-        group: 'Documentos & Fichas',
+        group: isCharacter ? 'Personagens' : 'Documentos & Fichas',
         label: hit.note.title,
-        meta: `${spaceName} > Literário > Documentos · ${typeLabel}`,
-        icon: 'note',
+        meta: isCharacter
+          ? `${spaceName} > Literário > Personagens`
+          : `${spaceName} > Literário > Manuscrito · ${typeLabel}`,
+        icon: isCharacter ? 'character' : 'note',
         onRun: () =>
           runTarget(
             {
               universeId: hit.note.universeId,
               moduleId: 'literario',
-              subTool: 'documentos',
+              subTool: isCharacter ? 'personagens' : 'documentos',
+              ...(isCharacter ? { subTab: 'personagens' } : {}),
               itemType: 'note',
               itemId: hit.note.id,
             },
@@ -411,47 +433,80 @@ export function CommandPalette({
       });
     }
 
-    // 4. Livros da Biblioteca & Mapas Mentais (todos os espaços)
+    // 4. Biblioteca (Livros & Destaques) e Ideias (Mapas Mentais)
     if (vault) {
       for (const u of allUniverses) {
         const lib = vault.libraryData?.[u.id];
         if (!lib) continue;
         for (const b of lib.books || []) {
-          if (q && normalizeText(`${u.name} ${b.title} ${b.author || ''}`).includes(q)) {
+          if (q && normalizeText(`${u.name} ${b.title} ${b.author || ''} ${(b.tags || []).join(' ')}`).includes(q)) {
             list.push({
               id: `book_${u.id}_${b.id}`,
               group: 'Biblioteca',
               label: b.title,
-              meta: `${u.name} > Literário > Biblioteca > ${b.title}`,
+              meta: `${u.name} > Biblioteca > Estantes${b.author ? ` · ${b.author}` : ''}`,
               icon: 'book',
               onRun: () =>
                 runTarget(
                   {
                     universeId: u.id,
-                    moduleId: 'literario',
-                    subTool: 'biblioteca',
+                    moduleId: 'biblioteca',
+                    subTool: 'estante',
                     itemType: 'book',
                     itemId: b.id,
                   },
-                  () => onSelectBook?.(b.id)
+                  () => {
+                    onSelectModule?.('biblioteca');
+                    onSelectLibraryTool?.('estante');
+                    onSelectBook?.(b.id);
+                  }
                 ),
             });
+          }
+          if (q) {
+            for (const ann of b.annotations || []) {
+              const annText = (ann.quote || ann.note || '').trim();
+              if (annText && normalizeText(`${b.title} ${ann.quote || ''} ${ann.note || ''}`).includes(q)) {
+                list.push({
+                  id: `ann_${u.id}_${b.id}_${ann.id}`,
+                  group: 'Destaques da Biblioteca',
+                  label: annText.length > 70 ? `${annText.slice(0, 70)}…` : annText,
+                  meta: `${u.name} > Biblioteca > Destaques · ${b.title}`,
+                  icon: 'highlight',
+                  onRun: () =>
+                    runTarget(
+                      {
+                        universeId: u.id,
+                        moduleId: 'biblioteca',
+                        subTool: 'anotacoes',
+                        itemType: 'highlight',
+                        itemId: b.id,
+                      },
+                      () => {
+                        onSelectModule?.('biblioteca');
+                        onSelectLibraryTool?.('anotacoes');
+                      }
+                    ),
+                });
+              }
+            }
           }
         }
         for (const mm of lib.mindMaps || []) {
           if (q && normalizeText(`${u.name} ${mm.name}`).includes(q)) {
             list.push({
               id: `mm_${u.id}_${mm.id}`,
-              group: 'Mapas Mentais',
+              group: 'Ideias & Mapas Mentais',
               label: mm.name,
-              meta: `${u.name} > Literário > Mapa Mental > ${mm.name}`,
-              icon: 'member',
+              meta: `${u.name} > Literário > Ideias > Mapa Mental`,
+              icon: 'idea',
               onRun: () =>
                 runTarget(
                   {
                     universeId: u.id,
                     moduleId: 'literario',
-                    subTool: 'mapa_mental',
+                    subTool: 'ideias',
+                    subTab: 'mapa_mental',
                     itemType: 'mindmap',
                     itemId: mm.id,
                   },
@@ -471,6 +526,8 @@ export function CommandPalette({
             meta: b.author || b.format.toUpperCase(),
             icon: 'book',
             onRun: () => {
+              onSelectModule?.('biblioteca');
+              onSelectLibraryTool?.('estante');
               onSelectBook(b.id);
               onClose();
             },
@@ -489,16 +546,17 @@ export function CommandPalette({
               entry.universeId === 'local' ? resolvedActiveUniverseId : entry.universeId;
             list.push({
               id: `bible_${entry.id}`,
-              group: 'WorldBuilding',
+              group: 'Bíblia do Mundo',
               label: entry.title,
-              meta: `${getSpaceName(entry.universeId)} > Literário > WorldBuilding > ${entry.title}`,
+              meta: `${getSpaceName(entry.universeId)} > Literário > Bíblia > ${entry.title}`,
               icon: 'note',
               onRun: () =>
                 runTarget(
                   {
                     universeId: targetUniverseId,
                     moduleId: 'literario',
-                    subTool: 'worldbuilding',
+                    subTool: 'biblia',
+                    subTab: 'biblia',
                     itemType: 'bible',
                     itemId: entry.id,
                   },
@@ -508,7 +566,67 @@ export function CommandPalette({
           }
         }
 
-        // Visual: MoodBoards & Galeria
+        // Dicionários Conlang
+        for (const dict of vault.conlangDictionaries || []) {
+          const targetUniverseId =
+            dict.universeId === 'local' ? resolvedActiveUniverseId : dict.universeId;
+          const wordsMatch = (dict.entries || [])
+            .slice(0, 60)
+            .map((e) => `${e.word} ${e.translation} ${e.root}`)
+            .join(' ');
+          if (normalizeText(`${dict.name} ${dict.family || ''} ${dict.description || ''} ${wordsMatch}`).includes(q)) {
+            list.push({
+              id: `dict_${dict.id}`,
+              group: 'Dicionário Conlang',
+              label: dict.name,
+              meta: `${getSpaceName(dict.universeId)} > Literário > Dicionário${dict.family ? ` · ${dict.family}` : ''}`,
+              icon: 'dictionary',
+              onRun: () =>
+                runTarget(
+                  {
+                    universeId: targetUniverseId,
+                    moduleId: 'literario',
+                    subTool: 'dicionario',
+                    subTab: 'dicionario',
+                    itemType: 'dictionary',
+                    itemId: dict.id,
+                  },
+                  () => onSelectModule?.('literario')
+                ),
+            });
+          }
+        }
+
+        // Notas Rápidas (Ideias)
+        for (const qn of vault.quickNotes || []) {
+          if (normalizeText(qn.text).includes(q)) {
+            const targetUniverseId =
+              qn.universeId && qn.universeId !== 'local'
+                ? qn.universeId
+                : resolvedActiveUniverseId;
+            list.push({
+              id: `qn_${qn.id}`,
+              group: 'Ideias & Mapas Mentais',
+              label: qn.text.length > 72 ? `${qn.text.slice(0, 72)}…` : qn.text,
+              meta: `${getSpaceName(qn.universeId)} > Literário > Ideias > Notas Rápidas`,
+              icon: 'idea',
+              onRun: () =>
+                runTarget(
+                  {
+                    universeId: targetUniverseId,
+                    moduleId: 'literario',
+                    subTool: 'ideias',
+                    subTab: 'notas',
+                    itemType: 'quicknote',
+                    itemId: qn.id,
+                  },
+                  () => onSelectModule?.('literario')
+                ),
+            });
+          }
+        }
+
+        // Visual, Músico e Pontual por espaço
         for (const u of allUniverses) {
           const vis = vault.visualData?.[u.id];
           for (const mb of vis?.moodboards || []) {
@@ -581,6 +699,50 @@ export function CommandPalette({
               });
             }
           }
+          for (const alb of mus?.albums || []) {
+            if (normalizeText(`${u.name} ${alb.title} ${alb.artist || ''}`).includes(q)) {
+              list.push({
+                id: `alb_${u.id}_${alb.id}`,
+                group: 'Músico',
+                label: alb.title,
+                meta: `${u.name} > Músico > Vinil${alb.artist ? ` · ${alb.artist}` : ''}`,
+                icon: 'music',
+                onRun: () =>
+                  runTarget(
+                    {
+                      universeId: u.id,
+                      moduleId: 'musico',
+                      subTool: 'albuns',
+                      itemType: 'album',
+                      itemId: alb.id,
+                    },
+                    () => onSelectModule?.('musico')
+                  ),
+              });
+            }
+          }
+          for (const sfx of mus?.sfxItems || []) {
+            if (normalizeText(`${u.name} ${sfx.name} ${sfx.category || ''}`).includes(q)) {
+              list.push({
+                id: `sfx_${u.id}_${sfx.id}`,
+                group: 'Músico · SFX',
+                label: sfx.name,
+                meta: `${u.name} > Músico > Banco SFX`,
+                icon: 'music',
+                onRun: () =>
+                  runTarget(
+                    {
+                      universeId: u.id,
+                      moduleId: 'musico',
+                      subTool: 'banco_sfx',
+                      itemType: 'sfx',
+                      itemId: sfx.id,
+                    },
+                    () => onSelectModule?.('musico')
+                  ),
+              });
+            }
+          }
 
           const cal = vault.calendarData?.[u.id];
           for (const todo of cal?.todos || []) {
@@ -601,6 +763,74 @@ export function CommandPalette({
                       itemId: todo.id,
                     },
                     () => onNavigate('diario')
+                  ),
+              });
+            }
+          }
+          for (const cev of cal?.events || []) {
+            if (normalizeText(`${u.name} ${cev.title} ${cev.notes || ''}`).includes(q)) {
+              list.push({
+                id: `cev_${u.id}_${cev.id}`,
+                group: 'Tarefas & Agenda',
+                label: cev.title,
+                meta: `${u.name} > Pontual > Agenda · ${cev.date}`,
+                icon: 'event',
+                onRun: () =>
+                  runTarget(
+                    {
+                      universeId: u.id,
+                      moduleId: 'pontual',
+                      subTool: 'cal_agenda',
+                      itemType: 'event',
+                      itemId: cev.id,
+                    },
+                    () => onNavigate('diario')
+                  ),
+              });
+            }
+          }
+          for (const sdoc of cal?.studyDocs || []) {
+            if (normalizeText(`${u.name} ${sdoc.title} ${sdoc.subject || ''}`).includes(q)) {
+              list.push({
+                id: `sdoc_${u.id}_${sdoc.id}`,
+                group: 'Estudos',
+                label: sdoc.title,
+                meta: `${u.name} > Pontual > Estudos > Materiais`,
+                icon: 'note',
+                onRun: () =>
+                  runTarget(
+                    {
+                      universeId: u.id,
+                      moduleId: 'pontual',
+                      subTool: 'cal_estudos',
+                      subTab: 'materiais',
+                      itemType: 'study',
+                      itemId: sdoc.id,
+                    },
+                    () => onSelectModule?.('pontual')
+                  ),
+              });
+            }
+          }
+          for (const prof of cal?.professors || []) {
+            if (normalizeText(`${u.name} ${prof.name} ${prof.subject || ''}`).includes(q)) {
+              list.push({
+                id: `prof_${u.id}_${prof.id}`,
+                group: 'Estudos',
+                label: prof.name,
+                meta: `${u.name} > Pontual > Estudos > Professores${prof.subject ? ` · ${prof.subject}` : ''}`,
+                icon: 'character',
+                onRun: () =>
+                  runTarget(
+                    {
+                      universeId: u.id,
+                      moduleId: 'pontual',
+                      subTool: 'cal_estudos',
+                      subTab: 'professores',
+                      itemType: 'study',
+                      itemId: prof.id,
+                    },
+                    () => onSelectModule?.('pontual')
                   ),
               });
             }
@@ -677,7 +907,7 @@ export function CommandPalette({
                 {
                   universeId: ev.universeId,
                   moduleId: 'literario',
-                  subTool: 'worldbuilding',
+                  subTool: 'cronologia',
                   subTab: 'cronologia',
                   itemType: 'event',
                   itemId: ev.id,
@@ -702,7 +932,7 @@ export function CommandPalette({
                 {
                   universeId: m.universeId,
                   moduleId: 'literario',
-                  subTool: 'worldbuilding',
+                  subTool: 'mapas',
                   subTab: 'mapas',
                   itemType: 'map',
                   itemId: m.id,
@@ -717,14 +947,14 @@ export function CommandPalette({
               id: `pin_${pin.id}`,
               group: 'Atlas e Pinos',
               label: pin.label,
-              meta: `${getSpaceName(m.universeId)} > Mapas > ${m.name} · ${pin.region}`,
+              meta: `${getSpaceName(m.universeId)} > Literário > Mapas > ${m.name} · ${pin.region}`,
               icon: 'map',
               onRun: () =>
                 runTarget(
                   {
                     universeId: m.universeId,
                     moduleId: 'literario',
-                    subTool: 'worldbuilding',
+                    subTool: 'mapas',
                     subTab: 'mapas',
                     itemType: 'map',
                     itemId: m.id,
@@ -906,6 +1136,7 @@ export function CommandPalette({
     onOpenNewNote,
     onOpenQuickCapture,
     onSelectBook,
+    onSelectLibraryTool,
     onSelectModule,
     onSelectNote,
     onSwitchUniverse,
@@ -917,6 +1148,14 @@ export function CommandPalette({
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const node = itemRefs.current[activeIndex];
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex, open]);
 
   if (!open) return null;
 
@@ -930,8 +1169,14 @@ export function CommandPalette({
     if (entry.id === 'nav_diario') return <Calendar className="w-4 h-4" />;
     if (entry.id === 'mod_base') return <Home className="w-4 h-4" />;
     if (entry.id === 'mod_visual') return <Palette className="w-4 h-4" />;
+    if (entry.id === 'mod_biblioteca') return <BookMarked className="w-4 h-4" />;
     if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
     if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
+    if (entry.icon === 'book') return <BookMarked className="w-4 h-4" />;
+    if (entry.icon === 'highlight') return <Highlighter className="w-4 h-4" />;
+    if (entry.icon === 'dictionary') return <Languages className="w-4 h-4" />;
+    if (entry.icon === 'idea') return <Lightbulb className="w-4 h-4" />;
+    if (entry.icon === 'character') return <Users className="w-4 h-4" />;
     if (entry.icon === 'space') return <Layers className="w-4 h-4" />;
     if (entry.icon === 'module') return <LayoutGrid className="w-4 h-4" />;
     if (entry.icon === 'gallery') return <ImageIcon className="w-4 h-4" />;
@@ -1024,7 +1269,11 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="max-h-[58vh] overflow-y-auto py-2">
+        <div
+          role="listbox"
+          aria-label="Resultados da busca"
+          className="max-h-[58vh] overflow-y-auto py-2"
+        >
           {entries.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-[var(--cg-ink-muted)]">
               Nenhum resultado encontrado para “{query}”.
@@ -1041,10 +1290,15 @@ export function CommandPalette({
                     </div>
                   )}
                   <button
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
                     type="button"
+                    role="option"
+                    aria-selected={isActive}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={entry.onRun}
-                    className={`w-full flex items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors ${
+                    className={`w-full flex items-center justify-between gap-3 px-4 py-2 text-left text-sm transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
                         : 'text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'

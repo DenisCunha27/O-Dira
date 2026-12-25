@@ -17,6 +17,7 @@ import {
   Sparkles,
   Star,
   Swords,
+  Table2,
   Trash2,
   Upload,
   User,
@@ -65,6 +66,11 @@ import {
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
 import { useBufferedEntityDraft } from '../../../../../core/hooks/useBufferedEntityDraft';
+import {
+  buildCharacterMatrixRows,
+  sortCharacterMatrixRows,
+  type CharacterMatrixSortField,
+} from '../../../literaryStudioHelpers';
 import {
   CHARACTER_TEMPLATES,
   collectWritingMentions,
@@ -168,7 +174,9 @@ export function CharactersView({
     }
   }, [focusedCharacterId]);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
-  const [viewMode, setViewMode] = useState<'editor' | 'gallery'>('editor');
+  const [viewMode, setViewMode] = useState<'editor' | 'gallery' | 'matrix'>('editor');
+  const [matrixSortKey, setMatrixSortKey] = useState<CharacterMatrixSortField>('name');
+  const [matrixSortAsc, setMatrixSortAsc] = useState(true);
   const [draggedCharId, setDraggedCharId] = useState<string | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -706,6 +714,14 @@ export function CharactersView({
             >
               <LayoutGrid className="w-3.5 h-3.5" />
             </WbToolbarIconBtn>
+            <WbToolbarIconBtn
+              label={viewMode === 'matrix' ? 'Voltar à ficha' : 'Matriz Comparativa do Elenco'}
+              active={viewMode === 'matrix'}
+              variant="secondary"
+              onClick={() => setViewMode((m) => (m === 'matrix' ? 'editor' : 'matrix'))}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
           </div>
           {filtersOpen && (
             <div className="space-y-2 pt-1">
@@ -973,6 +989,107 @@ export function CharactersView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        ) : viewMode === 'matrix' ? (
+          <div className="flex-1 overflow-y-auto odira-scroll p-4 sm:p-6 pb-24">
+            <div className="max-w-5xl mx-auto space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h2 className="font-editorial text-xl font-semibold text-[var(--text-primary)]">
+                    Matriz Comparativa ({filtered.length})
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Compare papéis, estado, origem, relações e relevância do elenco.
+                  </p>
+                </div>
+                <Button variant="secondary" size="xs" onClick={() => setViewMode('editor')}>
+                  Voltar à ficha
+                </Button>
+              </div>
+              <div className="rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] overflow-x-auto">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="bg-[var(--bg-surface-elevated)] border-b border-[var(--wb-border-hairline)] text-[11px] text-[var(--text-secondary)]">
+                    <tr>
+                      {(
+                        [
+                          ['name', 'Nome'],
+                          ['role', 'Papel / Arquétipo'],
+                          ['status', 'Estado'],
+                          ['origin', 'Origem'],
+                          ['relations', 'Relações'],
+                          ['importance', 'Relevância'],
+                        ] as Array<[CharacterMatrixSortField, string]>
+                      ).map(([key, label]) => (
+                        <th key={key} className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (matrixSortKey === key) setMatrixSortAsc((v) => !v);
+                              else {
+                                setMatrixSortKey(key);
+                                setMatrixSortAsc(true);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <span>{label}</span>
+                            {matrixSortKey === key && (
+                              <span className="text-[10px] text-[var(--accent-primary)]">
+                                {matrixSortAsc ? '▲' : '▼'}
+                              </span>
+                            )}
+                          </button>
+                        </th>
+                      ))}
+                      <th className="w-16 px-3 py-2.5 text-right font-semibold">Ficha</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--wb-border-hairline)]">
+                    {sortCharacterMatrixRows(
+                      buildCharacterMatrixRows(filtered),
+                      matrixSortKey,
+                      matrixSortAsc ? 'asc' : 'desc'
+                    ).map((row) => (
+                      <tr key={row.id} className="hover:bg-[var(--hover-tint)] transition-colors">
+                        <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] whitespace-nowrap">
+                          {row.name}
+                        </td>
+                        <td className="px-3 py-2.5 text-[var(--text-secondary)]">
+                          {row.role || '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
+                          {row.status || '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-[var(--text-secondary)]">
+                          {row.origin || '—'}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-[var(--text-secondary)]">
+                          {row.relations}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-[var(--accent-primary)]">
+                          {row.importance}/5
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <AccessibleTooltip content={`Abrir dossiê de ${row.name}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(row.id);
+                                setViewMode('editor');
+                              }}
+                              aria-label={`Abrir dossiê de ${row.name}`}
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:bg-[var(--wb-accent-soft)] cursor-pointer"
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                            </button>
+                          </AccessibleTooltip>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>

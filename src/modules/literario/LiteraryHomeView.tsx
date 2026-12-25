@@ -1,12 +1,15 @@
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Book,
-  BookOpen,
+  Activity,
   FileText,
-  GitBranch,
-  Globe,
+  Network,
+  Palette,
+  Pause,
+  Play,
   Plus,
-  StickyNote,
+  RotateCcw,
+  Target,
+  Timer,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
@@ -19,12 +22,27 @@ import type {
   WorldBibleEntry,
   WorldMap,
 } from '../../core/types/vault';
-import { computeBookProgress } from '../../shared/utils/craftLogic';
+import {
+  LITERARY_MODES,
+  type PrimaryLiteraryModeId,
+} from '../../core/registry/moduleModesRegistry';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
+import { AccessibleTooltip } from '../../shared/ui';
+import {
+  UniverseCrestSvg,
+  type UniverseIdentityConfig,
+} from './modes/worldbuilding/UniverseIdentityModal';
+import {
+  computeDailyWritingProgress,
+  computeManuscriptTotalWords,
+  countNoteWords,
+} from './literaryStudioHelpers';
+import { todayIsoDate } from '../../shared/utils/vaultLogic';
 
 interface LiteraryHomeViewProps {
   universe: Universe;
+  universeIdentity: UniverseIdentityConfig;
   notes: VaultNote[];
   avatars: CharacterAvatar[];
   events: TimelineEvent[];
@@ -33,14 +51,23 @@ interface LiteraryHomeViewProps {
   conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
   quickNotesCount?: number;
+  dailyWordGoalDefault?: number;
   onSelectTool: (tool: LiterarySubTool) => void;
-  onOpenBook: (bookId: string) => void;
   onOpenNote: (noteId: string) => void;
   onCreateDocument: () => void;
+  onOpenGraph: () => void;
+  onOpenHealth: () => void;
+  onOpenIdentity: () => void;
 }
+
+const STUDIO_MODES = LITERARY_MODES.filter(
+  (m): m is (typeof LITERARY_MODES)[number] & { id: Exclude<PrimaryLiteraryModeId, 'inicio'> } =>
+    m.id !== 'inicio'
+);
 
 export function LiteraryHomeView({
   universe,
+  universeIdentity,
   notes,
   avatars,
   events,
@@ -49,11 +76,16 @@ export function LiteraryHomeView({
   conlangDictionaries,
   libraryData,
   quickNotesCount = 0,
+  dailyWordGoalDefault = 1000,
   onSelectTool,
-  onOpenBook,
   onOpenNote,
   onCreateDocument,
+  onOpenGraph,
+  onOpenHealth,
+  onOpenIdentity,
 }: LiteraryHomeViewProps) {
+  const customization = useCustomization();
+
   const docs = useMemo(
     () =>
       notes
@@ -67,32 +99,116 @@ export function LiteraryHomeView({
     [notes]
   );
 
-  const recentBooks = useMemo(
-    () =>
-      [...(libraryData.books || [])]
-        .sort((a, b) =>
-          (b.lastReadAt || b.addedAt || '').localeCompare(a.lastReadAt || a.addedAt || '')
-        )
-        .slice(0, 4),
-    [libraryData.books]
+  const recentDocs = useMemo(() => docs.slice(0, 4), [docs]);
+  const totalWords = useMemo(() => computeManuscriptTotalWords(notes), [notes]);
+  const dictWordsCount = useMemo(
+    () => conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0),
+    [conlangDictionaries]
+  );
+  const ideasCount = quickNotesCount + (libraryData.mindMaps?.length || 0);
+
+  // Daily Writing Goal & Baseline persisted per universe + day
+  const goalStorageKey = `odira_lit_goal_${universe.id}`;
+  const todayKey = `odira_lit_baseline_${universe.id}_${todayIsoDate()}`;
+
+  const [dailyGoal, setDailyGoal] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(goalStorageKey));
+      if (Number.isFinite(saved) && saved >= 50) return saved;
+    } catch {
+      // ignore
+    }
+    return dailyWordGoalDefault;
+  });
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
+
+  const [dayBaseline, setDayBaseline] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem(todayKey);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+      }
+      localStorage.setItem(todayKey, String(totalWords));
+      return totalWords;
+    } catch {
+      return totalWords;
+    }
+  });
+
+  useEffect(() => {
+    if (totalWords < dayBaseline) {
+      setDayBaseline(totalWords);
+      try {
+        localStorage.setItem(todayKey, String(totalWords));
+      } catch {
+        // ignore
+      }
+    }
+  }, [totalWords, dayBaseline, todayKey]);
+
+  const progress = useMemo(
+    () => computeDailyWritingProgress(totalWords, dayBaseline, dailyGoal),
+    [totalWords, dayBaseline, dailyGoal]
   );
 
-  const recentDocs = useMemo(() => docs.slice(0, 4), [docs]);
-
-  const worldTotal =
-    bibleEntries.length +
-    characters.length +
-    maps.length +
-    events.length +
-    conlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0);
-
-  const mindMapCount = libraryData.mindMaps?.length || 0;
-
-  const customization = useCustomization();
-
-  const jump = (tool: LiterarySubTool) => {
-    onSelectTool(tool);
+  const commitGoal = () => {
+    const parsed = Math.max(50, Math.min(50000, Math.round(Number(goalDraft) || dailyGoal)));
+    setDailyGoal(parsed);
+    setGoalDraft(String(parsed));
+    setEditingGoal(false);
+    try {
+      localStorage.setItem(goalStorageKey, String(parsed));
+    } catch {
+      // ignore
+    }
   };
+
+  // Compact Writing Sprint Timer (15m / 25m)
+  const [sprintPresetMin, setSprintPresetMin] = useState<15 | 25>(15);
+  const [sprintSecondsLeft, setSprintSecondsLeft] = useState<number>(15 * 60);
+  const [sprintRunning, setSprintRunning] = useState(false);
+
+  useEffect(() => {
+    if (!sprintRunning) return;
+    const id = window.setInterval(() => {
+      setSprintSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setSprintRunning(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sprintRunning]);
+
+  const selectSprintPreset = (mins: 15 | 25) => {
+    setSprintRunning(false);
+    setSprintPresetMin(mins);
+    setSprintSecondsLeft(mins * 60);
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const modeCounts: Record<Exclude<PrimaryLiteraryModeId, 'inicio'>, number> = {
+    documentos: docs.length,
+    biblia: bibleEntries.length,
+    personagens: characters.length,
+    cronologia: events.length,
+    mapas: maps.length,
+    dicionario: dictWordsCount,
+    ideias: ideasCount,
+  };
+
+  const orderedModes = customization
+    ? customization.orderItems('literary_studio_modes_v2', STUDIO_MODES, (m) => m.id)
+    : STUDIO_MODES;
 
   const docConverterSources = useMemo(
     () =>
@@ -104,296 +220,120 @@ export function LiteraryHomeView({
     [docs]
   );
 
-  const rawToolItems: Array<{ id: LiterarySubTool; label: string; node: ReactNode }> = [
-    {
-      id: 'biblioteca',
-      label: 'Biblioteca',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('biblioteca')}
-          aria-label="Abrir Biblioteca"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
-          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-end justify-center gap-2.5 overflow-hidden">
-            {recentBooks.length > 0 ? (
-              recentBooks.slice(0, 4).map((b) => (
-                <div
-                  key={b.id}
-                  className="w-14 h-22 rounded-md border border-[var(--cg-border)] overflow-hidden shadow-md shrink-0 group-hover:-translate-y-1 transition-transform"
-                  style={{ backgroundColor: b.coverColor || '#F59E0B' }}
-                >
-                  {b.coverDataUrl ? (
-                    <img src={b.coverDataUrl} alt={b.title} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full p-1.5 flex flex-col justify-between bg-gradient-to-br from-white/20 to-black/35">
-                      <span className="text-[8px] font-bold text-white leading-tight line-clamp-3">
-                        {b.title}
-                      </span>
-                      <span className="h-1 w-6 rounded-full bg-white/40" />
-                    </div>
-                  )}
-                </div>
-              ))
-            ) : (
-              <svg viewBox="0 0 180 86" className="w-44 h-22 text-[#F59E0B]" fill="none" aria-hidden="true">
-                <rect x="20" y="16" width="24" height="58" rx="4" fill="currentColor" opacity="0.22" stroke="currentColor" strokeWidth="1.4" />
-                <rect x="50" y="10" width="28" height="64" rx="4" fill="currentColor" opacity="0.32" stroke="currentColor" strokeWidth="1.4" />
-                <rect x="84" y="20" width="24" height="54" rx="4" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.4" />
-                <rect x="116" y="14" width="24" height="60" rx="4" transform="rotate(-7 116 14)" fill="currentColor" opacity="0.26" stroke="currentColor" strokeWidth="1.4" />
-                <line x1="12" y1="76" x2="168" y2="76" stroke="currentColor" strokeWidth="1.5" opacity="0.45" />
-              </svg>
-            )}
+  const renderModePreview = (modeId: Exclude<PrimaryLiteraryModeId, 'inicio'>) => {
+    if (modeId === 'documentos' && recentDocs[0]) {
+      return (
+        <div className="space-y-1 text-left w-full">
+          <div className="text-xs font-editorial font-semibold text-[var(--text-primary)] truncate">
+            {recentDocs[0].title}
           </div>
-          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <Book className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Biblioteca
-                </div>
-                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Leitor PDF, EPUB e estantes
-                </div>
+          <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
+            {recentDocs[0].summary ||
+              recentDocs[0].blocks.find((b) => b.content?.trim())?.content ||
+              'Continue seu manuscrito...'}
+          </p>
+        </div>
+      );
+    }
+    if (modeId === 'personagens' && characters.length > 0) {
+      return (
+        <div className="flex items-center gap-2">
+          {characters.slice(0, 3).map((ch) => {
+            const av = avatars.find((a) => a.id === ch.avatarId) || null;
+            const imgSrc = ch.customAvatarUrl || ch.coverImage || av?.previewDataUrl;
+            return (
+              <div
+                key={ch.id}
+                className="w-10 h-10 rounded-xl border border-[var(--wb-accent-ring)] bg-[var(--bg-surface)] overflow-hidden flex items-center justify-center shrink-0"
+              >
+                {imgSrc ? (
+                  <img src={imgSrc} alt={ch.title} className="w-full h-full object-cover object-top" />
+                ) : (
+                  <span className="text-xs font-bold text-[var(--accent-primary)]">
+                    {(ch.title || 'P').slice(0, 2).toUpperCase()}
+                  </span>
+                )}
               </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {libraryData.books.length}
+            );
+          })}
+        </div>
+      );
+    }
+    if (modeId === 'biblia' && bibleEntries.length > 0) {
+      return (
+        <div className="flex flex-wrap gap-1">
+          {bibleEntries.slice(0, 3).map((e) => (
+            <span
+              key={e.id}
+              className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)] truncate max-w-[120px]"
+            >
+              {e.title}
             </span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      id: 'documentos',
-      label: 'Documentos',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('documentos')}
-          aria-label="Abrir Documentos"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
-          <div
-            className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-4 flex-col justify-center gap-2 overflow-hidden"
-            style={{
-              backgroundImage:
-                'repeating-linear-gradient(to bottom, transparent 0px, transparent 21px, color-mix(in srgb, var(--cg-border) 50%, transparent) 21px, color-mix(in srgb, var(--cg-border) 50%, transparent) 22px)',
-            }}
-          >
-            {recentDocs[0] ? (
-              <>
-                <div className="text-sm font-editorial font-bold text-[var(--cg-ink)] truncate">
-                  {recentDocs[0].title}
-                </div>
-                <p className="text-xs text-[var(--cg-ink-muted)] line-clamp-2 leading-relaxed">
-                  {recentDocs[0].summary ||
-                    recentDocs[0].blocks.find((b) => b.content?.trim())?.content ||
-                    'Continue escrevendo seu manuscrito...'}
-                </p>
-              </>
-            ) : (
-              <div className="space-y-2 max-w-[85%] opacity-75">
-                <div className="h-2.5 w-28 rounded-full bg-[#F59E0B]/45" />
-                <div className="h-2 w-full rounded-full bg-[var(--cg-ink-muted)]/25" />
-                <div className="h-2 w-4/5 rounded-full bg-[var(--cg-ink-muted)]/20" />
-              </div>
-            )}
-          </div>
-          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <FileText className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Documentos
-                </div>
-                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Capítulos, notas e manuscritos
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {docs.length}
-            </span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      id: 'notas_rapidas',
-      label: 'Notas Rápidas',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('notas_rapidas')}
-          aria-label="Abrir Notas Rápidas"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
-          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center gap-2 overflow-hidden">
-            <svg viewBox="0 0 190 88" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
-              <rect x="16" y="14" width="68" height="58" rx="8" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.3" transform="rotate(-4 16 14)" />
-              <line x1="28" y1="30" x2="66" y2="27" stroke="currentColor" strokeWidth="1.6" opacity="0.65" strokeLinecap="round" />
-              <line x1="29" y1="41" x2="60" y2="39" stroke="currentColor" strokeWidth="1.4" opacity="0.4" strokeLinecap="round" />
-              <rect x="96" y="16" width="76" height="58" rx="8" fill="currentColor" opacity="0.22" stroke="currentColor" strokeWidth="1.4" transform="rotate(3 96 16)" />
-              <line x1="108" y1="34" x2="156" y2="36" stroke="currentColor" strokeWidth="1.7" opacity="0.78" strokeLinecap="round" />
-              <line x1="107" y1="45" x2="146" y2="47" stroke="currentColor" strokeWidth="1.4" opacity="0.48" strokeLinecap="round" />
-              <line x1="106" y1="56" x2="134" y2="57" stroke="currentColor" strokeWidth="1.4" opacity="0.35" strokeLinecap="round" />
-            </svg>
-          </div>
-          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <StickyNote className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Notas Rápidas
-                </div>
-                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Rascunhos e ideias instantâneas
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {quickNotesCount}
-            </span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      id: 'mapa_mental',
-      label: 'Mapa Mental',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('mapa_mental')}
-          aria-label="Abrir Mapa Mental"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
-          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center overflow-hidden">
-            <svg viewBox="0 0 220 92" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
-              <line x1="110" y1="46" x2="46" y2="24" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-              <line x1="110" y1="46" x2="48" y2="70" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-              <line x1="110" y1="46" x2="174" y2="26" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-              <line x1="110" y1="46" x2="172" y2="68" stroke="currentColor" strokeWidth="1.5" opacity="0.55" />
-              <rect x="84" y="34" width="52" height="24" rx="7" fill="currentColor" opacity="0.22" stroke="currentColor" strokeWidth="1.5" />
-              <rect x="20" y="14" width="44" height="18" rx="5" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
-              <rect x="22" y="60" width="46" height="18" rx="5" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
-              <rect x="154" y="16" width="46" height="18" rx="5" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
-              <rect x="152" y="58" width="44" height="18" rx="5" fill="currentColor" opacity="0.12" stroke="currentColor" strokeWidth="1.2" />
-            </svg>
-          </div>
-          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <GitBranch className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  Mapa Mental
-                </div>
-                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Conexões de enredo e ideias
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {mindMapCount}
-            </span>
-          </div>
-        </button>
-      ),
-    },
-    {
-      id: 'worldbuilding',
-      label: 'WorldBuilding',
-      node: (
-        <button
-          type="button"
-          onClick={() => jump('worldbuilding')}
-          aria-label="Abrir WorldBuilding"
-          className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F59E0B]/60 overflow-hidden text-left transition-all cursor-pointer flex flex-col"
-        >
-          <div className="hidden sm:flex h-32 w-full bg-[var(--cg-surface-soft)] border-b border-[var(--cg-border)]/70 p-3 items-center justify-center gap-3 overflow-hidden">
-            {characters.length > 0 ? (
-              characters.slice(0, 3).map((ch) => {
-                const av = avatars.find((a) => a.id === ch.avatarId) || null;
-                const imgSrc = ch.coverImage || av?.previewDataUrl;
-                return (
-                  <div key={ch.id} className="flex flex-col items-center gap-1 w-14 shrink-0">
-                    <div className="w-12 h-12 rounded-2xl border border-[#F59E0B]/35 bg-[var(--cg-surface)] overflow-hidden flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                      {imgSrc ? (
-                        <img src={imgSrc} alt={ch.title} className="w-full h-full object-cover object-top" />
-                      ) : (
-                        <span className="text-sm font-bold text-[#F59E0B]">
-                          {(ch.title || 'P').slice(0, 2).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[10px] text-[var(--cg-ink-muted)] truncate w-full text-center">
-                      {ch.title}
-                    </span>
-                  </div>
-                );
-              })
-            ) : (
-              <svg viewBox="0 0 220 96" className="w-full h-full text-[#F59E0B]" fill="none" aria-hidden="true">
-                <path d="M14 70 Q58 26 106 54 T206 32" stroke="currentColor" strokeWidth="1.6" strokeDasharray="4 4" opacity="0.55" />
-                <circle cx="48" cy="46" r="14" fill="currentColor" opacity="0.14" stroke="currentColor" strokeWidth="1.3" />
-                <circle cx="48" cy="46" r="3" fill="currentColor" />
-                <circle cx="114" cy="56" r="20" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.3" />
-                <path d="M114 40 L118 56 L114 72 L110 56 Z" fill="currentColor" opacity="0.7" />
-                <circle cx="176" cy="36" r="11" fill="currentColor" opacity="0.18" stroke="currentColor" strokeWidth="1.3" />
-                <circle cx="176" cy="36" r="2.5" fill="currentColor" />
-              </svg>
-            )}
-          </div>
-          <div className="p-3 sm:p-3.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F59E0B]/15 text-[#F59E0B] flex items-center justify-center shrink-0">
-                <Globe className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] group-hover:text-[#F59E0B] transition-colors truncate">
-                  WorldBuilding
-                </div>
-                <div className="hidden sm:block text-[11px] text-[var(--cg-ink-muted)] truncate">
-                  Bíblia, personagens, mapas, línguas e eras
-                </div>
-              </div>
-            </div>
-            <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-              {worldTotal}
-            </span>
-          </div>
-        </button>
-      ),
-    },
-  ];
-
-  const orderedToolItems = customization
-    ? customization.orderItems('literary_home_cards', rawToolItems, (c) => c.id)
-    : rawToolItems;
+          ))}
+        </div>
+      );
+    }
+    return null;
+  };
 
   return (
-    <div className="h-full w-full overflow-y-auto bg-transparent px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8">
-      <div className="max-w-6xl mx-auto space-y-5 sm:space-y-7 odira-view-enter">
-        {/* Header editorial limpa e transparente */}
-        <header className="odira-plain-header flex flex-wrap items-end justify-between gap-3 sm:gap-4 bg-transparent">
-          <div className="space-y-0.5 sm:space-y-1">
-            <h1 className="font-editorial text-2xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[var(--cg-ink)]">
-              Estúdio <span className="text-[#F59E0B]">Literário</span>
-            </h1>
-            <p className="text-[11px] sm:text-sm text-[var(--cg-ink-muted)] font-mono tabular-nums">
-              {universe.name} · {libraryData.books.length} livros · {docs.length} docs
-            </p>
+    <div className="h-full w-full overflow-y-auto bg-transparent px-4 py-4 sm:px-6 sm:py-6 md:px-8 md:py-7 pb-24 odira-scroll">
+      <div className="max-w-6xl mx-auto space-y-5 sm:space-y-6 odira-view-enter">
+        {/* Editorial Universe Header */}
+        <header className="flex flex-wrap items-center justify-between gap-3 bg-transparent">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[var(--wb-accent-soft)] border border-[var(--wb-accent-ring)] text-[var(--accent-primary)] flex items-center justify-center shrink-0 shadow-sm">
+              <UniverseCrestSvg crest={universeIdentity.crest} className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-editorial text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-[var(--text-primary)] truncate">
+                {universe.name}
+              </h1>
+              <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] truncate">
+                {universeIdentity.motto || universe.tagline || (
+                  <span className="font-mono tabular-nums">
+                    {docs.length} manuscritos · {totalWords.toLocaleString('pt-BR')} palavras ·{' '}
+                    {bibleEntries.length} verbetes
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
+
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <AccessibleTooltip content="Teia Geral do Universo (Grafo)" side="bottom">
+              <button
+                type="button"
+                onClick={onOpenGraph}
+                aria-label="Abrir Teia Geral do Universo"
+                className="w-9 h-9 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)] inline-flex items-center justify-center transition cursor-pointer"
+              >
+                <Network className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Saúde do Universo" side="bottom">
+              <button
+                type="button"
+                onClick={onOpenHealth}
+                aria-label="Abrir Saúde do Universo"
+                className="w-9 h-9 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)] inline-flex items-center justify-center transition cursor-pointer"
+              >
+                <Activity className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Identidade visual do universo (brasão, acento e capa)" side="bottom">
+              <button
+                type="button"
+                onClick={onOpenIdentity}
+                aria-label="Personalizar identidade do universo"
+                className="w-9 h-9 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)] inline-flex items-center justify-center transition cursor-pointer"
+              >
+                <Palette className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
             <div className="hidden sm:block">
               <ModuleFormatConverterButton
                 domain="document"
@@ -401,125 +341,242 @@ export function LiteraryHomeView({
                 existingDocs={docConverterSources}
               />
             </div>
-            <button
-              type="button"
-              onClick={onCreateDocument}
-              aria-label="Criar novo documento"
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#F59E0B] text-zinc-950 hover:brightness-105 active:scale-[0.98] transition cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.2} />
-              <span>Novo documento</span>
-            </button>
+
+            <AccessibleTooltip content="Criar novo capítulo ou manuscrito" side="bottom">
+              <button
+                type="button"
+                onClick={onCreateDocument}
+                aria-label="Criar novo manuscrito"
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.2} />
+                <span>Manuscrito</span>
+              </button>
+            </AccessibleTooltip>
           </div>
         </header>
 
-        {/* Grade visual das ferramentas literárias */}
-        <section className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
-          {orderedToolItems.map((item) => (
-            <div key={item.id} className="h-full">
-              {item.node}
-            </div>
-          ))}
-        </section>
-
-        {/* Continuar lendo & escrevendo */}
-        {(recentBooks.length > 0 || recentDocs.length > 0) && (
-          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {recentBooks.length > 0 && (
-              <div className="rounded-2xl odira-surface-card border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Leituras recentes
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => jump('biblioteca')}
-                    className="text-xs text-[#F59E0B] hover:underline cursor-pointer"
-                  >
-                    Ver estante
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {recentBooks.slice(0, 2).map((b) => {
-                    const pct = computeBookProgress(b);
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => onOpenBook(b.id)}
-                        className="flex items-center gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#F59E0B]/60 text-left transition cursor-pointer"
-                      >
-                        <div
-                          className="w-10 h-14 rounded-md overflow-hidden shrink-0 border border-[var(--cg-border)]"
-                          style={{ backgroundColor: b.coverColor || '#F59E0B' }}
-                        >
-                          {b.coverDataUrl ? (
-                            <img src={b.coverDataUrl} alt={b.title} className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-white/85">
-                              <BookOpen className="w-4 h-4" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                            {b.title}
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-[var(--cg-border)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[#F59E0B]"
-                              style={{ width: `${Math.min(100, Math.max(4, pct))}%` }}
-                            />
-                          </div>
-                          <div className="text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
-                            {pct}% lido
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* Writing Goal & Sprint Card */}
+        <section className="wb-surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-4 items-center">
+          <div className="space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Target className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <span className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                  Meta Diária de Escrita
+                </span>
               </div>
-            )}
 
-            {recentDocs.length > 0 && (
-              <div className="rounded-2xl odira-surface-card border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Escritos recentes
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => jump('documentos')}
-                    className="text-xs text-[#F59E0B] hover:underline cursor-pointer"
-                  >
-                    Todos
-                  </button>
-                </div>
-                <div className="space-y-1.5">
-                  {recentDocs.slice(0, 3).map((d) => (
+              <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
+                <span className="font-semibold text-[var(--text-primary)]">
+                  +{progress.wordsToday.toLocaleString('pt-BR')}
+                </span>
+                <span className="text-[var(--text-secondary)]">/</span>
+                {editingGoal ? (
+                  <input
+                    type="number"
+                    min={50}
+                    max={50000}
+                    autoFocus
+                    value={goalDraft}
+                    aria-label="Meta diária de palavras"
+                    onChange={(e) => setGoalDraft(e.target.value)}
+                    onBlur={commitGoal}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitGoal();
+                      if (e.key === 'Escape') {
+                        setGoalDraft(String(dailyGoal));
+                        setEditingGoal(false);
+                      }
+                    }}
+                    className="wb-input-tonal w-20 px-2 py-0.5 text-xs font-mono rounded-lg"
+                  />
+                ) : (
+                  <AccessibleTooltip content="Editar meta diária de palavras" side="top">
                     <button
-                      key={d.id}
                       type="button"
-                      onClick={() => onOpenNote(d.id)}
-                      className="w-full flex items-center gap-2.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[#F59E0B]/60 text-left transition cursor-pointer"
+                      onClick={() => {
+                        setGoalDraft(String(dailyGoal));
+                        setEditingGoal(true);
+                      }}
+                      aria-label="Editar meta diária de palavras"
+                      className="text-[var(--accent-primary)] hover:underline cursor-pointer"
                     >
-                      <FileText className="w-4 h-4 text-[#F59E0B] shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                          {d.title}
-                        </div>
-                        {d.summary && (
-                          <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                            {d.summary}
-                          </div>
-                        )}
-                      </div>
+                      {progress.dailyGoal.toLocaleString('pt-BR')} pal.
+                    </button>
+                  </AccessibleTooltip>
+                )}
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  ({progress.percent}%)
+                </span>
+              </div>
+            </div>
+
+            <div className="h-2 w-full rounded-full bg-[var(--bg-app)] overflow-hidden border border-[var(--wb-border-hairline)]">
+              <div
+                className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-300"
+                style={{ width: `${Math.max(progress.wordsToday > 0 ? 3 : 0, progress.percent)}%` }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
+              <span>Total no universo: {totalWords.toLocaleString('pt-BR')} palavras</span>
+              <span>
+                {progress.reached
+                  ? 'Meta diária concluída!'
+                  : `Faltam ${progress.remaining.toLocaleString('pt-BR')} palavras`}
+              </span>
+            </div>
+          </div>
+
+          {/* Sprint Timer */}
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[var(--bg-app)]/70 border border-[var(--wb-border-hairline)]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Timer className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+              <div>
+                <div className="font-mono text-lg font-bold tabular-nums text-[var(--text-primary)] leading-none">
+                  {formatTimer(sprintSecondsLeft)}
+                </div>
+                <div className="flex items-center gap-1 mt-1">
+                  {([15, 25] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => selectSprintPreset(m)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums transition cursor-pointer ${
+                        sprintPresetMin === m
+                          ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] font-semibold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {m}m
                     </button>
                   ))}
                 </div>
               </div>
-            )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <AccessibleTooltip content={sprintRunning ? 'Pausar sprint' : 'Iniciar sprint de escrita'} side="top">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sprintSecondsLeft === 0) setSprintSecondsLeft(sprintPresetMin * 60);
+                    setSprintRunning((r) => !r);
+                  }}
+                  aria-label={sprintRunning ? 'Pausar sprint de escrita' : 'Iniciar sprint de escrita'}
+                  className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110 inline-flex items-center justify-center transition cursor-pointer"
+                >
+                  {sprintRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Reiniciar temporizador" side="top">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSprintRunning(false);
+                    setSprintSecondsLeft(sprintPresetMin * 60);
+                  }}
+                  aria-label="Reiniciar temporizador de sprint"
+                  className="w-8 h-8 rounded-lg border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
+          </div>
+        </section>
+
+        {/* 7 First-Class Literary Modes Grid (from LITERARY_MODES registry) */}
+        <section
+          aria-label="Ferramentas do Estúdio Literário"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"
+        >
+          {orderedModes.map((mode) => {
+            const Icon = mode.icon;
+            const count = modeCounts[mode.id];
+            const preview = renderModePreview(mode.id);
+            const accent = mode.accent || '#F59E0B';
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => onSelectTool(mode.id)}
+                aria-label={`Abrir ${mode.label}`}
+                className="wb-surface-card wb-surface-card-interactive group rounded-2xl p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer min-h-[118px]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-[var(--wb-border-hairline)]"
+                    style={{ backgroundColor: `${accent}18`, color: accent }}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="font-mono text-xs tabular-nums px-2 py-0.5 rounded-full bg-[var(--bg-app)] border border-[var(--wb-border-hairline)] text-[var(--text-secondary)]">
+                    {count}
+                  </span>
+                </div>
+
+                {preview ? (
+                  <div className="hidden sm:flex items-center min-h-[40px]">{preview}</div>
+                ) : null}
+
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors truncate">
+                    {mode.label}
+                  </div>
+                  {mode.desc && (
+                    <div className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {mode.desc}
+                    </div>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Continue Writing — Recent Manuscripts */}
+        {recentDocs.length > 0 && (
+          <section className="wb-surface-card rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                Continuar Escrevendo
+              </h2>
+              <button
+                type="button"
+                onClick={() => onSelectTool('documentos')}
+                className="text-xs text-[var(--accent-primary)] hover:underline cursor-pointer"
+              >
+                Abrir Manuscrito
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {recentDocs.map((doc) => {
+                const words = countNoteWords(doc);
+                return (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => onOpenNote(doc.id)}
+                    className="flex items-center gap-3 p-2.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]/60 hover:border-[var(--wb-accent-ring)] text-left transition cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                        {doc.title || 'Sem título'}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {doc.summary || `${words} palavras · ${doc.properties.status || 'rascunho'}`}
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10px] tabular-nums text-[var(--text-secondary)] shrink-0">
+                      {words} pal.
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </section>
         )}
       </div>

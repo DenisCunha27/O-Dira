@@ -9,7 +9,9 @@ import type {
   ConlangDictionary,
   CrossModuleLink,
   GalleryWorkspaceData,
+  LibrarySubTool,
   LibraryWorkspaceData,
+  LiteraryIdeaTab,
   LiterarySubTool,
   MusicSubTool,
   MusicWorkspaceData,
@@ -108,7 +110,7 @@ import {
 import type { GlobalSearchTarget } from '../../shared/components/CommandPalette';
 import { resolveBackgroundStyles, resolveWorkspaceBackground } from '../../shared/utils/customizationLogic';
 import { generateId, serializeNoteToMarkdown, todayIsoDate } from '../../shared/utils/vaultLogic';
-import { normalizeLiteraryNavigation } from '../../shared/utils/literaryLogic';
+import { resolveLiteraryRoute } from '../../modules/literario/literaryStudioHelpers';
 import { resolveEffectiveDisplayName } from '../../shared/utils/mediaConvert';
 import { createQuickNoteItem } from '../../shared/utils/reorderLogic';
 import {
@@ -166,6 +168,8 @@ export function useVaultApp() {
   // Per-module navigation states
   const [visualTool, setVisualTool] = useState<VisualSubTool>('inicio');
   const [literaryTool, setLiteraryTool] = useState<LiterarySubTool>('inicio');
+  const [literaryIdeaTab, setLiteraryIdeaTab] = useState<LiteraryIdeaTab>('notas');
+  const [libraryTool, setLibraryTool] = useState<LibrarySubTool>('inicio');
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [pendingDocFolderId, setPendingDocFolderId] = useState<string | null>(null);
@@ -1131,6 +1135,9 @@ export function useVaultApp() {
         case 'literario':
           setLiteraryTool('inicio');
           break;
+        case 'biblioteca':
+          setLibraryTool('inicio');
+          break;
         case 'musico':
           setMusicTool('inicio');
           break;
@@ -1142,7 +1149,7 @@ export function useVaultApp() {
           break;
       }
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleSelectArtModule = useCallback(
@@ -1216,6 +1223,7 @@ export function useVaultApp() {
       setActiveSection('inicio');
       setVisualTool('inicio');
       setLiteraryTool('inicio');
+      setLibraryTool('inicio');
       setMusicTool('inicio');
       setCalendarSection('cal_inicio');
       setActiveNoteId(null);
@@ -1460,14 +1468,30 @@ export function useVaultApp() {
 
   const handleSelectLiteraryTool = useCallback(
     (tool: LiterarySubTool) => {
-      const normalized = normalizeLiteraryNavigation(tool, worldSubTab);
-      setLiteraryTool(normalized.tool);
-      if (normalized.worldSubTab !== worldSubTab) {
-        setWorldSubTab(normalized.worldSubTab);
+      const route = resolveLiteraryRoute(tool, worldSubTab, literaryIdeaTab);
+      if (route.targetModule === 'biblioteca') {
+        setActiveArtModule('biblioteca');
+        setLibraryTool(route.libraryTool || 'estante');
+        setActiveSection('inicio');
+        return;
+      }
+      setLiteraryTool(route.literaryTool);
+      if (route.worldSubTab !== worldSubTab) {
+        setWorldSubTab(route.worldSubTab);
+      }
+      if (route.ideaTab !== literaryIdeaTab) {
+        setLiteraryIdeaTab(route.ideaTab);
       }
     },
-    [worldSubTab]
+    [worldSubTab, literaryIdeaTab]
   );
+
+  const handleSelectLibraryTool = useCallback((tool: LibrarySubTool) => {
+    setLibraryTool(tool);
+    if (tool !== 'estante') {
+      setActiveBookId(null);
+    }
+  }, []);
 
   useEffect(() => {
     if (activeVisualData.activeTool && activeVisualData.activeTool !== visualTool) {
@@ -1511,7 +1535,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteAvatar = useCallback(
@@ -1529,7 +1553,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleApplyAvatarToNote = useCallback(
@@ -1641,14 +1665,14 @@ export function useVaultApp() {
         ),
       }));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handlePatchNote = useCallback(
     (id: string, updater: (current: VaultNote) => VaultNote) => {
       updateVault((prev) => patchNoteInVault(prev, id, updater));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteNote = useCallback(
@@ -1712,7 +1736,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   // Worldbuilding handlers
@@ -1728,7 +1752,7 @@ export function useVaultApp() {
         };
       });
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteEvent = useCallback(
@@ -1740,7 +1764,7 @@ export function useVaultApp() {
         tombstones: { ...(prev.tombstones || {}), [`timelineEvents:${id}`]: now },
       }));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleUpdateEras = useCallback(
@@ -1761,7 +1785,7 @@ export function useVaultApp() {
     (map: WorldMap) => {
       updateVault((prev) => ({ ...prev, maps: [...prev.maps, map] }), true);
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleUpdateMap = useCallback(
@@ -1771,7 +1795,7 @@ export function useVaultApp() {
         maps: prev.maps.map((m) => (m.id === mapId ? updater(m) : m)),
       }));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteMap = useCallback(
@@ -1786,14 +1810,14 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleCreateLocation = useCallback(
     (loc: WorldLocation) => {
       updateVault((prev) => ({ ...prev, locations: [...(prev.locations || []), loc] }), true);
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleUpdateLocation = useCallback(
@@ -1805,7 +1829,7 @@ export function useVaultApp() {
         ),
       }));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteLocation = useCallback(
@@ -1820,7 +1844,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleSaveBibleEntry = useCallback(
@@ -1836,14 +1860,14 @@ export function useVaultApp() {
         };
       }, true);
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handlePatchBibleEntry = useCallback(
     (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => {
       updateVault((prev) => patchWorldBibleEntryInVault(prev, id, updater));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteBibleEntry = useCallback(
@@ -1858,7 +1882,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleSaveConlangDict = useCallback(
@@ -1874,14 +1898,14 @@ export function useVaultApp() {
         };
       }, true);
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handlePatchConlangDict = useCallback(
     (id: string, updater: (current: ConlangDictionary) => ConlangDictionary) => {
       updateVault((prev) => patchConlangDictInVault(prev, id, updater));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteConlangDict = useCallback(
@@ -1896,7 +1920,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleSaveWordToDictionary = useCallback(
@@ -1989,7 +2013,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   // Backup & Vault CRUD
@@ -2041,7 +2065,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleRenameUniverse = useCallback(
@@ -2091,7 +2115,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDuplicateUniverse = useCallback(
@@ -2303,7 +2327,7 @@ export function useVaultApp() {
         ),
       }));
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handleDeleteQuickNote = useCallback(
@@ -2318,7 +2342,7 @@ export function useVaultApp() {
         true
       );
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   // Resolve active per-workspace or global background (Início always shares Base's background)
@@ -2392,13 +2416,27 @@ export function useVaultApp() {
   );
 
   const thematicBgContext: ThematicBackgroundContext = useMemo(() => {
+    if (activeArtModule === 'biblioteca') return 'biblioteca';
     if (activeArtModule === 'literario') {
-      if (literaryTool === 'inicio') return 'biblioteca';
-      if (literaryTool === 'notas_rapidas') return 'documentos';
-      return literaryTool;
+      if (literaryTool === 'documentos' || literaryTool === 'notas_rapidas') return 'documentos';
+      if (literaryTool === 'personagens') return 'personagens';
+      if (literaryTool === 'mapa_mental') return 'mapa_mental';
+      if (literaryTool === 'ideias') {
+        return literaryIdeaTab === 'mapa_mental' ? 'mapa_mental' : 'documentos';
+      }
+      if (
+        literaryTool === 'biblia' ||
+        literaryTool === 'cronologia' ||
+        literaryTool === 'mapas' ||
+        literaryTool === 'dicionario' ||
+        literaryTool === 'worldbuilding'
+      ) {
+        return 'worldbuilding';
+      }
+      return 'documentos';
     }
     return activeArtModule;
-  }, [activeArtModule, literaryTool]);
+  }, [activeArtModule, literaryTool, literaryIdeaTab]);
 
   const themePreset = getThemePreset(appSettings.theme.preset);
   const showEmptyHome =
@@ -2413,21 +2451,50 @@ export function useVaultApp() {
       setActiveArtModule(target.moduleId);
       setActiveSection('inicio');
 
-      if (target.moduleId === 'literario') {
-        const tool = (target.subTool as LiterarySubTool) || 'inicio';
-        setLiteraryTool(tool);
+      if (target.moduleId === 'biblioteca') {
+        const libTool = (target.subTool as LibrarySubTool) || (target.itemType === 'book' ? 'estante' : 'inicio');
+        setLibraryTool(libTool);
+        if (target.itemType === 'book' && target.itemId) {
+          setActiveBookId(target.itemId);
+          setLibraryTool('estante');
+        }
+      } else if (target.moduleId === 'literario') {
+        const rawTool = (target.subTool as LiterarySubTool) || 'inicio';
+        const route = resolveLiteraryRoute(rawTool, worldSubTab, literaryIdeaTab);
+        if (target.itemType === 'book' && target.itemId) {
+          setActiveArtModule('biblioteca');
+          setLibraryTool('estante');
+          setActiveBookId(target.itemId);
+          return;
+        }
+        if (route.targetModule === 'biblioteca') {
+          setActiveArtModule('biblioteca');
+          setLibraryTool(route.libraryTool || 'estante');
+          return;
+        }
+        setLiteraryTool(route.literaryTool);
         if (target.subTab) {
-          setWorldSubTab(target.subTab as WorldBuildingSubTab);
+          const sub = target.subTab as WorldBuildingSubTab;
+          setWorldSubTab(sub);
+          if (rawTool === 'worldbuilding') {
+            setLiteraryTool(sub);
+          }
+        } else if (route.worldSubTab !== worldSubTab) {
+          setWorldSubTab(route.worldSubTab);
+        }
+        if (route.ideaTab !== literaryIdeaTab) {
+          setLiteraryIdeaTab(route.ideaTab);
         }
         if (target.itemType === 'note' && target.itemId) {
           setActiveNoteId(target.itemId);
+          setLiteraryTool('documentos');
         } else if (target.itemType === 'bible' && target.itemId) {
           setWorldSubTab('biblia');
-          setLiteraryTool('worldbuilding');
+          setLiteraryTool('biblia');
           setFocusedBibleId(target.itemId);
-        } else if (target.itemType === 'book' && target.itemId) {
-          setActiveBookId(target.itemId);
         } else if (target.itemType === 'mindmap' && target.itemId) {
+          setLiteraryTool('ideias');
+          setLiteraryIdeaTab('mapa_mental');
           updateVault((prev) => ({
             ...prev,
             libraryData: {
@@ -2464,7 +2531,7 @@ export function useVaultApp() {
         }
       }
     },
-    [updateVault]
+    [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   return {
@@ -2493,6 +2560,11 @@ export function useVaultApp() {
     literaryTool,
     setLiteraryTool,
     handleSelectLiteraryTool,
+    literaryIdeaTab,
+    setLiteraryIdeaTab,
+    libraryTool,
+    setLibraryTool,
+    handleSelectLibraryTool,
     activeBookId,
     setActiveBookId,
     activeNoteId,

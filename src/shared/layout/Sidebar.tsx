@@ -27,6 +27,7 @@ import {
   type ArtModuleId,
   type CalendarSection,
   type GalleryWorkspaceData,
+  type LibrarySubTool,
   type LibraryWorkspaceData,
   type LiterarySubTool,
   type MusicSubTool,
@@ -35,6 +36,7 @@ import {
   type VisualSubTool,
 } from '../../core/types/vault';
 import {
+  LIBRARY_MODES,
   LITERARY_MODES,
   MUSIC_MODES,
   PONTUAL_MODES,
@@ -91,6 +93,11 @@ interface SidebarProps {
   onSelectVisualTool: (tool: VisualSubTool) => void;
   literaryTool: LiterarySubTool;
   onSelectLiteraryTool: (tool: LiterarySubTool) => void;
+  literaryCounts?: Partial<
+    Record<'documentos' | 'biblia' | 'personagens' | 'cronologia' | 'mapas' | 'dicionario' | 'ideias', number>
+  >;
+  libraryTool?: LibrarySubTool;
+  onSelectLibraryTool?: (tool: LibrarySubTool) => void;
   libraryData?: LibraryWorkspaceData;
   activeBookId?: string | null;
   onSelectBook?: (id: string | null) => void;
@@ -104,6 +111,7 @@ interface SidebarProps {
 
 const VISUAL_NAV = VISUAL_MODES;
 const LITERARY_NAV = LITERARY_MODES;
+const LIBRARY_NAV = LIBRARY_MODES;
 const MUSIC_NAV = MUSIC_MODES;
 const CALENDAR_NAV = PONTUAL_MODES;
 
@@ -140,6 +148,9 @@ export function Sidebar({
   onSelectVisualTool,
   literaryTool,
   onSelectLiteraryTool,
+  literaryCounts,
+  libraryTool = 'inicio',
+  onSelectLibraryTool,
   libraryData,
   activeBookId,
   onSelectBook,
@@ -714,34 +725,103 @@ export function Sidebar({
                 )}
 
                 {modId === 'literario' && (
+                  <nav aria-label="Ferramentas Literárias" className="space-y-1">
+                    {LITERARY_NAV.map(({ id, label, icon: Icon }) => {
+                      const cMeta = customization?.getElementMeta(`sb_lit:${id}`, { label });
+                      if (cMeta?.hidden) return null;
+                      const normalizedLit =
+                        literaryTool === 'notas_rapidas' || literaryTool === 'mapa_mental'
+                          ? 'ideias'
+                          : literaryTool;
+                      const active = !isChatOpen && !isSettingsOpen && normalizedLit === id;
+                      const count =
+                        id !== 'inicio' && literaryCounts ? literaryCounts[id] || 0 : 0;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            onNavigate('inicio');
+                            onSelectLiteraryTool(id);
+                            onCloseMobile();
+                          }}
+                          onContextMenu={(e) =>
+                            openShortcutContextMenu(e, {
+                              customId: `sb_lit:${id}`,
+                              defaultLabel: label,
+                              defaultIcon: 'book-open',
+                            })
+                          }
+                          aria-label={cMeta?.ariaTitle || label}
+                          data-custom-id={`sb_lit:${id}`}
+                          data-custom-label={label}
+                          data-custom-icon="book-open"
+                          style={subTabBtnStyle(active, cMeta?.style)}
+                          className={subTabBtnClass(active)}
+                        >
+                          {cMeta?.override?.icon ? (
+                            <DynamicIcon
+                              name={cMeta.override.icon}
+                              className="w-[18px] h-[18px] shrink-0"
+                              style={{ color: active ? activeModColor : undefined, opacity: active ? 1 : 0.8 }}
+                            />
+                          ) : (
+                            <Icon
+                              className="w-[18px] h-[18px] shrink-0"
+                              strokeWidth={active ? 2 : 1.7}
+                              style={{ color: active ? activeModColor : undefined, opacity: active ? 1 : 0.8 }}
+                            />
+                          )}
+                          <span className="cg-legend truncate">{cMeta?.label || label}</span>
+                          {count > 0 && (
+                            <span className="ml-auto font-mono text-[11px] tabular-nums opacity-70">
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                )}
+
+                {modId === 'biblioteca' && (
                   <div className="space-y-2">
-                    <nav aria-label="Ferramentas Literárias" className="space-y-1">
-                      {LITERARY_NAV.map(({ id, label, icon: Icon }) => {
-                        const cMeta = customization?.getElementMeta(`sb_lit:${id}`, { label });
+                    <nav aria-label="Ferramentas da Biblioteca" className="space-y-1">
+                      {LIBRARY_NAV.map(({ id, label, icon: Icon }) => {
+                        const cMeta = customization?.getElementMeta(`sb_bib:${id}`, { label });
                         if (cMeta?.hidden) return null;
-                        const active = !isChatOpen && !isSettingsOpen && literaryTool === id;
-                        const count = id === 'biblioteca' ? libraryData?.books.length || 0 : 0;
+                        const active = !isChatOpen && !isSettingsOpen && libraryTool === id;
+                        const totalAnnotations = (libraryData?.books || []).reduce(
+                          (sum, b) => sum + (b.annotations?.length || 0) + (b.bookmarks?.length || 0),
+                          0
+                        );
+                        const count =
+                          id === 'estante'
+                            ? libraryData?.books.length || 0
+                            : id === 'anotacoes'
+                            ? totalAnnotations
+                            : 0;
                         return (
                           <button
                             key={id}
                             type="button"
                             onClick={() => {
                               onNavigate('inicio');
-                              onSelectLiteraryTool(id);
-                              if (id === 'biblioteca') onSelectBook?.(null);
+                              onSelectLibraryTool?.(id);
+                              if (id === 'estante') onSelectBook?.(null);
                               onCloseMobile();
                             }}
                             onContextMenu={(e) =>
                               openShortcutContextMenu(e, {
-                                customId: `sb_lit:${id}`,
+                                customId: `sb_bib:${id}`,
                                 defaultLabel: label,
-                                defaultIcon: 'book-open',
+                                defaultIcon: 'book-marked',
                               })
                             }
                             aria-label={cMeta?.ariaTitle || label}
-                            data-custom-id={`sb_lit:${id}`}
+                            data-custom-id={`sb_bib:${id}`}
                             data-custom-label={label}
-                            data-custom-icon="book-open"
+                            data-custom-icon="book-marked"
                             style={subTabBtnStyle(active, cMeta?.style)}
                             className={subTabBtnClass(active)}
                           >
@@ -769,7 +849,7 @@ export function Sidebar({
                       })}
                     </nav>
 
-                    {literaryTool === 'biblioteca' && libraryData && libraryData.books.length > 0 && (
+                    {libraryTool === 'estante' && libraryData && libraryData.books.length > 0 && (
                       <div className="space-y-0.5 pt-1.5 border-t border-[var(--border-subtle)]/70">
                         <div className="px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Estante</div>
                         {libraryData.books.slice(0, 6).map((b) => (
@@ -778,7 +858,7 @@ export function Sidebar({
                               type="button"
                               onClick={() => {
                                 onNavigate('inicio');
-                                onSelectLiteraryTool('biblioteca');
+                                onSelectLibraryTool?.('estante');
                                 onSelectBook?.(b.id);
                                 onCloseMobile();
                               }}
@@ -1085,6 +1165,10 @@ export function Sidebar({
       }).filter((x): x is NonNullable<typeof x> => Boolean(x));
     }
     if (activeArtModule === 'literario') {
+      const normalizedLit =
+        literaryTool === 'notas_rapidas' || literaryTool === 'mapa_mental'
+          ? 'ideias'
+          : literaryTool;
       return LITERARY_NAV.map((item) => {
         const cMeta = customization?.getElementMeta(`sb_lit:${item.id}`, { label: item.label });
         if (cMeta?.hidden) return null;
@@ -1093,11 +1177,28 @@ export function Sidebar({
           label: cMeta?.label || item.label,
           icon: item.icon,
           overrideIcon: cMeta?.override?.icon,
-          active: literaryTool === item.id,
+          active: normalizedLit === item.id,
           onClick: () => {
             onNavigate('inicio');
             onSelectLiteraryTool(item.id);
-            if (item.id === 'biblioteca') onSelectBook?.(null);
+          },
+        };
+      }).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    }
+    if (activeArtModule === 'biblioteca') {
+      return LIBRARY_NAV.map((item) => {
+        const cMeta = customization?.getElementMeta(`sb_bib:${item.id}`, { label: item.label });
+        if (cMeta?.hidden) return null;
+        return {
+          id: `bib_${item.id}`,
+          label: cMeta?.label || item.label,
+          icon: item.icon,
+          overrideIcon: cMeta?.override?.icon,
+          active: libraryTool === item.id,
+          onClick: () => {
+            onNavigate('inicio');
+            onSelectLibraryTool?.(item.id);
+            if (item.id === 'estante') onSelectBook?.(null);
           },
         };
       }).filter((x): x is NonNullable<typeof x> => Boolean(x));
@@ -1150,11 +1251,13 @@ export function Sidebar({
     customization,
     isChatOpen,
     isSettingsOpen,
+    libraryTool,
     literaryTool,
     musicTool,
     onNavigate,
     onNavigateCalendar,
     onSelectBook,
+    onSelectLibraryTool,
     onSelectLiteraryTool,
     onSelectMusicTool,
     onSelectVisualTool,

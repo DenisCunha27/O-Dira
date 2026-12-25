@@ -1,10 +1,12 @@
 import JSZip from 'jszip';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type {
+  ArtModuleId,
   BlockType,
   ConlangCustomColumn,
   ConlangDictionary,
   ConlangEntry,
+  LiteraryIdeaTab,
   LiterarySubTool,
   MapCustomLayer,
   NoteBlock,
@@ -12,6 +14,7 @@ import type {
   WorldBuildingSubTab,
   WorldMap,
 } from '../../core/types/vault';
+import type { PrimaryLiteraryModeId } from '../../core/registry/moduleModesRegistry';
 import { escapeXml } from './craftLogic';
 import { sanitizeRichHtml } from './xssSanitizer';
 
@@ -1431,14 +1434,54 @@ export function isCreateBoardOption(value: string): boolean {
   return value === BOARD_CREATE_OPTION_VALUE;
 }
 
+export interface NormalizedLiteraryNavigation {
+  tool: PrimaryLiteraryModeId;
+  worldSubTab: WorldBuildingSubTab;
+  redirectModule?: ArtModuleId;
+  ideaTab?: LiteraryIdeaTab;
+}
+
 export function normalizeLiteraryNavigation(
   tool: LiterarySubTool,
   currentWorldSubTab: WorldBuildingSubTab
-): { tool: Exclude<LiterarySubTool, 'personagens'>; worldSubTab: WorldBuildingSubTab } {
-  if (tool === 'personagens') {
+): NormalizedLiteraryNavigation {
+  if (tool === 'biblioteca') {
     return {
-      tool: 'worldbuilding',
-      worldSubTab: 'personagens',
+      tool: 'inicio',
+      worldSubTab: currentWorldSubTab,
+      redirectModule: 'biblioteca',
+    };
+  }
+  if (tool === 'worldbuilding') {
+    return {
+      tool: currentWorldSubTab,
+      worldSubTab: currentWorldSubTab,
+    };
+  }
+  if (
+    tool === 'biblia' ||
+    tool === 'personagens' ||
+    tool === 'dicionario' ||
+    tool === 'mapas' ||
+    tool === 'cronologia'
+  ) {
+    return {
+      tool,
+      worldSubTab: tool,
+    };
+  }
+  if (tool === 'notas_rapidas') {
+    return {
+      tool: 'ideias',
+      worldSubTab: currentWorldSubTab,
+      ideaTab: 'notas',
+    };
+  }
+  if (tool === 'mapa_mental') {
+    return {
+      tool: 'ideias',
+      worldSubTab: currentWorldSubTab,
+      ideaTab: 'mapa_mental',
     };
   }
   return {
@@ -1532,6 +1575,83 @@ export function paginateDictionaryEntries<T>(
     startIndex,
     endIndex: startIndex + items.length,
   };
+}
+
+// --- 9. Daily Writing Goal Progress & Character Matrix Sorting ---
+
+export interface WritingGoalProgress {
+  writtenToday: number;
+  goal: number;
+  percent: number;
+  remaining: number;
+  reached: boolean;
+}
+
+export function computeWritingGoalProgress(
+  currentWords: number,
+  baselineWords: number,
+  dailyGoal: number
+): WritingGoalProgress {
+  const safeCurrent = Number.isFinite(currentWords) ? Math.max(0, Math.floor(currentWords)) : 0;
+  const safeBaseline = Number.isFinite(baselineWords) ? Math.max(0, Math.floor(baselineWords)) : 0;
+  const goal = Number.isFinite(dailyGoal) && dailyGoal > 0 ? Math.floor(dailyGoal) : 0;
+  const writtenToday = Math.max(0, safeCurrent - safeBaseline);
+
+  if (goal <= 0) {
+    return {
+      writtenToday,
+      goal: 0,
+      percent: 0,
+      remaining: 0,
+      reached: false,
+    };
+  }
+
+  const percent = Math.min(100, Math.round((writtenToday / goal) * 100));
+  const remaining = Math.max(0, goal - writtenToday);
+
+  return {
+    writtenToday,
+    goal,
+    percent,
+    remaining,
+    reached: writtenToday >= goal,
+  };
+}
+
+export interface CharacterMatrixRow {
+  id: string;
+  name: string;
+  role?: string;
+  status?: string;
+  relationsCount: number;
+}
+
+export type CharacterMatrixSortBy = 'name' | 'role' | 'status' | 'relations';
+export type SortDirection = 'asc' | 'desc';
+
+export function sortCharacterMatrix<T extends CharacterMatrixRow>(
+  rows: readonly T[],
+  sortBy: CharacterMatrixSortBy,
+  dir: SortDirection = 'asc'
+): T[] {
+  const mult = dir === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    let cmp = 0;
+    if (sortBy === 'relations') {
+      cmp = (a.relationsCount || 0) - (b.relationsCount || 0);
+    } else if (sortBy === 'role') {
+      cmp = (a.role || '').localeCompare(b.role || '', 'pt-BR', { sensitivity: 'base' });
+    } else if (sortBy === 'status') {
+      cmp = (a.status || '').localeCompare(b.status || '', 'pt-BR', { sensitivity: 'base' });
+    } else {
+      cmp = (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+    }
+    if (cmp === 0) {
+      cmp = (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+    }
+    return cmp * mult;
+  });
 }
 
 

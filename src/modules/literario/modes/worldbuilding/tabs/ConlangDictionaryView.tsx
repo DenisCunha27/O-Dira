@@ -13,6 +13,7 @@ import {
   Columns3,
   Download,
   FileSpreadsheet,
+  Keyboard,
   Languages,
   MoreHorizontal,
   Pencil,
@@ -48,6 +49,10 @@ import {
   WbEmptyState,
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
+import {
+  IPA_DIACRITICS_BAR,
+  insertIpaCharAtSelection,
+} from '../../../literaryStudioHelpers';
 
 interface ConlangDictionaryViewProps {
   universeId: string;
@@ -109,9 +114,45 @@ export function ConlangDictionaryView({
   const [dictPage, setDictPage] = useState(1);
   const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+  const [ipaBarOpen, setIpaBarOpen] = useState(false);
   const [renamingDict, setRenamingDict] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
+  const lastFocusedInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  const handleInsertIpaSymbol = (char: string) => {
+    const el = lastFocusedInputRef.current;
+    if (el && el.isConnected && !el.disabled && !el.readOnly) {
+      const { nextValue, nextCaret } = insertIpaCharAtSelection(
+        el.value,
+        el.selectionStart,
+        el.selectionEnd,
+        char
+      );
+      const proto =
+        el instanceof HTMLTextAreaElement
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) {
+        setter.call(el, nextValue);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      el.focus();
+      requestAnimationFrame(() => {
+        try {
+          el.setSelectionRange(nextCaret, nextCaret);
+        } catch {
+          // ignore non-selectable input types
+        }
+      });
+      return;
+    }
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(char);
+      onNotify?.(`Símbolo "${char}" copiado. Foque um campo para inserir diretamente.`);
+    }
+  };
 
   // Quick combine generator state
   const [genPrefixId, setGenPrefixId] = useState('');
@@ -784,7 +825,19 @@ export function ConlangDictionaryView({
   ) : null;
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-transparent relative">
+    <div
+      className="flex flex-col h-full min-h-0 bg-transparent relative"
+      onFocusCapture={(e) => {
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        ) {
+          if (e.target.type !== 'file' && e.target.type !== 'checkbox') {
+            lastFocusedInputRef.current = e.target;
+          }
+        }
+      }}
+    >
       <input
         ref={importFileRef}
         type="file"
@@ -938,6 +991,15 @@ export function ConlangDictionaryView({
             </div>
 
             <WbToolbarIconBtn
+              label="Barra IPA e Diacríticos"
+              active={ipaBarOpen}
+              variant="secondary"
+              onClick={() => setIpaBarOpen((v) => !v)}
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
+
+            <WbToolbarIconBtn
               label="Raízes e Afixos"
               active={affixDrawerOpen}
               variant="secondary"
@@ -1037,6 +1099,31 @@ export function ConlangDictionaryView({
           </div>
         )}
       </div>
+
+      {/* Collapsible IPA & Diacritics Quick-Insert Bar */}
+      {active && ipaBarOpen && (
+        <div
+          aria-label="Barra rápida de símbolos IPA e diacríticos"
+          className="px-3 sm:px-4 py-1.5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)]/90 flex items-center gap-1 overflow-x-auto odira-scroll shrink-0"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mr-1 shrink-0">
+            IPA
+          </span>
+          {IPA_DIACRITICS_BAR.map((item) => (
+            <AccessibleTooltip key={item.char} content={item.label} side="bottom">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => handleInsertIpaSymbol(item.char)}
+                aria-label={`Inserir ${item.label} (${item.char})`}
+                className="min-w-[28px] h-7 px-1.5 rounded-lg border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] hover:border-[var(--wb-accent-ring)] hover:bg-[var(--wb-accent-soft)] text-xs font-mono font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] shrink-0 transition cursor-pointer active:scale-[0.95]"
+              >
+                {item.char}
+              </button>
+            </AccessibleTooltip>
+          ))}
+        </div>
+      )}
 
       {/* Main content */}
       {!active ? (

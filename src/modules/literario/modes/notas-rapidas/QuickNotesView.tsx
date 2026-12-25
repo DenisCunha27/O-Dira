@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, FilePlus2, Pin, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
+import { BookOpen, Check, Copy, FilePlus2, Pin, Plus, Search, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import type { ArtModuleId, QuickNoteItem } from '../../../../core/types/vault';
 import { AccessibleTooltip } from '../../../../shared/ui';
 
@@ -12,6 +12,8 @@ interface QuickNotesViewProps {
   ) => void;
   onDeleteNote: (id: string) => void;
   onPromoteToDocument?: (note: QuickNoteItem) => void;
+  onPromoteToBible?: (note: QuickNoteItem) => void;
+  onPromoteToCharacter?: (note: QuickNoteItem) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -30,6 +32,8 @@ export function QuickNotesView({
   onUpdateNote,
   onDeleteNote,
   onPromoteToDocument,
+  onPromoteToBible,
+  onPromoteToCharacter,
   onNotify,
 }: QuickNotesViewProps) {
   const [query, setQuery] = useState('');
@@ -260,15 +264,43 @@ export function QuickNotesView({
                         </AccessibleTooltip>
 
                         {onPromoteToDocument && (
-                          <AccessibleTooltip content="Converter em Documento em prosa" side="top">
+                          <AccessibleTooltip content="Promover para Manuscrito" side="top">
                             <button
                               type="button"
                               onClick={() => onPromoteToDocument(note)}
                               disabled={!note.text.trim()}
-                              aria-label="Converter nota rápida em documento"
+                              aria-label="Promover nota rápida para Manuscrito"
                               className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[#F59E0B] hover:bg-[#F59E0B]/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
                             >
                               <FilePlus2 className="w-[14px] h-[14px]" strokeWidth={1.75} />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
+
+                        {onPromoteToBible && (
+                          <AccessibleTooltip content="Promover para Verbete da Bíblia" side="top">
+                            <button
+                              type="button"
+                              onClick={() => onPromoteToBible(note)}
+                              disabled={!note.text.trim()}
+                              aria-label="Promover nota rápida para Bíblia do Mundo"
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-amber-400 hover:bg-amber-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                            >
+                              <BookOpen className="w-[14px] h-[14px]" strokeWidth={1.75} />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
+
+                        {onPromoteToCharacter && (
+                          <AccessibleTooltip content="Promover para Ficha de Personagem" side="top">
+                            <button
+                              type="button"
+                              onClick={() => onPromoteToCharacter(note)}
+                              disabled={!note.text.trim()}
+                              aria-label="Promover nota rápida para Personagem"
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-sky-400 hover:bg-sky-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                            >
+                              <UserPlus className="w-[14px] h-[14px]" strokeWidth={1.75} />
                             </button>
                           </AccessibleTooltip>
                         )}

@@ -498,13 +498,13 @@ export function GlobalChatView({
                       onClick={() =>
                         void handleShareWorkspaceAsset({
                           name: book.title,
-                          module: 'literario',
+                          module: 'biblioteca',
                           summary: `Livro · ${book.author || 'Biblioteca'} (${book.format.toUpperCase()})`,
                         })
                       }
                       className="w-full flex items-center gap-2.5 p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] text-left text-xs"
                     >
-                      <FileText className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                      <FileText className="w-4 h-4 text-[#818CF8] shrink-0" />
                       <span className="truncate flex-1">{book.title}</span>
                     </button>
                   ))}

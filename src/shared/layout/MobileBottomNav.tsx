@@ -37,7 +37,7 @@ export function MobileBottomNav({
     <nav
       aria-label="Navegação principal mobile"
       data-testid="mobile-bottom-nav"
-      className="md:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 z-30"
+      className="md:hidden shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar z-30"
     >
       {visibleModules.map((mod) => {
         const Icon = mod.icon;

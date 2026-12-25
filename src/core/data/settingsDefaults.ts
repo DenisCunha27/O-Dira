@@ -741,6 +741,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     bibleDefaultSort: 'alfabetica',
     dictionaryDefaultView: 'tabela',
     dictionaryPageSize: 6,
+    dailyWordGoal: 1000,
   },
   visual: {
     threeDQuality: 'equilibrado',

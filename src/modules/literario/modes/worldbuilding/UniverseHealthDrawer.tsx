@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -17,6 +17,7 @@ import {
   type HealthIssueItem,
   type WorldBuildingTargetKind,
 } from './worldBuildingWave1Utils';
+import { shouldCloseOnEscape } from '../../literaryStudioHelpers';
 
 interface UniverseHealthDrawerProps {
   open: boolean;
@@ -61,6 +62,19 @@ export function UniverseHealthDrawer({
   onNavigateTarget,
 }: UniverseHealthDrawerProps) {
   const [activeGroup, setActiveGroup] = useState<HealthGroupKey>('missingSummaryBible');
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (shouldCloseOnEscape(open, e.key, e.defaultPrevented)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   const report = useMemo(
     () => analyzeUniverseHealth({ bibleEntries, notes, events, maps }),

@@ -120,6 +120,7 @@ import { computeArtboardFit, computePointerZoomPan } from '../../../../../shared
 import { triggerFileDownload } from '../../../../../core/store/vaultDb';
 import { downloadImageAsWebp } from '../../../../../shared/utils/mediaConvert';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
+import { parseSvgToVectorShapes } from '../../../shared/svgVectorImporter';
 import { useContextMenu, type ContextMenuEntry } from '../../../../../shared/ui/ContextMenu';
 
 interface VectorCraftTabProps {
@@ -1551,159 +1552,12 @@ export function VectorCraftTab({
     async (file: File) => {
       try {
         const text = await file.text();
-        const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-        const root = doc.querySelector('svg');
-        if (!root) {
-          onNotify('SVG inválido.');
-          return;
-        }
-        const vb = (root.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-        const srcW = vb.length === 4 && vb[2] > 0 ? vb[2] : Number(root.getAttribute('width')) || project.width;
-        const srcH = vb.length === 4 && vb[3] > 0 ? vb[3] : Number(root.getAttribute('height')) || project.height;
-        const vbX = vb.length === 4 && Number.isFinite(vb[0]) ? vb[0] : 0;
-        const vbY = vb.length === 4 && Number.isFinite(vb[1]) ? vb[1] : 0;
-        const scale = Math.min((project.width * 0.85) / Math.max(1, srcW), (project.height * 0.85) / Math.max(1, srcH));
-        const offX = (project.width - srcW * scale) / 2;
-        const offY = (project.height - srcH * scale) / 2;
-        const mapX = (v: number) => Math.round((v - vbX) * scale + offX);
-        const mapY = (v: number) => Math.round((v - vbY) * scale + offY);
-
-        const imported: StudioVectorShape[] = [];
-        const nodes = root.querySelectorAll('rect, ellipse, circle, line, polygon, polyline, text');
-        nodes.forEach((el, idx) => {
-          const tag = el.tagName.toLowerCase();
-          const fillAttr = el.getAttribute('fill') || '#3B82F6';
-          const strokeAttr = el.getAttribute('stroke') || 'none';
-          const sw = Math.max(0, Math.round((Number(el.getAttribute('stroke-width')) || (strokeAttr !== 'none' ? 2 : 0)) * scale));
-          const op = Number(el.getAttribute('opacity') || 1);
-          if (tag === 'rect') {
-            const x = Number(el.getAttribute('x')) || 0;
-            const y = Number(el.getAttribute('y')) || 0;
-            const w = Number(el.getAttribute('width')) || 0;
-            const h = Number(el.getAttribute('height')) || 0;
-            if (w <= 0 || h <= 0) return;
-            imported.push({
-              id: generateId('vec'),
-              name: `Retângulo ${idx + 1}`,
-              kind: 'rect',
-              x: mapX(x),
-              y: mapY(y),
-              width: Math.max(4, Math.round(w * scale)),
-              height: Math.max(4, Math.round(h * scale)),
-              radius: Math.round((Number(el.getAttribute('rx')) || 0) * scale),
-              fill: fillAttr,
-              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
-              strokeWidth: strokeAttr === 'none' ? 0 : sw,
-              opacity: Number.isFinite(op) ? op : 1,
-              rotation: 0,
-              visible: true,
-              locked: false,
-              dash: 'solid',
-            });
-          } else if (tag === 'circle' || tag === 'ellipse') {
-            const cx = Number(el.getAttribute('cx')) || 0;
-            const cy = Number(el.getAttribute('cy')) || 0;
-            const rx = tag === 'circle' ? Number(el.getAttribute('r')) || 0 : Number(el.getAttribute('rx')) || 0;
-            const ry = tag === 'circle' ? rx : Number(el.getAttribute('ry')) || 0;
-            if (rx <= 0 || ry <= 0) return;
-            imported.push({
-              id: generateId('vec'),
-              name: `Elipse ${idx + 1}`,
-              kind: 'ellipse',
-              x: mapX(cx - rx),
-              y: mapY(cy - ry),
-              width: Math.max(4, Math.round(rx * 2 * scale)),
-              height: Math.max(4, Math.round(ry * 2 * scale)),
-              fill: fillAttr,
-              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
-              strokeWidth: strokeAttr === 'none' ? 0 : sw,
-              opacity: Number.isFinite(op) ? op : 1,
-              rotation: 0,
-              visible: true,
-              locked: false,
-              dash: 'solid',
-            });
-          } else if (tag === 'line') {
-            const x1 = Number(el.getAttribute('x1')) || 0;
-            const y1 = Number(el.getAttribute('y1')) || 0;
-            const x2 = Number(el.getAttribute('x2')) || 0;
-            const y2 = Number(el.getAttribute('y2')) || 0;
-            imported.push({
-              id: generateId('vec'),
-              name: `Linha ${idx + 1}`,
-              kind: 'line',
-              x: mapX(x1),
-              y: mapY(y1),
-              width: Math.round((x2 - x1) * scale),
-              height: Math.round((y2 - y1) * scale),
-              fill: 'none',
-              stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
-              strokeWidth: Math.max(2, sw || 4),
-              opacity: Number.isFinite(op) ? op : 1,
-              rotation: 0,
-              visible: true,
-              locked: false,
-              dash: 'solid',
-            });
-          } else if (tag === 'polygon' || tag === 'polyline') {
-            const raw = (el.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number);
-            const pts: Array<{ x: number; y: number }> = [];
-            for (let i = 0; i + 1 < raw.length; i += 2) {
-              if (Number.isFinite(raw[i]) && Number.isFinite(raw[i + 1])) {
-                pts.push({ x: mapX(raw[i]), y: mapY(raw[i + 1]) });
-              }
-            }
-            if (pts.length >= 2) {
-              const base: StudioVectorShape = {
-                id: generateId('vec'),
-                name: `Caminho ${idx + 1}`,
-                kind: 'path',
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-                fill: tag === 'polygon' ? fillAttr : 'none',
-                stroke: strokeAttr === 'none' ? '#FFFFFF' : strokeAttr,
-                strokeWidth: strokeAttr === 'none' ? 0 : sw,
-                opacity: Number.isFinite(op) ? op : 1,
-                rotation: 0,
-                visible: true,
-                locked: false,
-                smooth: false,
-                closed: tag === 'polygon',
-                dash: 'solid',
-                points: pts,
-              };
-              imported.push(recomputePathBounds(base, pts));
-            }
-          } else if (tag === 'text') {
-            const content = (el.textContent || '').trim();
-            if (!content) return;
-            const x = Number(el.getAttribute('x')) || 0;
-            const y = Number(el.getAttribute('y')) || 0;
-            const fs = Math.max(14, Math.round((Number(el.getAttribute('font-size')) || 32) * scale));
-            imported.push({
-              id: generateId('vec'),
-              name: content.slice(0, 18),
-              kind: 'text',
-              text: content,
-              fontSize: fs,
-              fontWeight: 700,
-              x: mapX(x),
-              y: Math.max(0, mapY(y) - fs),
-              width: Math.max(60, Math.round(content.length * fs * 0.6)),
-              height: Math.round(fs * 1.2),
-              fill: fillAttr === 'none' ? '#FFFFFF' : fillAttr,
-              stroke: 'none',
-              strokeWidth: 0,
-              opacity: Number.isFinite(op) ? op : 1,
-              rotation: 0,
-              visible: true,
-              locked: false,
-              dash: 'solid',
-            });
-          }
+        const parsed = parseSvgToVectorShapes(text, {
+          width: project.width,
+          height: project.height,
+          fitRatio: 0.86,
         });
+        const imported = parsed.shapes;
 
         if (imported.length === 0) {
           onNotify('Nenhuma forma geométrica compatível encontrada no SVG.');
@@ -1711,7 +1565,7 @@ export function VectorCraftTab({
         }
         commitShapes([...shapesRef.current, ...imported]);
         setSelectedIds(imported.map((s) => s.id));
-        onNotify(`${imported.length} formas importadas do SVG.`);
+        onNotify(`${imported.length} forma(s) importada(s) do SVG.`);
       } catch {
         onNotify('Não foi possível ler o arquivo SVG.');
       }

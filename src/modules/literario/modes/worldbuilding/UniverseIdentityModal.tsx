@@ -1,6 +1,7 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useEffect, useRef, type ChangeEvent } from 'react';
 import { ImagePlus, Palette, RotateCcw, Trash2, X } from 'lucide-react';
 import { AccessibleTooltip, IconButton } from '../../../../shared/ui';
+import { shouldCloseOnEscape } from '../../literaryStudioHelpers';
 
 export type UniverseCrestId = 'compass' | 'crown' | 'flame' | 'moon' | 'shield' | 'star';
 
@@ -121,6 +122,19 @@ export function UniverseIdentityModal({
   onChange,
 }: UniverseIdentityModalProps) {
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (shouldCloseOnEscape(open, e.key, e.defaultPrevented)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 

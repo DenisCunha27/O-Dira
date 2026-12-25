@@ -34,6 +34,7 @@ import {
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
 const LiteraryModuleView = lazy(() => import('./modules/literario'));
+const LibraryModuleView = lazy(() => import('./modules/biblioteca'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
 const PontualModuleView = lazy(() => import('./modules/pontual'));
 const GlobalChatView = lazy(() =>
@@ -327,6 +328,20 @@ function ODirãShell() {
               setShowBaseHub(false);
               app.handleSelectLiteraryTool(tool);
             }}
+            literaryCounts={{
+              documentos: app.spaceNotes.filter((n) => n.type !== 'personagem' && n.noteStyle !== 'livre').length,
+              biblia: app.spaceBibleEntries.length,
+              personagens: app.spaceNotes.filter((n) => n.type === 'personagem').length,
+              cronologia: app.spaceEvents.length,
+              mapas: app.spaceMaps.length,
+              dicionario: app.spaceConlangDictionaries.reduce((acc, d) => acc + d.entries.length, 0),
+              ideias: app.spaceQuickNotes.length,
+            }}
+            libraryTool={app.libraryTool}
+            onSelectLibraryTool={(tool) => {
+              setShowBaseHub(false);
+              app.handleSelectLibraryTool(tool);
+            }}
             libraryData={app.activeLibraryData}
             activeBookId={app.activeBookId}
             onSelectBook={app.setActiveBookId}
@@ -377,6 +392,11 @@ function ODirãShell() {
                   onSelectLiteraryTool={(tool) => {
                     setShowBaseHub(false);
                     app.handleSelectLiteraryTool(tool);
+                  }}
+                  libraryTool={app.libraryTool}
+                  onSelectLibraryTool={(tool) => {
+                    setShowBaseHub(false);
+                    app.handleSelectLibraryTool(tool);
                   }}
                   onClearActiveBook={() => app.setActiveBookId(null)}
                   musicTool={app.musicTool}
@@ -611,8 +631,8 @@ function ODirãShell() {
                           onOpenBook={(bookId) => {
                             setShowBaseHub(false);
                             app.setActiveBookId(bookId);
-                            app.setLiteraryTool('biblioteca');
-                            app.openArtModule('literario');
+                            app.setLibraryTool('estante');
+                            app.openArtModule('biblioteca');
                           }}
                           onOpenNote={(noteId) => {
                             setShowBaseHub(false);
@@ -674,6 +694,7 @@ function ODirãShell() {
                           key={app.activeSpaceId}
                           universe={app.activeUniverse}
                           literaryTool={app.literaryTool}
+                          literaryIdeaTab={app.literaryIdeaTab}
                           worldSubTab={app.worldSubTab}
                           focusedBibleId={app.focusedBibleId}
                           onClearFocusedBibleId={() => app.setFocusedBibleId(null)}
@@ -688,17 +709,15 @@ function ODirãShell() {
                           bibleEntries={app.spaceBibleEntries}
                           conlangDictionaries={app.spaceConlangDictionaries}
                           libraryData={app.activeLibraryData}
-                          activeBookId={app.activeBookId}
                           activeNoteId={app.activeNoteId}
                           galleryItems={app.activeGalleryData.items}
                           moodboards={app.activeVisualData.moodboards}
                           scenes3d={app.activeVisualData.scenes3d}
                           crossLinks={app.spaceCrossLinks}
-                          firebaseUid={app.firebaseUser?.uid || null}
                           onUpdateUniverseIdentity={app.handleUpdateUniverseIdentity}
                           onChangeLiteraryTool={app.handleSelectLiteraryTool}
+                          onChangeLiteraryIdeaTab={app.setLiteraryIdeaTab}
                           onChangeWorldSubTab={app.setWorldSubTab}
-                          onSelectBook={app.setActiveBookId}
                           onSelectNote={app.setActiveNoteId}
                           onUpdateLibrary={app.handleUpdateLibrary}
                           onCreateDocument={(folderId) => {
@@ -721,16 +740,12 @@ function ODirãShell() {
                           onCreateMap={app.handleCreateMap}
                           onUpdateMap={app.handleUpdateMap}
                           onDeleteMap={app.handleDeleteMap}
-                          onCreateLocation={app.handleCreateLocation}
-                          onUpdateLocation={app.handleUpdateLocation}
-                          onDeleteLocation={app.handleDeleteLocation}
                           onSaveBibleEntry={app.handleSaveBibleEntry}
                           onPatchBibleEntry={app.handlePatchBibleEntry}
                           onDeleteBibleEntry={app.handleDeleteBibleEntry}
                           onSaveConlangDict={app.handleSaveConlangDict}
                           onPatchConlangDict={app.handlePatchConlangDict}
                           onDeleteConlangDict={app.handleDeleteConlangDict}
-                          onSaveWordToDictionary={app.handleSaveWordToDictionary}
                           onSaveAvatar={app.handleSaveAvatar}
                           onDeleteAvatar={app.handleDeleteAvatar}
                           onApplyAvatarToNote={app.handleApplyAvatarToNote}
@@ -739,7 +754,34 @@ function ODirãShell() {
                           onUpdateQuickNote={app.handleUpdateQuickNote}
                           onDeleteQuickNote={app.handleDeleteQuickNote}
                           onNotify={app.showNotice}
+                        />
+                      )}
+
+                      {app.activeArtModule === 'biblioteca' && (
+                        <LibraryModuleView
+                          key={app.activeSpaceId}
+                          libraryData={app.activeLibraryData}
+                          activeTool={app.libraryTool}
+                          onSelectTool={app.handleSelectLibraryTool}
+                          activeBookId={app.activeBookId}
+                          onSelectBook={app.setActiveBookId}
+                          onUpdateData={app.handleUpdateLibrary}
+                          firebaseUid={app.firebaseUser?.uid || null}
+                          onNotify={app.showNotice}
                           onMajorChange={app.markMajorChange}
+                          onSaveWordToDictionary={app.handleSaveWordToDictionary}
+                          onExtractExcerptToNote={(bookTitle, excerpt) => {
+                            const createdId = app.handleCreateLinkedNote(
+                              `Trecho — ${bookTitle}`,
+                              `> ${excerpt}\n\n— Extraído de *${bookTitle}*`
+                            );
+                            if (createdId) {
+                              app.setActiveNoteId(createdId);
+                            }
+                            app.setLiteraryTool('documentos');
+                            app.openArtModule('literario');
+                            app.showNotice('Trecho enviado para Literário → Manuscrito.');
+                          }}
                         />
                       )}
 
@@ -850,11 +892,16 @@ function ODirãShell() {
               setShowBaseHub(false);
               app.openArtModule(mod, () => app.resetModuleToHome(mod));
             }}
+            onSelectLibraryTool={(tool) => {
+              setShowBaseHub(false);
+              app.handleSelectLibraryTool(tool);
+              app.openArtModule('biblioteca');
+            }}
             onSelectBook={(bookId) => {
               setShowBaseHub(false);
               app.setActiveBookId(bookId);
-              app.setLiteraryTool('biblioteca');
-              app.openArtModule('literario');
+              app.setLibraryTool('estante');
+              app.openArtModule('biblioteca');
             }}
             onSelectNote={(noteId) => {
               setShowBaseHub(false);
@@ -867,8 +914,7 @@ function ODirãShell() {
               if (sec === 'chat' || sec === 'configuracoes') {
                 app.setActiveSection(sec);
               } else if (sec === 'cronologia' || sec === 'mapas') {
-                app.setWorldSubTab(sec === 'mapas' ? 'mapas' : 'cronologia');
-                app.setLiteraryTool('worldbuilding');
+                app.handleSelectLiteraryTool(sec);
                 app.openArtModule('literario');
               } else if (sec === 'diario') {
                 app.setCalendarSection('cal_agenda');

@@ -472,22 +472,30 @@ export type ArtModuleId =
   | 'base'
   | 'visual'
   | 'literario'
+  | 'biblioteca'
   | 'musico'
   | 'pontual';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
 export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
+export type LibrarySubTool = 'inicio' | 'estante' | 'anotacoes';
+export type LiteraryIdeaTab = 'notas' | 'mapa_mental';
 
 export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d' | 'video';
 export type LiterarySubTool =
   | 'inicio'
-  | 'biblioteca'
   | 'documentos'
-  | 'notas_rapidas'
-  | 'mapa_mental'
+  | 'biblia'
+  | 'personagens'
+  | 'cronologia'
+  | 'mapas'
+  | 'dicionario'
+  | 'ideias'
+  | 'biblioteca'
   | 'worldbuilding'
-  | 'personagens';
+  | 'notas_rapidas'
+  | 'mapa_mental';
 export type MusicSubTool = 'inicio' | 'estudio' | 'audio' | 'banco_sfx' | 'albuns' | 'sfx_pasta';
 
 // --- Visual Module (Galeria, MoodBoard Milanote, Novo Px/Vetor/Personagem, Edição, 3D) ---
@@ -2102,6 +2110,7 @@ export interface AppSettings {
     bibleDefaultSort: 'alfabetica' | 'tipo' | 'pasta';
     dictionaryDefaultView: 'tabela' | 'paginas';
     dictionaryPageSize: number;
+    dailyWordGoal?: number;
   };
   visual?: {
     threeDQuality: 'performance' | 'equilibrado' | 'alta';

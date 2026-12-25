@@ -23,13 +23,13 @@ import {
   X,
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { PdfOverlayItem } from '../../../../core/types/vault';
+import type { PdfOverlayItem } from '../../core/types/vault';
 import {
   applyPdfEditsAndSave,
   mergePdfBlobs,
   type PdfPagePlanItem,
-} from '../../../../shared/utils/pdfEditor';
-import { AccessibleTooltip } from '../../../../shared/ui';
+} from '../../shared/utils/pdfEditor';
+import { AccessibleTooltip } from '../../shared/ui';
 
 export type PdfTool =
   | 'select'

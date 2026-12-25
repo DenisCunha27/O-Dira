@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react';
 import type {
   AppSettings,
   ArtModuleId,
@@ -7,6 +7,7 @@ import type {
   CrossModuleLink,
   GalleryMediaItem,
   LibraryWorkspaceData,
+  LiteraryIdeaTab,
   LiterarySubTool,
   MoodBoard,
   QuickNoteItem,
@@ -22,30 +23,52 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../../core/types/vault';
+import { DEFAULT_SETTINGS } from '../../core/data/settingsDefaults';
 import { generateId } from '../../shared/utils/vaultLogic';
 import { LiteraryHomeView } from './LiteraryHomeView';
+import { UniverseGraphModal } from './modes/worldbuilding/UniverseGraphModal';
+import { UniverseHealthDrawer } from './modes/worldbuilding/UniverseHealthDrawer';
+import {
+  loadUniverseIdentity,
+  saveUniverseIdentity,
+  UniverseIdentityModal,
+  type UniverseIdentityConfig,
+} from './modes/worldbuilding/UniverseIdentityModal';
+import type { WorldBuildingTargetKind } from './modes/worldbuilding/worldBuildingWave1Utils';
+import {
+  buildBibleEntryFromQuickNote,
+  buildCharacterFromQuickNote,
+  resolveLiteraryRoute,
+} from './literaryStudioHelpers';
 
-const LibraryView = lazy(() =>
-  import('./modes/biblioteca/LibraryView').then((m) => ({ default: m.LibraryView }))
-);
 const DocumentsView = lazy(() =>
   import('./modes/documentos/DocumentsView').then((m) => ({ default: m.DocumentsView }))
 );
-const WorldBuildingView = lazy(() =>
-  import('./modes/worldbuilding/WorldBuildingView').then((m) => ({
-    default: m.WorldBuildingView,
+const WorldBibleView = lazy(() =>
+  import('./modes/worldbuilding/tabs/WorldBibleView').then((m) => ({ default: m.WorldBibleView }))
+);
+const CharactersView = lazy(() =>
+  import('./modes/worldbuilding/tabs/CharactersView').then((m) => ({ default: m.CharactersView }))
+);
+const TimelineView = lazy(() =>
+  import('./modes/worldbuilding/tabs/TimelineView').then((m) => ({ default: m.TimelineView }))
+);
+const MapView = lazy(() =>
+  import('./modes/worldbuilding/tabs/MapView').then((m) => ({ default: m.MapView }))
+);
+const ConlangDictionaryView = lazy(() =>
+  import('./modes/worldbuilding/tabs/ConlangDictionaryView').then((m) => ({
+    default: m.ConlangDictionaryView,
   }))
 );
-const MoodBoardView = lazy(() =>
-  import('../visual/modes/moodboard/MoodBoardView').then((m) => ({ default: m.MoodBoardView }))
-);
-const QuickNotesView = lazy(() =>
-  import('./modes/notas-rapidas/QuickNotesView').then((m) => ({ default: m.QuickNotesView }))
+const IdeasHubView = lazy(() =>
+  import('./modes/ideias/IdeasHubView').then((m) => ({ default: m.IdeasHubView }))
 );
 
 export interface LiteraryModuleViewProps {
   universe: Universe;
   literaryTool: LiterarySubTool;
+  literaryIdeaTab?: LiteraryIdeaTab;
   worldSubTab: WorldBuildingSubTab;
   darkMode: boolean;
   settings: AppSettings;
@@ -60,18 +83,16 @@ export interface LiteraryModuleViewProps {
   onClearFocusedBibleId?: () => void;
   conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
-  activeBookId: string | null;
   activeNoteId: string | null;
   galleryItems: GalleryMediaItem[];
   moodboards: MoodBoard[];
   scenes3d: Scene3DData[];
   crossLinks: CrossModuleLink[];
   quickNotes: QuickNoteItem[];
-  firebaseUid?: string | null;
   onUpdateUniverseIdentity?: (universeId: string, identity: UniverseWorldIdentity) => void;
   onChangeLiteraryTool: (tool: LiterarySubTool) => void;
+  onChangeLiteraryIdeaTab?: (tab: LiteraryIdeaTab) => void;
   onChangeWorldSubTab: (tab: WorldBuildingSubTab) => void;
-  onSelectBook: (id: string | null) => void;
   onSelectNote: (id: string | null) => void;
   onUpdateLibrary: (updater: (prev: LibraryWorkspaceData) => LibraryWorkspaceData) => void;
   onCreateDocument: (folderId?: string | null) => void;
@@ -89,37 +110,32 @@ export interface LiteraryModuleViewProps {
   onCreateMap: (map: WorldMap) => void;
   onUpdateMap: (mapId: string, updater: (m: WorldMap) => WorldMap) => void;
   onDeleteMap: (mapId: string) => void;
-  onCreateLocation?: (loc: WorldLocation) => void;
-  onUpdateLocation?: (id: string, patch: Partial<WorldLocation>) => void;
-  onDeleteLocation?: (id: string) => void;
   onSaveBibleEntry: (entry: WorldBibleEntry) => void;
   onPatchBibleEntry?: (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => void;
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
-  onPatchConlangDict?: (id: string, updater: (current: ConlangDictionary) => ConlangDictionary) => void;
+  onPatchConlangDict?: (
+    id: string,
+    updater: (current: ConlangDictionary) => ConlangDictionary
+  ) => void;
   onDeleteConlangDict: (id: string) => void;
-  onSaveWordToDictionary: (payload: {
-    word: string;
-    pos: string;
-    translation: string;
-    notes: string;
-    root?: string;
-    example?: string;
-  }) => void;
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyAvatarToNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
   onAddQuickNote: (text: string, options?: { moduleTag?: ArtModuleId; color?: string }) => void;
-  onUpdateQuickNote: (id: string, patch: Partial<Pick<QuickNoteItem, 'text' | 'moduleTag' | 'color' | 'pinned'>>) => void;
+  onUpdateQuickNote: (
+    id: string,
+    patch: Partial<Pick<QuickNoteItem, 'text' | 'moduleTag' | 'color' | 'pinned'>>
+  ) => void;
   onDeleteQuickNote: (id: string) => void;
   onNotify: (msg: string) => void;
-  onMajorChange: () => void;
 }
 
 export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   const {
     universe,
     literaryTool,
+    literaryIdeaTab = 'notas',
     worldSubTab,
     darkMode,
     settings,
@@ -130,22 +146,20 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     maps,
     locations = [],
     bibleEntries,
-    focusedBibleId,
+    focusedBibleId: externalFocusedBibleId,
     onClearFocusedBibleId,
     conlangDictionaries,
     libraryData,
-    activeBookId,
     activeNoteId,
     galleryItems,
     moodboards,
     scenes3d,
     crossLinks,
     quickNotes,
-    firebaseUid,
     onUpdateUniverseIdentity,
     onChangeLiteraryTool,
+    onChangeLiteraryIdeaTab,
     onChangeWorldSubTab,
-    onSelectBook,
     onSelectNote,
     onUpdateLibrary,
     onCreateDocument,
@@ -169,7 +183,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onSaveConlangDict,
     onPatchConlangDict,
     onDeleteConlangDict,
-    onSaveWordToDictionary,
     onSaveAvatar,
     onDeleteAvatar,
     onApplyAvatarToNote,
@@ -177,215 +190,362 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onUpdateQuickNote,
     onDeleteQuickNote,
     onNotify,
-    onMajorChange,
   } = props;
 
+  const [internalFocusedBibleId, setInternalFocusedBibleId] = useState<string | null>(null);
+  const [internalFocusedCharacterId, setInternalFocusedCharacterId] = useState<string | null>(null);
+  const [internalFocusedEventId, setInternalFocusedEventId] = useState<string | null>(null);
+  const [internalIdeaTab, setInternalIdeaTab] = useState<LiteraryIdeaTab>(literaryIdeaTab);
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
+  const [identityOpen, setIdentityOpen] = useState(false);
+
+  useEffect(() => {
+    setInternalIdeaTab(literaryIdeaTab);
+  }, [literaryIdeaTab]);
+
+  useEffect(() => {
+    if (externalFocusedBibleId) {
+      setInternalFocusedBibleId(externalFocusedBibleId);
+    }
+  }, [externalFocusedBibleId]);
+
+  const [universeIdentity, setUniverseIdentity] = useState<UniverseIdentityConfig>(() => ({
+    ...loadUniverseIdentity(universe.id),
+    ...(universe.worldIdentity || {}),
+  }));
+
+  useEffect(() => {
+    setUniverseIdentity({
+      ...loadUniverseIdentity(universe.id),
+      ...(universe.worldIdentity || {}),
+    });
+  }, [universe.id, universe.worldIdentity]);
+
+  const handleUpdateIdentity = (next: UniverseIdentityConfig) => {
+    setUniverseIdentity(next);
+    saveUniverseIdentity(universe.id, next);
+    onUpdateUniverseIdentity?.(universe.id, next);
+  };
+
+  const studioAccentStyle: CSSProperties | undefined = universeIdentity.accentHex
+    ? ({
+        '--accent-primary': universeIdentity.accentHex,
+        '--wb-accent-soft': `color-mix(in srgb, ${universeIdentity.accentHex} 14%, transparent)`,
+        '--wb-accent-ring': `color-mix(in srgb, ${universeIdentity.accentHex} 38%, transparent)`,
+        '--wb-accent-glow': `color-mix(in srgb, ${universeIdentity.accentHex} 18%, transparent)`,
+      } as CSSProperties)
+    : undefined;
+
+  const focusedBibleId = externalFocusedBibleId || internalFocusedBibleId;
+  const characterCount = notes.filter((n) => n.type === 'personagem').length;
+
+  const resolvedRoute = resolveLiteraryRoute(literaryTool, worldSubTab, internalIdeaTab);
+  const activeMode = resolvedRoute.literaryTool;
+  const activeIdeaTab = onChangeLiteraryIdeaTab ? literaryIdeaTab : internalIdeaTab;
+
+  const handleSetIdeaTab = (tab: LiteraryIdeaTab) => {
+    setInternalIdeaTab(tab);
+    onChangeLiteraryIdeaTab?.(tab);
+  };
+
+  const handleNavigateTarget = (kind: WorldBuildingTargetKind, id: string) => {
+    if (kind === 'bible') {
+      setInternalFocusedBibleId(id);
+      onChangeWorldSubTab('biblia');
+      onChangeLiteraryTool('biblia');
+    } else if (kind === 'character') {
+      setInternalFocusedCharacterId(id);
+      onChangeWorldSubTab('personagens');
+      onChangeLiteraryTool('personagens');
+    } else if (kind === 'event') {
+      setInternalFocusedEventId(id);
+      onChangeWorldSubTab('cronologia');
+      onChangeLiteraryTool('cronologia');
+    } else if (kind === 'map') {
+      onChangeWorldSubTab('mapas');
+      onChangeLiteraryTool('mapas');
+    } else {
+      onSelectNote(id);
+      onChangeLiteraryTool('documentos');
+    }
+  };
+
+  const handleOpenLocationOrBible = (_kind: 'location' | 'bible', id: string) => {
+    setInternalFocusedBibleId(id);
+    onChangeWorldSubTab('biblia');
+    onChangeLiteraryTool('biblia');
+  };
+
   return (
-    <Suspense
-      fallback={
-        <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
-          Carregando ferramenta literária...
-        </div>
-      }
-    >
-      {literaryTool === 'inicio' && (
-        <LiteraryHomeView
-          universe={universe}
-          notes={notes}
-          avatars={avatars}
-          events={events}
-          maps={maps}
-          bibleEntries={bibleEntries}
-          conlangDictionaries={conlangDictionaries}
-          libraryData={libraryData}
-          quickNotesCount={quickNotes.length}
-          onSelectTool={onChangeLiteraryTool}
-          onOpenBook={(bookId) => {
-            onSelectBook(bookId);
-            onChangeLiteraryTool('biblioteca');
-          }}
-          onOpenNote={(noteId) => {
-            onSelectNote(noteId);
-            onChangeLiteraryTool('documentos');
-          }}
-          onCreateDocument={() => {
-            onCreateDocument();
-            onChangeLiteraryTool('documentos');
-          }}
-        />
-      )}
-
-      {literaryTool === 'biblioteca' && (
-        <LibraryView
-          data={libraryData}
-          activeBookId={activeBookId}
-          onSelectBook={onSelectBook}
-          onUpdateData={onUpdateLibrary}
-          onNotify={onNotify}
-          onMajorChange={onMajorChange}
-          firebaseUid={firebaseUid}
-          onSaveWordToDictionary={onSaveWordToDictionary}
-          onExtractExcerptToNote={(bookTitle: string, excerpt: string) => {
-            const noteId = onCreateLinkedNote(
-              `Trechos — ${bookTitle}`,
-              `> "${excerpt}"\n\n— Extraído de [[${bookTitle}]]`
-            );
-            if (noteId) {
-              onSelectNote(noteId);
-              onChangeLiteraryTool('documentos');
-              onNotify('Trecho enviado para Documentos!');
-            }
-          }}
-        />
-      )}
-
-      {literaryTool === 'documentos' && (
-        <DocumentsView
-          notes={notes}
-          folders={folders}
-          activeNoteId={activeNoteId}
-          onSelectNote={onSelectNote}
-          onCreateDocument={onCreateDocument}
-          onUpdateNote={onUpdateNote}
-          onDeleteNote={onDeleteNote}
-          onCreateFolder={onCreateFolder}
-          onDeleteFolder={onDeleteFolder}
-          onExportNoteMd={onExportNoteMd}
-          onNotify={onNotify}
-          locations={locations}
-          bibleEntries={bibleEntries}
-          galleryItems={galleryItems}
-          books={libraryData.books}
-          crossLinks={crossLinks}
-        />
-      )}
-
-      {(literaryTool === 'worldbuilding' || literaryTool === 'personagens') && (
-        <WorldBuildingView
-          activeSubTab={literaryTool === 'personagens' ? 'personagens' : worldSubTab}
-          onChangeSubTab={onChangeWorldSubTab}
-          universe={universe}
-          notes={notes}
-          avatars={avatars}
-          events={events}
-          maps={maps}
-          locations={locations}
-          bibleEntries={bibleEntries}
-          focusedBibleId={focusedBibleId}
-          onClearFocusedBibleId={onClearFocusedBibleId}
-          conlangDictionaries={conlangDictionaries}
-          galleryItems={galleryItems}
-          moodboards={moodboards}
-          scenes3d={scenes3d}
-          crossLinks={crossLinks}
-          darkMode={darkMode}
-          settings={settings}
-          onSaveEvent={onSaveEvent}
-          onDeleteEvent={onDeleteEvent}
-          onUpdateEras={onUpdateEras}
-          onSelectNote={(nid) => {
-            onSelectNote(nid);
-            onChangeLiteraryTool('documentos');
-          }}
-          onCreateCharacterNote={onCreateCharacterNote}
-          onUpdateNote={onUpdateNote}
-          onPatchNote={onPatchNote}
-          onDeleteNote={onDeleteNote}
-          onSaveAvatar={onSaveAvatar}
-          onDeleteAvatar={onDeleteAvatar}
-          onApplyAvatarToNote={onApplyAvatarToNote}
-          onCreateLinkedNote={onCreateLinkedNote}
-          onCreateMap={onCreateMap}
-          onUpdateMap={onUpdateMap}
-          onDeleteMap={onDeleteMap}
-          onSaveBibleEntry={onSaveBibleEntry}
-          onPatchBibleEntry={onPatchBibleEntry}
-          onDeleteBibleEntry={onDeleteBibleEntry}
-          onSaveConlangDict={onSaveConlangDict}
-          onPatchConlangDict={onPatchConlangDict}
-          onDeleteConlangDict={onDeleteConlangDict}
-          onUpdateUniverseIdentity={onUpdateUniverseIdentity}
-          onNotify={onNotify}
-        />
-      )}
-
-      {literaryTool === 'notas_rapidas' && (
-        <QuickNotesView
-          notes={quickNotes}
-          onAddNote={onAddQuickNote}
-          onUpdateNote={onUpdateQuickNote}
-          onDeleteNote={onDeleteQuickNote}
-          onNotify={onNotify}
-          onPromoteToDocument={(qn) => {
-            const lines = qn.text.trim().split('\n');
-            const firstLine = (lines[0] || '').replace(/^#+\s*/, '').trim();
-            const title =
-              firstLine.length > 0 && firstLine.length <= 64
-                ? firstLine
-                : `Nota Rápida — ${firstLine.slice(0, 42) || 'Rascunho'}`;
-            const noteId = onCreateLinkedNote(title, qn.text.trim());
-            if (noteId) {
-              onSelectNote(noteId);
-              onChangeLiteraryTool('documentos');
-              onNotify(`"${title}" convertido em Documento!`);
-            }
-          }}
-        />
-      )}
-
-      {literaryTool === 'mapa_mental' && (
-        <MoodBoardView
-          boards={libraryData.mindMaps || []}
-          activeBoardId={libraryData.activeMindMapId || libraryData.mindMaps?.[0]?.id || ''}
-          galleryItems={galleryItems}
-          boardTitle="Mapa Mental"
-          boardIdPrefix="mapa_mental"
-          inspectorStorageKey="odira_panel_mapa_mental"
-          onSelectBoard={(id) =>
-            onUpdateLibrary((prev) => ({
-              ...prev,
-              activeMindMapId: id,
-            }))
+    <div style={studioAccentStyle} className="wb-studio h-full w-full flex flex-col min-h-0 overflow-hidden bg-transparent">
+      <div className="flex-1 min-h-0 overflow-hidden">
+        <Suspense
+          fallback={
+            <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
+              Carregando ferramenta literária...
+            </div>
           }
-          onCreateBoard={(name, parentBoardId = null) => {
-            const id = generateId('mm');
-            const newBoard: MoodBoard = {
-              id,
-              name,
-              parentBoardId,
-              cards: [],
-              connectors: [],
-              strokes: [],
-              updatedAt: new Date().toISOString(),
-            };
-            onUpdateLibrary((prev) => ({
-              ...prev,
-              mindMaps: [...(prev.mindMaps || []), newBoard],
-              activeMindMapId: id,
-            }));
-            return id;
-          }}
-          onUpdateBoard={(boardId, updater) =>
-            onUpdateLibrary((prev) => ({
-              ...prev,
-              mindMaps: (prev.mindMaps || []).map((b) => (b.id === boardId ? updater(b) : b)),
-            }))
-          }
-          onDeleteBoard={(boardId) =>
-            onUpdateLibrary((prev) => {
-              const rest = (prev.mindMaps || []).filter((b) => b.id !== boardId);
-              return {
-                ...prev,
-                mindMaps: rest,
-                activeMindMapId:
-                  prev.activeMindMapId === boardId ? rest[0]?.id || '' : prev.activeMindMapId,
-              };
-            })
-          }
-          onNotify={onNotify}
-        />
-      )}
-    </Suspense>
+        >
+          {activeMode === 'inicio' && (
+            <LiteraryHomeView
+              universe={universe}
+              universeIdentity={universeIdentity}
+              notes={notes}
+              avatars={avatars}
+              events={events}
+              maps={maps}
+              bibleEntries={bibleEntries}
+              conlangDictionaries={conlangDictionaries}
+              libraryData={libraryData}
+              quickNotesCount={quickNotes.length}
+              dailyWordGoalDefault={settings.literary?.dailyWordGoal ?? 1000}
+              onSelectTool={onChangeLiteraryTool}
+              onOpenNote={(noteId) => {
+                onSelectNote(noteId);
+                onChangeLiteraryTool('documentos');
+              }}
+              onCreateDocument={() => {
+                onCreateDocument();
+                onChangeLiteraryTool('documentos');
+              }}
+              onOpenGraph={() => setGraphOpen(true)}
+              onOpenHealth={() => setHealthOpen(true)}
+              onOpenIdentity={() => setIdentityOpen(true)}
+            />
+          )}
+
+          {activeMode === 'documentos' && (
+            <DocumentsView
+              notes={notes}
+              folders={folders}
+              activeNoteId={activeNoteId}
+              onSelectNote={onSelectNote}
+              onCreateDocument={onCreateDocument}
+              onUpdateNote={onUpdateNote}
+              onDeleteNote={onDeleteNote}
+              onCreateFolder={onCreateFolder}
+              onDeleteFolder={onDeleteFolder}
+              onExportNoteMd={onExportNoteMd}
+              onNotify={onNotify}
+              locations={locations}
+              bibleEntries={bibleEntries}
+              events={events}
+              quickNotes={quickNotes}
+              galleryItems={galleryItems}
+              books={libraryData.books}
+              crossLinks={crossLinks}
+              onNavigateTarget={handleNavigateTarget}
+            />
+          )}
+
+          {activeMode === 'biblia' && (
+            <WorldBibleView
+              universeId={universe.id}
+              entries={bibleEntries}
+              notes={notes}
+              events={events}
+              maps={maps}
+              locations={locations}
+              selectedEntryId={focusedBibleId}
+              onSelectEntryId={(id) => {
+                setInternalFocusedBibleId(id);
+                if (externalFocusedBibleId && id !== externalFocusedBibleId) {
+                  onClearFocusedBibleId?.();
+                }
+              }}
+              onNavigateTarget={handleNavigateTarget}
+              onSaveEntry={onSaveBibleEntry}
+              onPatchEntry={onPatchBibleEntry}
+              onDeleteEntry={onDeleteBibleEntry}
+              onNotify={onNotify}
+            />
+          )}
+
+          {activeMode === 'personagens' && (
+            <CharactersView
+              universeId={universe.id}
+              notes={notes}
+              avatars={avatars}
+              locations={locations}
+              bibleEntries={bibleEntries}
+              events={events}
+              maps={maps}
+              focusedCharacterId={internalFocusedCharacterId}
+              galleryItems={galleryItems}
+              moodboards={moodboards}
+              scenes3d={scenes3d}
+              crossLinks={crossLinks}
+              onSelectNote={(nid) => {
+                onSelectNote(nid);
+                onChangeLiteraryTool('documentos');
+              }}
+              onNavigateTarget={handleNavigateTarget}
+              onCreateCharacter={() => {
+                const now = new Date().toISOString();
+                const created: VaultNote = {
+                  id: generateId('note'),
+                  universeId: universe.id,
+                  title: `Personagem ${characterCount + 1}`,
+                  aliases: [],
+                  type: 'personagem',
+                  supertags: [],
+                  summary: '',
+                  editorMode: 'documento',
+                  blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
+                  properties: {
+                    status: 'rascunho',
+                    mundoNome: universe.name,
+                    importancia: 3,
+                    custom: {},
+                  },
+                  snapshots: [],
+                  createdAt: now,
+                  updatedAt: now,
+                };
+                onCreateCharacterNote(created);
+                return created;
+              }}
+              onUpdateNote={onUpdateNote}
+              onPatchNote={onPatchNote}
+              onDeleteNote={onDeleteNote}
+              onSaveAvatar={onSaveAvatar}
+              onDeleteAvatar={onDeleteAvatar}
+              onApplyAvatarToNote={onApplyAvatarToNote}
+              onSaveBibleEntry={onSaveBibleEntry}
+              onNotify={onNotify}
+            />
+          )}
+
+          {activeMode === 'cronologia' && (
+            <TimelineView
+              universeId={universe.id}
+              eras={universe.eras}
+              events={events}
+              notes={notes}
+              bibleEntries={bibleEntries}
+              maps={maps}
+              focusedEventId={internalFocusedEventId}
+              settings={settings}
+              onSaveEvent={onSaveEvent}
+              onDeleteEvent={onDeleteEvent}
+              onUpdateEras={onUpdateEras}
+              onSelectNote={(nid) => {
+                onSelectNote(nid);
+                onChangeLiteraryTool('documentos');
+              }}
+              onNavigateTarget={handleNavigateTarget}
+            />
+          )}
+
+          {activeMode === 'mapas' && (
+            <MapView
+              universeId={universe.id}
+              maps={maps}
+              notes={notes}
+              locations={locations}
+              bibleEntries={bibleEntries}
+              galleryItems={galleryItems}
+              darkMode={darkMode}
+              settings={settings ?? DEFAULT_SETTINGS}
+              onCreateMap={onCreateMap}
+              onUpdateMap={onUpdateMap}
+              onDeleteMap={onDeleteMap}
+              onSelectNote={(nid) => {
+                onSelectNote(nid);
+                onChangeLiteraryTool('documentos');
+              }}
+              onCreateLinkedNote={onCreateLinkedNote}
+              onOpenLocationOrBible={handleOpenLocationOrBible}
+            />
+          )}
+
+          {activeMode === 'dicionario' && (
+            <ConlangDictionaryView
+              universeId={universe.id}
+              dictionaries={conlangDictionaries}
+              onSaveDictionary={onSaveConlangDict}
+              onPatchDictionary={onPatchConlangDict}
+              onDeleteDictionary={onDeleteConlangDict}
+              onNotify={onNotify}
+            />
+          )}
+
+          {activeMode === 'ideias' && (
+            <IdeasHubView
+              activeTab={activeIdeaTab}
+              onChangeTab={handleSetIdeaTab}
+              quickNotes={quickNotes}
+              libraryData={libraryData}
+              galleryItems={galleryItems}
+              onAddQuickNote={onAddQuickNote}
+              onUpdateQuickNote={onUpdateQuickNote}
+              onDeleteQuickNote={onDeleteQuickNote}
+              onUpdateLibrary={onUpdateLibrary}
+              onNotify={onNotify}
+              onPromoteToDocument={(qn) => {
+                const lines = qn.text.trim().split('\n');
+                const firstLine = (lines[0] || '').replace(/^#+\s*/, '').trim();
+                const title =
+                  firstLine.length > 0 && firstLine.length <= 64
+                    ? firstLine
+                    : `Nota Rápida — ${firstLine.slice(0, 42) || 'Rascunho'}`;
+                const noteId = onCreateLinkedNote(title, qn.text.trim());
+                if (noteId) {
+                  onSelectNote(noteId);
+                  onChangeLiteraryTool('documentos');
+                  onNotify(`"${title}" promovido para Manuscrito!`);
+                }
+              }}
+              onPromoteToBible={(qn) => {
+                const entry = buildBibleEntryFromQuickNote(qn, universe.id);
+                onSaveBibleEntry(entry);
+                setInternalFocusedBibleId(entry.id);
+                onChangeWorldSubTab('biblia');
+                onChangeLiteraryTool('biblia');
+                onNotify(`"${entry.title}" promovido para a Bíblia do Mundo!`);
+              }}
+              onPromoteToCharacter={(qn) => {
+                const ch = buildCharacterFromQuickNote(qn, universe.id, universe.name);
+                onCreateCharacterNote(ch);
+                setInternalFocusedCharacterId(ch.id);
+                onChangeWorldSubTab('personagens');
+                onChangeLiteraryTool('personagens');
+                onNotify(`"${ch.title}" promovido para Personagens!`);
+              }}
+            />
+          )}
+        </Suspense>
+      </div>
+
+      <UniverseGraphModal
+        open={graphOpen}
+        onClose={() => setGraphOpen(false)}
+        universeName={universe.name}
+        bibleEntries={bibleEntries}
+        notes={notes}
+        events={events}
+        maps={maps}
+        onNavigateTarget={handleNavigateTarget}
+      />
+      <UniverseHealthDrawer
+        open={healthOpen}
+        onClose={() => setHealthOpen(false)}
+        universeName={universe.name}
+        bibleEntries={bibleEntries}
+        notes={notes}
+        events={events}
+        maps={maps}
+        onNavigateTarget={handleNavigateTarget}
+      />
+      <UniverseIdentityModal
+        open={identityOpen}
+        onClose={() => setIdentityOpen(false)}
+        universeName={universe.name}
+        identity={universeIdentity}
+        onChange={handleUpdateIdentity}
+      />
+    </div>
   );
 }
 

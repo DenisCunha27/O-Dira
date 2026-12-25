@@ -19,6 +19,7 @@ import {
   Feather,
   FileCode2,
   FlipHorizontal2,
+  FolderArchive,
   Glasses,
   Hand,
   Image as ImageIcon,
@@ -26,6 +27,7 @@ import {
   Link2,
   Lock,
   Move,
+  PenTool,
   Plus,
   Redo2,
   RotateCcw,
@@ -120,13 +122,18 @@ import {
   EDITABLE_ACCESSORY_SPECS,
   type EditableAccessoryId,
 } from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
+import { sanitizePartSlug } from '../../../../../../shared/utils/avatarPartExport';
+import { triggerBlobDownload } from '../../../../../../core/store/blobDb';
+import { prepareStandaloneAvatarSvg } from '../../../../shared/svgVectorImporter';
 import {
-  AVATAR_EXPORT_GROUP_LABELS,
-  buildIsolatedPartSvgElement,
-  getActiveExportParts,
-  sanitizePartSlug,
-  type AvatarExportPartGroup,
-} from '../../../../../../shared/utils/avatarPartExport';
+  buildAvatarPartsZip,
+  discoverAvailableAvatarParts,
+  extractAvatarPartsSvg,
+  MODULAR_PART_CATEGORY_LABELS,
+  MODULAR_PART_CATEGORY_ORDER,
+  type ModularAvatarPartDef,
+  type PartExportFraming,
+} from './avatarPartExporter';
 import {
   applyLineartDragDeform,
   applyModeMoveDrag,
@@ -490,7 +497,9 @@ export function CharacterStudioView({
   const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
   const [transparentExport, setTransparentExport] = useState(false);
   const [partsModalOpen, setPartsModalOpen] = useState(false);
-  const [partsTightCrop, setPartsTightCrop] = useState(true);
+  const [partsFraming, setPartsFraming] = useState<PartExportFraming>('tight');
+  const [availableModularParts, setAvailableModularParts] = useState<ModularAvatarPartDef[]>([]);
+  const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
   const [exportingAllParts, setExportingAllParts] = useState(false);
   const [sculptTool, setSculptTool] = useState<SculptToolMode>('deform');
   const [headerMenu, setHeaderMenu] = useState<'salvos' | 'export' | null>(null);
@@ -578,7 +587,13 @@ export function CharacterStudioView({
       onNotify('Renderize o personagem antes de enviar.');
       return;
     }
-    const svgText = serializeRig2dSvg(svgEl);
+    const svgText =
+      target === 'vector'
+        ? prepareStandaloneAvatarSvg(svgEl, {
+            stripBackdrop: transparentExport,
+            resolveGradients: true,
+          })
+        : serializeRig2dSvg(svgEl);
     const manifest = buildAvatarRigManifest(name, resolvedConfig);
     const rigJson = JSON.stringify(manifest, null, 2);
 
@@ -825,67 +840,168 @@ export function CharacterStudioView({
     }
   };
 
+  // Discover modular anatomical limbs & parts whenever Export Parts modal opens + Escape to close
+  useEffect(() => {
+    if (!partsModalOpen) return;
+    if (svgRef.current) {
+      const discovered = discoverAvailableAvatarParts(svgRef.current);
+      setAvailableModularParts(discovered);
+      setSelectedPartIds(
+        new Set(discovered.filter((p) => p.id !== 'backdrop').map((p) => p.id))
+      );
+    }
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPartsModalOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [partsModalOpen]);
+
   const handleExportSvg = () => {
     if (!svgRef.current) return;
-    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
-    clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
-    const xml = new XMLSerializer().serializeToString(clone);
+    const xml = prepareStandaloneAvatarSvg(svgRef.current, {
+      stripBackdrop: transparentExport,
+    });
     triggerFileDownload(
-      `${(name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase()}.svg`,
+      `${sanitizePartSlug(name.trim() || 'personagem')}.svg`,
       xml,
       'image/svg+xml;charset=utf-8'
     );
-    onNotify('SVG exportado.');
+    onNotify('SVG compatível com Vetor exportado.');
+  };
+
+  const rasterizeSvgStringToPngBlob = async (svgText: string, size = 1024): Promise<Blob | null> => {
+    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        const timer = window.setTimeout(() => reject(new Error('timeout')), 3000);
+        el.onload = () => {
+          window.clearTimeout(timer);
+          resolve(el);
+        };
+        el.onerror = () => {
+          window.clearTimeout(timer);
+          reject(new Error('load error'));
+        };
+        el.src = url;
+      });
+      const nw = img.naturalWidth || size;
+      const nh = img.naturalHeight || size;
+      const scale = size / Math.max(nw, nh);
+      const outW = Math.max(64, Math.round(nw * scale));
+      const outH = Math.max(64, Math.round(nh * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, outW, outH);
+      ctx.drawImage(img, 0, 0, outW, outH);
+      return await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
 
   const handleExportSinglePart = async (
     partId: string,
     partLabel: string,
-    format: 'webp' | 'svg',
-    silent = false
+    format: 'png' | 'svg'
   ) => {
-    if (!svgRef.current) return false;
-    const isolated = buildIsolatedPartSvgElement(svgRef.current, partId, {
-      tightCrop: partsTightCrop,
-      size: 1024,
+    if (!svgRef.current) return;
+    const extracted = extractAvatarPartsSvg(svgRef.current, [partId], {
+      framing: partsFraming,
+      size: 512,
     });
-    if (!isolated) {
-      if (!silent) onNotify(`A parte "${partLabel}" não possui elementos visíveis.`);
-      return false;
+    if (!extracted) {
+      onNotify(`A parte "${partLabel}" não possui elementos visíveis.`);
+      return;
     }
     const base = `${sanitizePartSlug(name.trim() || 'personagem')}-${sanitizePartSlug(partLabel)}`;
     try {
       if (format === 'svg') {
-        const xml = new XMLSerializer().serializeToString(isolated);
-        triggerFileDownload(`${base}.svg`, xml, 'image/svg+xml;charset=utf-8');
-        if (!silent) onNotify(`SVG de "${partLabel}" exportado.`);
-        return true;
+        triggerFileDownload(`${base}.svg`, extracted.svg, 'image/svg+xml;charset=utf-8');
+        onNotify(`SVG de "${partLabel}" exportado.`);
+        return;
       }
-      const webpBlob = await svgElementToWebpBlob(isolated, 1024, 1024);
-      await downloadImageAsWebp(base, webpBlob);
-      if (!silent) onNotify(`WebP de "${partLabel}" exportado.`);
-      return true;
+      const pngBlob = await rasterizeSvgStringToPngBlob(extracted.svg, 1024);
+      if (pngBlob) {
+        triggerBlobDownload(`${base}.png`, pngBlob);
+        onNotify(`PNG transparente de "${partLabel}" exportado.`);
+      }
     } catch {
-      if (!silent) onNotify(`Falha ao exportar "${partLabel}".`);
-      return false;
+      onNotify(`Falha ao exportar "${partLabel}".`);
     }
   };
 
-  const handleExportAllParts = async (format: 'webp' | 'svg') => {
-    const active = getActiveExportParts(config);
-    if (active.length === 0 || exportingAllParts) return;
+  const handleExportSelectedCombinedSvg = () => {
+    if (!svgRef.current || selectedPartIds.size === 0) return;
+    const ids = Array.from(selectedPartIds);
+    const extracted = extractAvatarPartsSvg(svgRef.current, ids, {
+      framing: partsFraming,
+      size: 640,
+    });
+    if (!extracted) {
+      onNotify('Nenhuma forma visível nas partes selecionadas.');
+      return;
+    }
+    const base = sanitizePartSlug(name.trim() || 'personagem');
+    triggerFileDownload(
+      `${base}-selecao-${ids.length}p.svg`,
+      extracted.svg,
+      'image/svg+xml;charset=utf-8'
+    );
+    onNotify(`SVG com ${ids.length} parte(s) exportado.`);
+  };
+
+  const handleExportPartsZip = async () => {
+    if (!svgRef.current || exportingAllParts) return;
+    const targetIds =
+      selectedPartIds.size > 0
+        ? Array.from(selectedPartIds)
+        : availableModularParts.filter((p) => p.id !== 'backdrop').map((p) => p.id);
+    if (targetIds.length === 0) return;
     setExportingAllParts(true);
-    let count = 0;
     try {
-      for (const part of active) {
-        const ok = await handleExportSinglePart(part.id, part.label, format, true);
-        if (ok) count++;
-        await new Promise((r) => setTimeout(r, 70));
-      }
-      onNotify(`${count} parte(s) exportada(s) em ${format.toUpperCase()}.`);
+      const { blob, fileName, manifest } = await buildAvatarPartsZip(
+        svgRef.current,
+        name.trim() || 'Personagem',
+        targetIds,
+        { framing: partsFraming, size: 512 }
+      );
+      triggerBlobDownload(fileName, blob);
+      onNotify(`ZIP com ${manifest.parts.length} parte(s) + rig-manifest.json baixado!`);
+    } catch {
+      onNotify('Falha ao gerar arquivo .ZIP das partes.');
     } finally {
       setExportingAllParts(false);
     }
+  };
+
+  const handleSendPartsToVector = (partIds: string[], label: string) => {
+    if (!svgRef.current || partIds.length === 0) return;
+    if (!onSendToStudio) {
+      onNotify('Estúdio Vetorial indisponível nesta tela.');
+      return;
+    }
+    const extracted = extractAvatarPartsSvg(svgRef.current, partIds, {
+      framing: partsFraming,
+      size: 640,
+      resolveGradients: true,
+    });
+    if (!extracted) {
+      onNotify(`Nenhuma forma vetorial visível em "${label}".`);
+      return;
+    }
+    setPartsModalOpen(false);
+    onSendToStudio({
+      target: 'vector',
+      name: `${name.trim() || 'Personagem'} — ${label}`,
+      svgText: extracted.svg,
+      rigJson: JSON.stringify(buildAvatarRigManifest(name, resolvedConfig), null, 2),
+    });
   };
 
   const handleExportJson = () => {
@@ -3667,125 +3783,263 @@ export function CharacterStudioView({
         </ExtraPartAdderContext.Provider>
       </div>
 
-      {/* Individual Part Download Modal */}
-      {partsModalOpen && (() => {
-        const activeParts = getActiveExportParts(config);
-        const groupOrder: AvatarExportPartGroup[] = [
-          'corpo',
-          'rosto',
-          'cabelo',
-          'acessorios',
-          'cena',
-        ];
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Baixar partes individuais"
-            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setPartsModalOpen(false);
-            }}
-          >
-            <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--cg-border)] flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--cg-ink)]">
-                    Baixar Partes Individuais
-                  </h2>
-                  <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                    {activeParts.length} camada(s) ativa(s) com fundo transparente.
-                  </p>
-                </div>
+      {/* Modular Limb & Body Part Export Modal */}
+      {partsModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exportar partes e membros separadamente"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPartsModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden">
+            {/* Compact Header */}
+            <div className="h-12 px-4 border-b border-[var(--cg-border)] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Layers className="w-4 h-4 text-[var(--cg-accent)] shrink-0" />
+                <h2 className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] truncate">
+                  Exportar Partes e Membros
+                </h2>
+                <span className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                  {selectedPartIds.size}/{availableModularParts.length}
+                </span>
+              </div>
+              <AccessibleTooltip content="Fechar (Esc)" side="left">
                 <button
                   type="button"
                   onClick={() => setPartsModalOpen(false)}
-                  aria-label="Fechar janela de partes"
-                  className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors"
+                  aria-label="Fechar janela de exportação de partes"
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
+              </AccessibleTooltip>
+            </div>
+
+            {/* Framing Mode Toggle + Select All / Clear */}
+            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Enquadramento da exportação"
+                className="inline-flex items-center p-0.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={partsFraming === 'tight'}
+                  onClick={() => setPartsFraming('tight')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    partsFraming === 'tight'
+                      ? 'bg-[var(--cg-accent)] text-white'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  Recortado na peça
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={partsFraming === 'full'}
+                  onClick={() => setPartsFraming('full')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    partsFraming === 'full'
+                      ? 'bg-[var(--cg-accent)] text-white'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  Alinhado ao corpo inteiro
+                </button>
               </div>
 
-              <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs text-[var(--cg-ink)] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={partsTightCrop}
-                    onChange={(e) => setPartsTightCrop(e.target.checked)}
-                    className="accent-[var(--cg-accent)] rounded"
-                  />
-                  <span>Recortar justo (centralizado na peça)</span>
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={exportingAllParts || activeParts.length === 0}
-                    onClick={() => void handleExportAllParts('webp')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-45 transition-colors"
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>Todas (WebP)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingAllParts || activeParts.length === 0}
-                    onClick={() => void handleExportAllParts('svg')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium disabled:opacity-45 transition-colors"
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>Todas (SVG)</span>
-                  </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedPartIds(
+                      new Set(availableModularParts.filter((p) => p.id !== 'backdrop').map((p) => p.id))
+                    )
+                  }
+                  className="px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
+                >
+                  Selecionar tudo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPartIds(new Set())}
+                  className="px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                >
+                  Limpar
+                </button>
+              </div>
+            </div>
+
+            {/* Grouped Limbs & Body Parts Checklist */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {availableModularParts.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[var(--cg-ink-muted)]">
+                  Nenhuma parte visível detectada no personagem atual.
                 </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {groupOrder.map((grpKey) => {
-                  const items = activeParts.filter((p) => p.group === grpKey);
+              ) : (
+                MODULAR_PART_CATEGORY_ORDER.map((catId) => {
+                  const items = availableModularParts.filter((p) => p.category === catId);
                   if (items.length === 0) return null;
+                  const allCatSelected = items.every((p) => selectedPartIds.has(p.id));
                   return (
-                    <div key={grpKey} className="space-y-1.5">
-                      <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                        {AVATAR_EXPORT_GROUP_LABELS[grpKey]}
-                      </h3>
+                    <div key={catId} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                          {MODULAR_PART_CATEGORY_LABELS[catId]} ({items.length})
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedPartIds((prev) => {
+                              const next = new Set(prev);
+                              for (const item of items) {
+                                if (allCatSelected) next.delete(item.id);
+                                else next.add(item.id);
+                              }
+                              return next;
+                            });
+                          }}
+                          className="text-[10px] font-medium text-[var(--cg-accent)] hover:underline cursor-pointer"
+                        >
+                          {allCatSelected ? 'Desmarcar grupo' : 'Marcar grupo'}
+                        </button>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {items.map((part) => (
-                          <div
-                            key={part.id}
-                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/45"
-                          >
-                            <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                              {part.label}
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => void handleExportSinglePart(part.id, part.label, 'webp')}
-                                className="px-2 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-                                title={`Baixar ${part.label} em WebP transparente`}
-                              >
-                                WebP
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleExportSinglePart(part.id, part.label, 'svg')}
-                                className="px-2 py-0.5 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[10px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors"
-                                title={`Baixar ${part.label} em vetor SVG`}
-                              >
-                                SVG
-                              </button>
+                        {items.map((part) => {
+                          const checked = selectedPartIds.has(part.id);
+                          return (
+                            <div
+                              key={part.id}
+                              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
+                                checked
+                                  ? 'border-[var(--cg-accent)]/55 bg-[var(--cg-accent-soft)]/35'
+                                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)]/45'
+                              }`}
+                            >
+                              <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setSelectedPartIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(part.id)) next.delete(part.id);
+                                      else next.add(part.id);
+                                      return next;
+                                    });
+                                  }}
+                                  className="accent-[var(--cg-accent)] rounded shrink-0"
+                                />
+                                <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                                  {part.label}
+                                </span>
+                              </label>
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <AccessibleTooltip content={`Baixar ${part.label} em SVG`} side="top">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleExportSinglePart(part.id, part.label, 'svg')}
+                                    aria-label={`Baixar ${part.label} em SVG`}
+                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
+                                  >
+                                    <FileCode2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </AccessibleTooltip>
+                                <AccessibleTooltip content={`Baixar ${part.label} em PNG transparente`} side="top">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleExportSinglePart(part.id, part.label, 'png')}
+                                    aria-label={`Baixar ${part.label} em PNG transparente`}
+                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
+                                  >
+                                    <ImageIcon className="w-3.5 h-3.5" />
+                                  </button>
+                                </AccessibleTooltip>
+                                {onSendToStudio && (
+                                  <AccessibleTooltip content={`Enviar ${part.label} direto para o Vetor`} side="top">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSendPartsToVector([part.id], part.label)}
+                                      aria-label={`Enviar ${part.label} para o Vetor`}
+                                      className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-sky-400 hover:bg-sky-500/15 hover:border-sky-400 transition-colors cursor-pointer"
+                                    >
+                                      <PenTool className="w-3.5 h-3.5" />
+                                    </button>
+                                  </AccessibleTooltip>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
-                })}
+                })
+              )}
+            </div>
+
+            {/* Footer Batch Export Actions */}
+            <div className="px-4 py-3 border-t border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={selectedPartIds.size === 0}
+                onClick={handleExportSelectedCombinedSvg}
+                aria-label="Baixar partes selecionadas como um SVG"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Selecionadas (SVG)</span>
+              </button>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {onSendToStudio && (
+                  <button
+                    type="button"
+                    disabled={selectedPartIds.size === 0}
+                    onClick={() =>
+                      handleSendPartsToVector(
+                        Array.from(selectedPartIds),
+                        selectedPartIds.size === 1
+                          ? availableModularParts.find((p) => selectedPartIds.has(p.id))?.label || 'Parte'
+                          : `${selectedPartIds.size} partes`
+                      )
+                    }
+                    aria-label="Enviar partes selecionadas para o Estúdio Vetorial"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>Enviar p/ Vetor</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={exportingAllParts || availableModularParts.length === 0}
+                  onClick={() => void handleExportPartsZip()}
+                  aria-label="Baixar todas as partes selecionadas em arquivo ZIP"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-semibold disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  <span>
+                    {exportingAllParts
+                      ? 'Empacotando...'
+                      : selectedPartIds.size > 0
+                        ? `Baixar .ZIP (${selectedPartIds.size})`
+                        : 'Baixar Tudo (.ZIP)'}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
-        );
-      })()}
+        </div>
+      )}
     </div>
   );
 }

@@ -90,7 +90,7 @@ export function buildCrossModuleAssetList(params: {
     list.push({
       id: book.id,
       label: book.title,
-      module: 'literario',
+      module: 'biblioteca',
       kind: 'book',
       subtitle: book.author || 'Biblioteca',
     });
