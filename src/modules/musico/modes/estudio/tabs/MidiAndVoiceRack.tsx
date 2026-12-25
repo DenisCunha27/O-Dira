@@ -9,7 +9,7 @@ import {
   type MidiNoteEvent,
   type VoiceFxParams,
 } from '../../../engine/midiAndVoiceEngine';
-import { AccessibleTooltip, Button, RangeSlider } from '../../../../../shared/ui';
+import { AccessibleTooltip } from '../../../../../shared/ui';
 import { MusicAudioHub } from '../../../engine/audioHub';
 
 export interface MidiAndVoiceRackProps {
@@ -43,10 +43,11 @@ export function MidiAndVoiceRack({
     outputGain: 0.85,
   });
 
-  const synthCtxRef = useRef<AudioContext | null>(null);
   const voiceProcRef = useRef<LiveVoiceFxProcessor | null>(null);
   const fmParamsRef = useRef(fmParams);
   fmParamsRef.current = fmParams;
+  const onMidiNoteRecordedRef = useRef(onMidiNoteRecorded);
+  onMidiNoteRecordedRef.current = onMidiNoteRecorded;
 
   const [midiConnected, setMidiConnected] = useState(false);
   const [midiConnecting, setMidiConnecting] = useState(false);
@@ -70,9 +71,8 @@ export function MidiAndVoiceRack({
         if (ev.type === 'noteon') {
           setLastNote(`MIDI ${ev.note} (${Math.round(ev.velocity * 100)}%)`);
           const ctx = MusicAudioHub.getContext();
-          synthCtxRef.current = ctx;
           playFmWavetableNote(ctx, ev.note, ev.velocity, fmParamsRef.current);
-          onMidiNoteRecorded?.(ev);
+          onMidiNoteRecordedRef.current?.(ev);
         }
       });
       midiCleanupRef.current = cleanup;
@@ -102,7 +102,9 @@ export function MidiAndVoiceRack({
       return;
     }
     if (!voiceProcRef.current) voiceProcRef.current = new LiveVoiceFxProcessor();
-    const ok = await voiceProcRef.current.start({ ...voiceFx, enabled: true });
+    const ok = await voiceProcRef.current.start({ ...voiceFx, enabled: true }, () => {
+      setVoiceFx((p) => (p.enabled ? { ...p, enabled: false } : p));
+    });
     if (ok) {
       setVoiceFx((p) => ({ ...p, enabled: true }));
       onNotify?.('Rack de Voz ao Vivo ativado (use fones para evitar microfonia).');

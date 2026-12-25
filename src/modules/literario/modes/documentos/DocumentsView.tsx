@@ -226,7 +226,7 @@ export function DocumentsView({
                   setExpanded((p) => ({ ...p, [folder.id]: true }));
                 }}
                 aria-label="Nova subpasta"
-                className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
               >
                 <FolderPlus className="w-3 h-3" />
               </button>
@@ -236,7 +236,7 @@ export function DocumentsView({
                 type="button"
                 onClick={() => onCreateDocument(folder.id)}
                 aria-label="Novo documento nesta pasta"
-                className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
+                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-[var(--cg-accent-text)]"
               >
                 <FilePlus2 className="w-3 h-3" />
               </button>
@@ -261,7 +261,7 @@ export function DocumentsView({
                   type="button"
                   onClick={() => setConfirmDeleteId(`fld:${folder.id}`)}
                   aria-label="Excluir pasta"
-                  className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
+                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -339,7 +339,7 @@ export function DocumentsView({
                           type="button"
                           onClick={() => setConfirmDeleteId(doc.id)}
                           aria-label="Excluir documento"
-                          className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
+                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -523,7 +523,7 @@ export function DocumentsView({
                           type="button"
                           onClick={() => setConfirmDeleteId(doc.id)}
                           aria-label="Excluir documento"
-                          className="opacity-0 group-hover:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
+                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 hover:text-rose-400 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

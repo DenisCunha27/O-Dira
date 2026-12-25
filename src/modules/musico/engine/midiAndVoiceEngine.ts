@@ -158,20 +158,32 @@ export class LiveVoiceFxProcessor {
   private stream: MediaStream | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private formantFilter: BiquadFilterNode | null = null;
+  private ringGain: GainNode | null = null;
   private ringOsc: OscillatorNode | null = null;
   private ringDepth: GainNode | null = null;
   private echoDelay: DelayNode | null = null;
+  private cavernLowpass: BiquadFilterNode | null = null;
   private echoFeedback: GainNode | null = null;
   private outGain: GainNode | null = null;
+  private startToken = 0;
+  private onStoppedCallback: (() => void) | null = null;
 
-  public async start(params: VoiceFxParams): Promise<boolean> {
+  public async start(params: VoiceFxParams, onStopped?: () => void): Promise<boolean> {
     if (this.ctx) {
+      if (onStopped) this.onStoppedCallback = onStopped;
       this.update(params);
       return true;
     }
     if (!navigator.mediaDevices?.getUserMedia) return false;
+    const token = ++this.startToken;
+    this.onStoppedCallback = onStopped ?? null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Abort & immediately release mic if stopped/unmounted while awaiting permission
+      if (token !== this.startToken) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
       const ctx = MusicAudioHub.getContext();
       const source = ctx.createMediaStreamSource(stream);
 
@@ -217,9 +229,11 @@ export class LiveVoiceFxProcessor {
       this.stream = stream;
       this.sourceNode = source;
       this.formantFilter = formant;
+      this.ringGain = ringGain;
       this.ringOsc = ringOsc;
       this.ringDepth = ringDepth;
       this.echoDelay = delay;
+      this.cavernLowpass = cavernLowpass;
       this.echoFeedback = feedback;
       this.outGain = outGain;
       MusicAudioHub.claimPlayback('voice', () => this.stop());
@@ -245,13 +259,17 @@ export class LiveVoiceFxProcessor {
   }
 
   public stop(): void {
+    this.startToken += 1;
+    const wasActive = Boolean(this.ctx || this.stream);
     try {
       this.ringOsc?.stop();
       this.ringOsc?.disconnect();
       this.ringDepth?.disconnect();
+      this.ringGain?.disconnect();
       this.sourceNode?.disconnect();
       this.formantFilter?.disconnect();
       this.echoDelay?.disconnect();
+      this.cavernLowpass?.disconnect();
       this.echoFeedback?.disconnect();
       this.outGain?.disconnect();
       this.stream?.getTracks().forEach((t) => t.stop());
@@ -262,11 +280,22 @@ export class LiveVoiceFxProcessor {
     this.stream = null;
     this.sourceNode = null;
     this.formantFilter = null;
+    this.ringGain = null;
     this.ringOsc = null;
     this.ringDepth = null;
     this.echoDelay = null;
+    this.cavernLowpass = null;
     this.echoFeedback = null;
     this.outGain = null;
+    const cb = this.onStoppedCallback;
+    this.onStoppedCallback = null;
+    if (wasActive && cb) {
+      try {
+        cb();
+      } catch {
+        // ignore callback errors
+      }
+    }
     if (MusicAudioHub.getActiveOwner() === 'voice') {
       MusicAudioHub.stopOwner('voice');
     }

@@ -76,7 +76,7 @@ import {
   parseSvgStringToVectorShapes,
   type StudioAdjustState,
 } from '../../../../shared/utils/visualToolsHelpers';
-import { getBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
+import { getBlob, saveBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
 import { generateId } from '../../../../shared/utils/vaultLogic';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import {
@@ -562,6 +562,10 @@ export function VisualNewView({
   const [pixelHostSize, setPixelHostSize] = useState<{ w: number; h: number }>({ w: 820, h: 620 });
   const [pixelZoom, setPixelZoom] = useState(1);
   const [pixelPan, setPixelPan] = useState({ x: 0, y: 0 });
+  const pixelZoomRef = useRef(pixelZoom);
+  pixelZoomRef.current = pixelZoom;
+  const pixelPanRef = useRef(pixelPan);
+  pixelPanRef.current = pixelPan;
   const [spaceDown, setSpaceDown] = useState(false);
   const pixelPanDragRef = useRef<{
     clientX: number;
@@ -606,6 +610,32 @@ export function VisualNewView({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== 'pixel') return;
+    const el = pixelStageRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: globalThis.WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const curZoom = pixelZoomRef.current;
+      const curPan = pixelPanRef.current;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZoom = Math.max(0.2, Math.min(6, Number((curZoom * factor).toFixed(3))));
+      if (nextZoom === curZoom) return;
+      const nextPan = computePointerZoomPan({
+        offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
+        offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
+        currentZoom: curZoom,
+        nextZoom,
+        currentPan: curPan,
+      });
+      setPixelZoom(nextZoom);
+      setPixelPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
   }, [mode]);
 
   const pixelFit = useMemo(
@@ -880,9 +910,121 @@ export function VisualNewView({
     }
   }, [activeProj, activeLayerId]);
 
-  // Keep active frame synced with project layers
+  const lastProjIdRef = useRef<string>(activeProj?.id || '');
+  const animFramesRef = useRef<AnimFrameItem[]>(animFrames);
+  animFramesRef.current = animFrames;
+  const animPlayingRef = useRef(animPlaying);
+  animPlayingRef.current = animPlaying;
+  const hydratedRasterKeyRef = useRef<Record<string, string>>({});
+
+  // Reset per-project ephemeral state (undo/redo, animation frames, raster cache, selection) when switching projects
+  useEffect(() => {
+    const nextId = activeProj?.id || '';
+    if (nextId === lastProjIdRef.current) return;
+    lastProjIdRef.current = nextId;
+    setAnimPlaying(false);
+    setHistory([]);
+    setFuture([]);
+    setSelection(null);
+    setLiveSelectionDraft(null);
+    setTransformState(null);
+    setTransformTargetIds(null);
+    setFillLayers({});
+    hydratedRasterKeyRef.current = {};
+    setActiveFrameIdx(0);
+    setAnimFrames(
+      activeProj
+        ? [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }]
+        : []
+    );
+    const firstDrawable = activeProj?.layers.find((l) => !l.isGroup);
+    if (firstDrawable) setActiveLayerId(firstDrawable.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProj?.id]);
+
+  // Hydrate persisted rasterBlobId layers into fillLayers (and clear layers whose rasterBlobId was undone/removed)
+  const rasterSig = useMemo(
+    () =>
+      (activeProj?.layers || [])
+        .map((l) => `${l.id}:${l.rasterBlobId || ''}`)
+        .join('|'),
+    [activeProj?.layers]
+  );
+
   useEffect(() => {
     if (!activeProj) return;
+    let cancelled = false;
+    const layers = activeProj.layers;
+    const width = activeProj.width;
+    const height = activeProj.height;
+
+    // Clear fillLayers entries for layers whose rasterBlobId disappeared (e.g. via Undo)
+    const activeBlobByLayer = new Map<string, string>();
+    for (const l of layers) {
+      if (l.rasterBlobId) activeBlobByLayer.set(l.id, l.rasterBlobId);
+    }
+    setFillLayers((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const lid of Object.keys(hydratedRasterKeyRef.current)) {
+        if (!activeBlobByLayer.has(lid)) {
+          delete hydratedRasterKeyRef.current[lid];
+          if (lid in next) {
+            delete next[lid];
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    (async () => {
+      for (const layer of layers) {
+        const blobId = layer.rasterBlobId;
+        if (!blobId) continue;
+        if (hydratedRasterKeyRef.current[layer.id] === blobId) continue;
+        const blob = await getBlob(blobId);
+        if (cancelled || !blob) continue;
+        const url = URL.createObjectURL(blob);
+        try {
+          const img = await new Promise<HTMLImageElement>((res, rej) => {
+            const el = new Image();
+            el.onload = () => res(el);
+            el.onerror = rej;
+            el.src = url;
+          });
+          if (cancelled) continue;
+          const off = document.createElement('canvas');
+          off.width = width;
+          off.height = height;
+          const ctx = off.getContext('2d');
+          if (!ctx) continue;
+          const scale = Math.min(
+            width / Math.max(1, img.naturalWidth),
+            height / Math.max(1, img.naturalHeight)
+          );
+          const dw = img.naturalWidth * scale;
+          const dh = img.naturalHeight * scale;
+          ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+          const imgData = ctx.getImageData(0, 0, width, height);
+          hydratedRasterKeyRef.current[layer.id] = blobId;
+          setFillLayers((prev) => ({ ...prev, [layer.id]: imgData }));
+        } catch {
+          // ignore broken raster blob
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProj, rasterSig]);
+
+  // Keep active frame synced with project layers (skipped during playback & project switch to avoid clobbering)
+  useEffect(() => {
+    if (!activeProj || animPlayingRef.current || activeProj.id !== lastProjIdRef.current) return;
     setAnimFrames((prev) => {
       if (prev.length === 0) {
         return [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }];
@@ -911,22 +1053,28 @@ export function VisualNewView({
   }, [animFrames, animLoopMode]);
 
   const playbackStepRef = useRef(0);
+  const playbackSeqRef = useRef(playbackSequence);
+  playbackSeqRef.current = playbackSequence;
 
-  // Playback timer for 2D Animation
+  // Playback timer for 2D Animation (reads refs so interval never restarts on every frame tick)
+  const animFrameCount = animFrames.length;
+  const activeProjId = activeProj?.id || '';
   useEffect(() => {
-    if (!animPlaying || animFrames.length <= 1 || !activeProj) return;
-    const projId = activeProj.id;
+    if (!animPlaying || animFrameCount <= 1 || !activeProjId) return;
     const id = window.setInterval(() => {
-      playbackStepRef.current = (playbackStepRef.current + 1) % playbackSequence.length;
-      const nextIdx = playbackSequence[playbackStepRef.current] ?? 0;
+      const seq = playbackSeqRef.current;
+      const frames = animFramesRef.current;
+      if (frames.length <= 1 || seq.length === 0) return;
+      playbackStepRef.current = (playbackStepRef.current + 1) % seq.length;
+      const nextIdx = seq[playbackStepRef.current] ?? 0;
       setActiveFrameIdx(nextIdx);
-      const nextLayers = animFrames[nextIdx]?.layers;
+      const nextLayers = frames[nextIdx]?.layers;
       if (nextLayers) {
-        onUpdatePaintProject(projId, (p) => ({ ...p, layers: nextLayers }));
+        onUpdatePaintProject(activeProjId, (p) => ({ ...p, layers: nextLayers }));
       }
     }, Math.round(1000 / animFps));
     return () => window.clearInterval(id);
-  }, [animPlaying, animFrames, animFps, activeProj, onUpdatePaintProject, playbackSequence]);
+  }, [animPlaying, animFrameCount, animFps, activeProjId, onUpdatePaintProject]);
 
   const switchToFrame = (idx: number) => {
     if (!activeProj || idx < 0 || idx >= animFrames.length) return;
@@ -2213,6 +2361,25 @@ export function VisualNewView({
         const dy = (activeProj.height - dh) / 2;
         ctx.drawImage(img, dx, dy, dw, dh);
         const nextData = ctx.getImageData(0, 0, activeProj.width, activeProj.height);
+        const rasterBlobId = `pxr_${activeProj.id}_${targetLayer.id}_${Date.now().toString(36)}`;
+        const pngBlob = await new Promise<Blob | null>((res) => off.toBlob(res, 'image/png'));
+        if (pngBlob) {
+          try {
+            await saveBlob(rasterBlobId, pngBlob, { name: `${title}.png`, type: 'image/png' });
+            hydratedRasterKeyRef.current[targetLayer.id] = rasterBlobId;
+            setHistory((h) => [...h.slice(-24), structuredClone(activeProj.layers)]);
+            setFuture([]);
+            onUpdatePaintProject(activeProj.id, (p) => ({
+              ...p,
+              layers: p.layers.map((l) =>
+                l.id === targetLayer.id ? { ...l, rasterBlobId } : l
+              ),
+              updatedAt: new Date().toISOString(),
+            }));
+          } catch {
+            // Fall back to in-memory ImageData if storage is unavailable
+          }
+        }
         setFillLayers((prev) => ({ ...prev, [targetLayer.id]: nextData }));
         setMode('pixel');
         setPixelInspectorTab('adjustments');
@@ -2223,7 +2390,7 @@ export function VisualNewView({
         URL.revokeObjectURL(url);
       }
     },
-    [activeLayerId, activeProj, fillLayers, onNotify]
+    [activeLayerId, activeProj, fillLayers, onNotify, onUpdatePaintProject]
   );
 
   useEffect(() => {
@@ -3635,24 +3802,6 @@ export function VisualNewView({
 
             <div
               ref={pixelStageRef}
-              onWheel={(e) => {
-                e.preventDefault();
-                const stage = pixelStageRef.current;
-                if (!stage) return;
-                const rect = stage.getBoundingClientRect();
-                const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-                const nextZoom = Math.max(0.2, Math.min(6, Number((pixelZoom * factor).toFixed(3))));
-                if (nextZoom === pixelZoom) return;
-                const nextPan = computePointerZoomPan({
-                  offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
-                  offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
-                  currentZoom: pixelZoom,
-                  nextZoom,
-                  currentPan: pixelPan,
-                });
-                setPixelZoom(nextZoom);
-                setPixelPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
-              }}
               onTouchStart={(e) => {
                 if (e.touches.length === 2) {
                   const [t0, t1] = [e.touches[0], e.touches[1]];
@@ -5134,6 +5283,7 @@ export function VisualNewView({
       {mode === 'vector' && vectorProjectAdapter && activeProj && (
         <div className="flex-1 min-h-0 flex flex-col">
           <VectorCraftTab
+            key={activeProj.id}
             project={vectorProjectAdapter}
             galleryItems={galleryItems}
             artboardFilterCss={vecFilterCss}
@@ -5476,40 +5626,30 @@ export function VisualNewView({
               }
               if (target === 'pixel_anim' && pngBlob) {
                 let targetId = activeProj?.mode === 'pixel' ? activeProj.id : '';
-                let targetW = activeProj?.width || 640;
-                let targetH = activeProj?.height || 1280;
-                let targetLayerId = activeLayerId;
                 if (!targetId) {
-                  targetW = 640;
-                  targetH = 1280;
-                  targetId = onCreatePaintProject('pixel', targetW, targetH, `${name} (Animação 2D)`);
+                  targetId = onCreatePaintProject('pixel', 640, 1280, `${name} (Animação 2D)`);
                   onSelectPaintProject(targetId);
                 }
-                const url = URL.createObjectURL(pngBlob);
+                const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
                 try {
-                  const img = await new Promise<HTMLImageElement>((res, rej) => {
-                    const el = new Image();
-                    el.onload = () => res(el);
-                    el.onerror = rej;
-                    el.src = url;
+                  await saveBlob(rasterBlobId, pngBlob, {
+                    name: `${name || 'personagem'}.png`,
+                    type: 'image/png',
                   });
-                  const tmp = document.createElement('canvas');
-                  tmp.width = targetW;
-                  tmp.height = targetH;
-                  const tctx = tmp.getContext('2d');
-                  if (tctx) {
-                    const scale = Math.min(targetW / Math.max(1, img.width), targetH / Math.max(1, img.height));
-                    const dw = img.width * scale;
-                    const dh = img.height * scale;
-                    tctx.drawImage(img, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
-                    const imgData = tctx.getImageData(0, 0, targetW, targetH);
-                    setFillLayers((prev) => ({ ...prev, [targetLayerId]: imgData }));
-                  }
+                  onUpdatePaintProject(targetId, (p) => {
+                    const firstIdx = p.layers.findIndex((l) => !l.isGroup);
+                    const idx = firstIdx >= 0 ? firstIdx : 0;
+                    return {
+                      ...p,
+                      layers: p.layers.map((l, i) => (i === idx ? { ...l, rasterBlobId } : l)),
+                      updatedAt: new Date().toISOString(),
+                    };
+                  });
                   setMode('pixel');
                   setTimelineOpen(true);
                   onNotify(`"${name}" carregado na Timeline de Animação 2D!`);
-                } finally {
-                  URL.revokeObjectURL(url);
+                } catch {
+                  onNotify('Não foi possível enviar o personagem para a Animação 2D.');
                 }
               }
             }}

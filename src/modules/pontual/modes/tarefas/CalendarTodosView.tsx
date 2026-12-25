@@ -139,36 +139,45 @@ export function CalendarTodosView({
   useEffect(() => {
     if (!pomoRunning) return;
     const id = window.setInterval(() => {
-      setPomoSeconds((prev) => {
-        if (prev > 1) return prev - 1;
-        playPomodoroChime(pomoPhase);
-        setPomoRunning(false);
-        if (pomoPhase === 'work') {
-          if (linkedTodoId) {
-            onUpdateDataRef.current((state) => ({
-              ...state,
-              todos: state.todos.map((t) =>
-                t.id === linkedTodoId
-                  ? { ...t, pomodoroSessions: (t.pomodoroSessions || 0) + 1 }
-                  : t
-              ),
-            }));
-          }
-          setPomoBanner(
-            linkedTodoId
-              ? 'Sessão concluída! +1 Pomodoro registrado.'
-              : 'Sessão de foco concluída! Hora de pausar 5 min.'
-          );
-          setPomoPhase('break');
-          return POMODORO_BREAK_SECONDS;
-        }
-        setPomoBanner('Pausa encerrada! Pronto para focar novamente.');
-        setPomoPhase('work');
-        return POMODORO_WORK_SECONDS;
-      });
+      setPomoSeconds((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [pomoRunning, pomoPhase, linkedTodoId]);
+  }, [pomoRunning]);
+
+  // Handle Pomodoro completion cleanly outside state updater (StrictMode-safe, never double-counts)
+  useEffect(() => {
+    if (!pomoRunning || pomoSeconds > 0) return;
+    playPomodoroChime(pomoPhase);
+    setPomoRunning(false);
+    if (pomoPhase === 'work') {
+      if (linkedTodoId) {
+        const nowIso = new Date().toISOString();
+        onUpdateDataRef.current((state) => ({
+          ...state,
+          todos: state.todos.map((t) =>
+            t.id === linkedTodoId
+              ? {
+                  ...t,
+                  pomodoroSessions: (t.pomodoroSessions || 0) + 1,
+                  updatedAt: nowIso,
+                }
+              : t
+          ),
+        }));
+      }
+      setPomoBanner(
+        linkedTodoId
+          ? 'Sessão concluída! +1 Pomodoro registrado.'
+          : 'Sessão de foco concluída! Hora de pausar 5 min.'
+      );
+      setPomoPhase('break');
+      setPomoSeconds(POMODORO_BREAK_SECONDS);
+    } else {
+      setPomoBanner('Pausa encerrada! Pronto para focar novamente.');
+      setPomoPhase('work');
+      setPomoSeconds(POMODORO_WORK_SECONDS);
+    }
+  }, [pomoRunning, pomoSeconds, pomoPhase, linkedTodoId]);
 
   useEffect(() => {
     if (!pomoBanner) return;
@@ -255,9 +264,12 @@ export function CalendarTodosView({
   const postponeTodoToTomorrow = (td: CalendarTodo) => {
     const baseIso = td.dueDate && td.dueDate >= todayIso ? td.dueDate : todayIso;
     const tomorrowIso = shiftIsoDate(baseIso, 1);
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
-      todos: prev.todos.map((t) => (t.id === td.id ? { ...t, dueDate: tomorrowIso } : t)),
+      todos: prev.todos.map((t) =>
+        t.id === td.id ? { ...t, dueDate: tomorrowIso, updatedAt: nowIso } : t
+      ),
     }));
   };
 
@@ -298,6 +310,7 @@ export function CalendarTodosView({
     e.preventDefault();
     const clean = text.trim();
     if (!clean) return;
+    const nowIso = new Date().toISOString();
     const item: CalendarTodo = {
       id: generateId('ctd'),
       text: clean,
@@ -309,16 +322,20 @@ export function CalendarTodosView({
       showOnCalendar,
       subtasks: [],
       pomodoroSessions: 0,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({ ...prev, todos: [item, ...prev.todos] }));
     setText('');
   };
 
   const toggleTodo = (id: string) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
-      todos: prev.todos.map((t) => (t.id === id ? { ...t, checked: !t.checked } : t)),
+      todos: prev.todos.map((t) =>
+        t.id === id ? { ...t, checked: !t.checked, updatedAt: nowIso } : t
+      ),
     }));
   };
 
@@ -330,9 +347,10 @@ export function CalendarTodosView({
   };
 
   const updateTodo = (id: string, patch: Partial<CalendarTodo>) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
-      todos: prev.todos.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      todos: prev.todos.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: nowIso } : t)),
     }));
   };
 
@@ -348,10 +366,13 @@ export function CalendarTodosView({
       text: draft,
       done: false,
     };
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       todos: prev.todos.map((t) =>
-        t.id === todoId ? { ...t, subtasks: [...(t.subtasks || []), newSub] } : t
+        t.id === todoId
+          ? { ...t, subtasks: [...(t.subtasks || []), newSub], updatedAt: nowIso }
+          : t
       ),
     }));
     setSubtaskDrafts((prev) => ({ ...prev, [todoId]: '' }));
@@ -359,6 +380,7 @@ export function CalendarTodosView({
   };
 
   const toggleSubtask = (todoId: string, subId: string) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       todos: prev.todos.map((t) =>
@@ -368,6 +390,7 @@ export function CalendarTodosView({
               subtasks: (t.subtasks || []).map((s) =>
                 s.id === subId ? { ...s, done: !s.done } : s
               ),
+              updatedAt: nowIso,
             }
           : t
       ),
@@ -375,6 +398,7 @@ export function CalendarTodosView({
   };
 
   const removeSubtask = (todoId: string, subId: string) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       todos: prev.todos.map((t) =>
@@ -382,6 +406,7 @@ export function CalendarTodosView({
           ? {
               ...t,
               subtasks: (t.subtasks || []).filter((s) => s.id !== subId),
+              updatedAt: nowIso,
             }
           : t
       ),
@@ -1215,7 +1240,7 @@ export function CalendarTodosView({
                           className={`p-1.5 rounded-lg transition-all cursor-pointer ${
                             isLinkedToPomo
                               ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                              : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)] hover:bg-white/[0.06]'
+                              : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)] hover:bg-white/[0.06]'
                           }`}
                         >
                           <Timer className="w-3.5 h-3.5" />
@@ -1238,7 +1263,7 @@ export function CalendarTodosView({
                         onClick={() => deleteTodo(td.id)}
                         title="Excluir"
                         aria-label={`Excluir ${td.text}`}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-[var(--hover-tint)] rounded-lg transition-all cursor-pointer"
+                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1.5 text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-[var(--hover-tint)] rounded-lg transition-all cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1288,7 +1313,7 @@ export function CalendarTodosView({
                             onClick={() => removeSubtask(td.id, sub.id)}
                             title="Remover subtarefa"
                             aria-label={`Remover subtarefa ${sub.text}`}
-                            className="opacity-0 group-hover/sub:opacity-100 focus-visible:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400 transition-opacity"
+                            className="opacity-100 md:opacity-0 md:group-hover/sub:opacity-100 focus-visible:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400 transition-opacity"
                           >
                             <X className="w-3 h-3" />
                           </button>

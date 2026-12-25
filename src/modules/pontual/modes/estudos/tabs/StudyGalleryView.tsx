@@ -217,10 +217,22 @@ export function StudyGalleryView({
   if (activeDoc) {
     const words = countStudyDocWords(activeDoc);
 
+    const patchActiveDoc = (transform: (doc: StudyDocument) => StudyDocument) => {
+      const targetId = activeDoc.id;
+      const nowIso = new Date().toISOString();
+      onUpdateData((prev) => ({
+        ...prev,
+        studyDocs: prev.studyDocs.map((d) =>
+          d.id === targetId ? { ...transform(d), updatedAt: nowIso } : d
+        ),
+      }));
+    };
+
     const updateBlock = (bId: string, patch: Partial<NoteBlock>) => {
-      updateDoc(activeDoc.id, {
-        blocks: activeDoc.blocks.map((b) => (b.id === bId ? { ...b, ...patch } : b)),
-      });
+      patchActiveDoc((doc) => ({
+        ...doc,
+        blocks: doc.blocks.map((b) => (b.id === bId ? { ...b, ...patch } : b)),
+      }));
     };
 
     const insertBlockAfter = (afterId: string | null, type: BlockType = 'paragraph') => {
@@ -238,33 +250,40 @@ export function StudyGalleryView({
               ]
             : undefined,
       };
-      const next = [...activeDoc.blocks];
-      if (!afterId) {
-        next.push(created);
-      } else {
-        const idx = next.findIndex((b) => b.id === afterId);
-        next.splice(idx < 0 ? next.length : idx + 1, 0, created);
-      }
-      updateDoc(activeDoc.id, { blocks: next });
+      patchActiveDoc((doc) => {
+        const next = [...doc.blocks];
+        if (!afterId) {
+          next.push(created);
+        } else {
+          const idx = next.findIndex((b) => b.id === afterId);
+          next.splice(idx < 0 ? next.length : idx + 1, 0, created);
+        }
+        return { ...doc, blocks: next };
+      });
     };
 
     const moveBlock = (bId: string, delta: -1 | 1) => {
-      const idx = activeDoc.blocks.findIndex((b) => b.id === bId);
-      const target = idx + delta;
-      if (idx < 0 || target < 0 || target >= activeDoc.blocks.length) return;
-      const next = [...activeDoc.blocks];
-      const [item] = next.splice(idx, 1);
-      next.splice(target, 0, item);
-      updateDoc(activeDoc.id, { blocks: next });
+      patchActiveDoc((doc) => {
+        const idx = doc.blocks.findIndex((b) => b.id === bId);
+        const target = idx + delta;
+        if (idx < 0 || target < 0 || target >= doc.blocks.length) return doc;
+        const next = [...doc.blocks];
+        const [item] = next.splice(idx, 1);
+        next.splice(target, 0, item);
+        return { ...doc, blocks: next };
+      });
     };
 
     const removeBlock = (bId: string) => {
-      const next = activeDoc.blocks.filter((b) => b.id !== bId);
-      updateDoc(activeDoc.id, {
-        blocks:
-          next.length > 0
-            ? next
-            : [{ id: generateId('blk'), type: 'paragraph', content: '', indent: 0 }],
+      patchActiveDoc((doc) => {
+        const next = doc.blocks.filter((b) => b.id !== bId);
+        return {
+          ...doc,
+          blocks:
+            next.length > 0
+              ? next
+              : [{ id: generateId('blk'), type: 'paragraph', content: '', indent: 0 }],
+        };
       });
     };
 
@@ -411,6 +430,7 @@ export function StudyGalleryView({
         {/* Document Body */}
         {wordCraftMode ? (
           <WordCraftEditor
+            key={activeDoc.id}
             title={activeDoc.title}
             subtitle={[
               activeDoc.subject,
@@ -433,7 +453,7 @@ export function StudyGalleryView({
               activeDoc.coverImage
                 ? undefined
                 : {
-                    background: `linear-gradient(135deg, ${activeDoc.coverColor} 0%, #0E1116 100%)`,
+                    background: `linear-gradient(135deg, ${activeDoc.coverColor} 0%, var(--cg-bg) 100%)`,
                   }
             }
           >
@@ -504,11 +524,11 @@ export function StudyGalleryView({
                 aria-label="Professor"
                 className="bg-transparent text-[var(--cg-ink)] focus:outline-none cursor-pointer"
               >
-                <option value="" className="bg-[#161B22]">
+                <option value="" className="bg-[var(--cg-surface)]">
                   Professor —
                 </option>
                 {data.professors.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-[#161B22]">
+                  <option key={p.id} value={p.id} className="bg-[var(--cg-surface)]">
                     {p.name}
                   </option>
                 ))}
@@ -529,7 +549,7 @@ export function StudyGalleryView({
                 className="bg-transparent text-[var(--cg-ink)] focus:outline-none cursor-pointer"
               >
                 {(Object.keys(STUDY_STATUS_LABELS) as StudyDocStatus[]).map((st) => (
-                  <option key={st} value={st} className="bg-[#161B22]">
+                  <option key={st} value={st} className="bg-[var(--cg-surface)]">
                     {STUDY_STATUS_LABELS[st]}
                   </option>
                 ))}
@@ -665,7 +685,7 @@ export function StudyGalleryView({
                               : block.type === 'quote'
                               ? 'px-3.5 py-2 italic text-[var(--cg-ink-muted)] bg-white/[0.02] rounded-lg my-1'
                               : block.type === 'code'
-                              ? 'p-3 rounded-xl bg-[#0B0E13] border border-[var(--cg-border)] font-mono text-xs my-1'
+                              ? 'p-3 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] font-mono text-xs my-1'
                               : ''
                           }`}
                         >
@@ -687,7 +707,7 @@ export function StudyGalleryView({
                               className={`mt-1 w-4 h-4 rounded border inline-flex items-center justify-center shrink-0 ${
                                 block.checked
                                   ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                                  : 'border-[#3D4759]'
+                                  : 'border-[var(--cg-border)]'
                               }`}
                             >
                               {block.checked && <Check className="w-2.5 h-2.5" />}
@@ -750,7 +770,7 @@ export function StudyGalleryView({
                                 : block.type === 'h3'
                                 ? 'font-editorial text-base font-semibold text-[var(--cg-ink)] mt-2'
                                 : block.type === 'code'
-                                ? 'font-mono text-xs text-[#E2E8F0]'
+                                ? 'font-mono text-xs text-[var(--cg-ink)]'
                                 : block.type === 'task' && block.checked
                                 ? 'text-sm line-through text-[var(--cg-ink-muted)]'
                                 : 'text-sm text-[var(--cg-ink)]'
@@ -760,7 +780,7 @@ export function StudyGalleryView({
                       )}
                     </div>
 
-                    <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
+                    <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 flex items-center gap-0.5 pt-1 shrink-0 transition-opacity">
                       <button
                         type="button"
                         onClick={() => moveBlock(block.id, -1)}

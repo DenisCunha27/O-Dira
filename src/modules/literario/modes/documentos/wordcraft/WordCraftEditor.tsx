@@ -146,6 +146,24 @@ function normalizeSearchStr(text: string): string {
   return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+/**
+ * Replaces occurrences of `query` ONLY inside text segments of an HTML string,
+ * never inside HTML tags or attribute names/values (e.g. `style`, `class`, `span`).
+ */
+export function replaceTextInHtmlSafely(
+  html: string,
+  query: string,
+  replacement: string
+): string {
+  if (!html || !query) return html;
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(escaped, 'gi');
+  return html
+    .split(/(<[^>]+>)/g)
+    .map((part) => (part.startsWith('<') && part.endsWith('>') ? part : part.replace(re, replacement)))
+    .join('');
+}
+
 function findAncestorBlockEl(node: Node | null, root: HTMLElement | null): HTMLElement | null {
   let cur: Node | null = node;
   while (cur && cur !== root) {
@@ -277,8 +295,23 @@ export function WordCraftEditor({
   useEffect(() => {
     const switchingNote = lastNoteIdRef.current !== noteId;
     const isSelfEmission = lastEmittedBlocksRef.current === blocks;
-    if (switchingNote || !isSelfEmission) {
+    if (switchingNote) {
       lastNoteIdRef.current = noteId;
+      forceSyncDomFromBlocks(blocks);
+      setWikiMenu(null);
+      setSlashMenu(null);
+      setSelectionBar(null);
+      return;
+    }
+    if (!isSelfEmission) {
+      const el = editorSurfaceRef.current;
+      const incomingHtml = blocksToEditorHtml(blocks);
+      // Avoid clobbering active DOM/caret when external re-renders (e.g. sync/merge)
+      // produce a new blocks array reference with identical rendered content.
+      if (el && el.innerHTML === incomingHtml) {
+        lastEmittedBlocksRef.current = blocks;
+        return;
+      }
       forceSyncDomFromBlocks(blocks);
       setWikiMenu(null);
       setSlashMenu(null);
@@ -537,7 +570,7 @@ export function WordCraftEditor({
       }
     }
     setSlashMenu(null);
-  }, []);
+  }, [enableSlashCommands, enableWikilinkAutocomplete]);
 
   const insertWikiSuggestion = (asset: CrossModuleAssetRef) => {
     if (!wikiMenu) return;
@@ -1067,8 +1100,9 @@ export function WordCraftEditor({
     const nextBlocks = blocks.map((b) => ({
       ...b,
       content: b.content ? b.content.replace(re, replaceText) : b.content,
-      html: b.html ? b.html.replace(re, replaceText) : undefined,
+      html: b.html ? replaceTextInHtmlSafely(b.html, findQuery, replaceText) : undefined,
     }));
+    lastEmittedBlocksRef.current = nextBlocks;
     onChangeBlocks(nextBlocks);
     forceSyncDomFromBlocks(nextBlocks);
     onNotify?.('Substituído no documento.');

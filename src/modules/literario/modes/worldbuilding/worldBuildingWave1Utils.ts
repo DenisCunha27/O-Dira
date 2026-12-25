@@ -614,3 +614,49 @@ export function collectWritingMentions(
   return matches.sort((a, b) => b.count - a.count);
 }
 
+/**
+ * Picks the adjacent neighbor ID after deleting an item from an ordered list
+ * (next item, or previous item if last, or '' if empty) so the editor never
+ * drops into an unpinned empty-ID fallback state.
+ */
+export function resolveNextSelectionAfterDelete<T extends { id: string }>(
+  orderedItems: T[],
+  deletedId: string
+): string {
+  const idx = orderedItems.findIndex((item) => item.id === deletedId);
+  if (idx < 0) return orderedItems[0]?.id || '';
+  const remaining = orderedItems.filter((item) => item.id !== deletedId);
+  if (remaining.length === 0) return '';
+  return remaining[Math.min(idx, remaining.length - 1)]?.id || '';
+}
+
+/**
+ * Resolves and pins the active entity ID: if `selectedId` exists in `allEntries`,
+ * keeps it pinned (even across alphabetical re-sorts); otherwise falls back to
+ * `filtered[0]?.id || ''`.
+ */
+export function resolvePinnedActiveId<T extends { id: string }>(
+  allEntries: T[],
+  filtered: T[],
+  selectedId: string
+): string {
+  if (selectedId && allEntries.some((entry) => entry.id === selectedId)) {
+    return selectedId;
+  }
+  return filtered[0]?.id || '';
+}
+
+/**
+ * Preserves spaces while typing a folder name (`onChange`), only turning completely
+ * empty strings into `undefined`. Trimming happens strictly on `onBlur`.
+ */
+export function normalizeFolderOnChange(raw: string): string | undefined {
+  return raw.length > 0 ? raw : undefined;
+}
+
+export function normalizeFolderOnBlur(raw?: string): string | undefined {
+  const trimmed = (raw || '').trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+

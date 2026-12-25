@@ -247,6 +247,7 @@ export function TimetableView({
       setEError('Informe a matéria.');
       return;
     }
+    const nowIso = new Date().toISOString();
     const payload: TimetableEntry = {
       id: entryModal.existing?.id || generateId('tt'),
       day: entryModal.day,
@@ -256,6 +257,8 @@ export function TimetableView({
       professorId: eProfId || undefined,
       color: eColor,
       notes: eNotes.trim() || undefined,
+      createdAt: entryModal.existing?.createdAt || nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({
       ...prev,
@@ -277,13 +280,14 @@ export function TimetableView({
   };
 
   const copyEntryToDay = (entry: TimetableEntry, targetDay: TimetableWeekday) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       timetable: [
         ...prev.timetable.filter(
           (x) => !(x.day === targetDay && x.slotId === entry.slotId)
         ),
-        { ...entry, id: generateId('tt'), day: targetDay },
+        { ...entry, id: generateId('tt'), day: targetDay, createdAt: nowIso, updatedAt: nowIso },
       ],
     }));
   };
@@ -314,12 +318,15 @@ export function TimetableView({
   const handleSaveSlot = (e: FormEvent) => {
     e.preventDefault();
     if (!slotModal) return;
+    const nowIso = new Date().toISOString();
     const payload: TimetableSlot = {
       id: slotModal.existing?.id || generateId('slot'),
       start: sStart || '08:00',
       end: sEnd || '08:50',
       label: sLabel.trim() || (sIsBreak ? 'Intervalo' : undefined),
       isBreak: sIsBreak || undefined,
+      createdAt: slotModal.existing?.createdAt || nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({
       ...prev,
@@ -782,12 +789,12 @@ export function TimetableView({
                                   className="w-2 h-2 rounded-full mt-1 shrink-0"
                                   style={{ backgroundColor: entry.color }}
                                 />
-                                <span className="text-xs font-semibold text-[#F1F5F9] leading-tight line-clamp-2">
+                                <span className="text-xs font-semibold text-[var(--cg-ink)] leading-tight line-clamp-2">
                                   {entry.subject}
                                 </span>
                               </div>
                               {(prof || entry.room) && (
-                                <div className="mt-1 text-[10.5px] text-[#CBD5E1]/80 truncate">
+                                <div className="mt-1 text-[10.5px] text-[var(--cg-ink-muted)] truncate">
                                   {prof ? prof.name : ''}
                                   {prof && entry.room ? ' · ' : ''}
                                   {entry.room || ''}

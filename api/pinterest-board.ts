@@ -55,6 +55,26 @@ export function isAllowedPinterestHost(hostname: string): boolean {
   return h === 'pin.it' || /(^|\.)pinterest\.[a-z.]{2,6}$/i.test(h);
 }
 
+/**
+ * Resolves a redirect `Location` header relative to `currentUrl` and validates
+ * that the target stays strictly on HTTP(S) and an allowlisted Pinterest host
+ * (prevents SSRF via arbitrary redirects on `pin.it` short links).
+ */
+export function resolveSafeRedirectTarget(
+  currentUrl: string,
+  locationHeader: string | null
+): string | null {
+  if (!locationHeader || !locationHeader.trim()) return null;
+  try {
+    const resolved = new URL(locationHeader.trim(), currentUrl);
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return null;
+    if (!isAllowedPinterestHost(resolved.hostname)) return null;
+    return resolved.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function isAllowedPinimgHost(hostname: string): boolean {
   const h = hostname.toLowerCase();
   return h === 'i.pinimg.com' || h.endsWith('.pinimg.com');
@@ -469,14 +489,42 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
       return;
     }
 
-    // Resolve pin.it short URLs
+    // Resolve pin.it short URLs safely using manual redirects + strict host allowlist
     if (parsed.kind === 'short') {
-      const resolvedRes = await fetch(parsed.normalizedUrl, {
-        redirect: 'follow',
-        headers: { 'User-Agent': DESKTOP_UA },
-      });
-      const finalParsed = parsePinterestUrl(resolvedRes.url);
-      if (!finalParsed || finalParsed.kind === 'short') {
+      let currentUrl = parsed.normalizedUrl;
+      let resolvedTarget: ParsedPinterestTarget | null = null;
+      for (let hop = 0; hop < 5; hop += 1) {
+        const hopRes = await fetch(currentUrl, {
+          redirect: 'manual',
+          headers: { 'User-Agent': DESKTOP_UA },
+        });
+        const location = hopRes.headers.get('location');
+        if (hopRes.status >= 300 && hopRes.status < 400 && location) {
+          const nextUrl = resolveSafeRedirectTarget(currentUrl, location);
+          if (!nextUrl) {
+            res.status(400).json({
+              ok: false,
+              error: 'Redirecionamento bloqueado: destino fora do domínio permitido do Pinterest.',
+              pins: [],
+              hasMore: false,
+            });
+            return;
+          }
+          currentUrl = nextUrl;
+          const candidate = parsePinterestUrl(currentUrl);
+          if (candidate && candidate.kind !== 'short') {
+            resolvedTarget = candidate;
+            break;
+          }
+          continue;
+        }
+        const candidate = parsePinterestUrl(currentUrl);
+        if (candidate && candidate.kind !== 'short') {
+          resolvedTarget = candidate;
+        }
+        break;
+      }
+      if (!resolvedTarget) {
         res.status(400).json({
           ok: false,
           error: 'Não foi possível resolver o link encurtado pin.it.',
@@ -485,7 +533,7 @@ export default async function handler(req: ServerlessReq, res: ServerlessRes): P
         });
         return;
       }
-      parsed = finalParsed;
+      parsed = resolvedTarget;
     }
 
     // Single Pin

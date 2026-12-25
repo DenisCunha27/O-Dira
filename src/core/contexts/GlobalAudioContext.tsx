@@ -100,6 +100,18 @@ export function GlobalAudioProvider({
 
   const currentTrack = activeAlbumTracks[currentTrackIndex] || activeAlbumTracks[0] || null;
 
+  // Keep activeVinylId & currentTrackIndex in bounds when switching spaces or modifying albums/tracks
+  useEffect(() => {
+    if (activeVinylId && !musicData.albums.some((a) => a.id === activeVinylId)) {
+      setActiveVinylId(musicData.albums[0]?.id || null);
+      setCurrentTrackIndex(0);
+      return;
+    }
+    if (currentTrackIndex > 0 && currentTrackIndex >= activeAlbumTracks.length) {
+      setCurrentTrackIndex(0);
+    }
+  }, [activeVinylId, musicData.albums, activeAlbumTracks.length, currentTrackIndex]);
+
   // Persistent Vinyl Crackle Web Audio generator routed through MusicAudioHub
   useEffect(() => {
     if (!crackleEnabled || !isPlaying) {
@@ -375,6 +387,7 @@ export function GlobalAudioProvider({
       isPlaying,
       volume,
       rpm,
+      pauseVinylOnly,
       stopAllPlayback,
     ]
   );

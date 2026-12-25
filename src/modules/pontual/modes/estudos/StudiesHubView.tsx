@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Layers,
@@ -44,8 +44,9 @@ interface StudiesHubViewProps {
   onNotify?: (msg: string) => void;
 }
 
-interface GeneratedFlashcard {
+export interface GeneratedFlashcard {
   id: string;
+  legacyId?: string;
   subject: string;
   sourceTitle: string;
   front: string;
@@ -57,44 +58,56 @@ interface GeneratedFlashcard {
 type FlashcardMark = 'remembered' | 'review';
 type AiDeckSourceMode = 'assunto' | 'texto' | 'material';
 
-const AI_FLASHCARDS_STORAGE_KEY = 'odira_ai_flashcards_v1';
-
-function loadSavedAiFlashcards(): GeneratedFlashcard[] {
-  try {
-    const raw = localStorage.getItem(AI_FLASHCARDS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (c): c is GeneratedFlashcard =>
-          Boolean(c) &&
-          typeof c === 'object' &&
-          typeof (c as GeneratedFlashcard).id === 'string' &&
-          typeof (c as GeneratedFlashcard).front === 'string' &&
-          typeof (c as GeneratedFlashcard).back === 'string'
-      )
-      .map((c) => ({ ...c, isAi: true }));
-  } catch {
-    return [];
-  }
-}
-
 const SUBTABS = STUDY_SUBTABS_REGISTRY;
 
-function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[] {
+function hashFlashcardKey(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+export function getNextCardIndexAfterMark(
+  currentIndex: number,
+  status: FlashcardMark,
+  onlyReviewMode: boolean
+): number {
+  if (onlyReviewMode && status === 'remembered') {
+    return currentIndex;
+  }
+  return currentIndex + 1;
+}
+
+export function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[] {
   const cards: GeneratedFlashcard[] = [];
   const seen = new Set<string>();
+  const usedIds = new Set<string>();
 
-  const pushCard = (subject: string, sourceTitle: string, frontRaw: string, backRaw: string) => {
+  const pushCard = (
+    docId: string,
+    subject: string,
+    sourceTitle: string,
+    frontRaw: string,
+    backRaw: string
+  ) => {
     const front = frontRaw.trim();
     const back = backRaw.trim();
     if (!front || !back || front.toLowerCase() === back.toLowerCase()) return;
     const key = `${front.toLowerCase()}::${back.slice(0, 60).toLowerCase()}`;
     if (seen.has(key)) return;
     seen.add(key);
+    const baseId = `fc_${docId}_${hashFlashcardKey(front.toLowerCase())}`;
+    let stableId = baseId;
+    let suffix = 2;
+    while (usedIds.has(stableId)) {
+      stableId = `${baseId}_${suffix++}`;
+    }
+    usedIds.add(stableId);
     cards.push({
-      id: `fc_${cards.length + 1}`,
+      id: stableId,
+      legacyId: `fc_${cards.length + 1}`,
       subject: subject.trim() || 'Estudos',
       sourceTitle: sourceTitle.trim() || 'Anotação',
       front,
@@ -120,7 +133,7 @@ function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[]
           if (answers.length >= 3) break;
         }
         if (answers.length > 0) {
-          pushCard(doc.subject, doc.title, text, answers.join('\n'));
+          pushCard(doc.id, doc.subject, doc.title, text, answers.join('\n'));
         }
       } else if (
         b.type === 'bullet' ||
@@ -132,7 +145,7 @@ function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[]
         // 2. Definition / Q&A separator (`:` or `—` or `->`)
         const sepMatch = text.match(/^([^:—\n]{3,80})(?:\s*[:—]\s*|\s*->\s*)(.{6,})$/);
         if (sepMatch) {
-          pushCard(doc.subject, doc.title, sepMatch[1], sepMatch[2]);
+          pushCard(doc.id, doc.subject, doc.title, sepMatch[1], sepMatch[2]);
         }
       }
     }
@@ -147,7 +160,7 @@ function generateFlashcardsFromDocs(docs: StudyDocument[]): GeneratedFlashcard[]
           .slice(0, 3)
           .join('\n');
       if (fallbackBack) {
-        pushCard(doc.subject, doc.title, doc.title, fallbackBack);
+        pushCard(doc.id, doc.subject, doc.title, doc.title, fallbackBack);
       }
     }
   }
@@ -200,7 +213,9 @@ export function StudiesHubView({
       | GeneratedFlashcard[]
       | ((prev: GeneratedFlashcard[]) => GeneratedFlashcard[])
   ) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => {
+      const prevById = new Map((prev.aiFlashcards || []).map((c) => [c.id, c]));
       const current = (prev.aiFlashcards || []).map((c) => ({ ...c, isAi: true }));
       const next = typeof updater === 'function' ? updater(current) : updater;
       return {
@@ -208,11 +223,17 @@ export function StudiesHubView({
         aiFlashcards: next.map((c) => ({
           ...c,
           isAi: true,
-          updatedAt: new Date().toISOString(),
+          updatedAt: prevById.get(c.id)?.updatedAt || nowIso,
         })),
       };
     });
   };
+  const [confirmClearAi, setConfirmClearAi] = useState(false);
+  useEffect(() => {
+    if (!confirmClearAi) return;
+    const t = window.setTimeout(() => setConfirmClearAi(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmClearAi]);
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiSourceMode, setAiSourceMode] = useState<AiDeckSourceMode>('assunto');
   const [aiSubject, setAiSubject] = useState('');
@@ -227,11 +248,6 @@ export function StudiesHubView({
   const [tutorText, setTutorText] = useState<string | null>(null);
   const [tutorLoading, setTutorLoading] = useState(false);
   const [tutorError, setTutorError] = useState<string | null>(null);
-
-  // Clean up legacy global localStorage key if unused
-  useEffect(() => {
-    void loadSavedAiFlashcards;
-  }, []);
 
   const materialOptions = useMemo(() => {
     const docs = data.studyDocs.map((d) => ({
@@ -268,6 +284,9 @@ export function StudiesHubView({
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [allFlashcards]);
 
+  const getCardReview = (card: GeneratedFlashcard): StudyFlashcardReviewEntry | undefined =>
+    persistedReviews[card.id] ?? (card.legacyId ? persistedReviews[card.legacyId] : undefined);
+
   const deck = useMemo(() => {
     let list =
       subjectFilter === 'all'
@@ -276,19 +295,18 @@ export function StudiesHubView({
     if (onlyReviewMode) {
       const nowMs = Date.now();
       list = list.filter((c) => {
-        const rev = persistedReviews[c.id];
-        return marks[c.id] === 'review' || (rev && rev.dueAt <= nowMs);
+        const rev = persistedReviews[c.id] ?? (c.legacyId ? persistedReviews[c.legacyId] : undefined);
+        const mark = marks[c.id] ?? (c.legacyId ? marks[c.legacyId] : undefined);
+        return mark === 'review' || (rev && rev.dueAt <= nowMs);
       });
     }
     if (shuffleSeed > 0) {
-      list.sort((a, b) => {
-        const ha = (a.id.charCodeAt(a.id.length - 1) * 31 + shuffleSeed * 17) % 97;
-        const hb = (b.id.charCodeAt(b.id.length - 1) * 31 + shuffleSeed * 17) % 97;
-        return ha - hb;
-      });
+      const rank = (id: string) =>
+        parseInt(hashFlashcardKey(`${shuffleSeed}:${id}`), 36);
+      list.sort((a, b) => rank(a.id) - rank(b.id));
     }
     return list;
-  }, [allFlashcards, marks, onlyReviewMode, shuffleSeed, subjectFilter]);
+  }, [allFlashcards, marks, onlyReviewMode, persistedReviews, shuffleSeed, subjectFilter]);
 
   const rememberedCount = useMemo(
     () => Object.values(marks).filter((m) => m === 'remembered').length,
@@ -301,12 +319,12 @@ export function StudiesHubView({
 
   const safeIndex = deck.length > 0 ? Math.min(cardIndex, deck.length) : 0;
   const activeCard = safeIndex < deck.length ? deck[safeIndex] : null;
-  const activeCardReview = activeCard ? persistedReviews[activeCard.id] : undefined;
+  const activeCardReview = activeCard ? getCardReview(activeCard) : undefined;
 
   const dueCount = useMemo(() => {
     const nowMs = Date.now();
     return allFlashcards.filter((c) => {
-      const rev = persistedReviews[c.id];
+      const rev = persistedReviews[c.id] ?? (c.legacyId ? persistedReviews[c.legacyId] : undefined);
       return rev && (rev.status === 'review' || rev.dueAt <= nowMs);
     }).length;
   }, [allFlashcards, persistedReviews]);
@@ -314,7 +332,7 @@ export function StudiesHubView({
   const markCard = (status: FlashcardMark) => {
     if (!activeCard) return;
     const nowMs = Date.now();
-    const prevReview = persistedReviews[activeCard.id];
+    const prevReview = getCardReview(activeCard);
     const baseFsrs = prevReview
       ? {
           difficulty: prevReview.difficulty,
@@ -335,13 +353,17 @@ export function StudiesHubView({
       intervalDays: scheduled.intervalDays,
     };
 
-    onUpdateData((prev) => ({
-      ...prev,
-      flashcardReviews: {
-        ...(prev.flashcardReviews || {}),
-        [activeCard.id]: nextEntry,
-      },
-    }));
+    onUpdateData((prev) => {
+      const nextReviews = { ...(prev.flashcardReviews || {}) };
+      nextReviews[activeCard.id] = nextEntry;
+      if (activeCard.legacyId && activeCard.legacyId !== activeCard.id) {
+        delete nextReviews[activeCard.legacyId];
+      }
+      return {
+        ...prev,
+        flashcardReviews: nextReviews,
+      };
+    });
 
     if (status === 'review') {
       setMissedCard(activeCard);
@@ -354,7 +376,7 @@ export function StudiesHubView({
     }
     setFlipped(false);
     setShowHint(false);
-    setCardIndex((prev) => prev + 1);
+    setCardIndex((prev) => getNextCardIndexAfterMark(prev, status, onlyReviewMode));
   };
 
   const resetSession = (reviewOnly = false) => {
@@ -373,6 +395,11 @@ export function StudiesHubView({
     }
   };
 
+  const markCardRef = useRef(markCard);
+  markCardRef.current = markCard;
+  const activeCardHasHintRef = useRef(false);
+  activeCardHasHintRef.current = Boolean(activeCard?.hint);
+
   useEffect(() => {
     if (!flashcardsMode || aiModalOpen || !activeCard) return;
     const onKey = (e: KeyboardEvent) => {
@@ -383,18 +410,18 @@ export function StudiesHubView({
         setFlipped((v) => !v);
       } else if (e.key === '1' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        markCard('review');
+        markCardRef.current('review');
       } else if (e.key === '2' || e.key === 'ArrowRight') {
         e.preventDefault();
-        markCard('remembered');
-      } else if (e.key.toLowerCase() === 'h' && activeCard.hint) {
+        markCardRef.current('remembered');
+      } else if (e.key.toLowerCase() === 'h' && activeCardHasHintRef.current) {
         e.preventDefault();
         setShowHint(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [flashcardsMode, aiModalOpen, activeCard?.id]);
 
   const handleExplainMissed = async () => {
     if (!missedCard || !aiAvailable || tutorLoading) return;
@@ -659,18 +686,35 @@ export function StudiesHubView({
                     </button>
                   </AccessibleTooltip>
                   {aiCards.length > 0 && (
-                    <AccessibleTooltip content="Limpar baralhos gerados localmente por IA" side="top">
+                    <AccessibleTooltip
+                      content={
+                        confirmClearAi
+                          ? 'Clique novamente para confirmar limpeza dos baralhos IA'
+                          : 'Limpar baralhos gerados localmente por IA'
+                      }
+                      side="top"
+                    >
                       <button
                         type="button"
                         onClick={() => {
+                          if (!confirmClearAi) {
+                            setConfirmClearAi(true);
+                            return;
+                          }
                           setAiCards([]);
                           setSubjectFilter('all');
                           setCardIndex(0);
+                          setConfirmClearAi(false);
                         }}
-                        aria-label="Limpar baralhos IA"
-                        className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-rose-300/80 hover:text-rose-200 whitespace-nowrap shrink-0"
+                        aria-label={confirmClearAi ? 'Confirmar limpar baralhos IA' : 'Limpar baralhos IA'}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          confirmClearAi
+                            ? 'bg-rose-600 border-rose-500 text-white font-semibold'
+                            : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-rose-300/80 hover:text-rose-200'
+                        }`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
+                        {confirmClearAi && <span>Limpar?</span>}
                       </button>
                     </AccessibleTooltip>
                   )}

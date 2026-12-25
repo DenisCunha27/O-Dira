@@ -527,6 +527,9 @@ export async function convertAudioBlob(
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
   try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     const arr = await source.arrayBuffer();
     const decoded = await ctx.decodeAudioData(arr.slice(0));
     if (target === 'wav') {
@@ -655,15 +658,29 @@ export async function transcodeVideoToWebm(
     };
     rafId = requestAnimationFrame(drawFrame);
 
-    await new Promise<void>((resolve) => {
-      video.onended = () => {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
         cancelAnimationFrame(rafId);
+        if (err) {
+          try {
+            if (recorder.state !== 'inactive') recorder.stop();
+          } catch {
+            // ignore
+          }
+          reject(err);
+          return;
+        }
         onProgress?.(100);
         setTimeout(() => {
           if (recorder.state !== 'inactive') recorder.stop();
           resolve();
         }, 80);
       };
+      video.onended = () => finish();
+      video.onerror = () => finish(new Error('Erro durante a reprodução do vídeo na conversão'));
     });
 
     return await done;

@@ -9,7 +9,6 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
-  type WheelEvent,
 } from 'react';
 import { sanitizeAssetUrl } from '../../../../services/storageService';
 import { CollaborativeCursorsOverlay } from '../../../../shared/components/P2pCoopWidgets';
@@ -46,6 +45,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import { cloneMoodCardWithFreshIds } from '../../shared/visualModuleHelpers';
 import { TreeNoteBlock, countVisibleTreeNodes } from './TreeNoteBlock';
 import type {
   ArtModuleId,
@@ -268,6 +268,17 @@ export function MoodBoardView({
   const copiedCardsRef = useRef<{ signature: string; cards: MoodCard[] } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const activeBoardRef = useRef(activeBoard);
+  activeBoardRef.current = activeBoard;
+  const historyCursorRef = useRef(historyCursor);
+  historyCursorRef.current = historyCursor;
+  const editHistoryDirtyRef = useRef(false);
+  const editHistoryTimerRef = useRef<number | null>(null);
+  const editHistoryLabelRef = useRef('Editar conteúdo');
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
 
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
@@ -325,6 +336,11 @@ export function MoodBoardView({
   // Initialize / reset compact action history when switching boards
   useEffect(() => {
     if (!activeBoard) return;
+    if (editHistoryTimerRef.current !== null) {
+      window.clearTimeout(editHistoryTimerRef.current);
+      editHistoryTimerRef.current = null;
+    }
+    editHistoryDirtyRef.current = false;
     const initial: MoodHistoryEntry = {
       id: generateId('mh'),
       label: 'Estado inicial',
@@ -336,41 +352,103 @@ export function MoodBoardView({
     };
     setHistoryEntries([initial]);
     setHistoryCursor(0);
+    historyCursorRef.current = 0;
     setColorPickerTarget(null);
     setPendingConnect(null);
     setLiveConnector(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeBoard?.id]);
 
+  // Clean up timers on unmount
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (editHistoryTimerRef.current !== null) {
+        window.clearTimeout(editHistoryTimerRef.current);
+        editHistoryTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const pushHistoryEntry = useCallback((label: string, board: MoodBoard) => {
+    const entry: MoodHistoryEntry = {
+      id: generateId('mh'),
+      label,
+      timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      cards: board.cards,
+      frames: board.frames || [],
+      connectors: board.connectors,
+      strokes: board.strokes,
+    };
+    const cursor = historyCursorRef.current;
+    const nextCursor = Math.min(29, Math.max(0, cursor + 1));
+    historyCursorRef.current = nextCursor;
+    setHistoryEntries((prev) => {
+      const sliced = prev.slice(0, Math.max(0, cursor + 1));
+      return [...sliced.slice(-29), entry];
+    });
+    setHistoryCursor(nextCursor);
+  }, []);
+
+  const flushPendingEditHistory = useCallback(() => {
+    if (editHistoryTimerRef.current !== null) {
+      window.clearTimeout(editHistoryTimerRef.current);
+      editHistoryTimerRef.current = null;
+    }
+    if (!editHistoryDirtyRef.current) return;
+    editHistoryDirtyRef.current = false;
+    const cur = activeBoardRef.current;
+    if (cur) {
+      pushHistoryEntry(editHistoryLabelRef.current, cur);
+    }
+  }, [pushHistoryEntry]);
+
+  const scheduleEditHistoryCommit = useCallback(
+    (label = 'Editar conteúdo') => {
+      editHistoryDirtyRef.current = true;
+      editHistoryLabelRef.current = label;
+      if (editHistoryTimerRef.current !== null) {
+        window.clearTimeout(editHistoryTimerRef.current);
+      }
+      editHistoryTimerRef.current = window.setTimeout(() => {
+        editHistoryTimerRef.current = null;
+        if (!editHistoryDirtyRef.current) return;
+        editHistoryDirtyRef.current = false;
+        const cur = activeBoardRef.current;
+        if (cur) pushHistoryEntry(editHistoryLabelRef.current, cur);
+      }, 450);
+    },
+    [pushHistoryEntry]
+  );
+
   const applyBoardMutation = useCallback(
     (label: string, updater: (b: MoodBoard) => MoodBoard) => {
-      if (!activeBoard) return;
-      const nextBoard = updater(activeBoard);
-      onUpdateBoard(activeBoard.id, () => nextBoard);
-      const entry: MoodHistoryEntry = {
-        id: generateId('mh'),
-        label,
-        timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        cards: nextBoard.cards,
-        frames: nextBoard.frames || [],
-        connectors: nextBoard.connectors,
-        strokes: nextBoard.strokes,
-      };
-      setHistoryEntries((prev) => {
-        const sliced = prev.slice(0, Math.max(0, historyCursor + 1));
-        return [...sliced.slice(-29), entry];
+      const cur = activeBoardRef.current;
+      if (!cur) return;
+      flushPendingEditHistory();
+      let computedNext: MoodBoard | null = null;
+      onUpdateBoard(cur.id, (prev) => {
+        const next = updater(prev);
+        computedNext = next;
+        return next;
       });
-      setHistoryCursor((prev) => Math.min(29, Math.max(0, prev + 1)));
+      const snapshot = computedNext ?? updater(cur);
+      activeBoardRef.current = snapshot;
+      pushHistoryEntry(label, snapshot);
     },
-    [activeBoard, historyCursor, onUpdateBoard]
+    [flushPendingEditHistory, onUpdateBoard, pushHistoryEntry]
   );
 
   const jumpHistory = useCallback(
     (targetIdx: number) => {
-      if (!activeBoard) return;
+      const cur = activeBoardRef.current;
+      if (!cur) return;
       if (targetIdx < 0 || targetIdx >= historyEntries.length) return;
       const target = historyEntries[targetIdx];
-      onUpdateBoard(activeBoard.id, (b) => ({
+      onUpdateBoard(cur.id, (b) => ({
         ...b,
         cards: target.cards,
         frames: target.frames,
@@ -378,17 +456,52 @@ export function MoodBoardView({
         strokes: target.strokes,
         updatedAt: new Date().toISOString(),
       }));
+      historyCursorRef.current = targetIdx;
       setHistoryCursor(targetIdx);
       setSelectedCardIds([]);
       setSelectedFrameId(null);
       setSelectedConnectorId(null);
     },
-    [activeBoard, historyEntries, onUpdateBoard]
+    [historyEntries, onUpdateBoard]
   );
 
   const undoBoard = useCallback(() => {
+    if (editHistoryDirtyRef.current) {
+      // Save current text edits into history first, then step back to the previous snapshot
+      const cur = activeBoardRef.current;
+      if (editHistoryTimerRef.current !== null) {
+        window.clearTimeout(editHistoryTimerRef.current);
+        editHistoryTimerRef.current = null;
+      }
+      editHistoryDirtyRef.current = false;
+      if (cur && historyCursor >= 0 && historyCursor < historyEntries.length) {
+        const prevEntry = historyEntries[historyCursor];
+        const editedEntry: MoodHistoryEntry = {
+          id: generateId('mh'),
+          label: editHistoryLabelRef.current,
+          timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          cards: cur.cards,
+          frames: cur.frames || [],
+          connectors: cur.connectors,
+          strokes: cur.strokes,
+        };
+        setHistoryEntries((prev) => [...prev.slice(0, historyCursor + 1), editedEntry]);
+        onUpdateBoard(cur.id, (b) => ({
+          ...b,
+          cards: prevEntry.cards,
+          frames: prevEntry.frames,
+          connectors: prevEntry.connectors,
+          strokes: prevEntry.strokes,
+          updatedAt: new Date().toISOString(),
+        }));
+        setSelectedCardIds([]);
+        setSelectedFrameId(null);
+        setSelectedConnectorId(null);
+        return;
+      }
+    }
     if (historyCursor > 0) jumpHistory(historyCursor - 1);
-  }, [historyCursor, jumpHistory]);
+  }, [historyCursor, historyEntries, jumpHistory, onUpdateBoard]);
 
   const redoBoard = useCallback(() => {
     if (historyCursor < historyEntries.length - 1) jumpHistory(historyCursor + 1);
@@ -528,13 +641,7 @@ export function MoodBoardView({
       .join('\n\n');
     copiedCardsRef.current = {
       signature: plain,
-      cards: targets.map((c) => ({
-        ...c,
-        todos: c.todos?.map((t) => ({ ...t })),
-        tableData: c.tableData
-          ? { headers: [...c.tableData.headers], rows: c.tableData.rows.map((r) => [...r]) }
-          : undefined,
-      })),
+      cards: targets.map((c) => cloneMoodCardWithFreshIds(c, generateId)),
     };
     void navigator.clipboard?.writeText(plain).catch(() => {});
     onNotify(
@@ -547,17 +654,13 @@ export function MoodBoardView({
       return false;
     }
     const baseLen = activeBoard.cards.length;
-    const clones: MoodCard[] = copiedCardsRef.current.cards.map((c, idx) => ({
-      ...c,
-      id: generateId('mc'),
-      x: c.x + 32,
-      y: c.y + 32,
-      todos: c.todos?.map((t) => ({ ...t, id: generateId('td') })),
-      tableData: c.tableData
-        ? { headers: [...c.tableData.headers], rows: c.tableData.rows.map((r) => [...r]) }
-        : undefined,
-      order: baseLen + idx,
-    }));
+    const clones: MoodCard[] = copiedCardsRef.current.cards.map((c, idx) =>
+      cloneMoodCardWithFreshIds(c, generateId, {
+        dx: 32,
+        dy: 32,
+        order: baseLen + idx,
+      })
+    );
     // Offset ref positions for repeated pastes
     copiedCardsRef.current = {
       signature: copiedCardsRef.current.signature,
@@ -609,21 +712,12 @@ export function MoodBoardView({
         e.preventDefault();
         const target = activeBoard.cards.find((c) => c.id === selectedCardIds[0]);
         if (target) {
-          const copy: MoodCard = {
-            ...target,
-            id: generateId('mc'),
-            x: target.x + 28,
-            y: target.y + 28,
-            title: target.title ? `${target.title} (cópia)` : 'Cópia',
-            todos: target.todos?.map((t) => ({ ...t, id: generateId('td') })),
-            tableData: target.tableData
-              ? {
-                  headers: [...target.tableData.headers],
-                  rows: target.tableData.rows.map((r) => [...r]),
-                }
-              : undefined,
+          const copy = cloneMoodCardWithFreshIds(target, generateId, {
+            dx: 28,
+            dy: 28,
+            titleSuffix: ' (cópia)',
             order: activeBoard.cards.length,
-          };
+          });
           applyBoardMutation(`Duplicar ${target.title || 'cartão'}`, (b) => ({
             ...b,
             cards: [...b.cards, copy],
@@ -676,6 +770,8 @@ export function MoodBoardView({
         setLiveConnector(null);
         setColorPickerTarget(null);
         setEditingHeadingId(null);
+        setEditingTitleCardId(null);
+        setEditingBodyCardId(null);
         setTool('select');
       }
       if (e.code === 'Space' && !e.repeat) {
@@ -881,6 +977,7 @@ export function MoodBoardView({
       frames: (b.frames || []).map((f) => (f.id === frameId ? updater(f) : f)),
       updatedAt: new Date().toISOString(),
     }));
+    scheduleEditHistoryCommit('Editar grupo');
   };
 
   const removeFrame = (frameId: string) => {
@@ -898,6 +995,7 @@ export function MoodBoardView({
       cards: b.cards.map((c) => (c.id === cardId ? updater(c) : c)),
       updatedAt: new Date().toISOString(),
     }));
+    scheduleEditHistoryCommit('Editar cartão');
   };
 
   const removeCard = (cardId: string) => {
@@ -911,18 +1009,12 @@ export function MoodBoardView({
   };
 
   const duplicateCard = (card: MoodCard) => {
-    const copy: MoodCard = {
-      ...card,
-      id: generateId('mc'),
-      x: card.x + 28,
-      y: card.y + 28,
-      title: card.title ? `${card.title} (cópia)` : 'Cópia',
-      todos: card.todos?.map((t) => ({ ...t, id: generateId('td') })),
-      tableData: card.tableData
-        ? { headers: [...card.tableData.headers], rows: card.tableData.rows.map((r) => [...r]) }
-        : undefined,
+    const copy = cloneMoodCardWithFreshIds(card, generateId, {
+      dx: 28,
+      dy: 28,
+      titleSuffix: ' (cópia)',
       order: activeBoard.cards.length,
-    };
+    });
     applyBoardMutation(`Duplicar ${card.title || 'cartão'}`, (b) => ({
       ...b,
       cards: [...b.cards, copy],
@@ -1005,24 +1097,31 @@ export function MoodBoardView({
   const snapToGridEnabled = Boolean(custom?.settings.whiteboard.snapToGrid);
   const gridStepPx = Math.max(10, Math.min(64, Number(custom?.settings.whiteboard.gridSize ?? 20)));
 
-  const handleStageWheel = (e: WheelEvent<HTMLDivElement>) => {
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    e.preventDefault();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-    const step = 1 + 0.1 * moodboardZoomSens;
-    const factor = e.deltaY < 0 ? step : 1 / step;
-    const nextZoom = Math.max(0.25, Math.min(3, Number((zoom * factor).toFixed(3))));
-    if (nextZoom === zoom) return;
-    const worldX = (mouseX - pan.x) / zoom;
-    const worldY = (mouseY - pan.y) / zoom;
-    setZoom(nextZoom);
-    setPan({
-      x: Math.round(mouseX - worldX * nextZoom),
-      y: Math.round(mouseY - worldY * nextZoom),
-    });
-  };
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: globalThis.WheelEvent) => {
+      const rect = el.getBoundingClientRect();
+      e.preventDefault();
+      const curZoom = zoomRef.current;
+      const curPan = panRef.current;
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      const step = 1 + 0.1 * moodboardZoomSens;
+      const factor = e.deltaY < 0 ? step : 1 / step;
+      const nextZoom = Math.max(0.25, Math.min(3, Number((curZoom * factor).toFixed(3))));
+      if (nextZoom === curZoom) return;
+      const worldX = (mouseX - curPan.x) / curZoom;
+      const worldY = (mouseY - curPan.y) / curZoom;
+      setZoom(nextZoom);
+      setPan({
+        x: Math.round(mouseX - worldX * nextZoom),
+        y: Math.round(mouseY - worldY * nextZoom),
+      });
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [moodboardZoomSens]);
 
   const removeSelectedCards = () => {
     if (selectedCardIds.length === 0) return;
@@ -1105,6 +1204,7 @@ export function MoodBoardView({
       connectors: b.connectors.map((cn) => (cn.id === connId ? updater(cn) : cn)),
       updatedAt: new Date().toISOString(),
     }));
+    scheduleEditHistoryCommit('Editar conector');
   };
 
   const removeConnector = (connId: string) => {
@@ -1674,6 +1774,7 @@ export function MoodBoardView({
       origW: card.width,
       origH: estimateCardHeight(card),
     };
+    stageRef.current?.setPointerCapture(e.pointerId);
   };
 
   const handleCardPointerDown = (e: PointerEvent<HTMLDivElement>, card: MoodCard) => {
@@ -1728,6 +1829,7 @@ export function MoodBoardView({
       moved: false,
       origPositions,
     };
+    stageRef.current?.setPointerCapture(e.pointerId);
   };
 
   const handleFrameHeaderDown = (e: PointerEvent<HTMLDivElement>, frame: MoodBoardSection) => {
@@ -1766,6 +1868,7 @@ export function MoodBoardView({
       origY: frame.y,
       containedCards,
     };
+    stageRef.current?.setPointerCapture(e.pointerId);
   };
 
   const handleFrameResizeDown = (e: PointerEvent<HTMLDivElement>, frame: MoodBoardSection) => {
@@ -1781,6 +1884,7 @@ export function MoodBoardView({
       origW: frame.width,
       origH: frame.height,
     };
+    stageRef.current?.setPointerCapture(e.pointerId);
   };
 
   return (
@@ -2398,7 +2502,6 @@ export function MoodBoardView({
         <div
           ref={stageRef}
           {...pinchPanHandlers}
-          onWheel={handleStageWheel}
           onContextMenu={handleStageContextMenu}
           onDoubleClick={(e) => {
             const target = e.target as HTMLElement;
@@ -2610,6 +2713,7 @@ export function MoodBoardView({
                             key={tone.id}
                             type="button"
                             title={tone.label}
+                            aria-label={`Cor do grupo: ${tone.label}`}
                             onClick={() => {
                               updateFrame(frame.id, (f) => ({ ...f, color: tone.id }));
                               setColorPickerTarget(null);
@@ -3018,6 +3122,7 @@ export function MoodBoardView({
                                 key={tone.id}
                                 type="button"
                                 title={tone.label}
+                                aria-label={`Cor do cartão: ${tone.label}`}
                                 onClick={() => {
                                   updateCard(card.id, (c) => ({ ...c, color: tone.id }));
                                   setColorPickerTarget(null);
@@ -3247,7 +3352,7 @@ export function MoodBoardView({
                                       }))
                                     }
                                     aria-label="Remover item"
-                                    className="opacity-0 group-hover/td:opacity-100 text-white/40 hover:text-rose-400"
+                                    className="opacity-100 md:opacity-0 md:group-hover/td:opacity-100 text-white/40 hover:text-rose-400"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>

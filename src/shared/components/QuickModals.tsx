@@ -279,17 +279,26 @@ export function NewUniverseModal({
   const [tagline, setTagline] = useState('');
   const [selectedIcon, setSelectedIcon] = useState<string>(DEFAULT_SPACE_ICON);
 
+  // Reset form fields ONLY on the false -> true transition of `open` so parent re-renders
+  // (e.g. cloud sync / auto-save updating `existingUniverses` or `onClose`) never wipe typed text.
+  const prevOpenRef = useState(() => ({ open: false }))[0];
+  useEffect(() => {
+    if (open && !prevOpenRef.open) {
+      setName(nextDefaultSpaceName(existingUniverses));
+      setTagline('');
+      setSelectedIcon(DEFAULT_SPACE_ICON);
+    }
+    prevOpenRef.open = open;
+  }, [open, existingUniverses, prevOpenRef]);
+
   useEffect(() => {
     if (!open) return;
-    setName(nextDefaultSpaceName(existingUniverses));
-    setTagline('');
-    setSelectedIcon(DEFAULT_SPACE_ICON);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, existingUniverses, onClose]);
+  }, [open, onClose]);
 
   if (!open) return null;
 

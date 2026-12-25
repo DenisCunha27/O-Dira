@@ -70,6 +70,7 @@ import { generateId } from '../../../../shared/utils/vaultLogic';
 import { MediaImportModal } from '../../../../shared/components/MediaImportModal';
 import { AccessibleTooltip } from '../../../../shared/ui';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import { parseCategoriesInput } from '../../shared/visualModuleHelpers';
 
 export type GalleryTab = 'midia' | 'pessoas';
 
@@ -283,6 +284,7 @@ export function GalleryView({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const cancelCreateGalleryRef = useRef(false);
   const viewMode = data.viewMode || 'grid';
   const galleries = useMemo(() => data.galleries || [], [data.galleries]);
   const activeGalleryId = data.activeGalleryId ?? null;
@@ -293,6 +295,12 @@ export function GalleryView({
   };
 
   const handleCreateGallery = () => {
+    if (cancelCreateGalleryRef.current) {
+      cancelCreateGalleryRef.current = false;
+      setNewGalleryName('');
+      setCreatingGallery(false);
+      return;
+    }
     const clean = newGalleryName.trim();
     if (!clean) {
       setCreatingGallery(false);
@@ -509,7 +517,7 @@ export function GalleryView({
         setUploading(null);
       }
     },
-    [data.folders, onMajorChange, onNotify, onUpdateData, personFilter]
+    [activeGalleryId, data.folders, onMajorChange, onNotify, onUpdateData, personFilter]
   );
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
@@ -694,8 +702,12 @@ export function GalleryView({
             value={newGalleryName}
             onChange={(e) => setNewGalleryName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCreateGallery();
+              if (e.key === 'Enter') {
+                cancelCreateGalleryRef.current = false;
+                handleCreateGallery();
+              }
               if (e.key === 'Escape') {
+                cancelCreateGalleryRef.current = true;
                 setCreatingGallery(false);
                 setNewGalleryName('');
               }
@@ -831,7 +843,8 @@ export function GalleryView({
                 type="button"
                 onClick={() => handleDeleteGallery(g.id)}
                 title="Remover galeria"
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
+                aria-label={`Remover galeria ${g.name}`}
+                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -845,8 +858,12 @@ export function GalleryView({
             value={newGalleryName}
             onChange={(e) => setNewGalleryName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleCreateGallery();
+              if (e.key === 'Enter') {
+                cancelCreateGalleryRef.current = false;
+                handleCreateGallery();
+              }
               if (e.key === 'Escape') {
+                cancelCreateGalleryRef.current = true;
                 setCreatingGallery(false);
                 setNewGalleryName('');
               }
@@ -1308,7 +1325,7 @@ export function GalleryView({
                                 void handleDeleteFolder(folder);
                               }}
                               aria-label={`Excluir pasta ${folder.name}`}
-                              className="opacity-0 group-hover:opacity-100 absolute top-1.5 right-1.5 sm:top-2 sm:right-2 p-1 sm:p-1.5 rounded-lg bg-black/70 text-white/80 hover:text-rose-400 transition-opacity cursor-pointer"
+                              className="opacity-100 md:opacity-0 md:group-hover:opacity-100 absolute top-1.5 right-1.5 sm:top-2 sm:right-2 p-1 sm:p-1.5 rounded-lg bg-black/70 text-white/80 hover:text-rose-400 transition-opacity cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                             </button>
@@ -1664,7 +1681,7 @@ export function GalleryView({
         <GalleryLightbox
           item={visibleItems[lightboxIndex]}
           people={data.people}
-          folders={data.folders}
+          folders={scopedFolders}
           hasPrev={lightboxIndex > 0}
           hasNext={lightboxIndex < visibleItems.length - 1}
           onPrev={() => setLightboxId(visibleItems[lightboxIndex - 1].id)}
@@ -2072,7 +2089,7 @@ function MediaTile({
         </div>
       )}
 
-      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
         <AccessibleTooltip content="Excluir item" side="top">
           <button
             type="button"
@@ -2123,7 +2140,17 @@ function GalleryLightbox({
   const [infoOpen, setInfoOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
+  const [categoriesDraft, setCategoriesDraft] = useState(() => (item.categories || []).join(', '));
+  const categoriesFocusedRef = useRef(false);
   const touchStartXRef = useRef<number | null>(null);
+  const itemMetaRef = useRef({ name: item.name, thumbDataUrl: item.thumbDataUrl });
+  itemMetaRef.current = { name: item.name, thumbDataUrl: item.thumbDataUrl };
+
+  useEffect(() => {
+    if (!categoriesFocusedRef.current) {
+      setCategoriesDraft((item.categories || []).join(', '));
+    }
+  }, [item.id, item.categories]);
 
   useEffect(() => {
     let active = true;
@@ -2135,7 +2162,7 @@ function GalleryLightbox({
         blob = await downloadVisualMediaFromDrive({
           driveFileId: item.driveFileId,
           blobId: item.blobId,
-          fileName: item.name,
+          fileName: itemMetaRef.current.name,
           mimeType: item.mimeType,
         });
       }
@@ -2143,7 +2170,7 @@ function GalleryLightbox({
         url = URL.createObjectURL(blob);
         setObjectUrl(url);
       } else if (active) {
-        setObjectUrl(item.thumbDataUrl || null);
+        setObjectUrl(itemMetaRef.current.thumbDataUrl || null);
       }
       if (active) setLoading(false);
     })().catch(() => {
@@ -2153,7 +2180,7 @@ function GalleryLightbox({
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [item.blobId, item.driveFileId, item.mimeType, item.name, item.thumbDataUrl]);
+  }, [item.blobId, item.driveFileId, item.mimeType]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2385,16 +2412,22 @@ function GalleryLightbox({
               <label className="text-[11px] text-[var(--cg-ink-muted)] block">Categorias (separadas por vírgula)</label>
               <input
                 type="text"
-                value={(item.categories || []).join(', ')}
-                onChange={(e) =>
-                  onUpdateItem((x) => ({
-                    ...x,
-                    categories: e.target.value
-                      .split(',')
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                  }))
-                }
+                value={categoriesDraft}
+                onFocus={() => {
+                  categoriesFocusedRef.current = true;
+                }}
+                onChange={(e) => setCategoriesDraft(e.target.value)}
+                onBlur={() => {
+                  categoriesFocusedRef.current = false;
+                  const parsed = parseCategoriesInput(categoriesDraft);
+                  setCategoriesDraft(parsed.join(', '));
+                  onUpdateItem((x) => ({ ...x, categories: parsed }));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
                 placeholder="anatomia, paleta, cenário..."
                 className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e14] border border-white/10 text-white"
               />

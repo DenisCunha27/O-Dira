@@ -379,7 +379,6 @@ export function LiteraryHomeView({
   const orderedToolItems = customization
     ? customization.orderItems('literary_home_cards', rawToolItems, (c) => c.id)
     : rawToolItems;
-  const orderedIds = orderedToolItems.map((c) => c.id);
 
   return (
     <div className="h-full w-full overflow-y-auto bg-transparent px-4 py-4 sm:px-5 sm:py-6 md:px-8 md:py-8">

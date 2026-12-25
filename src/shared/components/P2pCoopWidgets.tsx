@@ -191,8 +191,15 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
   const [peers, setPeers] = useState<P2pPeerInfo[]>([]);
   const roomRef = useRef<P2pSessionRoom | null>(null);
   const suppressBroadcastRef = useRef(false);
+  const suppressTimerRef = useRef<number | null>(null);
+  const audioRef = useRef(audio);
+  audioRef.current = audio;
 
   const leave = useCallback(() => {
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+      suppressTimerRef.current = null;
+    }
     roomRef.current?.close();
     roomRef.current = null;
     setActiveCode(null);
@@ -213,18 +220,23 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
       room.onPeersChange(setPeers);
       room.onPacket((pkt) => {
         if (pkt.type !== 'listen_party_sync') return;
+        const liveAudio = audioRef.current;
         suppressBroadcastRef.current = true;
         if (pkt.albumId && typeof pkt.trackIndex === 'number' && pkt.action === 'track') {
-          void audio.playTrack(pkt.albumId, pkt.trackIndex);
+          void liveAudio.playTrack(pkt.albumId, pkt.trackIndex);
         } else if (pkt.action === 'seek') {
-          audio.seek(pkt.positionSec);
-        } else if (pkt.action === 'play' && !audio.isPlaying) {
-          void audio.togglePlayPause();
-        } else if (pkt.action === 'pause' && audio.isPlaying) {
-          void audio.togglePlayPause();
+          liveAudio.seek(pkt.positionSec);
+        } else if (pkt.action === 'play' && !liveAudio.isPlaying) {
+          void liveAudio.togglePlayPause();
+        } else if (pkt.action === 'pause' && liveAudio.isPlaying) {
+          void liveAudio.togglePlayPause();
         }
-        window.setTimeout(() => {
+        if (suppressTimerRef.current !== null) {
+          window.clearTimeout(suppressTimerRef.current);
+        }
+        suppressTimerRef.current = window.setTimeout(() => {
           suppressBroadcastRef.current = false;
+          suppressTimerRef.current = null;
         }, 250);
       });
       await room.start();
@@ -232,7 +244,7 @@ export function ListenPartyBar({ displayName }: { displayName: string }) {
       setActiveCode(trimmed);
       setCodeInput(trimmed);
     },
-    [audio, displayName, leave]
+    [displayName, leave]
   );
 
   // Broadcast play/pause/track changes while in a Listen Party
@@ -489,8 +501,10 @@ export function P2pFileTransferBar({
                 const a = document.createElement('a');
                 a.href = url;
                 a.download = rf.fileName;
+                document.body.appendChild(a);
                 a.click();
-                URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                window.setTimeout(() => URL.revokeObjectURL(url), 1500);
               }}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-200 text-[10px]"
             >

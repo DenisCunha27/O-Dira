@@ -102,13 +102,22 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
     return;
   }
 
-  const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: params.toString(),
-  });
-
-  const data = (await tokenResp.json()) as GoogleTokenResponse;
+  let tokenResp: Response;
+  let data: GoogleTokenResponse = {};
+  try {
+    tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    data = (await tokenResp.json()) as GoogleTokenResponse;
+  } catch (err) {
+    res.status(502).json({
+      needsReconnect: false,
+      error: err instanceof Error ? err.message : 'Failed to reach Google OAuth token endpoint',
+    });
+    return;
+  }
 
   if (!tokenResp.ok || !data.access_token) {
     if (data.error === 'invalid_grant') {

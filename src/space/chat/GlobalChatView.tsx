@@ -31,6 +31,8 @@ import type {
 import { GoogleSignInButton } from '../../shared/components/GoogleSignInButton';
 import { AccessibleTooltip } from '../../shared/ui';
 import { P2pFileTransferBar } from '../../shared/components/P2pCoopWidgets';
+import { useGlobalAudio } from '../../core/contexts/GlobalAudioContext';
+import { useCustomization } from '../../core/contexts/CustomizationProvider';
 
 interface GlobalChatViewProps {
   onRequestGoogleSignIn: () => void;
@@ -100,6 +102,11 @@ export function GlobalChatView({
   const [chatError, setChatError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const localFileInputRef = useRef<HTMLInputElement>(null);
+  const { currentTrack } = useGlobalAudio();
+  const custom = useCustomization();
+  const miniPlayerVisible = Boolean(
+    currentTrack && custom?.settings.music?.showGlobalMiniPlayer !== false
+  );
 
   useEffect(() => {
     const unsub = auth.onAuthStateChanged((nextUser) => {
@@ -367,10 +374,12 @@ export function GlobalChatView({
         <div ref={bottomRef} />
       </div>
 
-      {/* Campo de envio com margem segura para o Mini-Player Global */}
+      {/* Campo de envio com margem segura dinâmica quando o Mini-Player Global está visível */}
       <form
         onSubmit={(e) => void handleSendText(e)}
-        className="shrink-0 px-4 md:px-5 pt-3 pb-3 md:pb-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-2 md:pr-[24rem]"
+        className={`shrink-0 px-4 md:px-5 pt-3 pb-3 md:pb-4 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center gap-2 ${
+          miniPlayerVisible ? 'md:pr-[24rem]' : ''
+        }`}
       >
         <input
           type="text"

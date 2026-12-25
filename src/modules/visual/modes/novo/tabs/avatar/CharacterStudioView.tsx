@@ -530,6 +530,7 @@ export function CharacterStudioView({
   const commitConfig = useCallback(
     (next: CharacterAvatarConfig) => {
       const normalized = normalizeAvatarConfig(next);
+      localEditVersionRef.current += 1;
       const sliced = [...history.slice(0, histIdx + 1), normalized].slice(-40);
       setConfig(normalized);
       setHistory(sliced);
@@ -664,6 +665,10 @@ export function CharacterStudioView({
   }, [histIdx, history]);
 
   const lastSyncedUpdatedAtRef = useRef<string | undefined>(initialAvatar?.updatedAt);
+  const savingSelfRef = useRef(false);
+  const localEditVersionRef = useRef(0);
+  const configRef = useRef(config);
+  configRef.current = config;
 
   // Reset editor when switching universes
   useEffect(() => {
@@ -682,11 +687,17 @@ export function CharacterStudioView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [universeId]);
 
-  // Keep studio synchronized when the same avatar is edited in Literary <-> Visual modes
+  // Keep studio synchronized when the same avatar is edited externally in Literary <-> Visual modes
+  // without wiping local undo history or rolling back in-flight edits from our own async handleSave
   useEffect(() => {
     if (!selectedId) return;
     const latest = avatars.find((a) => a.id === selectedId);
     if (!latest) return;
+    if (savingSelfRef.current) {
+      lastSyncedUpdatedAtRef.current = latest.updatedAt;
+      savingSelfRef.current = false;
+      return;
+    }
     if (latest.updatedAt && latest.updatedAt !== lastSyncedUpdatedAtRef.current) {
       lastSyncedUpdatedAtRef.current = latest.updatedAt;
       const cfg = normalizeAvatarConfig(latest.config);
@@ -736,11 +747,12 @@ export function CharacterStudioView({
       universeId,
       name: name.trim() || 'Personagem',
       linkedNoteId: linkedNoteId || undefined,
-      config: normalizeAvatarConfig(config),
+      config: normalizeAvatarConfig(configRef.current),
       previewDataUrl: previewDataUrl || existing?.previewDataUrl,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
+    savingSelfRef.current = true;
     lastSyncedUpdatedAtRef.current = now;
     onSaveAvatar(avatar, !existing);
     setSelectedId(avatar.id);
@@ -1205,7 +1217,7 @@ export function CharacterStudioView({
                             }}
                             title="Excluir avatar"
                             aria-label={`Excluir ${av.name}`}
-                            className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/75 text-white/75 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/75 text-white/75 hover:text-rose-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
                           >
                             <Trash2 className="w-2.5 h-2.5" />
                           </button>
@@ -3980,7 +3992,8 @@ function OptionSection({
                     adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
                   }}
                   title={`Adicionar outra peça: ${opt.label}`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                  aria-label={`Adicionar outra peça: ${opt.label}`}
+                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
                 >
                   <Plus className="w-2.5 h-2.5" />
                 </button>
@@ -4008,7 +4021,8 @@ function OptionSection({
                     adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
                   }}
                   title={`Adicionar outra peça: ${opt.label}`}
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                  aria-label={`Adicionar outra peça: ${opt.label}`}
+                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
                 >
                   <Plus className="w-2.5 h-2.5" />
                 </button>
@@ -4282,7 +4296,8 @@ function HairOrganizedPicker({
                               adderCtx?.addExtraPart(inferKind, opt.id, opt.label);
                             }}
                             title={`Adicionar outra peça: ${opt.label}`}
-                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                            aria-label={`Adicionar outra peça: ${opt.label}`}
+                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
                           >
                             <Plus className="w-2.5 h-2.5" />
                           </button>

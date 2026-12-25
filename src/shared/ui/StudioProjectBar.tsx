@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import type {
   StudioAspectPreset,
@@ -47,6 +47,17 @@ export function StudioProjectBar({
   showAspect = false,
 }: StudioProjectBarProps) {
   const activeProject = useMemo(() => getActiveStudioProject(data), [data]);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [activeProject?.id]);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const t = window.setTimeout(() => setConfirmDelete(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmDelete]);
 
   if (!activeProject) return null;
 
@@ -90,9 +101,10 @@ export function StudioProjectBar({
 
   const handleDelete = async () => {
     if (data.projects.length <= 1) return;
-    const rest = data.projects.filter((p) => p.id !== activeProject.id);
+    const targetId = activeProject.id;
+    const restSnapshot = data.projects.filter((p) => p.id !== targetId);
     const usedByOthers = new Set<string>();
-    for (const p of rest) {
+    for (const p of restSnapshot) {
       if (p.photoBlobId) usedByOthers.add(p.photoBlobId);
       if (p.audioTrack?.blobId) usedByOthers.add(p.audioTrack.blobId);
       for (const c of p.filmClips) {
@@ -105,10 +117,18 @@ export function StudioProjectBar({
       ...activeProject.filmClips.map((c) => c.blobId),
     ].filter((x): x is string => typeof x === 'string' && x.length > 0 && !usedByOthers.has(x));
     await deleteBlobsByIds(ids);
-    onUpdateData(() => ({
-      projects: rest,
-      activeProjectId: rest[0].id,
-    }));
+    onUpdateData((prev) => {
+      if (prev.projects.length <= 1) return prev;
+      const nextProjects = prev.projects.filter((p) => p.id !== targetId);
+      if (nextProjects.length === 0) return prev;
+      return {
+        ...prev,
+        projects: nextProjects,
+        activeProjectId:
+          prev.activeProjectId === targetId ? nextProjects[0].id : prev.activeProjectId,
+      };
+    });
+    setConfirmDelete(false);
     onNotify('Projeto removido.');
   };
 
@@ -144,20 +164,34 @@ export function StudioProjectBar({
             type="button"
             onClick={handleDuplicate}
             aria-label="Duplicar projeto"
-            className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer shrink-0"
+            className="inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition cursor-pointer shrink-0"
           >
             <Copy className="w-4 h-4" />
           </button>
         </AccessibleTooltip>
         {data.projects.length > 1 && (
-          <AccessibleTooltip content="Excluir projeto" side="bottom">
+          <AccessibleTooltip
+            content={confirmDelete ? 'Clique novamente para confirmar exclusão' : 'Excluir projeto'}
+            side="bottom"
+          >
             <button
               type="button"
-              onClick={() => void handleDelete()}
-              aria-label="Excluir projeto"
-              className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+              onClick={() => {
+                if (!confirmDelete) {
+                  setConfirmDelete(true);
+                  return;
+                }
+                void handleDelete();
+              }}
+              aria-label={confirmDelete ? 'Confirmar exclusão do projeto' : 'Excluir projeto'}
+              className={`inline-flex items-center gap-1 p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
+                confirmDelete
+                  ? 'bg-rose-600 text-white px-2 text-[11px] font-semibold'
+                  : 'text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10'
+              }`}
             >
               <Trash2 className="w-4 h-4" />
+              {confirmDelete && <span>Excluir?</span>}
             </button>
           </AccessibleTooltip>
         )}

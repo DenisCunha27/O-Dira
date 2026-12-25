@@ -500,8 +500,14 @@ export function VectorCraftTab({
     [shapes, selectedIds]
   );
 
-  // Clean up stale selection when switching projects
+  // Clean up stale selection & reset history when switching projects
+  const prevProjectIdRef = useRef(project.id);
   useEffect(() => {
+    if (prevProjectIdRef.current !== project.id) {
+      prevProjectIdRef.current = project.id;
+      setHistory([]);
+      setFuture([]);
+    }
     setSelectedIds((prev) => prev.filter((id) => shapes.some((s) => s.id === id)));
     if (editingPathId && !shapes.some((s) => s.id === editingPathId)) setEditingPathId(null);
     if (editingTextId && !shapes.some((s) => s.id === editingTextId)) setEditingTextId(null);
@@ -818,11 +824,42 @@ export function VectorCraftTab({
     [commitShapes, selectedShapes]
   );
 
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: globalThis.WheelEvent) => {
+      e.preventDefault();
+      const host = artboardHostRef.current ?? el;
+      const rect = host.getBoundingClientRect();
+      const curZoom = zoomRef.current;
+      const curPan = panRef.current;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZoom = Math.max(0.25, Math.min(5, Number((curZoom * factor).toFixed(3))));
+      if (nextZoom === curZoom) return;
+      const nextPan = computePointerZoomPan({
+        offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
+        offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
+        currentZoom: curZoom,
+        nextZoom,
+        currentPan: curPan,
+      });
+      setZoom(nextZoom);
+      setPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, []);
+
   // Full keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
 
@@ -3194,24 +3231,6 @@ export function VectorCraftTab({
         ref={stageRef}
         onContextMenu={openCanvasMenu}
         {...pinchPanHandlers}
-        onWheel={(e) => {
-          e.preventDefault();
-          const host = artboardHostRef.current ?? stageRef.current;
-          if (!host) return;
-          const rect = host.getBoundingClientRect();
-          const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-          const nextZoom = Math.max(0.25, Math.min(5, Number((zoom * factor).toFixed(3))));
-          if (nextZoom === zoom) return;
-          const nextPan = computePointerZoomPan({
-            offsetFromCenterX: e.clientX - (rect.left + rect.width / 2),
-            offsetFromCenterY: e.clientY - (rect.top + rect.height / 2),
-            currentZoom: zoom,
-            nextZoom,
-            currentPan: pan,
-          });
-          setZoom(nextZoom);
-          setPan({ x: Math.round(nextPan.x), y: Math.round(nextPan.y) });
-        }}
         className="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 bg-[#090C10] relative overflow-hidden min-w-0 min-h-0"
       >
         {/* Compact Visual History Popover */}

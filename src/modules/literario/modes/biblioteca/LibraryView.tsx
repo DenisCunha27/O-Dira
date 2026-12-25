@@ -782,7 +782,7 @@ export function LibraryView({
                 type="button"
                 onClick={() => handleDeleteShelf(shelf.id)}
                 title="Remover estante"
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
+                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
               >
                 <X className="w-3 h-3" />
               </button>

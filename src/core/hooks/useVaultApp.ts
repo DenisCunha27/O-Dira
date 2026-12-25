@@ -133,6 +133,14 @@ import {
 import type { CreateWorkspacePayload } from '../../space/EmptyUniverseView';
 import type { SettingsTab } from '../../space/SettingsView';
 import type { ThematicBackgroundContext } from '../../shared/components/ThematicBackground';
+import {
+  duplicateUniverseWithRemappedIds,
+  mergeBroadcastVaultUpdate,
+  patchConlangDictInVault,
+  patchNoteInVault,
+  patchWorldBibleEntryInVault,
+  shouldClearPendingDriveSync,
+} from '../utils/vaultAppHelpers';
 
 export interface ConfirmDialogState {
   title: string;
@@ -332,8 +340,11 @@ export function useVaultApp() {
       } else if (msg.type === 'vault_saved' && msg.hash && msg.hash !== lastLocalSaveHashRef.current) {
         void loadVaultFromStorage().then((reloaded) => {
           const normalized = normalizeLoadedVault(reloaded);
-          lastLocalSaveHashRef.current = computeVaultHash(normalized);
-          setVault(normalized);
+          setVault((prev) => {
+            const merged = mergeBroadcastVaultUpdate(prev, normalized);
+            lastLocalSaveHashRef.current = computeVaultHash(merged);
+            return merged;
+          });
         });
       }
     });
@@ -424,8 +435,11 @@ export function useVaultApp() {
               force,
               userKey: uid,
             });
-            setPendingDriveSync(false);
-            setFirebasePending(false);
+            const stillInSync = shouldClearPendingDriveSync(result.hash, vaultRef.current);
+            if (stillInSync) {
+              setPendingDriveSync(false);
+              setFirebasePending(false);
+            }
             setFirebaseError(null);
             if (!result.skipped) {
               setFirebaseLastSyncedAt(result.syncedAt);
@@ -441,23 +455,30 @@ export function useVaultApp() {
               try {
                 const remote = await loadVaultFromDrive(uid);
                 if (remote?.vault) {
-                  const merged = normalizeLoadedVault(
+                  let mergedSnapshot = normalizeLoadedVault(
                     mergeVaultDatabases(vaultRef.current, remote.vault)
                   );
-                  setVault(merged);
-                  saveStoredSettings(mergeSettings(merged.settings));
-                  await saveVaultToStorage(merged);
-                  const mergedRes = await saveVaultToDrive(merged, {
+                  setVault((prev) => {
+                    mergedSnapshot = normalizeLoadedVault(
+                      mergeVaultDatabases(prev, remote.vault)
+                    );
+                    return mergedSnapshot;
+                  });
+                  saveStoredSettings(mergeSettings(mergedSnapshot.settings));
+                  await saveVaultToStorage(mergedSnapshot);
+                  const mergedRes = await saveVaultToDrive(mergedSnapshot, {
                     force: true,
                     skipPreflight: true,
                     userKey: uid,
                   });
-                  setPendingDriveSync(false);
-                  setFirebasePending(false);
+                  if (shouldClearPendingDriveSync(mergedRes.hash, vaultRef.current)) {
+                    setPendingDriveSync(false);
+                    setFirebasePending(false);
+                  }
                   setFirebaseError(null);
                   setFirebaseLastSyncedAt(mergedRes.syncedAt);
                   broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
-                  void pruneVaultOrphanBlobs(merged, { minAgeMs: 5 * 60 * 1000 });
+                  void pruneVaultOrphanBlobs(mergedSnapshot, { minAgeMs: 5 * 60 * 1000 });
                   return;
                 }
               } catch (mergeErr) {
@@ -533,19 +554,20 @@ export function useVaultApp() {
       }
 
       // Both devices have data (or remote has settings/spaces): 3-way smart merge
-      const merged = normalizeLoadedVault(mergeVaultDatabases(localVault, remoteVault));
-      const [localHash, mergedHash] = await Promise.all([
-        computeVaultHash(localVault),
-        computeVaultHash(merged),
-      ]);
+      let merged = normalizeLoadedVault(mergeVaultDatabases(localVault, remoteVault));
+      const localHash = computeVaultHash(localVault);
+      const mergedHash = computeVaultHash(merged);
 
       if (mergedHash !== localHash) {
-        setVault(merged);
+        setVault((prev) => {
+          merged = normalizeLoadedVault(mergeVaultDatabases(prev, remoteVault));
+          return merged;
+        });
         saveStoredSettings(mergeSettings(merged.settings));
         await saveVaultToStorage(merged);
       }
 
-      if (mergedHash !== remoteHash) {
+      if (computeVaultHash(merged) !== remoteHash) {
         const pushRes = await saveVaultToDrive(merged, {
           force: true,
           skipPreflight: true,
@@ -554,16 +576,20 @@ export function useVaultApp() {
         });
         driveSaverRef.current?.setLastHash(pushRes.hash);
         setFirebaseLastSyncedAt(pushRes.syncedAt);
-        setPendingDriveSync(false);
-        setFirebasePending(false);
+        if (shouldClearPendingDriveSync(pushRes.hash, vaultRef.current)) {
+          setPendingDriveSync(false);
+          setFirebasePending(false);
+        }
         broadcastVaultSyncEvent('drive_synced', pushRes.hash);
         void pruneVaultOrphanBlobs(merged, { minAgeMs: 5 * 60 * 1000 });
         return 'merged';
       }
 
       setFirebaseLastSyncedAt(new Date().toISOString());
-      setPendingDriveSync(false);
-      setFirebasePending(false);
+      if (shouldClearPendingDriveSync(remoteHash, vaultRef.current)) {
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+      }
       return mergedHash !== localHash ? 'merged' : 'unchanged';
     },
     []
@@ -686,8 +712,10 @@ export function useVaultApp() {
         userKey: firebaseUser.uid,
         explicitToken: refreshed,
       });
-      setPendingDriveSync(false);
-      setFirebasePending(false);
+      if (shouldClearPendingDriveSync(result.hash, vaultRef.current)) {
+        setPendingDriveSync(false);
+        setFirebasePending(false);
+      }
       setFirebaseLastSyncedAt(result.syncedAt);
       broadcastVaultSyncEvent('drive_synced', result.hash);
       void pruneVaultOrphanBlobs(vaultRef.current, { minAgeMs: 5 * 60 * 1000 });
@@ -697,18 +725,23 @@ export function useVaultApp() {
         try {
           const remote = await loadVaultFromDrive(firebaseUser.uid);
           if (remote?.vault) {
-            const merged = normalizeLoadedVault(
+            let merged = normalizeLoadedVault(
               mergeVaultDatabases(vaultRef.current, remote.vault)
             );
-            setVault(merged);
+            setVault((prev) => {
+              merged = normalizeLoadedVault(mergeVaultDatabases(prev, remote.vault));
+              return merged;
+            });
             await saveVaultToStorage(merged);
             const mergedRes = await saveVaultToDrive(merged, {
               force: true,
               skipPreflight: true,
               userKey: firebaseUser.uid,
             });
-            setPendingDriveSync(false);
-            setFirebasePending(false);
+            if (shouldClearPendingDriveSync(mergedRes.hash, vaultRef.current)) {
+              setPendingDriveSync(false);
+              setFirebasePending(false);
+            }
             setFirebaseError(null);
             setFirebaseLastSyncedAt(mergedRes.syncedAt);
             broadcastVaultSyncEvent('drive_synced', mergedRes.hash);
@@ -869,8 +902,10 @@ export function useVaultApp() {
           setDriveFolderId(cached.rootFolderId);
         }
         setDriveConnected(true);
-        setPendingDriveSync(false);
-        setFirebasePending(false);
+        if (shouldClearPendingDriveSync(result.hash, vaultRef.current)) {
+          setPendingDriveSync(false);
+          setFirebasePending(false);
+        }
         setFirebaseLastSyncedAt(result.syncedAt);
         broadcastVaultSyncEvent('drive_synced', result.hash);
         void pruneVaultOrphanBlobs(vaultRef.current, { minAgeMs: 5 * 60 * 1000 });
@@ -1609,6 +1644,13 @@ export function useVaultApp() {
     [updateVault]
   );
 
+  const handlePatchNote = useCallback(
+    (id: string, updater: (current: VaultNote) => VaultNote) => {
+      updateVault((prev) => patchNoteInVault(prev, id, updater));
+    },
+    [updateVault]
+  );
+
   const handleDeleteNote = useCallback(
     (id: string) => {
       const now = new Date().toISOString();
@@ -1797,6 +1839,13 @@ export function useVaultApp() {
     [updateVault]
   );
 
+  const handlePatchBibleEntry = useCallback(
+    (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => {
+      updateVault((prev) => patchWorldBibleEntryInVault(prev, id, updater));
+    },
+    [updateVault]
+  );
+
   const handleDeleteBibleEntry = useCallback(
     (id: string) => {
       const now = new Date().toISOString();
@@ -1824,6 +1873,13 @@ export function useVaultApp() {
             : [...list, dict],
         };
       }, true);
+    },
+    [updateVault]
+  );
+
+  const handlePatchConlangDict = useCallback(
+    (id: string, updater: (current: ConlangDictionary) => ConlangDictionary) => {
+      updateVault((prev) => patchConlangDictInVault(prev, id, updater));
     },
     [updateVault]
   );
@@ -2044,94 +2100,11 @@ export function useVaultApp() {
       if (!src) return;
       const newId = generateId('esp');
       const now = new Date().toISOString();
-      const copy: Universe = {
-        ...structuredClone(src),
-        id: newId,
-        name: `${src.name} (Cópia)`,
-        createdAt: now,
-        updatedAt: now,
-      };
       updateVault(
-        (prev) => {
-          const cloneScoped = <T extends { id: string; universeId?: string }>(
-            list: T[] | undefined,
-            prefix: string
-          ): T[] =>
-            (list || [])
-              .filter((item) => item.universeId === id)
-              .map((item) => ({
-                ...structuredClone(item),
-                id: generateId(prefix),
-                universeId: newId,
-              }));
-
-          return {
-            ...prev,
-            activeUniverseId: newId,
-            universes: [...prev.universes, copy],
-            notes: [...prev.notes, ...cloneScoped(prev.notes, 'note')],
-            folders: [...(prev.folders || []), ...cloneScoped(prev.folders, 'fld')],
-            locations: [...(prev.locations || []), ...cloneScoped(prev.locations, 'loc')],
-            worldBibleEntries: [
-              ...(prev.worldBibleEntries || []),
-              ...cloneScoped(prev.worldBibleEntries, 'wb'),
-            ],
-            conlangDictionaries: [
-              ...(prev.conlangDictionaries || []),
-              ...cloneScoped(prev.conlangDictionaries, 'dict'),
-            ],
-            characterAvatars: [
-              ...(prev.characterAvatars || []),
-              ...cloneScoped(prev.characterAvatars, 'av'),
-            ],
-            timelineEvents: [
-              ...prev.timelineEvents,
-              ...cloneScoped(prev.timelineEvents, 'ev'),
-            ],
-            maps: [...prev.maps, ...cloneScoped(prev.maps, 'map')],
-            genealogyTrees: [
-              ...prev.genealogyTrees,
-              ...cloneScoped(prev.genealogyTrees, 'tree'),
-            ],
-            whiteboards: [...prev.whiteboards, ...cloneScoped(prev.whiteboards, 'wb')],
-            standaloneTasks: [
-              ...prev.standaloneTasks,
-              ...cloneScoped(prev.standaloneTasks, 'tsk'),
-            ],
-            inboxItems: [...prev.inboxItems, ...cloneScoped(prev.inboxItems, 'inb')],
-            quickNotes: [
-              ...(prev.quickNotes || []),
-              ...cloneScoped(prev.quickNotes, 'qn'),
-            ],
-            visualData: {
-              ...(prev.visualData || {}),
-              [newId]: structuredClone(normalizeVisualData(prev.visualData?.[id])),
-            },
-            musicData: {
-              ...(prev.musicData || {}),
-              [newId]: structuredClone(normalizeMusicData(prev.musicData?.[id])),
-            },
-            calendarData: {
-              ...(prev.calendarData || {}),
-              [newId]: structuredClone(normalizeCalendarData(prev.calendarData?.[id])),
-            },
-            libraryData: {
-              ...(prev.libraryData || {}),
-              [newId]: structuredClone(normalizeLibraryData(prev.libraryData?.[id])),
-            },
-            studioData: {
-              ...(prev.studioData || {}),
-              [newId]: structuredClone(normalizeStudioData(prev.studioData?.[id])),
-            },
-            galleryData: {
-              ...(prev.galleryData || {}),
-              [newId]: structuredClone(normalizeGalleryData(prev.galleryData?.[id])),
-            },
-          };
-        },
+        (prev) => duplicateUniverseWithRemappedIds(prev, id, newId, now),
         true
       );
-      showNotice(`"${copy.name}" criado.`);
+      showNotice(`"${src.name} (Cópia)" criado.`);
     },
     [updateVault, showNotice]
   );
@@ -2189,8 +2162,13 @@ export function useVaultApp() {
   );
 
   const handleClearEntireVault = useCallback(async () => {
+    driveSaverRef.current?.cancel();
     await clearLocalVaultStorage();
-    setVault(createEmptyVault(DEFAULT_SETTINGS));
+    const empty = createEmptyVault(DEFAULT_SETTINGS);
+    lastLocalSaveHashRef.current = computeVaultHash(empty);
+    setPendingDriveSync(false);
+    setFirebasePending(false);
+    setVault(empty);
     setActiveSection('inicio');
     showNotice('Todos os espaços locais foram apagados.');
   }, [showNotice]);
@@ -2609,6 +2587,7 @@ export function useVaultApp() {
     handleCreateDocument,
     handleCreateLinkedNote,
     handleUpdateNote,
+    handlePatchNote,
     handleDeleteNote,
     handleExportNoteMd,
     handleCreateFolder,
@@ -2623,8 +2602,10 @@ export function useVaultApp() {
     handleUpdateLocation,
     handleDeleteLocation,
     handleSaveBibleEntry,
+    handlePatchBibleEntry,
     handleDeleteBibleEntry,
     handleSaveConlangDict,
+    handlePatchConlangDict,
     handleDeleteConlangDict,
     handleSaveWordToDictionary,
     handleAddCrossLink,

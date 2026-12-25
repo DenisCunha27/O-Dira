@@ -167,8 +167,8 @@ test('computeTravelTimes and buildMapBreadcrumbs calculate scale times and drill
   assert.equal(travel.distanceValue, 90);
   assert.equal(travel.aCavalo, '10h');
   assert.equal(travel.aPe, '20h');
-  const longTravel = computeTravelTimes(180, 'km');
-  assert.equal(longTravel.aPe, '4 dias');
+  const longTravel = computeTravelTimes(216, 'km');
+  assert.equal(longTravel.aPe, '2 dias');
 
   const maps: WorldMap[] = [
     {

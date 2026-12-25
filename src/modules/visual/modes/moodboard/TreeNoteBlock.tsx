@@ -273,7 +273,7 @@ export function TreeNoteBlock({ nodes, onChangeNodes }: TreeNoteBlockProps) {
               </div>
 
               {/* Row actions */}
-              <div className="flex items-center gap-0.5 opacity-0 group-hover/tn:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+              <div className="flex items-center gap-0.5 opacity-100 md:opacity-0 md:group-hover/tn:opacity-100 md:focus-within:opacity-100 transition-opacity shrink-0">
                 {!showSubtitleInput && (
                   <button
                     type="button"

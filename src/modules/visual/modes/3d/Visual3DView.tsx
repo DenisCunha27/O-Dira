@@ -76,6 +76,7 @@ import { generateId } from '../../../../shared/utils/vaultLogic';
 import { AccessibleTooltip, CollapsibleInspectorPanel } from '../../../../shared/ui';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import { pickSupportedWebmMimeType } from '../../shared/visualModuleHelpers';
 import {
   DEFAULT_MANNEQUIN_GLB_URL,
   applyClayMaterialColor,
@@ -519,6 +520,11 @@ export function Visual3DView({
   const studioModeRef = useRef(studioMode);
   const animTimeRef = useRef(animTime);
   const animDirRef = useRef<1 | -1>(1);
+  const refPlaneOpacityRef = useRef(refPlaneOpacity);
+  refPlaneOpacityRef.current = refPlaneOpacity;
+  const webmTimerRef = useRef<number | null>(null);
+  const webmStreamRef = useRef<MediaStream | null>(null);
+  const hasHeroModel = Boolean(heroModel);
 
   useEffect(() => {
     sceneDataRef.current = sceneData;
@@ -693,7 +699,7 @@ export function Visual3DView({
 
   // Smooth 60fps Animation Playback Loop (drives both procedural clips & keyframe tracks + rootY + rootYaw + deform)
   useEffect(() => {
-    if (!animPlaying || !heroModel) return;
+    if (!animPlaying || !hasHeroModel) return;
     if (!activeClipPreset && animKeyframes.length < 2) {
       setAnimPlaying(false);
       return;
@@ -778,7 +784,7 @@ export function Visual3DView({
     animPingPong,
     animSpeed,
     effectiveDuration,
-    heroModel,
+    hasHeroModel,
     sampleAtTime,
     applySampledPoseDirect,
     updateModel,
@@ -965,6 +971,14 @@ export function Visual3DView({
       if (deformFlushRafRef.current !== null) {
         cancelAnimationFrame(deformFlushRafRef.current);
         deformFlushRafRef.current = null;
+      }
+      if (webmTimerRef.current !== null) {
+        window.clearTimeout(webmTimerRef.current);
+        webmTimerRef.current = null;
+      }
+      if (webmStreamRef.current) {
+        webmStreamRef.current.getTracks().forEach((t) => t.stop());
+        webmStreamRef.current = null;
       }
       renderRequestedRef.current = false;
       ro.disconnect();
@@ -1230,10 +1244,11 @@ export function Visual3DView({
     requestRender();
   }, [cameraFov, requestRender]);
 
-  // Sync 2D Reference Image Plane inside 3D scene
+  // Sync 2D Reference Image Plane inside 3D scene (cancelled-safe, decoupled from opacity slider)
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
+    let cancelled = false;
     if (refPlaneMeshRef.current) {
       scene.remove(refPlaneMeshRef.current);
       refPlaneMeshRef.current.geometry.dispose();
@@ -1248,12 +1263,16 @@ export function Visual3DView({
     }
     const loader = new THREE.TextureLoader();
     loader.load(refPlaneUrl, (tex) => {
+      if (cancelled || sceneRef.current !== scene) {
+        tex.dispose();
+        return;
+      }
       tex.colorSpace = THREE.SRGBColorSpace;
       const geo = new THREE.PlaneGeometry(2.6, 2.6);
       const mat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
-        opacity: refPlaneOpacity,
+        opacity: refPlaneOpacityRef.current,
         side: THREE.DoubleSide,
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -1262,7 +1281,19 @@ export function Visual3DView({
       refPlaneMeshRef.current = mesh;
       requestRender();
     });
-  }, [refPlaneUrl, refPlaneOpacity, requestRender]);
+    return () => {
+      cancelled = true;
+    };
+  }, [refPlaneUrl, requestRender]);
+
+  // Update 2D Reference Plane opacity in-place without re-decoding texture
+  useEffect(() => {
+    if (!refPlaneMeshRef.current) return;
+    const mat = refPlaneMeshRef.current.material as THREE.MeshBasicMaterial;
+    mat.opacity = refPlaneOpacity;
+    mat.needsUpdate = true;
+    requestRender();
+  }, [refPlaneOpacity, requestRender]);
 
   const resetCamera = useCallback(() => {
     const cam = cameraRef.current;
@@ -1833,6 +1864,14 @@ export function Visual3DView({
         cancelAnimationFrame(deformFlushRafRef.current);
         deformFlushRafRef.current = null;
       }
+      if (webmTimerRef.current !== null) {
+        window.clearTimeout(webmTimerRef.current);
+        webmTimerRef.current = null;
+      }
+      if (webmStreamRef.current) {
+        webmStreamRef.current.getTracks().forEach((t) => t.stop());
+        webmStreamRef.current = null;
+      }
       dragDeformRef.current = null;
       setIsDraggingDeform(false);
       if (controlsRef.current) controlsRef.current.enabled = true;
@@ -2118,19 +2157,42 @@ export function Visual3DView({
       return;
     }
     const stream = renderer.domElement.captureStream(30);
-    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const mime = pickSupportedWebmMimeType();
+    let rec: MediaRecorder;
+    try {
+      rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    } catch {
+      stream.getTracks().forEach((t) => t.stop());
+      onNotify('Formato de vídeo WebM indisponível neste dispositivo.');
+      return;
+    }
+    webmStreamRef.current = stream;
     const chunks: Blob[] = [];
+    const cleanupStream = () => {
+      if (webmTimerRef.current !== null) {
+        window.clearTimeout(webmTimerRef.current);
+        webmTimerRef.current = null;
+      }
+      stream.getTracks().forEach((t) => t.stop());
+      if (webmStreamRef.current === stream) webmStreamRef.current = null;
+    };
     rec.ondataavailable = (ev) => {
       if (ev.data.size > 0) chunks.push(ev.data);
     };
+    rec.onerror = () => {
+      cleanupStream();
+      setAnimRecording(false);
+      onNotify('Falha ao gravar vídeo WebM.');
+    };
     rec.onstop = () => {
-      const blob = new Blob(chunks, { type: 'video/webm' });
+      cleanupStream();
+      const blob = new Blob(chunks, { type: mime || 'video/webm' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `odira-3d-anim-${Date.now()}.webm`;
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setAnimRecording(false);
       onNotify('Clipe .webm exportado do Estúdio 3D!');
     };
@@ -2140,7 +2202,8 @@ export function Visual3DView({
     setAnimPlaying(true);
     rec.start();
     const recordMs = Math.max(1200, Math.min(8000, Math.round((effectiveDuration / animSpeed) * 1000)));
-    window.setTimeout(() => {
+    webmTimerRef.current = window.setTimeout(() => {
+      webmTimerRef.current = null;
       if (rec.state === 'recording') rec.stop();
     }, recordMs);
   };
@@ -3079,7 +3142,7 @@ export function Visual3DView({
                   onPointerMove={handleTrackPointerMove}
                   onPointerUp={handleTrackPointerUp}
                   onPointerCancel={handleTrackPointerUp}
-                  className="relative h-7 md:h-9 rounded-lg bg-[#141A26] border border-white/12 cursor-ew-resize select-none overflow-visible"
+                  className="relative h-7 md:h-9 rounded-lg bg-[#141A26] border border-white/12 cursor-ew-resize select-none touch-none overflow-visible"
                 >
                   {/* Subtle vertical grid guides */}
                   {rulerTicks.slice(1, -1).map((tk, idx) => (

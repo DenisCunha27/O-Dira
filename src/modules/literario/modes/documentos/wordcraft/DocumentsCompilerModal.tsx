@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -42,6 +42,42 @@ export function DocumentsCompilerModal({
   const [author, setAuthor] = useState('');
   const [includeToc, setIncludeToc] = useState(true);
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'docx' | 'md' | null>(null);
+  const knownDocIdsRef = useRef<Set<string>>(new Set(docs.map((d) => d.id)));
+  const wasOpenRef = useRef<boolean>(open);
+
+  useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) return;
+
+    const currentIds = docs.map((d) => d.id);
+    const currentSet = new Set(currentIds);
+    const newlyAdded = currentIds.filter((id) => !knownDocIdsRef.current.has(id));
+    knownDocIdsRef.current = currentSet;
+
+    if (justOpened) {
+      setBookTitle(defaultTitle);
+    }
+    setOrderedIds((prev) => {
+      const kept = prev.filter((id) => currentSet.has(id));
+      const keptSet = new Set(kept);
+      const missing = currentIds.filter((id) => !keptSet.has(id));
+      return missing.length > 0 || kept.length !== prev.length ? [...kept, ...missing] : prev;
+    });
+    setSelectedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (currentSet.has(id)) next.add(id);
+      }
+      for (const id of newlyAdded) {
+        next.add(id);
+      }
+      if (justOpened && next.size === 0 && currentIds.length > 0) {
+        currentIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }, [open, docs, defaultTitle]);
 
   const orderedDocs = useMemo(() => {
     const byId = new Map(docs.map((d) => [d.id, d]));

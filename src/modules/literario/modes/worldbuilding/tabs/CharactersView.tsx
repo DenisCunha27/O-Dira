@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
   Box,
+  Check,
   Folder,
   Image as ImageIcon,
   LayoutGrid,
@@ -63,9 +64,14 @@ import {
   WbSectionHeader,
   WbToolbarIconBtn,
 } from '../WorldBuildingPrimitives';
+import { useBufferedEntityDraft } from '../../../../../core/hooks/useBufferedEntityDraft';
 import {
   CHARACTER_TEMPLATES,
   collectWritingMentions,
+  normalizeFolderOnBlur,
+  normalizeFolderOnChange,
+  resolveNextSelectionAfterDelete,
+  resolvePinnedActiveId,
   type CharacterTemplatePreset,
   type WorldBuildingTargetKind,
 } from '../worldBuildingWave1Utils';
@@ -87,6 +93,7 @@ interface CharactersViewProps {
   onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onCreateCharacter: () => VaultNote;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
+  onPatchNote?: (id: string, updater: (current: VaultNote) => VaultNote) => void;
   onDeleteNote: (id: string) => void;
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
@@ -137,6 +144,7 @@ export function CharactersView({
   onNavigateTarget,
   onCreateCharacter,
   onUpdateNote,
+  onPatchNote,
   onDeleteNote,
   onSaveAvatar,
   onDeleteAvatar,
@@ -175,7 +183,16 @@ export function CharactersView({
   const [visualPickerOpen, setVisualPickerOpen] = useState(false);
   const [topicsCollapsed, setTopicsCollapsed] = useState(true);
   const [backlinksCollapsed, setBacklinksCollapsed] = useState(true);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const charactersRef = useRef(characters);
+  charactersRef.current = characters;
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const folderNames = useMemo(
     () =>
@@ -200,10 +217,48 @@ export function CharactersView({
     });
   }, [characters, query, folderFilter]);
 
-  const active = useMemo(
-    () => characters.find((c) => c.id === selectedId) || filtered[0] || null,
-    [characters, selectedId, filtered]
+  const pinnedSelectedId = useMemo(
+    () => resolvePinnedActiveId(characters, filtered, selectedId),
+    [characters, filtered, selectedId]
   );
+
+  useEffect(() => {
+    if (pinnedSelectedId && pinnedSelectedId !== selectedId) {
+      setSelectedId(pinnedSelectedId);
+    }
+  }, [pinnedSelectedId, selectedId]);
+
+  const activeSource = useMemo(
+    () => characters.find((c) => c.id === pinnedSelectedId) || null,
+    [characters, pinnedSelectedId]
+  );
+
+  const commitCharacterPatch = useCallback(
+    (id: string, updater: (current: VaultNote) => VaultNote) => {
+      if (onPatchNote) {
+        onPatchNote(id, updater);
+        return;
+      }
+      const latest = charactersRef.current.find((c) => c.id === id);
+      if (latest) {
+        const next = updater(latest);
+        onUpdateNote(id, next);
+      }
+    },
+    [onPatchNote, onUpdateNote]
+  );
+
+  const {
+    draft: active,
+    patch: patchActiveChar,
+    commitImmediate: commitActiveCharImmediate,
+    patchById: patchCharById,
+    flush: flushActiveChar,
+  } = useBufferedEntityDraft<VaultNote>({
+    entity: activeSource,
+    onCommit: commitCharacterPatch,
+    delayMs: 180,
+  });
 
   const profile: CharacterProfileData = useMemo(
     () => active?.characterProfile || {},
@@ -220,9 +275,9 @@ export function CharactersView({
 
   const patchProfile = (patch: Partial<CharacterProfileData>) => {
     if (!active) return;
-    onUpdateNote(active.id, {
+    patchActiveChar({
       characterProfile: {
-        ...profile,
+        ...(active.characterProfile || {}),
         ...patch,
       },
     });
@@ -271,7 +326,7 @@ export function CharactersView({
 
   const updateTopics = (next: CharacterTopic[]) => {
     if (!active) return;
-    onUpdateNote(active.id, { characterTopics: next });
+    patchActiveChar({ characterTopics: next });
   };
 
   const addTopic = () => {
@@ -291,13 +346,17 @@ export function CharactersView({
 
   const handleUploadAvatarPhoto = (file: File) => {
     if (!active) return;
+    const targetId = active.id;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        onUpdateNote(active.id, {
-          customAvatarUrl: reader.result,
-          coverImage: reader.result,
-        });
+        const dataUrl = reader.result;
+        patchCharById(targetId, (cur) => ({
+          ...cur,
+          customAvatarUrl: dataUrl,
+          coverImage: dataUrl,
+          updatedAt: new Date().toISOString(),
+        }));
         onNotify('Avatar atualizado.');
       }
     };
@@ -452,8 +511,10 @@ export function CharactersView({
           icon: <Trash2 className="w-3.5 h-3.5" />,
           danger: true,
           onSelect: () => {
+            const nextId =
+              selectedId === ch.id ? resolveNextSelectionAfterDelete(filtered, ch.id) : selectedId;
             onDeleteNote(ch.id);
-            if (selectedId === ch.id) setSelectedId('');
+            if (selectedId === ch.id) setSelectedId(nextId);
           },
         },
       ],
@@ -670,7 +731,12 @@ export function CharactersView({
                     list="char-folder-list"
                     value={active.folderId || ''}
                     onChange={(e) =>
-                      onUpdateNote(active.id, { folderId: e.target.value.trim() || undefined })
+                      patchActiveChar({ folderId: normalizeFolderOnChange(e.target.value) })
+                    }
+                    onBlur={(e) =>
+                      commitActiveCharImmediate({
+                        folderId: normalizeFolderOnBlur(e.target.value),
+                      })
                     }
                     placeholder="Pasta da ficha..."
                     aria-label="Pasta da ficha selecionada"
@@ -751,6 +817,7 @@ export function CharactersView({
                   setDragOverFolder(null);
                 }}
                 onClick={() => {
+                  flushActiveChar();
                   setSelectedId(ch.id);
                   setViewMode('editor');
                   setMobileDrawerOpen(false);
@@ -977,7 +1044,8 @@ export function CharactersView({
                     <input
                       type="text"
                       value={active.title}
-                      onChange={(e) => onUpdateNote(active.id, { title: e.target.value })}
+                      onChange={(e) => patchActiveChar({ title: e.target.value })}
+                      onBlur={flushActiveChar}
                       placeholder="Nome do personagem..."
                       className="flex-1 min-w-0 bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
                     />
@@ -985,20 +1053,37 @@ export function CharactersView({
                       <WbToolbarIconBtn
                         label="Modo Dossiê — leitura estilo enciclopédia"
                         variant="secondary"
-                        onClick={() => setDossierMode(true)}
+                        onClick={() => {
+                          flushActiveChar();
+                          setDossierMode(true);
+                        }}
                       >
                         <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
                       </WbToolbarIconBtn>
-                      <WbToolbarIconBtn
-                        label="Excluir ficha"
-                        variant="danger"
-                        onClick={() => {
-                          onDeleteNote(active.id);
-                          setSelectedId('');
-                        }}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </WbToolbarIconBtn>
+                      {confirmDeleteId === active.id ? (
+                        <WbToolbarIconBtn
+                          label="Confirmar exclusão da ficha"
+                          variant="danger"
+                          active
+                          onClick={() => {
+                            const deletingId = active.id;
+                            const nextId = resolveNextSelectionAfterDelete(filtered, deletingId);
+                            setConfirmDeleteId(null);
+                            onDeleteNote(deletingId);
+                            setSelectedId(nextId);
+                          }}
+                        >
+                          <Check className="w-4 h-4 text-rose-400" />
+                        </WbToolbarIconBtn>
+                      ) : (
+                        <WbToolbarIconBtn
+                          label="Excluir ficha"
+                          variant="danger"
+                          onClick={() => setConfirmDeleteId(active.id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </WbToolbarIconBtn>
+                      )}
                     </div>
                   </div>
 
@@ -1007,10 +1092,11 @@ export function CharactersView({
                       type="text"
                       value={active.properties.papel || ''}
                       onChange={(e) =>
-                        onUpdateNote(active.id, {
+                        patchActiveChar({
                           properties: { ...active.properties, papel: e.target.value },
                         })
                       }
+                      onBlur={flushActiveChar}
                       placeholder="Papel / Título (ex: Protagonista, Guardiã)"
                       className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
                     />
@@ -1018,10 +1104,11 @@ export function CharactersView({
                       type="text"
                       value={active.properties.linhagem || ''}
                       onChange={(e) =>
-                        onUpdateNote(active.id, {
+                        patchActiveChar({
                           properties: { ...active.properties, linhagem: e.target.value },
                         })
                       }
+                      onBlur={flushActiveChar}
                       placeholder="Origem / Facção / Linhagem"
                       className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
                     />
@@ -1030,7 +1117,8 @@ export function CharactersView({
                   <textarea
                     rows={2}
                     value={active.summary}
-                    onChange={(e) => onUpdateNote(active.id, { summary: e.target.value })}
+                    onChange={(e) => patchActiveChar({ summary: e.target.value })}
+                    onBlur={flushActiveChar}
                     placeholder="Resumo rápido ou frase marcante..."
                     className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
                   />

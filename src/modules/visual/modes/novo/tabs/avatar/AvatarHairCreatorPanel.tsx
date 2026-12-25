@@ -336,6 +336,7 @@ export function AvatarHairCreatorPanel({
                   <button
                     type="button"
                     title="Espelhar horizontalmente"
+                    aria-label="Espelhar camada extra horizontalmente"
                     onClick={() => updateExtra(ex.id, { flipX: !ex.flipX })}
                     className={`p-1 rounded-md border cursor-pointer ${
                       ex.flipX
@@ -355,6 +356,7 @@ export function AvatarHairCreatorPanel({
                   <button
                     type="button"
                     title="Remover camada extra"
+                    aria-label="Remover camada extra"
                     onClick={() => removeExtra(ex.id)}
                     className="p-1 rounded-md text-red-400 hover:bg-red-500/15 cursor-pointer"
                   >

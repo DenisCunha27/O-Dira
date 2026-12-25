@@ -612,6 +612,7 @@ export interface VisualPaintLayer {
   groupId?: string | null;
   collapsed?: boolean;
   rasterDataUrl?: string;
+  rasterBlobId?: string;
   strokes: Array<{
     id: string;
     tool: 'brush' | 'eraser' | 'line' | 'rect' | 'circle' | 'smudge';
@@ -750,6 +751,8 @@ export interface CalendarEvent {
   professorId?: string;
   sticker?: string;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CalendarTodoSubtask {
@@ -772,6 +775,7 @@ export interface CalendarTodo {
   subtasks?: CalendarTodoSubtask[];
   pomodoroSessions?: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type TimetableWeekday = 'seg' | 'ter' | 'qua' | 'qui' | 'sex';
@@ -782,6 +786,8 @@ export interface TimetableSlot {
   end: string;
   label?: string;
   isBreak?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface TimetableEntry {
@@ -793,6 +799,8 @@ export interface TimetableEntry {
   professorId?: string;
   color: string;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface EvalMethod {
@@ -857,6 +865,7 @@ export interface BlackboardPhoto {
   blobId?: string;
   thumbDataUrl?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface StudyAiFlashcard {

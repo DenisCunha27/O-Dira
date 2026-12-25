@@ -429,56 +429,72 @@ export function MusicModuleView({
       const album = data.albums.find((a) => a.id === albumId);
       if (!album) return;
 
-      const updatedTracks = [...data.tracks];
-      const newTrackIds = [...album.trackIds];
-      const albumTracks = album.trackIds
-        .map((id) => updatedTracks.find((t) => t.id === id))
-        .filter((t): t is MusicTrack => Boolean(t));
+      const prepared: Array<{
+        blobId: string;
+        fileName: string;
+        trackNumber: number | null;
+        cleanTitle: string;
+      }> = [];
 
       for (const file of audioFiles) {
         const blobId = generateId('trk_blob');
         await saveBlob(blobId, file, { name: file.name, type: file.type || 'audio/mpeg' });
         const { trackNumber, cleanTitle } = parseOfflineFilename(file.name);
-
-        let matched: MusicTrack | undefined;
-        if (trackNumber && trackNumber >= 1 && trackNumber <= albumTracks.length) {
-          matched = albumTracks[trackNumber - 1];
-        }
-        if (!matched) {
-          const low = cleanTitle.toLowerCase();
-          matched = albumTracks.find((t) => t.title.toLowerCase().includes(low) || low.includes(t.title.toLowerCase()));
-        }
-
-        if (matched) {
-          const idx = updatedTracks.findIndex((t) => t.id === matched.id);
-          if (idx >= 0) {
-            updatedTracks[idx] = { ...updatedTracks[idx], blobId };
-          }
-        } else {
-          const created: MusicTrack = {
-            id: generateId('trk'),
-            albumId,
-            title: cleanTitle || file.name,
-            artist: album.artist || 'Artista Local',
-            duration: 0,
-            blobId,
-            source: 'upload',
-            addedAt: new Date().toISOString(),
-          };
-          updatedTracks.push(created);
-          newTrackIds.push(created.id);
-        }
+        prepared.push({ blobId, fileName: file.name, trackNumber, cleanTitle });
       }
 
-      onUpdateData((prev) => ({
-        ...prev,
-        tracks: updatedTracks,
-        albums: prev.albums.map((a) => (a.id === albumId ? { ...a, trackIds: newTrackIds } : a)),
-      }));
+      onUpdateData((prev) => {
+        const currentAlbum = prev.albums.find((a) => a.id === albumId);
+        if (!currentAlbum) return prev;
+        const updatedTracks = [...prev.tracks];
+        const newTrackIds = [...currentAlbum.trackIds];
+        const albumTracks = currentAlbum.trackIds
+          .map((id) => updatedTracks.find((t) => t.id === id))
+          .filter((t): t is MusicTrack => Boolean(t));
+
+        for (const item of prepared) {
+          let matched: MusicTrack | undefined;
+          if (item.trackNumber && item.trackNumber >= 1 && item.trackNumber <= albumTracks.length) {
+            matched = albumTracks[item.trackNumber - 1];
+          }
+          if (!matched) {
+            const low = item.cleanTitle.toLowerCase();
+            matched = albumTracks.find(
+              (t) => t.title.toLowerCase().includes(low) || low.includes(t.title.toLowerCase())
+            );
+          }
+
+          if (matched) {
+            const idx = updatedTracks.findIndex((t) => t.id === matched.id);
+            if (idx >= 0) {
+              updatedTracks[idx] = { ...updatedTracks[idx], blobId: item.blobId };
+            }
+          } else {
+            const created: MusicTrack = {
+              id: generateId('trk'),
+              albumId,
+              title: item.cleanTitle || item.fileName,
+              artist: currentAlbum.artist || 'Artista Local',
+              duration: 0,
+              blobId: item.blobId,
+              source: 'upload',
+              addedAt: new Date().toISOString(),
+            };
+            updatedTracks.push(created);
+            newTrackIds.push(created.id);
+          }
+        }
+
+        return {
+          ...prev,
+          tracks: updatedTracks,
+          albums: prev.albums.map((a) => (a.id === albumId ? { ...a, trackIds: newTrackIds } : a)),
+        };
+      });
       onMajorChange?.();
       onNotify(`${audioFiles.length} áudio(s) offline vinculados ao vinil "${album.title}"!`);
     },
-    [data.albums, data.tracks, onUpdateData, onMajorChange, onNotify]
+    [data.albums, onUpdateData, onMajorChange, onNotify]
   );
 
   const handlePublishToVinyl = useCallback(
@@ -679,6 +695,17 @@ export function MusicModuleView({
   );
 
   const activeTabMeta = MUSIC_TABS.find((t) => t.id === effectiveTool) || MUSIC_TABS[0];
+  // Stable space-scoped key derived from the space's anchor records so switching universes
+  // remounts DAW / PianoRoll / Sequencer cleanly without flushing Universe A state into Universe B.
+  const studioSpaceKey = useMemo(() => {
+    const oldestStudioProjId =
+      studioData.projects.length > 0
+        ? studioData.projects[studioData.projects.length - 1].id
+        : '';
+    const oldestPlaylistId =
+      data.playlists.length > 0 ? data.playlists[data.playlists.length - 1].id : '';
+    return `${oldestStudioProjId || 'studio'}_${oldestPlaylistId || 'music'}`;
+  }, [studioData.projects, data.playlists]);
 
   return (
     <ModuleShell
@@ -795,6 +822,7 @@ export function MusicModuleView({
 
           {studioView === 'daw' && (
             <DawStudioView
+              key={`daw_${studioSpaceKey}`}
               initialState={studioState.daw}
               onChangeState={handleUpdateDawState}
               onPublishToVinyl={(p) => void handlePublishToVinyl(p)}
@@ -813,6 +841,7 @@ export function MusicModuleView({
 
           {studioView === 'pianoroll' && (
             <PianoRollEditor
+              key={`pr_${studioSpaceKey}`}
               initialState={studioState.pianoRoll}
               onChangeState={handleUpdatePianoRollState}
               onExportWavToDaw={(clip) => void handleExportClipToDaw(clip)}
@@ -822,6 +851,7 @@ export function MusicModuleView({
 
           {studioView === 'sequencer' && (
             <SequencerView
+              key={`seq_${studioSpaceKey}`}
               initialState={studioState.sequencer}
               onChangeState={handleUpdateSequencerState}
               sfxItems={data.sfxItems}

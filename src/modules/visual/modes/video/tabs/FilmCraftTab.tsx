@@ -62,6 +62,11 @@ import {
   trimClipEdge,
 } from '../../../../../shared/utils/studioLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
+import {
+  collectReclaimableBlobIds,
+  diffBlobIds,
+  pickSupportedWebmMimeType,
+} from '../../../shared/visualModuleHelpers';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import {
@@ -454,6 +459,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   }, [playing, previewClip]);
 
   // Phase 3: Guaranteed cleanup of RAF, video element, MediaRecorder, and MediaStream on unmount
+  const mediaUrlsRef = useRef<Record<string, string>>({});
+  const pendingDeleteBlobsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -490,6 +498,19 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         stream.getTracks().forEach((track) => track.stop());
         activeStreamRef.current = null;
       }
+      Object.values(mediaUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+      mediaUrlsRef.current = {};
+      // Reclaim any deleted clip blobs no longer referenced by active clips on unmount
+      const reclaimable = collectReclaimableBlobIds(
+        pendingDeleteBlobsRef.current,
+        clipsRef.current,
+        [],
+        []
+      );
+      reclaimable.forEach((blobId) => {
+        pendingDeleteBlobsRef.current.delete(blobId);
+        void deleteBlob(blobId);
+      });
     };
   }, []);
 
@@ -511,25 +532,62 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
   useEffect(() => {
     let active = true;
-    const created: string[] = [];
-    (async () => {
-      const next: Record<string, string> = {};
-      const ids = blobIdsKey ? blobIdsKey.split('|') : [];
-      for (const blobId of ids) {
-        const blob = await getBlob(blobId);
-        if (blob && active) {
-          const url = URL.createObjectURL(blob);
-          created.push(url);
-          next[blobId] = url;
+    const nextIds = blobIdsKey ? blobIdsKey.split('|') : [];
+    const { added, removed } = diffBlobIds(Object.keys(mediaUrlsRef.current), nextIds);
+
+    if (removed.length > 0) {
+      const updated = { ...mediaUrlsRef.current };
+      for (const blobId of removed) {
+        if (updated[blobId]) {
+          URL.revokeObjectURL(updated[blobId]);
+          delete updated[blobId];
         }
       }
-      if (active) setMediaUrls(next);
+      mediaUrlsRef.current = updated;
+      setMediaUrls(updated);
+    }
+
+    if (added.length === 0) return () => { active = false; };
+
+    (async () => {
+      const created: Record<string, string> = {};
+      for (const blobId of added) {
+        const blob = await getBlob(blobId);
+        if (!active) break;
+        if (blob) {
+          created[blobId] = URL.createObjectURL(blob);
+        }
+      }
+      if (!active) {
+        Object.values(created).forEach((u) => URL.revokeObjectURL(u));
+        return;
+      }
+      if (Object.keys(created).length > 0) {
+        const merged = { ...mediaUrlsRef.current, ...created };
+        mediaUrlsRef.current = merged;
+        setMediaUrls(merged);
+      }
     })();
+
     return () => {
       active = false;
-      created.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [blobIdsKey]);
+
+  // Garbage-collect deferred deleted clip blobs once evicted from undo/redo history
+  useEffect(() => {
+    if (pendingDeleteBlobsRef.current.size === 0) return;
+    const reclaimable = collectReclaimableBlobIds(
+      pendingDeleteBlobsRef.current,
+      clips,
+      history,
+      future
+    );
+    for (const blobId of reclaimable) {
+      pendingDeleteBlobsRef.current.delete(blobId);
+      void deleteBlob(blobId);
+    }
+  }, [clips, history, future]);
 
   const pushHistory = useCallback((snap: StudioFilmClip[]) => {
     setHistory((h) => [...h.slice(-29), snap]);
@@ -865,10 +923,9 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
   const removeClip = useCallback(
     async (clip: StudioFilmClip) => {
-      const stillUsed = clipsRef.current.some(
-        (c) => c.id !== clip.id && c.blobId && c.blobId === clip.blobId
-      );
-      if (clip.blobId && !stillUsed) await deleteBlob(clip.blobId);
+      if (clip.blobId) {
+        pendingDeleteBlobsRef.current.add(clip.blobId);
+      }
       const next = clipsRef.current.filter((c) => c.id !== clip.id);
       commitClips(next);
       setSelectedId(next[0]?.id || null);
@@ -1135,6 +1192,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
       if (scrubRafRef.current !== null) {
         cancelAnimationFrame(scrubRafRef.current);
@@ -1142,8 +1200,23 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, [onUpdate, pxPerSec, snapEnabled, snapTimelineTime]);
+
+  // Native non-passive Ctrl/Meta+Wheel timeline zoom listener
+  useEffect(() => {
+    const el = trackRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: globalThis.WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        setPxPerSec((z) => Math.max(24, Math.min(140, Math.round(z - e.deltaY * 0.15))));
+      }
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, []);
 
   const seekFromClientX = (clientX: number) => {
     const el = trackRef.current;
@@ -1372,10 +1445,13 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
       stream = canvas.captureStream(24);
       activeStreamRef.current = stream;
 
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
-      rec = new MediaRecorder(stream, { mimeType: mime });
+      const mime = pickSupportedWebmMimeType();
+      try {
+        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch {
+        onNotify('Formato de vídeo WebM não suportado neste dispositivo.');
+        return;
+      }
       activeRecorderRef.current = rec;
 
       const chunks: BlobPart[] = [];
@@ -1677,7 +1753,37 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
           try {
             v.src = url;
             v.muted = true;
-            v.currentTime = clip.trimStart;
+            v.playsInline = true;
+            v.preload = 'auto';
+            // Wait for loadedmetadata before seeking to trimStart so the seek is not ignored
+            await new Promise<void>((resolve) => {
+              if (v.readyState >= 1) {
+                resolve();
+                return;
+              }
+              const timer = window.setTimeout(resolve, 4000);
+              const doneMeta = () => {
+                window.clearTimeout(timer);
+                resolve();
+              };
+              v.addEventListener('loadedmetadata', doneMeta, { once: true });
+              v.addEventListener('error', doneMeta, { once: true });
+            });
+            if (clip.trimStart > 0.01) {
+              await new Promise<void>((resolve) => {
+                const timer = window.setTimeout(resolve, 1500);
+                const doneSeek = () => {
+                  window.clearTimeout(timer);
+                  resolve();
+                };
+                v.addEventListener('seeked', doneSeek, { once: true });
+                try {
+                  v.currentTime = clip.trimStart;
+                } catch {
+                  doneSeek();
+                }
+              });
+            }
             v.playbackRate = Math.max(0.25, Math.min(4, clip.speed || 1));
             await v.play().catch(() => {});
             while (performance.now() - start < ms && !exportCancelledRef.current && mountedRef.current) {
@@ -3180,12 +3286,6 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         {/* Interactive Scrubbable Multi-Track Timeline */}
         <div
           ref={trackRef}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              setPxPerSec((z) => Math.max(24, Math.min(140, Math.round(z - e.deltaY * 0.15))));
-            }
-          }}
           className="h-36 sm:h-40 border-t border-[var(--cg-border)] bg-[#0D1016] overflow-x-auto overflow-y-hidden touch-pan-x relative shrink-0"
         >
           <div className="relative h-full px-4" style={{ width: `${rulerWidth + 32}px` }}>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { Copy, Download, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
-import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
+import { AccessibleTooltip } from '../../../../../shared/ui';
 import type { MusicSequencerState, SfxAudioItem } from '../../../../../core/types/vault';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';

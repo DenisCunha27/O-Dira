@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, FilePlus2, Pin, Plus, Search, StickyNote, Trash2, X } from 'lucide-react';
 import type { ArtModuleId, QuickNoteItem } from '../../../../core/types/vault';
 import { AccessibleTooltip } from '../../../../shared/ui';
@@ -37,6 +37,13 @@ export function QuickNotesView({
   const [draft, setDraft] = useState('');
   const [draftColor, setDraftColor] = useState(NOTE_COLORS[0].id);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const filteredNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -285,16 +292,32 @@ export function QuickNotesView({
                           </button>
                         </AccessibleTooltip>
 
-                        <AccessibleTooltip content="Excluir nota rápida" side="top">
-                          <button
-                            type="button"
-                            onClick={() => onDeleteNote(note.id)}
-                            aria-label="Excluir nota rápida"
-                            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                          </button>
-                        </AccessibleTooltip>
+                        {confirmDeleteId === note.id ? (
+                          <AccessibleTooltip content="Confirmar exclusão da nota rápida" side="top">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                onDeleteNote(note.id);
+                              }}
+                              aria-label="Confirmar exclusão da nota rápida"
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-rose-400 bg-rose-500/15 hover:bg-rose-500/25 transition-colors cursor-pointer"
+                            >
+                              <Check className="w-[14px] h-[14px]" strokeWidth={2} />
+                            </button>
+                          </AccessibleTooltip>
+                        ) : (
+                          <AccessibleTooltip content="Excluir nota rápida" side="top">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(note.id)}
+                              aria-label="Excluir nota rápida"
+                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-[14px] h-[14px]" strokeWidth={1.75} />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
                       </div>
                     </div>
 

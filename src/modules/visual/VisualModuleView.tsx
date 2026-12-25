@@ -147,7 +147,12 @@ export function VisualModuleView({
   }) => {
     const itemId = generateId('gm');
     const blobId = `gal_${itemId}`;
-    await saveBlob(blobId, payload.blob, { name: payload.name, type: payload.mimeType });
+    try {
+      await saveBlob(blobId, payload.blob, { name: payload.name, type: payload.mimeType });
+    } catch {
+      onNotify('Não foi possível salvar a imagem (armazenamento cheio ou indisponível).');
+      return;
+    }
     const thumbDataUrl = await blobToSmallThumb(payload.blob);
 
     const newItem: GalleryMediaItem = {
@@ -245,10 +250,15 @@ export function VisualModuleView({
   const handleSendCharacterToVideo = async (payload: { name: string; pngBlob: Blob }) => {
     const clipId = generateId('clip');
     const blobId = `char_vid_${clipId}`;
-    await saveBlob(blobId, payload.pngBlob, {
-      name: `${payload.name}.png`,
-      type: 'image/png',
-    });
+    try {
+      await saveBlob(blobId, payload.pngBlob, {
+        name: `${payload.name}.png`,
+        type: 'image/png',
+      });
+    } catch {
+      onNotify('Não foi possível enviar o personagem (erro ao gravar mídia).');
+      return;
+    }
     const thumbUrl = await blobToSmallThumb(payload.pngBlob);
     onUpdateStudio((prev) => {
       const targetProj =
@@ -875,6 +885,7 @@ export function VisualModuleView({
 
         {activeTool === '3d' && activeScene && (
           <Visual3DView
+            key={activeScene.id}
             sceneData={activeScene}
             onUpdateScene={(next) =>
               onUpdateVisual((prev) => ({

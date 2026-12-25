@@ -331,10 +331,24 @@ export async function loadGlbMannequin(
         });
       }
 
-      // Dispose original embedded materials before replacing with unified clay material
+      // Dispose original embedded materials & their PBR textures before replacing with unified clay material
       if (mesh.material) {
         const oldMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of oldMats) {
+          const std = m as THREE.MeshStandardMaterial;
+          const textures = [
+            std.map,
+            std.normalMap,
+            std.roughnessMap,
+            std.metalnessMap,
+            std.aoMap,
+            std.emissiveMap,
+            std.bumpMap,
+            std.alphaMap,
+          ];
+          for (const tex of textures) {
+            tex?.dispose();
+          }
           m.dispose();
         }
       }

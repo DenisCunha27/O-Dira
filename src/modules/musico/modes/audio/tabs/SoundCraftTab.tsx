@@ -462,36 +462,42 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
 
   const loadAudioBlob = async (blob: Blob, name: string) => {
     if (!mountedRef.current) return;
-    const actx = ensureAudioCtx();
-    const arr = await blob.arrayBuffer();
-    if (!mountedRef.current) return;
-    const decoded = await actx.decodeAudioData(arr.slice(0));
-    if (!mountedRef.current) return;
-    const blobId = `audio_${project.id}_${Date.now()}`;
-    if (track?.blobId) await deleteBlob(track.blobId);
-    await saveBlob(blobId, blob);
-    if (!mountedRef.current) return;
-    const meta: StudioAudioTrackMeta = {
-      id: generateId('aud'),
-      name,
-      blobId,
-      duration: decoded.duration,
-      trimStart: 0,
-      trimEnd: decoded.duration,
-      gain: 1,
-      fadeIn: 0,
-      fadeOut: 0,
-      speed: 1,
-      eqLow: 0,
-      eqMid: 0,
-      eqHigh: 0,
-      loop: false,
-    };
-    setAudioBuffer(decoded);
-    playheadRef.current = 0;
-    setPlayhead(0);
-    onUpdate({ audioTrack: meta });
-    onNotify(`"${name}" pronto.`);
+    try {
+      const actx = ensureAudioCtx();
+      const arr = await blob.arrayBuffer();
+      if (!mountedRef.current) return;
+      const decoded = await actx.decodeAudioData(arr.slice(0));
+      if (!mountedRef.current) return;
+      const blobId = `audio_${project.id}_${Date.now()}`;
+      if (track?.blobId) await deleteBlob(track.blobId);
+      await saveBlob(blobId, blob);
+      if (!mountedRef.current) return;
+      const meta: StudioAudioTrackMeta = {
+        id: generateId('aud'),
+        name,
+        blobId,
+        duration: decoded.duration,
+        trimStart: 0,
+        trimEnd: decoded.duration,
+        gain: 1,
+        fadeIn: 0,
+        fadeOut: 0,
+        speed: 1,
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+        loop: false,
+      };
+      setAudioBuffer(decoded);
+      playheadRef.current = 0;
+      setPlayhead(0);
+      onUpdate({ audioTrack: meta });
+      onNotify(`"${name}" pronto.`);
+    } catch {
+      if (mountedRef.current) {
+        onNotify(`Não foi possível decodificar "${name}". Use MP3, WAV ou OGG válido.`);
+      }
+    }
   };
 
   const pushHistory = useCallback(() => {
@@ -742,6 +748,11 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
       undo();
       return;
     }
+    if (!mod && lower === 'r') {
+      e.preventDefault();
+      void toggleRecord();
+      return;
+    }
     if (!audioBuffer || !track) return;
     if (e.code === 'Space') {
       e.preventDefault();
@@ -890,7 +901,7 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-[#090C10] p-4 sm:p-6">
+    <div className="flex-1 flex flex-col bg-[var(--cg-bg)] p-4 sm:p-6">
       <input
         ref={fileRef}
         type="file"

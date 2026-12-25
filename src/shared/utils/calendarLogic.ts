@@ -125,8 +125,9 @@ export function toIsoDate(year: number, monthIndex: number, day: number): string
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-export function parseIsoDate(iso: string): { year: number; monthIndex: number; day: number; weekday: number } {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+export function parseIsoDate(iso?: string | null): { year: number; monthIndex: number; day: number; weekday: number } {
+  const clean = typeof iso === 'string' ? iso.trim() : '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
   const d = m
     ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
     : new Date();
@@ -260,12 +261,14 @@ export function computeMonthWeekSpans(
       const end = getEffectiveEndDate(ev);
       const clippedStart = ev.date < weekStart ? weekStart : ev.date;
       const clippedEnd = end > weekEnd ? weekEnd : end;
-      const startCol = weekCells.findIndex((c) => c.iso === clippedStart);
-      const endCol = weekCells.findIndex((c) => c.iso === clippedEnd);
+      const rawStartCol = weekCells.findIndex((c) => c.iso === clippedStart);
+      const rawEndCol = weekCells.findIndex((c) => c.iso === clippedEnd);
+      const startCol = rawStartCol >= 0 ? Math.min(6, rawStartCol) : 0;
+      const endCol = rawEndCol >= 0 ? Math.min(6, Math.max(startCol, rawEndCol)) : 6;
       return {
         event: ev,
-        startCol: Math.max(0, startCol),
-        span: Math.max(1, endCol - startCol + 1),
+        startCol,
+        span: Math.max(1, Math.min(7 - startCol, endCol - startCol + 1)),
         continuesLeft: ev.date < weekStart,
         continuesRight: end > weekEnd,
       };
@@ -349,9 +352,30 @@ export function getInitials(name: string): string {
 }
 
 export function formatTimeMinutes(hhmm: string): number {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  const m = /^(\d{1,2}):(\d{2})$/.exec((hhmm || '').trim());
   if (!m) return 0;
   return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function minutesToTimeString(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
+  return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
+}
+
+export function shiftTimePreserveDuration(
+  origStart: string | undefined,
+  origEnd: string | undefined,
+  newStart: string
+): { startTime: string; endTime?: string } {
+  if (!origEnd) return { startTime: newStart };
+  const oldStartMin = origStart ? formatTimeMinutes(origStart) : 0;
+  const oldEndMin = formatTimeMinutes(origEnd);
+  const durationMin = Math.max(15, oldEndMin > oldStartMin ? oldEndMin - oldStartMin : 60);
+  const nextStartMin = formatTimeMinutes(newStart);
+  return {
+    startTime: newStart,
+    endTime: minutesToTimeString(nextStartMin + durationMin),
+  };
 }
 
 export function computeSlotDurationMinutes(slot: TimetableSlot): number {

@@ -167,15 +167,27 @@ export function computeBacklinksAndUnlinked(
 }
 
 export function linkFirstMentionInText(text: string, term: string, canonicalTitle: string): string {
-  const escaped = escapeRegExp(term);
-  const regex = new RegExp(`(?<!\\[\\[)\\b(${escaped})\\b(?!\\]\\])`, 'i');
-  if (!regex.test(text)) return text;
-  return text.replace(regex, (matched) => {
-    if (normalizeText(matched) === normalizeText(canonicalTitle)) {
-      return `[[${canonicalTitle}]]`;
+  const escaped = escapeRegExp(term.trim());
+  if (!escaped) return text;
+  const regex = new RegExp(`(^|[^\\p{L}\\p{N}_])(${escaped})(?=$|[^\\p{L}\\p{N}_])`, 'giu');
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const prefix = match[1];
+    const matched = match[2];
+    const matchStart = match.index + prefix.length;
+    const before = text.slice(0, matchStart);
+    const lastOpen = before.lastIndexOf('[[');
+    const lastClose = before.lastIndexOf(']]');
+    if (lastOpen > lastClose) {
+      continue;
     }
-    return `[[${canonicalTitle}|${matched}]]`;
-  });
+    const replacement =
+      normalizeText(matched) === normalizeText(canonicalTitle)
+        ? `[[${canonicalTitle}]]`
+        : `[[${canonicalTitle}|${matched}]]`;
+    return text.slice(0, matchStart) + replacement + text.slice(matchStart + matched.length);
+  }
+  return text;
 }
 
 export interface AggregatedNoteTask {
@@ -537,6 +549,16 @@ export function parseMarkdownToNote(
         indent,
       });
     }
+  }
+
+  if (inCode) {
+    blocks.push({
+      id: generateId('blk'),
+      type: 'code',
+      language: codeLang,
+      content: codeBuf.join('\n'),
+      indent: 0,
+    });
   }
 
   if (blocks.length === 0) {

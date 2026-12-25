@@ -117,6 +117,24 @@ function isTombstoned(
   return deletedAt >= itemTs;
 }
 
+function canonicalizeForCompare(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(canonicalizeForCompare);
+  const obj = value as Record<string, unknown>;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    const prop = obj[key];
+    if (prop !== undefined) {
+      sorted[key] = canonicalizeForCompare(prop);
+    }
+  }
+  return sorted;
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(canonicalizeForCompare(value));
+}
+
 function mergeCollectionById<T extends MergeableRecord>(
   collection: string,
   localList: T[] | undefined,
@@ -143,8 +161,8 @@ function mergeCollectionById<T extends MergeableRecord>(
       continue;
     }
 
-    const localSerialized = JSON.stringify(localItem);
-    const remoteSerialized = JSON.stringify(remoteItem);
+    const localSerialized = stableStringify(localItem);
+    const remoteSerialized = stableStringify(remoteItem);
     if (localSerialized === remoteSerialized) {
       map.set(localItem.id, localItem);
       continue;

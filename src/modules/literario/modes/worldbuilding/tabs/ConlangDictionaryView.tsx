@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
+import { useBufferedEntityDraft } from '../../../../../core/hooks/useBufferedEntityDraft';
 import {
   ArrowDownAZ,
   ArrowLeft,
@@ -52,6 +53,10 @@ interface ConlangDictionaryViewProps {
   universeId: string;
   dictionaries: ConlangDictionary[];
   onSaveDictionary: (dict: ConlangDictionary) => void;
+  onPatchDictionary?: (
+    id: string,
+    updater: (current: ConlangDictionary) => ConlangDictionary
+  ) => void;
   onDeleteDictionary: (id: string) => void;
   onNotify?: (msg: string) => void;
 }
@@ -85,6 +90,7 @@ export function ConlangDictionaryView({
   universeId,
   dictionaries,
   onSaveDictionary,
+  onPatchDictionary,
   onDeleteDictionary,
   onNotify,
 }: ConlangDictionaryViewProps) {
@@ -122,18 +128,46 @@ export function ConlangDictionaryView({
 
   const importFileRef = useRef<HTMLInputElement>(null);
   const [importMode, setImportMode] = useState<'csv' | 'md'>('csv');
+  const dictionariesRef = useRef(dictionaries);
+  dictionariesRef.current = dictionaries;
 
-  const active = useMemo(
+  const activeSource = useMemo(
     () => dictionaries.find((d) => d.id === selectedDictId) || dictionaries[0] || null,
     [dictionaries, selectedDictId]
   );
 
-  const updateActive = (updater: (cur: ConlangDictionary) => ConlangDictionary) => {
+  const commitDictPatch = useCallback(
+    (id: string, updater: (cur: ConlangDictionary) => ConlangDictionary) => {
+      if (onPatchDictionary) {
+        onPatchDictionary(id, updater);
+        return;
+      }
+      const latest = dictionariesRef.current.find((d) => d.id === id);
+      if (latest) onSaveDictionary(updater(latest));
+    },
+    [onPatchDictionary, onSaveDictionary]
+  );
+
+  const {
+    draft: active,
+    patch: patchDictDraft,
+    commitImmediate: commitDictImmediate,
+  } = useBufferedEntityDraft<ConlangDictionary>({
+    entity: activeSource,
+    onCommit: commitDictPatch,
+    delayMs: 180,
+  });
+
+  const updateActive = (
+    updater: (cur: ConlangDictionary) => ConlangDictionary,
+    buffered = false
+  ) => {
     if (!active) return;
-    onSaveDictionary({
-      ...updater(active),
-      updatedAt: new Date().toISOString(),
-    });
+    if (buffered) {
+      patchDictDraft(updater(active));
+      return;
+    }
+    commitDictImmediate((cur) => updater(cur));
   };
 
   const handleCreateDictionary = () => {
@@ -173,21 +207,27 @@ export function ConlangDictionaryView({
   };
 
   const handleUpdateEntry = (entryId: string, patch: Partial<ConlangEntry>) => {
-    updateActive((cur) => ({
-      ...cur,
-      entries: (cur.entries || []).map((e) => (e.id === entryId ? { ...e, ...patch } : e)),
-    }));
+    updateActive(
+      (cur) => ({
+        ...cur,
+        entries: (cur.entries || []).map((e) => (e.id === entryId ? { ...e, ...patch } : e)),
+      }),
+      true
+    );
   };
 
   const handleUpdateCustomCell = (entryId: string, colId: string, value: string) => {
-    updateActive((cur) => ({
-      ...cur,
-      entries: (cur.entries || []).map((e) =>
-        e.id === entryId
-          ? { ...e, customValues: { ...(e.customValues || {}), [colId]: value } }
-          : e
-      ),
-    }));
+    updateActive(
+      (cur) => ({
+        ...cur,
+        entries: (cur.entries || []).map((e) =>
+          e.id === entryId
+            ? { ...e, customValues: { ...(e.customValues || {}), [colId]: value } }
+            : e
+        ),
+      }),
+      true
+    );
   };
 
   const handleDeleteEntry = (entryId: string) => {
@@ -1105,7 +1145,7 @@ export function ConlangDictionaryView({
                                   type="button"
                                   onClick={() => handleEditEntryInTable(entry.id)}
                                   aria-label={`Editar ${entry.word || 'verbete'} na tabela`}
-                                  className="p-1 rounded-lg opacity-0 group-hover/entry:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:bg-[var(--wb-accent-soft)] transition-all cursor-pointer"
+                                  className="p-1 rounded-lg opacity-100 md:opacity-0 md:group-hover/entry:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-[var(--accent-primary)] hover:bg-[var(--wb-accent-soft)] transition-all cursor-pointer"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
                                 </button>
@@ -1115,7 +1155,7 @@ export function ConlangDictionaryView({
                                   type="button"
                                   onClick={() => handleDeleteEntry(entry.id)}
                                   aria-label={`Excluir ${entry.word || 'verbete'}`}
-                                  className="p-1 rounded-lg opacity-0 group-hover/entry:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                                  className="p-1 rounded-lg opacity-100 md:opacity-0 md:group-hover/entry:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1222,7 +1262,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('word')}
                               aria-label="Ocultar coluna Palavra / Termo"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1239,7 +1279,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('ipa')}
                               aria-label="Ocultar coluna IPA"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1263,7 +1303,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('pos')}
                               aria-label="Ocultar coluna Classe"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1280,7 +1320,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('root')}
                               aria-label="Ocultar coluna Raiz / Etimologia"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1304,7 +1344,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('translation')}
                               aria-label="Ocultar coluna Tradução / Significado"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1321,7 +1361,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('example')}
                               aria-label="Ocultar coluna Exemplo de Uso"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1338,7 +1378,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleToggleBuiltinColumn('notes')}
                               aria-label="Ocultar coluna Notas"
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1358,7 +1398,7 @@ export function ConlangDictionaryView({
                               type="button"
                               onClick={() => handleRemoveColumn(col.id)}
                               aria-label={`Remover coluna ${col.label}`}
-                              className="p-0.5 rounded opacity-0 group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                              className="p-0.5 rounded opacity-100 md:opacity-0 md:group-hover/col:opacity-100 focus-visible:opacity-100 text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                             </button>
@@ -1476,7 +1516,7 @@ export function ConlangDictionaryView({
                             type="button"
                             onClick={() => handleDeleteEntry(entry.id)}
                             aria-label={`Remover ${entry.word || 'palavra'}`}
-                            className="opacity-35 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
+                            className="opacity-100 md:opacity-35 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md text-[var(--text-secondary)] hover:text-rose-400 hover:bg-rose-500/12 transition-all cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

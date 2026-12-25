@@ -83,6 +83,35 @@ function PlaybackTabWatcher({
   return null;
 }
 
+function DriveReauthPill({
+  show,
+  syncing,
+  showGlobalMiniPlayer,
+  onClick,
+}: {
+  show: boolean;
+  syncing: boolean;
+  showGlobalMiniPlayer: boolean;
+  onClick: () => void;
+}) {
+  const { currentTrack } = useGlobalAudio();
+  if (!show) return null;
+  const miniPlayerVisible = Boolean(currentTrack && showGlobalMiniPlayer);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={syncing}
+      className={`fixed right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition-[transform,opacity,background-color] cursor-pointer disabled:opacity-60 ${
+        miniPlayerVisible ? 'bottom-[138px] md:bottom-[92px]' : 'bottom-[64px] md:bottom-4'
+      }`}
+    >
+      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+      {syncing ? 'Sincronizando Drive...' : 'Sincronizar Drive'}
+    </button>
+  );
+}
+
 function ODirãShell() {
   const app = useVaultApp();
   useCursorGlowTracker();
@@ -664,8 +693,6 @@ function ODirãShell() {
                           galleryItems={app.activeGalleryData.items}
                           moodboards={app.activeVisualData.moodboards}
                           scenes3d={app.activeVisualData.scenes3d}
-                          albums={app.activeMusicData.albums}
-                          sfxItems={app.activeMusicData.sfxItems}
                           crossLinks={app.spaceCrossLinks}
                           firebaseUid={app.firebaseUser?.uid || null}
                           onUpdateUniverseIdentity={app.handleUpdateUniverseIdentity}
@@ -683,6 +710,7 @@ function ODirãShell() {
                           }}
                           onCreateLinkedNote={app.handleCreateLinkedNote}
                           onUpdateNote={app.handleUpdateNote}
+                          onPatchNote={app.handlePatchNote}
                           onDeleteNote={app.handleDeleteNote}
                           onExportNoteMd={app.handleExportNoteMd}
                           onCreateFolder={app.handleCreateFolder}
@@ -697,8 +725,10 @@ function ODirãShell() {
                           onUpdateLocation={app.handleUpdateLocation}
                           onDeleteLocation={app.handleDeleteLocation}
                           onSaveBibleEntry={app.handleSaveBibleEntry}
+                          onPatchBibleEntry={app.handlePatchBibleEntry}
                           onDeleteBibleEntry={app.handleDeleteBibleEntry}
                           onSaveConlangDict={app.handleSaveConlangDict}
+                          onPatchConlangDict={app.handlePatchConlangDict}
                           onDeleteConlangDict={app.handleDeleteConlangDict}
                           onSaveWordToDictionary={app.handleSaveWordToDictionary}
                           onSaveAvatar={app.handleSaveAvatar}
@@ -906,17 +936,12 @@ function ODirãShell() {
             }}
           />
 
-          {app.driveNeedsReauth && app.firebasePending && (
-            <button
-              type="button"
-              onClick={() => void app.handleDrivePillSync()}
-              disabled={app.firebaseSyncing}
-              className="fixed bottom-[64px] md:bottom-4 right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition-[transform,opacity,background-color] cursor-pointer disabled:opacity-60"
-            >
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-              {app.firebaseSyncing ? 'Sincronizando Drive...' : 'Sincronizar Drive'}
-            </button>
-          )}
+          <DriveReauthPill
+            show={Boolean(app.driveNeedsReauth && app.firebasePending)}
+            syncing={app.firebaseSyncing}
+            showGlobalMiniPlayer={app.appSettings.music?.showGlobalMiniPlayer !== false}
+            onClick={() => void app.handleDrivePillSync()}
+          />
 
           {app.notice && (
             <div

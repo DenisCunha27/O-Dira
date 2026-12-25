@@ -8,6 +8,7 @@ import {
   type ReferenceTabEntry,
 } from '../../../shared/utils/pixelStudioHelpers';
 import { AccessibleTooltip } from '../../../shared/ui';
+import { clampPopupPosition } from './visualModuleHelpers';
 
 interface ReferenceImagePopupProps {
   spawnSignal: number;
@@ -78,14 +79,19 @@ export function ReferenceImagePopup({
       const nextUnused = imgs.find((img) => !usedItemIds.has(img.id)) || imgs[0] || null;
       const idx = prev.length;
       const stagger = (idx % 5) * 26;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+      const initW = Math.min(268, Math.max(196, vw - 24));
+      const initH = Math.min(256, Math.max(164, vh - 120));
+      const pos = clampPopupPosition(18 + stagger, 18 + stagger, initW, initH, vw, vh);
       zCounterRef.current += 1;
       const newWin: ReferenceWindowState = {
         id: `refwin_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         tabs: nextUnused ? [{ id: nextUnused.id, itemId: nextUnused.id, flipped: false }] : [],
         activeTabId: nextUnused?.id ?? null,
         picking: !nextUnused || prev.length > 0,
-        pos: { x: 18 + stagger, y: 18 + stagger },
-        size: { w: 268, h: 256 },
+        pos,
+        size: { w: initW, h: initH },
         zIndex: zCounterRef.current,
       };
       return [...prev, newWin];
@@ -218,20 +224,27 @@ export function ReferenceImagePopup({
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const dr = dragRef.current;
     if (!dr) return;
+    const parent = e.currentTarget.offsetParent as HTMLElement | null;
+    const boundsW = parent?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1024);
+    const boundsH = parent?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 768);
     if (dr.kind === 'move') {
       updateWindow(dr.winId, (win) => ({
         ...win,
-        pos: {
-          x: Math.max(8, dr.origX + (e.clientX - dr.startX)),
-          y: Math.max(8, dr.origY + (e.clientY - dr.startY)),
-        },
+        pos: clampPopupPosition(
+          dr.origX + (e.clientX - dr.startX),
+          dr.origY + (e.clientY - dr.startY),
+          win.size.w,
+          win.size.h,
+          boundsW,
+          boundsH
+        ),
       }));
     } else {
       updateWindow(dr.winId, (win) => ({
         ...win,
         size: {
-          w: Math.max(196, Math.min(560, dr.origW + (e.clientX - dr.startX))),
-          h: Math.max(164, Math.min(560, dr.origH + (e.clientY - dr.startY))),
+          w: Math.max(196, Math.min(Math.min(560, boundsW - 16), dr.origW + (e.clientX - dr.startX))),
+          h: Math.max(164, Math.min(Math.min(560, boundsH - 16), dr.origH + (e.clientY - dr.startY))),
         },
       }));
     }
@@ -295,7 +308,7 @@ export function ReferenceImagePopup({
                 };
                 e.currentTarget.setPointerCapture(e.pointerId);
               }}
-              className="px-1.5 py-1 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing shrink-0"
+              className="px-1.5 py-1 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)] flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing shrink-0 touch-none"
             >
               {/* Tabs + Add Tab */}
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
@@ -499,7 +512,7 @@ export function ReferenceImagePopup({
                   e.currentTarget.setPointerCapture(e.pointerId);
                 }}
                 title="Redimensionar referência"
-                className="absolute right-0 bottom-0 z-10 w-5 h-5 cursor-nwse-resize flex items-end justify-end p-1 bg-gradient-to-tl from-black/45 to-transparent"
+                className="absolute right-0 bottom-0 z-10 w-5 h-5 cursor-nwse-resize flex items-end justify-end p-1 bg-gradient-to-tl from-black/45 to-transparent touch-none"
               >
                 <span className="block w-2 h-2 border-r-2 border-b-2 border-white/60 rounded-br-sm" />
               </div>

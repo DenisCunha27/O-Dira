@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { Download, Keyboard, Play, Plus, Square, Trash2, Wand2 } from 'lucide-react';
-import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
+import { AccessibleTooltip } from '../../../../../shared/ui';
 import { triggerBlobDownload } from '../../../../../core/store/blobDb';
 import type { MusicPianoRollState } from '../../../../../core/types/vault';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
@@ -186,6 +186,7 @@ export function PianoRollEditor({
 
   const synthRef = useRef<PolySynthEngine | null>(null);
   const playTimerRef = useRef<number | null>(null);
+  const playSessionTokenRef = useRef<number>(0);
   const notesRef = useRef(notes);
   notesRef.current = notes;
   const paramsRef = useRef(synthParams);
@@ -196,14 +197,7 @@ export function PianoRollEditor({
     return synthRef.current;
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (playTimerRef.current !== null) window.clearInterval(playTimerRef.current);
-      synthRef.current?.dispose();
-    };
-  }, []);
-
-  // PC keyboard live playing (Z–M and Q–P)
+  // PC keyboard live playing (Z–M and Q–P) with window blur note release
   useEffect(() => {
     if (!keyboardEnabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -229,11 +223,18 @@ export function PianoRollEditor({
         return next;
       });
     };
+    const onBlur = () => {
+      synthRef.current?.panic();
+      setActiveKeys((prev) => (prev.size > 0 ? new Set() : prev));
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      synthRef.current?.panic();
     };
   }, [keyboardEnabled, getSynth]);
 
@@ -245,6 +246,7 @@ export function PianoRollEditor({
   const rafRef = useRef<number | null>(null);
 
   const stopPlayback = useCallback(() => {
+    playSessionTokenRef.current += 1;
     if (playTimerRef.current !== null) {
       window.clearInterval(playTimerRef.current);
       playTimerRef.current = null;
@@ -277,8 +279,10 @@ export function PianoRollEditor({
     }
     const synth = getSynth();
     const ctx = synth.getContext();
+    const token = ++playSessionTokenRef.current;
     MusicAudioHub.claimPlayback('pianoroll', stopPlayback);
     void ctx.resume().then(() => {
+      if (token !== playSessionTokenRef.current) return;
       setIsPlaying(true);
       const LOOKAHEAD_MS = 25;
       const SCHEDULE_AHEAD_SEC = 0.1;

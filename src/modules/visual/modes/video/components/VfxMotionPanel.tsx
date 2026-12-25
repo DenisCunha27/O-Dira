@@ -373,6 +373,10 @@ export function VfxMotionPanel({
   );
   const [beatBpm, setBeatBpm] = useState(120);
 
+  useEffect(() => {
+    setCaptionDraft(clip?.caption || '');
+  }, [clip?.id, clip?.caption]);
+
   const rafRef = useRef<number>(0);
   const lastTsRef = useRef<number>(0);
 

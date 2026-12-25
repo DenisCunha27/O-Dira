@@ -225,7 +225,7 @@ interface ActiveVoice {
   stop: (atTime?: number) => void;
 }
 
-function scheduleVoice(
+export function scheduleVoice(
   ctx: BaseAudioContext,
   destination: AudioNode,
   midi: number,
@@ -311,14 +311,31 @@ function scheduleVoice(
   }
 
   let stopped = false;
+  const attackEnd = startTime + Math.max(0.004, params.attack);
+  const decayEnd = attackEnd + Math.max(0.01, params.decay);
+
+  const estimateEnvelopeAt = (t: number): number => {
+    if (t <= startTime) return 0.0001;
+    if (t < attackEnd) {
+      const ratio = (t - startTime) / Math.max(0.004, params.attack);
+      return Math.max(0.0001, 0.0001 + (peak - 0.0001) * ratio);
+    }
+    if (t < decayEnd) {
+      const ratio = (t - attackEnd) / Math.max(0.01, params.decay);
+      return Math.max(0.0001, peak * Math.pow(sustainLevel / Math.max(0.0001, peak), ratio));
+    }
+    return sustainLevel;
+  };
+
   const stop = (atTime?: number) => {
     if (stopped) return;
     stopped = true;
     const t = atTime ?? ctx.currentTime;
     const rel = Math.max(0.015, params.release);
+    const releaseStartLevel = Math.max(0.0001, Math.min(peak, estimateEnvelopeAt(t)));
     try {
       envGain.gain.cancelScheduledValues(t);
-      envGain.gain.setValueAtTime(Math.max(0.0001, envGain.gain.value || sustainLevel), t);
+      envGain.gain.setValueAtTime(releaseStartLevel, t);
       envGain.gain.exponentialRampToValueAtTime(0.0001, t + rel);
       osc1.stop(t + rel + 0.03);
       for (const node of extraNodes) {

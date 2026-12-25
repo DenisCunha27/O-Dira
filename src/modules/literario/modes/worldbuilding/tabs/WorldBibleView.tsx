@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
+import { useBufferedEntityDraft } from '../../../../../core/hooks/useBufferedEntityDraft';
 import {
   ArrowUpRight,
   BookOpen,
   CalendarClock,
+  Check,
   Flame,
   Folder,
   Gem,
@@ -57,6 +59,10 @@ import {
   BIBLE_TEMPLATES,
   collectBacklinksForBibleEntry,
   collectWritingMentions,
+  normalizeFolderOnBlur,
+  normalizeFolderOnChange,
+  resolveNextSelectionAfterDelete,
+  resolvePinnedActiveId,
   type BibleTemplatePreset,
   type WorldBuildingTargetKind,
 } from '../worldBuildingWave1Utils';
@@ -72,6 +78,7 @@ interface WorldBibleViewProps {
   onSelectEntryId?: (id: string) => void;
   onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
   onSaveEntry: (entry: WorldBibleEntry) => void;
+  onPatchEntry?: (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => void;
   onDeleteEntry: (id: string) => void;
   onNotify?: (msg: string) => void;
 }
@@ -108,6 +115,7 @@ export function WorldBibleView({
   onSelectEntryId,
   onNavigateTarget,
   onSaveEntry,
+  onPatchEntry,
   onDeleteEntry,
   onNotify,
 }: WorldBibleViewProps) {
@@ -133,7 +141,16 @@ export function WorldBibleView({
   const [viewMode, setViewMode] = useState<'editor' | 'gallery'>('editor');
   const [draggedEntryId, setDraggedEntryId] = useState<string | null>(null);
   const [dragOverFolder, setDragOverFolder] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const coverRef = useRef<HTMLInputElement>(null);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const folderNames = useMemo(
     () =>
@@ -151,11 +168,14 @@ export function WorldBibleView({
     [entries]
   );
 
-  const activeId = selectedEntryId || internalSelectedId;
-  const selectId = (id: string) => {
-    setInternalSelectedId(id);
-    onSelectEntryId?.(id);
-  };
+  const rawActiveId = selectedEntryId || internalSelectedId;
+  const selectId = useCallback(
+    (id: string) => {
+      setInternalSelectedId(id);
+      onSelectEntryId?.(id);
+    },
+    [onSelectEntryId]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -187,10 +207,49 @@ export function WorldBibleView({
     [filtered, organizeBy, categoryLabels]
   );
 
-  const active = useMemo(
-    () => entries.find((e) => e.id === activeId) || filtered[0] || null,
-    [entries, activeId, filtered]
+  const pinnedActiveId = useMemo(
+    () => resolvePinnedActiveId(entries, filtered, rawActiveId),
+    [entries, filtered, rawActiveId]
   );
+
+  // Pin fallback selection immediately so editing title/sort order NEVER jumps to another entry mid-keystroke
+  useEffect(() => {
+    if (pinnedActiveId && pinnedActiveId !== rawActiveId) {
+      setInternalSelectedId(pinnedActiveId);
+      onSelectEntryId?.(pinnedActiveId);
+    }
+  }, [pinnedActiveId, rawActiveId, onSelectEntryId]);
+
+  const activeSource = useMemo(
+    () => entries.find((e) => e.id === pinnedActiveId) || null,
+    [entries, pinnedActiveId]
+  );
+
+  const commitEntryPatch = useCallback(
+    (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => {
+      if (onPatchEntry) {
+        onPatchEntry(id, updater);
+        return;
+      }
+      const latest = entriesRef.current.find((e) => e.id === id);
+      if (latest) {
+        onSaveEntry(updater(latest));
+      }
+    },
+    [onPatchEntry, onSaveEntry]
+  );
+
+  const {
+    draft: active,
+    patch: patchActiveDraft,
+    commitImmediate: commitActiveImmediate,
+    patchById: patchEntryById,
+    flush: flushActiveDraft,
+  } = useBufferedEntityDraft<WorldBibleEntry>({
+    entity: activeSource,
+    onCommit: commitEntryPatch,
+    delayMs: 180,
+  });
 
   const entryBacklinks = useMemo(
     () => (active ? collectBacklinksForBibleEntry(active, entries, notes, events) : []),
@@ -293,11 +352,14 @@ export function WorldBibleView({
 
   const updateActive = (patch: Partial<WorldBibleEntry>) => {
     if (!active) return;
-    onSaveEntry({
-      ...active,
-      ...patch,
-      updatedAt: new Date().toISOString(),
-    });
+    patchActiveDraft(patch);
+  };
+
+  const updateActiveImmediate = (
+    patchOrUpdater: Partial<WorldBibleEntry> | ((cur: WorldBibleEntry) => Partial<WorldBibleEntry>)
+  ) => {
+    if (!active) return;
+    commitActiveImmediate(patchOrUpdater);
   };
 
   const getSchemaFieldValue = (key: string, label: string): string => {
@@ -339,7 +401,7 @@ export function WorldBibleView({
   const handleAddCustomField = () => {
     if (!active) return;
     const next: WorldBibleField = { id: generateId('fld'), label: 'Atributo extra', value: '' };
-    updateActive({ fields: [...(active.fields || []), next] });
+    updateActiveImmediate((cur) => ({ fields: [...(cur.fields || []), next] }));
     setCustomFieldsOpen(true);
   };
 
@@ -352,9 +414,9 @@ export function WorldBibleView({
 
   const handleDeleteField = (fid: string) => {
     if (!active) return;
-    updateActive({
-      fields: (active.fields || []).filter((f) => f.id !== fid),
-    });
+    updateActiveImmediate((cur) => ({
+      fields: (cur.fields || []).filter((f) => f.id !== fid),
+    }));
   };
 
   const handleAddTag = () => {
@@ -362,35 +424,47 @@ export function WorldBibleView({
     const clean = tagInput.trim().replace(/^#/, '');
     if (!clean) return;
     if (!active.tags.includes(clean)) {
-      updateActive({ tags: [...active.tags, clean] });
+      updateActiveImmediate((cur) => ({
+        tags: cur.tags.includes(clean) ? cur.tags : [...cur.tags, clean],
+      }));
     }
     setTagInput('');
   };
 
   const handleToggleLinkedNote = (noteId: string) => {
     if (!active) return;
-    const current = active.linkedNoteIds || [];
-    const next = current.includes(noteId)
-      ? current.filter((id) => id !== noteId)
-      : [...current, noteId];
-    updateActive({ linkedNoteIds: next });
+    updateActiveImmediate((cur) => {
+      const current = cur.linkedNoteIds || [];
+      const next = current.includes(noteId)
+        ? current.filter((id) => id !== noteId)
+        : [...current, noteId];
+      return { linkedNoteIds: next };
+    });
   };
 
   const handleToggleLinkedEntry = (entryId: string) => {
     if (!active) return;
-    const current = active.linkedEntryIds || [];
-    const next = current.includes(entryId)
-      ? current.filter((id) => id !== entryId)
-      : [...current, entryId];
-    updateActive({ linkedEntryIds: next });
+    updateActiveImmediate((cur) => {
+      const current = cur.linkedEntryIds || [];
+      const next = current.includes(entryId)
+        ? current.filter((id) => id !== entryId)
+        : [...current, entryId];
+      return { linkedEntryIds: next };
+    });
   };
 
   const handleCoverUpload = (file: File) => {
     if (!active) return;
+    const targetId = active.id;
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        updateActive({ coverImage: reader.result });
+        const nextCover = reader.result;
+        patchEntryById(targetId, (cur) => ({
+          ...cur,
+          coverImage: nextCover,
+          updatedAt: new Date().toISOString(),
+        }));
       }
     };
     reader.readAsDataURL(file);
@@ -398,8 +472,11 @@ export function WorldBibleView({
 
   const insertWikiLink = (label: string) => {
     if (!active) return;
-    const suffix = active.lore && !active.lore.endsWith(' ') && !active.lore.endsWith('\n') ? ' ' : '';
-    updateActive({ lore: `${active.lore || ''}${suffix}[[${label}]] ` });
+    updateActiveImmediate((cur) => {
+      const suffix =
+        cur.lore && !cur.lore.endsWith(' ') && !cur.lore.endsWith('\n') ? ' ' : '';
+      return { lore: `${cur.lore || ''}${suffix}[[${label}]] ` };
+    });
     setWikiOpen(false);
   };
 
@@ -478,7 +555,7 @@ export function WorldBibleView({
                 <Sparkles className="w-3.5 h-3.5" />
               </WbToolbarIconBtn>
               {templateMenuOpen && (
-                <div className="absolute right-0 top-9 z-40 w-60 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-1.5 space-y-0.5">
+                <div className="absolute right-0 top-9 z-40 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-1.5 space-y-0.5">
                   <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
                     Templates Rápidos
                   </div>
@@ -591,7 +668,10 @@ export function WorldBibleView({
                     type="text"
                     list="bible-folder-list"
                     value={active.folder || ''}
-                    onChange={(e) => updateActive({ folder: e.target.value.trim() || undefined })}
+                    onChange={(e) => updateActive({ folder: normalizeFolderOnChange(e.target.value) })}
+                    onBlur={(e) =>
+                      updateActiveImmediate({ folder: normalizeFolderOnBlur(e.target.value) })
+                    }
                     placeholder="Pasta do verbete..."
                     aria-label="Pasta do verbete selecionado"
                     className="wb-input-tonal w-full px-2.5 py-1.5 min-h-[36px] text-[11px] rounded-xl"
@@ -655,10 +735,13 @@ export function WorldBibleView({
                       onDragLeave={() => setDragOverFolder(null)}
                       onDrop={(e) => {
                         e.preventDefault();
-                        const target = entries.find((x) => x.id === draggedEntryId);
-                        if (target) {
+                        if (draggedEntryId) {
                           const nextFolder = f === '__none__' ? undefined : f;
-                          onSaveEntry({ ...target, folder: nextFolder, updatedAt: new Date().toISOString() });
+                          patchEntryById(draggedEntryId, (cur) => ({
+                            ...cur,
+                            folder: nextFolder,
+                            updatedAt: new Date().toISOString(),
+                          }));
                           onNotify?.(nextFolder ? `Movido para "${nextFolder}".` : 'Removido da pasta.');
                         }
                         setDraggedEntryId(null);
@@ -703,6 +786,7 @@ export function WorldBibleView({
                       setDragOverFolder(null);
                     }}
                     onClick={() => {
+                      flushActiveDraft();
                       selectId(entry.id);
                       setViewMode('editor');
                       setMobileDrawerOpen(false);
@@ -892,7 +976,7 @@ export function WorldBibleView({
                       <WbToolbarIconBtn
                         label="Remover capa"
                         variant="danger"
-                        onClick={() => updateActive({ coverImage: undefined })}
+                        onClick={() => updateActiveImmediate({ coverImage: undefined })}
                         className="bg-[var(--bg-app)]/75 backdrop-blur-md"
                       >
                         <X className="w-4 h-4" />
@@ -901,69 +985,53 @@ export function WorldBibleView({
                   </div>
                 )}
 
-                <div className={`px-5 pb-5 ${active.coverImage ? 'pt-3 -mt-6 relative z-10' : 'pt-5'} space-y-3`}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                <div className={`px-4 sm:px-5 pb-5 ${active.coverImage ? 'pt-3 -mt-6 relative z-10' : 'pt-4 sm:pt-5'} space-y-3`}>
+                  {/* Top metadata row: category selector + action buttons (never collides on 390px) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       {(() => {
                         const CatIcon = ICON_BY_NAME[activeSchema.iconName];
                         return (
                           <span
-                            className="w-11 h-11 rounded-2xl shrink-0 flex items-center justify-center border border-[var(--wb-border-hairline)] shadow-sm mt-0.5 backdrop-blur-sm"
+                            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl shrink-0 flex items-center justify-center border border-[var(--wb-border-hairline)] shadow-sm backdrop-blur-sm"
                             style={{
                               backgroundColor: `${activeSchema.accent}20`,
                             }}
                           >
-                            <CatIcon className="w-5 h-5" style={{ color: activeSchema.accent }} />
+                            <CatIcon className="w-4 h-4 sm:w-5 sm:h-5" style={{ color: activeSchema.accent }} />
                           </span>
                         );
                       })()}
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label="Categoria do verbete"
-                            value={active.category}
-                            onChange={(e) => {
-                              const nextCat = e.target.value as WorldBibleCategory;
-                              updateActive({
-                                category: nextCat,
-                                ...(nextCat === 'local' && !active.locationMeta
-                                  ? { locationMeta: { parentLocationId: null } }
-                                  : {}),
-                              });
-                            }}
-                            className="wb-input-tonal px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] rounded-lg"
-                          >
-                            {BIBLE_CATEGORY_LIST.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <input
-                          type="text"
-                          aria-label="Título do verbete"
-                          value={active.title}
-                          onChange={(e) => updateActive({ title: e.target.value })}
-                          placeholder="Título do verbete..."
-                          className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
-                        />
-                        <input
-                          type="text"
-                          aria-label="Subtítulo e Epíteto"
-                          value={active.subtitle || ''}
-                          onChange={(e) => updateActive({ subtitle: e.target.value })}
-                          placeholder="Subtítulo ou epíteto editorial..."
-                          className="w-full bg-transparent italic text-sm text-[var(--text-secondary)] placeholder:text-[var(--text-secondary)]/50 focus:text-[var(--text-primary)] focus:outline-none"
-                        />
-                      </div>
+                      <select
+                        aria-label="Categoria do verbete"
+                        value={active.category}
+                        onChange={(e) => {
+                          const nextCat = e.target.value as WorldBibleCategory;
+                          updateActiveImmediate((cur) => ({
+                            category: nextCat,
+                            ...(nextCat === 'local' && !cur.locationMeta
+                              ? { locationMeta: { parentLocationId: null } }
+                              : {}),
+                          }));
+                        }}
+                        className="wb-input-tonal min-w-0 max-w-full px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] rounded-lg truncate"
+                      >
+                        {BIBLE_CATEGORY_LIST.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
                       <WbToolbarIconBtn
                         label="Modo Dossiê"
                         variant="secondary"
-                        onClick={() => setDossierMode(true)}
+                        onClick={() => {
+                          flushActiveDraft();
+                          setDossierMode(true);
+                        }}
                       >
                         <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
                       </WbToolbarIconBtn>
@@ -974,17 +1042,53 @@ export function WorldBibleView({
                       >
                         <ImagePlus className="w-4 h-4" />
                       </WbToolbarIconBtn>
-                      <WbToolbarIconBtn
-                        label="Excluir verbete"
-                        variant="danger"
-                        onClick={() => {
-                          onDeleteEntry(active.id);
-                          selectId('');
-                        }}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </WbToolbarIconBtn>
+                      {confirmDeleteId === active.id ? (
+                        <WbToolbarIconBtn
+                          label="Confirmar exclusão do verbete"
+                          variant="danger"
+                          active
+                          onClick={() => {
+                            const deletingId = active.id;
+                            const nextId = resolveNextSelectionAfterDelete(filtered, deletingId);
+                            setConfirmDeleteId(null);
+                            onDeleteEntry(deletingId);
+                            selectId(nextId);
+                          }}
+                        >
+                          <Check className="w-4 h-4 text-rose-400" />
+                        </WbToolbarIconBtn>
+                      ) : (
+                        <WbToolbarIconBtn
+                          label="Excluir verbete"
+                          variant="danger"
+                          onClick={() => setConfirmDeleteId(active.id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </WbToolbarIconBtn>
+                      )}
                     </div>
+                  </div>
+
+                  {/* Full-width editorial Title & Subtitle */}
+                  <div className="space-y-1 min-w-0">
+                    <input
+                      type="text"
+                      aria-label="Título do verbete"
+                      value={active.title}
+                      onChange={(e) => updateActive({ title: e.target.value })}
+                      onBlur={flushActiveDraft}
+                      placeholder="Título do verbete..."
+                      className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Subtítulo e Epíteto"
+                      value={active.subtitle || ''}
+                      onChange={(e) => updateActive({ subtitle: e.target.value })}
+                      onBlur={flushActiveDraft}
+                      placeholder="Subtítulo ou epíteto editorial..."
+                      className="w-full bg-transparent italic text-sm text-[var(--text-secondary)] placeholder:text-[var(--text-secondary)]/50 focus:text-[var(--text-primary)] focus:outline-none"
+                    />
                   </div>
 
                   {/* Tags */}
@@ -993,13 +1097,17 @@ export function WorldBibleView({
                     {active.tags.map((t) => (
                       <span
                         key={t}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)]"
+                        className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full text-[11px] font-medium bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] border border-[var(--wb-accent-ring)]"
                       >
                         #{t}
                         <button
                           type="button"
-                          onClick={() => updateActive({ tags: active.tags.filter((x) => x !== t) })}
-                          className="opacity-70 hover:opacity-100 hover:text-rose-400 cursor-pointer"
+                          onClick={() =>
+                            updateActiveImmediate((cur) => ({
+                              tags: cur.tags.filter((x) => x !== t),
+                            }))
+                          }
+                          className="p-1 rounded-full opacity-75 hover:opacity-100 hover:text-rose-400 cursor-pointer"
                           aria-label={`Remover tag ${t}`}
                         >
                           <X className="w-3 h-3" />
@@ -1051,12 +1159,12 @@ export function WorldBibleView({
                         aria-label="Local Pai"
                         value={active.locationMeta?.parentLocationId || ''}
                         onChange={(e) =>
-                          updateActive({
+                          updateActiveImmediate((cur) => ({
                             locationMeta: {
-                              ...active.locationMeta,
+                              ...cur.locationMeta,
                               parentLocationId: e.target.value || null,
                             },
-                          })
+                          }))
                         }
                         className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       >
@@ -1079,12 +1187,12 @@ export function WorldBibleView({
                         aria-label="Mapa Vinculado"
                         value={active.locationMeta?.linkedMapId || ''}
                         onChange={(e) =>
-                          updateActive({
+                          updateActiveImmediate((cur) => ({
                             locationMeta: {
-                              ...active.locationMeta,
+                              ...cur.locationMeta,
                               linkedMapId: e.target.value || undefined,
                             },
-                          })
+                          }))
                         }
                         className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                       >
@@ -1237,6 +1345,7 @@ export function WorldBibleView({
                                 rows={2}
                                 value={val}
                                 onChange={(e) => updateSchemaFieldValue(field.key, field.label, e.target.value)}
+                                onBlur={flushActiveDraft}
                                 placeholder={field.placeholder}
                                 className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
                               />
@@ -1245,6 +1354,7 @@ export function WorldBibleView({
                                 type="text"
                                 value={val}
                                 onChange={(e) => updateSchemaFieldValue(field.key, field.label, e.target.value)}
+                                onBlur={flushActiveDraft}
                                 placeholder={field.placeholder}
                                 className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
                               />
@@ -1289,6 +1399,7 @@ export function WorldBibleView({
                           type="text"
                           value={field.label}
                           onChange={(e) => handleUpdateField(field.id, { label: e.target.value })}
+                          onBlur={flushActiveDraft}
                           placeholder="Rótulo"
                           aria-label="Rótulo do campo extra"
                           className="w-28 text-[11px] font-medium bg-transparent text-[var(--text-secondary)] focus:text-[var(--text-primary)] focus:outline-none border-r border-[var(--wb-border-hairline)] pr-2"
@@ -1297,6 +1408,7 @@ export function WorldBibleView({
                           type="text"
                           value={field.value}
                           onChange={(e) => handleUpdateField(field.id, { value: e.target.value })}
+                          onBlur={flushActiveDraft}
                           placeholder="Valor..."
                           aria-label="Valor do campo extra"
                           className="flex-1 min-w-0 text-xs bg-transparent text-[var(--text-primary)] focus:outline-none"
@@ -1323,6 +1435,7 @@ export function WorldBibleView({
                   aria-label="Resumo do verbete"
                   value={active.summary}
                   onChange={(e) => updateActive({ summary: e.target.value })}
+                  onBlur={flushActiveDraft}
                   placeholder={activeSchema.summaryPlaceholder}
                   className="wb-input-tonal w-full px-3.5 py-2.5 text-xs leading-relaxed rounded-xl resize-y"
                 />
@@ -1373,6 +1486,7 @@ export function WorldBibleView({
                   aria-label={activeSchema.loreLabel}
                   value={active.lore}
                   onChange={(e) => updateActive({ lore: e.target.value })}
+                  onBlur={flushActiveDraft}
                   placeholder={activeSchema.lorePlaceholder}
                   className="wb-input-tonal w-full px-3.5 py-3 text-sm leading-relaxed rounded-xl resize-y"
                 />

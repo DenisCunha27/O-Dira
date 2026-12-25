@@ -64,6 +64,7 @@ interface WorldBuildingViewProps {
   onSelectNote: (noteId: string) => void;
   onCreateCharacterNote: (created: VaultNote) => void;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
+  onPatchNote?: (id: string, updater: (current: VaultNote) => VaultNote) => void;
   onDeleteNote: (id: string) => void;
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
@@ -76,8 +77,10 @@ interface WorldBuildingViewProps {
   onUpdateLocation?: (id: string, patch: Partial<WorldLocation>) => void;
   onDeleteLocation?: (id: string) => void;
   onSaveBibleEntry: (entry: WorldBibleEntry) => void;
+  onPatchBibleEntry?: (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => void;
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
+  onPatchConlangDict?: (id: string, updater: (current: ConlangDictionary) => ConlangDictionary) => void;
   onDeleteConlangDict: (id: string) => void;
   onUpdateUniverseIdentity?: (universeId: string, identity: UniverseWorldIdentity) => void;
   onNotify?: (msg: string) => void;
@@ -110,6 +113,7 @@ export function WorldBuildingView({
   onSelectNote,
   onCreateCharacterNote,
   onUpdateNote,
+  onPatchNote,
   onDeleteNote,
   onSaveAvatar,
   onDeleteAvatar,
@@ -119,8 +123,10 @@ export function WorldBuildingView({
   onUpdateMap,
   onDeleteMap,
   onSaveBibleEntry,
+  onPatchBibleEntry,
   onDeleteBibleEntry,
   onSaveConlangDict,
+  onPatchConlangDict,
   onDeleteConlangDict,
   onUpdateUniverseIdentity,
   onNotify,
@@ -190,12 +196,12 @@ export function WorldBuildingView({
     <div style={studioAccentStyle} className="wb-studio flex flex-col h-full min-h-0 bg-transparent">
       <nav
         aria-label="Seções do WorldBuilding"
-        className="h-11 sm:h-12 px-3 sm:px-4 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 backdrop-blur-md flex items-center justify-between gap-3 shrink-0"
+        className="h-11 sm:h-12 px-2 sm:px-4 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 backdrop-blur-md flex items-center justify-between gap-1.5 sm:gap-3 shrink-0"
       >
         <div
           role="tablist"
           aria-label="Abas do WorldBuilding"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1 -mx-1 px-1"
+          className="flex-1 min-w-0 flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar py-1 -mx-0.5 px-0.5"
         >
           {SUBTABS.map(({ id, label, icon: Icon }) => {
             const active = activeSubTab === id;
@@ -216,20 +222,20 @@ export function WorldBuildingView({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onChangeSubTab(id)}
-                  className={`relative inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-xl text-xs font-medium transition-[background-color,color,border-color,transform] duration-150 whitespace-nowrap shrink-0 cursor-pointer border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60 ${
+                  className={`relative inline-flex items-center gap-1 sm:gap-1.5 h-8 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-medium transition-[background-color,color,border-color,transform] duration-150 whitespace-nowrap shrink-0 cursor-pointer border active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60 ${
                     active
                       ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)] shadow-[var(--surface-top-highlight)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border-transparent'
                   }`}
                 >
                   <Icon
-                    className="w-[15px] h-[15px] shrink-0"
+                    className="w-[14px] h-[14px] sm:w-[15px] sm:h-[15px] shrink-0"
                     strokeWidth={active ? 2 : 1.75}
                   />
                   <span>{label}</span>
                   {count > 0 && (
                     <span
-                      className={`font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full leading-none ${
+                      className={`hidden sm:inline-block font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full leading-none ${
                         active
                           ? 'bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
                           : 'bg-[var(--hover-tint)] text-[var(--text-secondary)]'
@@ -244,12 +250,13 @@ export function WorldBuildingView({
           })}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <WbToolbarIconBtn
             label="Teia Geral do Universo (Grafo)"
             variant="secondary"
             active={graphOpen}
             onClick={() => setGraphOpen(true)}
+            className="w-8 h-8"
           >
             <Network className="w-3.5 h-3.5" />
           </WbToolbarIconBtn>
@@ -258,6 +265,7 @@ export function WorldBuildingView({
             variant="secondary"
             active={healthOpen}
             onClick={() => setHealthOpen(true)}
+            className="w-8 h-8"
           >
             <Activity className="w-3.5 h-3.5" />
           </WbToolbarIconBtn>
@@ -265,7 +273,8 @@ export function WorldBuildingView({
             <button
               type="button"
               onClick={() => setIdentityOpen(true)}
-              className="inline-flex items-center gap-2 h-8 px-2.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]/55 hover:border-[var(--wb-accent-ring)] transition cursor-pointer shrink-0"
+              aria-label="Personalizar identidade do universo"
+              className="inline-flex items-center justify-center gap-2 w-8 lg:w-auto h-8 lg:px-2.5 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]/55 hover:border-[var(--wb-accent-ring)] transition cursor-pointer shrink-0"
             >
               <UniverseCrestSvg
                 crest={universeIdentity.crest}
@@ -297,6 +306,7 @@ export function WorldBuildingView({
             }}
             onNavigateTarget={handleNavigateTarget}
             onSaveEntry={onSaveBibleEntry}
+            onPatchEntry={onPatchBibleEntry}
             onDeleteEntry={onDeleteBibleEntry}
             onNotify={onNotify}
           />
@@ -344,6 +354,7 @@ export function WorldBuildingView({
               return created;
             }}
             onUpdateNote={onUpdateNote}
+            onPatchNote={onPatchNote}
             onDeleteNote={onDeleteNote}
             onSaveAvatar={onSaveAvatar}
             onDeleteAvatar={onDeleteAvatar}
@@ -358,6 +369,7 @@ export function WorldBuildingView({
             universeId={universe.id}
             dictionaries={conlangDictionaries}
             onSaveDictionary={onSaveConlangDict}
+            onPatchDictionary={onPatchConlangDict}
             onDeleteDictionary={onDeleteConlangDict}
             onNotify={onNotify}
           />

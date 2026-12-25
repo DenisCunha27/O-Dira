@@ -67,20 +67,30 @@ export function containsBlockedLocalPathString(value: string): boolean {
   return false;
 }
 
+const ASSET_URL_KEY_RE =
+  /(?:url|uri|src|href|path|coverimage|cover|avatar|portrait|thumb|photo|banner|backgroundimage|bgimage|media)$/i;
+
+export function isAssetUrlKey(key: string): boolean {
+  return ASSET_URL_KEY_RE.test(key.trim());
+}
+
 /**
  * Recursively traverses any loaded vault structure (objects & arrays from
  * localStorage, IndexedDB, JSON backups, Google Drive, or Firestore) and
- * replaces any string containing `file://`, Windows paths (`C:\`, `D:\`),
- * or local POSIX paths (`/Users/`, `/home/`) with `""`.
+ * replaces any URL/media/asset/path string containing `file://`, Windows paths
+ * (`C:\`, `D:\`), or local POSIX paths (`/Users/`, `/home/`) with `""`.
+ *
+ * User prose fields (`lore`, `content`, `summary`, `title`, `notes`, etc.) are
+ * NEVER stripped so writing about file paths or code never causes data loss.
  */
 export function deepSanitizeVault<T>(data: T): T {
   const seen = new WeakMap<object, unknown>();
 
-  const walk = (value: unknown): unknown => {
+  const walk = (value: unknown, insideAssetKey = false): unknown => {
     if (value === null || value === undefined) return value;
 
     if (typeof value === 'string') {
-      return containsBlockedLocalPathString(value) ? '' : value;
+      return insideAssetKey && containsBlockedLocalPathString(value) ? '' : value;
     }
 
     if (typeof value !== 'object') {
@@ -99,7 +109,7 @@ export function deepSanitizeVault<T>(data: T): T {
       const sanitizedArr: unknown[] = [];
       seen.set(value, sanitizedArr);
       for (let i = 0; i < value.length; i += 1) {
-        sanitizedArr[i] = walk(value[i]);
+        sanitizedArr[i] = walk(value[i], insideAssetKey);
       }
       return sanitizedArr;
     }
@@ -113,12 +123,13 @@ export function deepSanitizeVault<T>(data: T): T {
     const sanitizedObj: Record<string, unknown> = {};
     seen.set(value, sanitizedObj);
     for (const [key, propVal] of Object.entries(value as Record<string, unknown>)) {
-      sanitizedObj[key] = walk(propVal);
+      const keyIsAsset = isAssetUrlKey(key);
+      sanitizedObj[key] = walk(propVal, keyIsAsset);
     }
     return sanitizedObj;
   };
 
-  return walk(data) as T;
+  return walk(data, false) as T;
 }
 
 function notifyBlockedAssetUrl(rawUrl: string): void {

@@ -360,7 +360,11 @@ export function DawStudioView({
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
   const lastMetroBeatRef = useRef<number>(-1);
+  const playheadBeatRef = useRef<number>(0);
+  playheadBeatRef.current = playheadBeat;
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const activeMicStreamRef = useRef<MediaStream | null>(null);
+  const recordSessionTokenRef = useRef<number>(0);
   const recordedChunksRef = useRef<Blob[]>([]);
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
@@ -368,11 +372,16 @@ export function DawStudioView({
   const totalBeats = 32;
   const beatsPerBar = getBeatsPerBar(timeSig);
 
-  // Consume incoming clip from PianoRoll or Sequencer
+  // Consume incoming clip from PianoRoll or Sequencer (persist blob to IndexedDB)
   useEffect(() => {
     if (!incomingClip) return;
     const clipBeats = Math.max(2, Math.round((incomingClip.duration / (60 / incomingClip.bpm)) * 4) / 4);
     const color = TRACK_COLORS[tracksRef.current.length % TRACK_COLORS.length];
+    const blobId = generateId('daw_clip');
+    void saveBlob(blobId, incomingClip.blob, {
+      name: `${incomingClip.title}.wav`,
+      type: incomingClip.blob.type || 'audio/wav',
+    }).catch(() => {});
     const newTrack: DawTrack = {
       id: generateId('trk'),
       name: incomingClip.title,
@@ -389,6 +398,7 @@ export function DawStudioView({
           name: incomingClip.title,
           startBeat: 0,
           lengthBeats: clipBeats,
+          blobId,
           blob: incomingClip.blob,
           color,
         },
@@ -432,12 +442,17 @@ export function DawStudioView({
   );
 
   const stopTransport = useCallback(() => {
+    recordSessionTokenRef.current += 1;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
+    }
+    if (activeMicStreamRef.current) {
+      activeMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      activeMicStreamRef.current = null;
     }
     setIsPlaying(false);
     setIsRecording(false);
@@ -543,33 +558,57 @@ export function DawStudioView({
       onNotify?.('Microfone indisponível neste navegador.');
       return;
     }
+    const sessionToken = ++recordSessionTokenRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (sessionToken !== recordSessionTokenRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      activeMicStreamRef.current = stream;
       // Metronome count-in (4 beats)
       for (let i = 1; i <= beatsPerBar; i += 1) {
+        if (sessionToken !== recordSessionTokenRef.current) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          if (activeMicStreamRef.current === stream) activeMicStreamRef.current = null;
+          setCountInBeat(null);
+          return;
+        }
         setCountInBeat(i);
         triggerMetronomeClick(i === 1);
         await new Promise((r) => window.setTimeout(r, (60 / bpm) * 1000));
+      }
+      if (sessionToken !== recordSessionTokenRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (activeMicStreamRef.current === stream) activeMicStreamRef.current = null;
+        setCountInBeat(null);
+        return;
       }
       setCountInBeat(null);
 
       const recorder = new MediaRecorder(stream);
       recordedChunksRef.current = [];
-      const startBeatSnapshot = playheadBeat;
+      const startBeatSnapshot = playheadBeatRef.current;
+      const startedAtMs = performance.now();
+      const recordingBpm = bpm;
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
+        if (activeMicStreamRef.current === stream) activeMicStreamRef.current = null;
         const blob = new Blob(recordedChunksRef.current, { type: 'audio/webm' });
         const blobId = generateId('daw_mic');
         const clipName = `Take Mic ${new Date().toLocaleTimeString().slice(0, 5)}`;
         void saveBlob(blobId, blob, { name: `${clipName}.webm`, type: 'audio/webm' });
+        const beatDelta = playheadBeatRef.current - startBeatSnapshot;
+        const elapsedBeats = ((performance.now() - startedAtMs) / 1000) * (recordingBpm / 60);
+        const rawLength = beatDelta > 0.25 ? beatDelta : elapsedBeats;
         const newClip: DawClip = {
           id: generateId('clp'),
           name: clipName,
           startBeat: Math.round(startBeatSnapshot * 4) / 4,
-          lengthBeats: Math.max(2, Math.round((playheadBeat - startBeatSnapshot) * 4) / 4 || 4),
+          lengthBeats: Math.max(1, Math.round(rawLength * 4) / 4 || 4),
           blobId,
           blob,
           color: armedTrack.color,
@@ -742,7 +781,7 @@ export function DawStudioView({
               type="text"
               value={projectTitle}
               onChange={(e) => setProjectTitle(e.target.value)}
-              className="h-8 w-36 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 text-xs font-semibold text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
+              className="h-8 w-48 sm:w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 text-xs font-semibold text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
               aria-label="Nome do projeto DAW"
             />
           </AccessibleTooltip>
@@ -972,11 +1011,11 @@ export function DawStudioView({
       </div>
 
       {/* Multi-Track Timeline */}
-      <div className="overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[#0B0E14] text-zinc-100 shadow-inner">
+      <div className="overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--cg-bg)] text-[var(--cg-ink)] shadow-inner">
         <div className="min-w-[820px]">
           {/* Measure Ruler + Loop Bar */}
-          <div className="flex border-b border-zinc-700/80 bg-[#121620]">
-            <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-zinc-700/80 px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-zinc-300">
+          <div className="flex border-b border-[var(--border-subtle)] bg-[var(--cg-surface-soft)]">
+            <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-[var(--border-subtle)] px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-[var(--cg-ink-muted)]">
               <span className="tabular-nums">FAIXAS ({tracks.length})</span>
               <div className="flex items-center gap-1.5">
                 <span className="font-mono tabular-nums text-emerald-400 font-semibold">
@@ -1488,11 +1527,14 @@ export function DawStudioView({
             <input
               type="number"
               min={0}
-              max={loopEndBeat - 1}
+              max={Math.max(0, loopEndBeat - 1)}
               value={loopStartBeat}
-              onChange={(e) => setLoopStartBeat(Math.max(0, Number(e.target.value) || 0))}
+              onChange={(e) => {
+                const raw = Number(e.target.value) || 0;
+                setLoopStartBeat(Math.max(0, Math.min(loopEndBeat - 1, raw)));
+              }}
               aria-label="Beat inicial do loop"
-              className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
+              className="w-12 rounded border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-1 py-0.5 text-[var(--cg-ink)]"
             />
           </AccessibleTooltip>
           <span>até</span>
@@ -1502,9 +1544,12 @@ export function DawStudioView({
               min={loopStartBeat + 1}
               max={totalBeats}
               value={loopEndBeat}
-              onChange={(e) => setLoopEndBeat(Math.min(totalBeats, Number(e.target.value) || 16))}
+              onChange={(e) => {
+                const raw = Number(e.target.value) || loopStartBeat + 1;
+                setLoopEndBeat(Math.min(totalBeats, Math.max(loopStartBeat + 1, raw)));
+              }}
               aria-label="Beat final do loop"
-              className="w-12 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.5 text-zinc-200"
+              className="w-12 rounded border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-1 py-0.5 text-[var(--cg-ink)]"
             />
           </AccessibleTooltip>
         </div>

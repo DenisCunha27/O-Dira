@@ -65,8 +65,6 @@ export interface LiteraryModuleViewProps {
   galleryItems: GalleryMediaItem[];
   moodboards: MoodBoard[];
   scenes3d: Scene3DData[];
-  albums?: unknown[];
-  sfxItems?: unknown[];
   crossLinks: CrossModuleLink[];
   quickNotes: QuickNoteItem[];
   firebaseUid?: string | null;
@@ -80,6 +78,7 @@ export interface LiteraryModuleViewProps {
   onCreateCharacterNote: (created: VaultNote) => void;
   onCreateLinkedNote: (title: string, initialContent?: string) => string;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
+  onPatchNote?: (id: string, updater: (current: VaultNote) => VaultNote) => void;
   onDeleteNote: (id: string) => void;
   onExportNoteMd: (id: string) => void;
   onCreateFolder: (name: string, parentId?: string | null) => void;
@@ -94,8 +93,10 @@ export interface LiteraryModuleViewProps {
   onUpdateLocation?: (id: string, patch: Partial<WorldLocation>) => void;
   onDeleteLocation?: (id: string) => void;
   onSaveBibleEntry: (entry: WorldBibleEntry) => void;
+  onPatchBibleEntry?: (id: string, updater: (current: WorldBibleEntry) => WorldBibleEntry) => void;
   onDeleteBibleEntry: (id: string) => void;
   onSaveConlangDict: (dict: ConlangDictionary) => void;
+  onPatchConlangDict?: (id: string, updater: (current: ConlangDictionary) => ConlangDictionary) => void;
   onDeleteConlangDict: (id: string) => void;
   onSaveWordToDictionary: (payload: {
     word: string;
@@ -151,6 +152,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onCreateCharacterNote,
     onCreateLinkedNote,
     onUpdateNote,
+    onPatchNote,
     onDeleteNote,
     onExportNoteMd,
     onCreateFolder,
@@ -162,8 +164,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onUpdateMap,
     onDeleteMap,
     onSaveBibleEntry,
+    onPatchBibleEntry,
     onDeleteBibleEntry,
     onSaveConlangDict,
+    onPatchConlangDict,
     onDeleteConlangDict,
     onSaveWordToDictionary,
     onSaveAvatar,
@@ -285,6 +289,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           }}
           onCreateCharacterNote={onCreateCharacterNote}
           onUpdateNote={onUpdateNote}
+          onPatchNote={onPatchNote}
           onDeleteNote={onDeleteNote}
           onSaveAvatar={onSaveAvatar}
           onDeleteAvatar={onDeleteAvatar}
@@ -294,8 +299,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           onUpdateMap={onUpdateMap}
           onDeleteMap={onDeleteMap}
           onSaveBibleEntry={onSaveBibleEntry}
+          onPatchBibleEntry={onPatchBibleEntry}
           onDeleteBibleEntry={onDeleteBibleEntry}
           onSaveConlangDict={onSaveConlangDict}
+          onPatchConlangDict={onPatchConlangDict}
           onDeleteConlangDict={onDeleteConlangDict}
           onUpdateUniverseIdentity={onUpdateUniverseIdentity}
           onNotify={onNotify}

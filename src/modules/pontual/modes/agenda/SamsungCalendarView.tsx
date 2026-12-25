@@ -44,6 +44,7 @@ import {
   parseIsoDate,
   shiftIsoDate,
   shiftMonth,
+  shiftTimePreserveDuration,
   toIsoDate,
 } from '../../../../shared/utils/calendarLogic';
 import { generateId } from '../../../../shared/utils/vaultLogic';
@@ -284,6 +285,8 @@ export function SamsungCalendarView({
       setFError('Informe um título.');
       return;
     }
+    const nowIso = new Date().toISOString();
+    const existing = editingId ? data.events.find((x) => x.id === editingId) : undefined;
     const cleanEnd = fEndDate && fEndDate >= fDate ? fEndDate : undefined;
     const payload: CalendarEvent = {
       id: editingId || generateId('cev'),
@@ -300,6 +303,8 @@ export function SamsungCalendarView({
       professorId: fProfId || undefined,
       sticker: fSticker || undefined,
       notes: fNotes.trim() || undefined,
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({
       ...prev,
@@ -329,11 +334,14 @@ export function SamsungCalendarView({
             (new Date(ev.endDate).getTime() - new Date(ev.date).getTime()) / 86400000
           )
         : 0;
+    const nowIso = new Date().toISOString();
     const copy: CalendarEvent = {
       ...ev,
       id: generateId('cev'),
       date: nextDate,
       endDate: spanDays > 0 ? shiftIsoDate(nextDate, spanDays) : undefined,
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({ ...prev, events: [...prev.events, copy] }));
   };
@@ -342,6 +350,7 @@ export function SamsungCalendarView({
     e.preventDefault();
     const clean = quickTitle.trim();
     if (!clean) return;
+    const nowIso = new Date().toISOString();
     const ev: CalendarEvent = {
       id: generateId('cev'),
       title: clean,
@@ -349,12 +358,15 @@ export function SamsungCalendarView({
       allDay: true,
       color: quickColor,
       category: 'evento',
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({ ...prev, events: [...prev.events, ev] }));
     setQuickTitle('');
   };
 
   const addQuickTodoOnDate = (dateIso: string) => {
+    const nowIso = new Date().toISOString();
     const todo: CalendarTodo = {
       id: generateId('ctd'),
       text: 'Nova tarefa',
@@ -362,7 +374,8 @@ export function SamsungCalendarView({
       dueDate: dateIso,
       priority: 'media',
       showOnCalendar: true,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
     onUpdateData((prev) => ({ ...prev, todos: [todo, ...prev.todos] }));
     setSelectedIso(dateIso);
@@ -370,9 +383,12 @@ export function SamsungCalendarView({
   };
 
   const toggleTodo = (id: string) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
-      todos: prev.todos.map((t) => (t.id === id ? { ...t, checked: !t.checked } : t)),
+      todos: prev.todos.map((t) =>
+        t.id === id ? { ...t, checked: !t.checked, updatedAt: nowIso } : t
+      ),
     }));
   };
 
@@ -412,6 +428,7 @@ export function SamsungCalendarView({
   };
 
   const moveEventToDate = (eventId: string, targetIso: string, nextStartTime?: string) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       events: prev.events.map((ev) => {
@@ -422,11 +439,21 @@ export function SamsungCalendarView({
                 (new Date(ev.endDate).getTime() - new Date(ev.date).getTime()) / 86400000
               )
             : 0;
+        const shiftedTimes = nextStartTime
+          ? shiftTimePreserveDuration(ev.startTime, ev.endTime, nextStartTime)
+          : null;
         return {
           ...ev,
           date: targetIso,
           endDate: spanDays > 0 ? shiftIsoDate(targetIso, spanDays) : undefined,
-          ...(nextStartTime ? { allDay: false, startTime: nextStartTime } : {}),
+          ...(shiftedTimes
+            ? {
+                allDay: false,
+                startTime: shiftedTimes.startTime,
+                endTime: shiftedTimes.endTime,
+              }
+            : {}),
+          updatedAt: nowIso,
         };
       }),
     }));
@@ -1724,7 +1751,7 @@ export function SamsungCalendarView({
                           }}
                           title="Excluir"
                           aria-label={`Excluir ${ev.title}`}
-                          className="opacity-0 group-hover:opacity-100 p-1 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] rounded transition-opacity"
+                          className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-1 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] rounded transition-opacity"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>

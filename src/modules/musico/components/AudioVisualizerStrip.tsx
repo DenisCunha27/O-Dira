@@ -69,6 +69,8 @@ export function AudioVisualizerStrip({ className = '' }: AudioVisualizerStripPro
     }
 
     let frameCount = 0;
+    const cachedAccent =
+      getComputedStyle(canvas).getPropertyValue('--accent-primary').trim() || '#34D399';
     const renderFrame = () => {
       const w = canvas.width;
       const h = canvas.height;
@@ -87,9 +89,7 @@ export function AudioVisualizerStrip({ className = '' }: AudioVisualizerStripPro
       g.stroke();
 
       // Waveform trace
-      const accent =
-        getComputedStyle(canvas).getPropertyValue('--accent-primary').trim() || '#34D399';
-      g.strokeStyle = live ? accent : 'rgba(148, 163, 184, 0.35)';
+      g.strokeStyle = live ? cachedAccent : 'rgba(148, 163, 184, 0.35)';
       g.lineWidth = 1.5;
       g.beginPath();
 

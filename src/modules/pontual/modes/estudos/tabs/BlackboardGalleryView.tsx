@@ -105,6 +105,15 @@ export function BlackboardGalleryView({
     };
   }, [activePhoto]);
 
+  useEffect(() => {
+    if (!activePhotoId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActivePhotoId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activePhotoId]);
+
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploading(true);
@@ -132,6 +141,7 @@ export function BlackboardGalleryView({
           blobId,
           thumbDataUrl,
           createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
         });
       }
       if (added.length > 0) {
@@ -152,10 +162,11 @@ export function BlackboardGalleryView({
   };
 
   const updatePhoto = (id: string, patch: Partial<BlackboardPhoto>) => {
+    const nowIso = new Date().toISOString();
     onUpdateData((prev) => ({
       ...prev,
       blackboardPhotos: (prev.blackboardPhotos || []).map((p) =>
-        p.id === id ? { ...p, ...patch } : p
+        p.id === id ? { ...p, ...patch, updatedAt: nowIso } : p
       ),
     }));
   };
@@ -173,14 +184,14 @@ export function BlackboardGalleryView({
     <div className="h-full flex flex-col bg-transparent">
       <div className="px-5 py-3 border-b border-[var(--cg-border)] flex flex-wrap items-center gap-2.5 bg-[var(--cg-surface)]">
         <div className="relative flex-1 min-w-[180px] max-w-xs">
-          <Search className="w-3.5 h-3.5 text-[var(--cg-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar foto da lousa..."
             aria-label="Buscar foto da lousa"
-            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)] focus:outline-none focus:border-[var(--cg-accent)]"
+            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
         </div>
 
@@ -188,7 +199,7 @@ export function BlackboardGalleryView({
           value={subjectFilter}
           onChange={(e) => setSubjectFilter(e.target.value)}
           aria-label="Filtrar por matéria"
-          className="px-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)] focus:outline-none"
+          className="px-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none"
         >
           <option value="">Todas as matérias</option>
           {subjects.map((sub) => (
@@ -206,7 +217,7 @@ export function BlackboardGalleryView({
             onChange={(e) => setUploadSubject(e.target.value)}
             placeholder="Matéria (opcional)"
             aria-label="Matéria para nova foto"
-            className="w-36 px-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)] focus:outline-none focus:border-[var(--cg-accent)]"
+            className="w-36 px-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
           />
           <datalist id="lousa-subjects-list-photos">
             {subjects.map((sub) => (
@@ -237,9 +248,9 @@ export function BlackboardGalleryView({
       <div className="flex-1 overflow-y-auto p-5">
         {filtered.length === 0 ? (
           <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center max-w-sm mx-auto">
-            <Camera className="w-9 h-9 text-[var(--cg-text-muted)] opacity-55 mb-3" />
-            <p className="text-sm font-medium text-[var(--cg-text)]">Nenhuma foto de lousa</p>
-            <p className="text-xs text-[var(--cg-text-muted)] mt-1">
+            <Camera className="w-9 h-9 text-[var(--cg-ink-muted)] opacity-55 mb-3" />
+            <p className="text-sm font-medium text-[var(--cg-ink)]">Nenhuma foto de lousa</p>
+            <p className="text-xs text-[var(--cg-ink-muted)] mt-1">
               Organize fotos das lousas e quadros por matéria e data de aula.
             </p>
             <button
@@ -270,17 +281,17 @@ export function BlackboardGalleryView({
                       className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[var(--cg-text-muted)]">
+                    <div className="w-full h-full flex items-center justify-center text-[var(--cg-ink-muted)]">
                       <Camera className="w-6 h-6 opacity-40" />
                     </div>
                   )}
                 </button>
                 <div className="px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-[var(--cg-text)] truncate">
+                    <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
                       {photo.subject || 'Geral'}
                     </div>
-                    <div className="text-[11px] text-[var(--cg-text-muted)] truncate">
+                    <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
                       {formatDateShortPt(photo.date)}
                       {photo.caption ? ` · ${photo.caption}` : ''}
                     </div>
@@ -289,7 +300,7 @@ export function BlackboardGalleryView({
                     type="button"
                     onClick={() => removePhoto(photo)}
                     aria-label="Excluir foto"
-                    className="p-1 rounded text-[var(--cg-text-muted)] hover:text-rose-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                    className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -316,14 +327,14 @@ export function BlackboardGalleryView({
                 onChange={(e) => updatePhoto(activePhoto.id, { subject: e.target.value })}
                 placeholder="Matéria"
                 aria-label="Matéria da foto"
-                className="px-2 py-1 text-xs font-medium rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)] w-36"
+                className="px-2 py-1 text-xs font-medium rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-36"
               />
               <input
                 type="date"
                 value={activePhoto.date}
                 onChange={(e) => updatePhoto(activePhoto.id, { date: e.target.value })}
                 aria-label="Data da foto"
-                className="px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)]"
+                className="px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               />
               <input
                 type="text"
@@ -331,13 +342,13 @@ export function BlackboardGalleryView({
                 onChange={(e) => updatePhoto(activePhoto.id, { caption: e.target.value })}
                 placeholder="Legenda ou tópico da aula..."
                 aria-label="Legenda da foto"
-                className="flex-1 min-w-[160px] px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-text)]"
+                className="flex-1 min-w-[160px] px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               />
               <button
                 type="button"
                 onClick={() => removePhoto(activePhoto)}
                 aria-label="Excluir foto"
-                className="p-1.5 rounded text-[var(--cg-text-muted)] hover:text-rose-400 cursor-pointer"
+                className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -345,7 +356,7 @@ export function BlackboardGalleryView({
                 type="button"
                 onClick={() => setActivePhotoId(null)}
                 aria-label="Fechar"
-                className="p-1.5 rounded text-[var(--cg-text-muted)] hover:text-[var(--cg-text)] cursor-pointer"
+                className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -358,7 +369,7 @@ export function BlackboardGalleryView({
                   className="max-h-[72vh] max-w-full object-contain rounded"
                 />
               ) : (
-                <Camera className="w-10 h-10 text-[var(--cg-text-muted)] opacity-40" />
+                <Camera className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-40" />
               )}
             </div>
           </div>

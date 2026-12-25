@@ -57,7 +57,7 @@ test('allows safe https, http, blob, data, and Vite/public relative URLs', () =>
   }
 });
 
-test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX /Users//home/ strings while keeping safe values', () => {
+test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX /Users//home/ on asset/URL keys while preserving user prose', () => {
   const dirtyVault = {
     version: 2,
     universes: [
@@ -70,9 +70,9 @@ test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX
             title: 'Capítulo 1',
             imageUrl: 'C:\\Users\\Denis\\Pictures\\mapa.jpg',
             backupPath: 'D:\\Backups\\vault.json',
-            posixMac: '/Users/alice/Documents/livro.pdf',
-            posixLinux: '/home/bob/audio/trilha.mp3',
-            embedded: 'Veja file:///home/user/foto.png aqui',
+            avatarUrl: '/Users/alice/Documents/livro.pdf',
+            audioUrl: '/home/bob/audio/trilha.mp3',
+            lore: 'Veja file:///home/user/foto.png ou C:\\Docs\\nota.txt no texto',
             safeHttps: 'https://cdn.example.com/art.webp',
             safeData: 'data:image/png;base64,AAAA',
             safeRelative: '/models/mannequin.glb',
@@ -81,7 +81,7 @@ test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX
         ],
       },
     ],
-    nestedArrays: [['/Users/test/a.png', 'https://ok.test/b.png'], ['file:///tmp/x']],
+    mediaUrl: [['/Users/test/a.png', 'https://ok.test/b.png'], ['file:///tmp/x']],
     counts: { total: 42, active: true, empty: null },
   };
 
@@ -99,26 +99,26 @@ test('deepSanitizeVault recursively strips file://, Windows C:\\/D:\\, and POSIX
   const note = clean.universes[0].notes[0];
   assert.equal(note.imageUrl, '');
   assert.equal(note.backupPath, '');
-  assert.equal(note.posixMac, '');
-  assert.equal(note.posixLinux, '');
-  assert.equal(note.embedded, '');
+  assert.equal(note.avatarUrl, '');
+  assert.equal(note.audioUrl, '');
+  assert.equal(note.lore, 'Veja file:///home/user/foto.png ou C:\\Docs\\nota.txt no texto');
   assert.equal(note.safeHttps, 'https://cdn.example.com/art.webp');
   assert.equal(note.safeData, 'data:image/png;base64,AAAA');
   assert.equal(note.safeRelative, '/models/mannequin.glb');
   assert.equal(note.safeText, 'Texto normal sem caminhos locais.');
-  assert.deepEqual(clean.nestedArrays, [['', 'https://ok.test/b.png'], ['']]);
+  assert.deepEqual(clean.mediaUrl, [['', 'https://ok.test/b.png'], ['']]);
   assert.deepEqual(clean.counts, { total: 42, active: true, empty: null });
 });
 
 test('deepSanitizeVault handles circular references safely without stack overflow', () => {
   const circular: Record<string, unknown> = {
-    bad: 'file:///C:/secret.txt',
+    badUrl: 'file:///C:/secret.txt',
     good: 'ok',
   };
   circular.self = circular;
 
   const cleaned = deepSanitizeVault(circular);
-  assert.equal(cleaned.bad, '');
+  assert.equal(cleaned.badUrl, '');
   assert.equal(cleaned.good, 'ok');
   assert.equal(cleaned.self, cleaned);
 });
