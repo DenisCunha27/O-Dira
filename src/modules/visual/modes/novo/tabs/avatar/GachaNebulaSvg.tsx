@@ -611,133 +611,153 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     const pupilRColors = g.linkEyes ? g.pupilLeftColors : g.pupilRightColors;
 
     const headTransform = `translate(1.6 -2.8) scale(${g.headScale})`;
+    const zOf = (slot?: GachaAdjustableSlotId) => (slot ? (g.adjustments[slot]?.z ?? 0) * 10 : 0);
 
-    return (
-      <g transform={headTransform}>
-        <g transform={adjOf('head')}>
-          {/* Right Ear (behind face) */}
-          {renderSlot(
-            'earRight',
-            'matrix(-0.75 0 0 1 44.8 -21.1)',
-            renderPrimitives(getFrame('ears', g.earRight), g.earColors, collector, 'earR')
-          )}
-
-          {/* Right Side Hair */}
-          {renderSlot(
-            'sideHairRight',
-            'matrix(-1 0 0 1 49.8 0)',
-            renderPrimitives(
-              getFrame('sideHair', g.sideHairRight),
-              g.hairColors,
-              collector,
-              'sideR',
-              1,
-              g.hairFadeOpacity
-            )
-          )}
-
-          {/* Head Skin Base */}
+    const headLayers: Array<{ key: string; order: number; node: ReactNode }> = [
+      {
+        key: 'earRight',
+        order: 10 + zOf('earRight'),
+        node: renderSlot(
+          'earRight',
+          'matrix(-0.75 0 0 1 44.8 -21.1)',
+          renderPrimitives(getFrame('ears', g.earRight), g.earColors, collector, 'earR')
+        ),
+      },
+      {
+        key: 'sideHairRight',
+        order: 20 + zOf('sideHairRight'),
+        node: renderSlot(
+          'sideHairRight',
+          'matrix(-1 0 0 1 49.8 0)',
+          renderPrimitives(
+            getFrame('sideHair', g.sideHairRight),
+            g.hairColors,
+            collector,
+            'sideR',
+            1,
+            g.hairFadeOpacity
+          )
+        ),
+      },
+      {
+        key: 'headSkin',
+        order: 30,
+        node: (
           <g transform="matrix(0.785 0 0 0.808 -2.5 -47.2)" data-export-part="face">
             {renderPrimitives(getFrame('headShape', g.headShape), skinColors, collector, 'headSkin')}
           </g>
-
-          {/* Blush */}
-          {renderSlot(
+        ),
+      },
+      {
+        key: 'blush',
+        order: 40 + zOf('blush'),
+        node: renderSlot(
+          'blush',
+          'matrix(0.785 0 0 0.808 13 -21)',
+          renderPrimitives(
+            getFrame('blush', g.blush),
+            { c1: g.blushColor, c2: g.blushColor, c3: g.blushColor },
+            collector,
             'blush',
-            'matrix(0.785 0 0 0.808 13 -21)',
-            renderPrimitives(
-              getFrame('blush', g.blush),
-              { c1: g.blushColor, c2: g.blushColor, c3: g.blushColor },
-              collector,
-              'blush',
-              g.blushOpacity
-            )
-          )}
-
-          {/* Mouth */}
-          {renderSlot(
-            'mouth',
-            'matrix(1.124 0 0 1.157 13 -7)',
-            renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')
-          )}
-
-          {/* Right Eye + Pupil + Highlight */}
-          {renderSlot(
-            'eyeRight',
-            'translate(33.5 -32.5)',
-            eyeR ? (
-              <g data-export-part="eyes">
-                {renderPrimitives(eyeR.p, eyeRColors, collector, 'eyeR')}
-                {pupilRIdx > 0 && !isHidden('pupilRight') ? (
-                  <g transform={eyeR.pm ? matAttr(eyeR.pm) : undefined}>
-                    <g transform={adjOf('pupilRight')}>
-                      {renderPrimitives(
-                        getFrame('pupils', pupilRIdx),
-                        pupilRColors,
-                        collector,
-                        'pupilR'
-                      )}
-                    </g>
-                  </g>
-                ) : null}
-                {g.eyeHighlight > 0 ? (
-                  <g transform={eyeR.hm ? matAttr(eyeR.hm) : undefined}>
+            g.blushOpacity
+          )
+        ),
+      },
+      {
+        key: 'mouth',
+        order: 50 + zOf('mouth'),
+        node: renderSlot(
+          'mouth',
+          'matrix(1.124 0 0 1.157 13 -7)',
+          renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')
+        ),
+      },
+      {
+        key: 'eyeRight',
+        order: 60 + zOf('eyeRight'),
+        node: renderSlot(
+          'eyeRight',
+          'translate(33.5 -32.5)',
+          eyeR ? (
+            <g data-export-part="eyes">
+              {renderPrimitives(eyeR.p, eyeRColors, collector, 'eyeR')}
+              {pupilRIdx > 0 && !isHidden('pupilRight') ? (
+                <g transform={eyeR.pm ? matAttr(eyeR.pm) : undefined}>
+                  <g transform={adjOf('pupilRight')}>
                     {renderPrimitives(
-                      getFrame('eyeHighlight', g.eyeHighlight),
-                      { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+                      getFrame('pupils', pupilRIdx),
+                      pupilRColors,
                       collector,
-                      'eyeHiR',
-                      g.eyeHighlightOpacity
+                      'pupilR'
                     )}
                   </g>
-                ) : null}
-              </g>
-            ) : null
-          )}
-
-          {/* Nose */}
-          {renderSlot(
-            'nose',
-            'translate(19 -17)',
-            renderPrimitives(getFrame('nose', g.nose), g.noseColors, collector, 'nose')
-          )}
-
-          {/* Left Eye + Pupil + Highlight */}
-          {renderSlot(
-            'eyeLeft',
-            'translate(-7.5 -32.5)',
-            eyeL ? (
-              <g data-export-part="eyes">
-                {renderPrimitives(eyeL.p, g.eyeLeftColors, collector, 'eyeL')}
-                {g.pupilLeft > 0 && !isHidden('pupilLeft') ? (
-                  <g transform={eyeL.pm ? matAttr(eyeL.pm) : undefined}>
-                    <g transform={adjOf('pupilLeft')}>
-                      {renderPrimitives(
-                        getFrame('pupils', g.pupilLeft),
-                        g.pupilLeftColors,
-                        collector,
-                        'pupilL'
-                      )}
-                    </g>
-                  </g>
-                ) : null}
-                {g.eyeHighlight > 0 ? (
-                  <g transform={eyeL.hm ? matAttr(eyeL.hm) : undefined}>
+                </g>
+              ) : null}
+              {g.eyeHighlight > 0 ? (
+                <g transform={eyeR.hm ? matAttr(eyeR.hm) : undefined}>
+                  {renderPrimitives(
+                    getFrame('eyeHighlight', g.eyeHighlight),
+                    { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+                    collector,
+                    'eyeHiR',
+                    g.eyeHighlightOpacity
+                  )}
+                </g>
+              ) : null}
+            </g>
+          ) : null
+        ),
+      },
+      {
+        key: 'nose',
+        order: 70 + zOf('nose'),
+        node: renderSlot(
+          'nose',
+          'translate(19 -17)',
+          renderPrimitives(getFrame('nose', g.nose), g.noseColors, collector, 'nose')
+        ),
+      },
+      {
+        key: 'eyeLeft',
+        order: 80 + zOf('eyeLeft'),
+        node: renderSlot(
+          'eyeLeft',
+          'translate(-7.5 -32.5)',
+          eyeL ? (
+            <g data-export-part="eyes">
+              {renderPrimitives(eyeL.p, g.eyeLeftColors, collector, 'eyeL')}
+              {g.pupilLeft > 0 && !isHidden('pupilLeft') ? (
+                <g transform={eyeL.pm ? matAttr(eyeL.pm) : undefined}>
+                  <g transform={adjOf('pupilLeft')}>
                     {renderPrimitives(
-                      getFrame('eyeHighlight', g.eyeHighlight),
-                      { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+                      getFrame('pupils', g.pupilLeft),
+                      g.pupilLeftColors,
                       collector,
-                      'eyeHiL',
-                      g.eyeHighlightOpacity
+                      'pupilL'
                     )}
                   </g>
-                ) : null}
-              </g>
-            ) : null
-          )}
-
-          {/* Face Shadow */}
-          {g.faceShadow > 0 ? (
+                </g>
+              ) : null}
+              {g.eyeHighlight > 0 ? (
+                <g transform={eyeL.hm ? matAttr(eyeL.hm) : undefined}>
+                  {renderPrimitives(
+                    getFrame('eyeHighlight', g.eyeHighlight),
+                    { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+                    collector,
+                    'eyeHiL',
+                    g.eyeHighlightOpacity
+                  )}
+                </g>
+              ) : null}
+            </g>
+          ) : null
+        ),
+      },
+      {
+        key: 'faceShadow',
+        order: 90,
+        node:
+          g.faceShadow > 0 ? (
             <g transform="matrix(1.011 0 0 1.011 -2.4 -47.4)">
               {renderPrimitives(
                 getFrame('faceShadow', g.faceShadow),
@@ -747,130 +767,169 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 g.faceShadowOpacity
               )}
             </g>
-          ) : null}
-
-          {/* Rear Hair (crown / main scalp volume) */}
-          {renderSlot(
-            'rearHair',
-            'matrix(0.785 0 0 0.808 -2.8 -58.7)',
-            <g data-export-part="hair_side">
-              {renderPrimitives(
-                getFrame('rearHair', g.rearHair),
-                g.hairColors,
-                collector,
-                'rearHair',
-                1,
-                g.hairFadeOpacity
-              )}
-            </g>
-          )}
-
-          {/* Face Accessories 1 & 2 */}
-          {renderSlot(
-            'faceAcc2',
-            'matrix(0.785 0 0 0.808 -12 -13)',
-            renderPrimitives(getFrame('faceAcc', g.faceAcc2), g.faceAcc2Colors, collector, 'facc2')
-          )}
-          {renderSlot(
-            'faceAcc1',
-            'matrix(0.785 0 0 0.808 -12 -13)',
-            renderPrimitives(getFrame('faceAcc', g.faceAcc1), g.faceAcc1Colors, collector, 'facc1')
-          )}
-
-          {/* Glasses */}
-          {renderSlot(
-            'glasses',
-            'matrix(0.785 0 0 0.808 10 -25)',
-            <g data-export-part="glasses">
-              {renderPrimitives(getFrame('glasses', g.glasses), g.glassesColors, collector, 'glasses')}
-            </g>
-          )}
-
-          {/* Left Ear */}
-          {renderSlot(
-            'earLeft',
-            'translate(-45 -21.1)',
-            renderPrimitives(getFrame('ears', g.earLeft), g.earColors, collector, 'earL')
-          )}
-
-          {/* Left Side Hair */}
-          {renderSlot(
-            'sideHairLeft',
-            'translate(-40 0)',
-            renderPrimitives(
-              getFrame('sideHair', g.sideHairLeft),
+          ) : null,
+      },
+      {
+        key: 'rearHair',
+        order: 100 + zOf('rearHair'),
+        node: renderSlot(
+          'rearHair',
+          'matrix(0.785 0 0 0.808 -2.8 -58.7)',
+          <g data-export-part="hair_side">
+            {renderPrimitives(
+              getFrame('rearHair', g.rearHair),
               g.hairColors,
               collector,
-              'sideL',
+              'rearHair',
               1,
               g.hairFadeOpacity
-            )
-          )}
-
-          {/* Front Hair (bangs) */}
-          {renderSlot(
-            'frontHair',
-            'translate(8 -81) matrix(0.785 0 0 0.808 -5.6 15.8)',
-            <g id="rig-hair-front" data-export-part="hair_front">
-              {renderPrimitives(
-                getFrame('frontHair', g.frontHair),
-                g.hairColors,
-                collector,
-                'frontHair',
-                1,
-                g.hairFadeOpacity
-              )}
-            </g>
-          )}
-
-          {/* Eyebrows */}
-          {renderSlot(
-            'eyebrowLeft',
-            'translate(-12.2 -59.5) matrix(0.901 0 0 0.927 0.7 0.6)',
-            renderPrimitives(getFrame('eyebrows', g.eyebrowLeft), g.eyebrowColors, collector, 'browL')
-          )}
-          {renderSlot(
-            'eyebrowRight',
-            'translate(34 -59) matrix(-0.591 0 0 0.927 -0.5 0.6)',
-            renderPrimitives(getFrame('eyebrows', g.eyebrowRight), g.eyebrowColors, collector, 'browR')
-          )}
-
-          {/* Head Accessory 2 */}
-          {renderSlot(
-            'headAcc2',
-            'matrix(0.785 0 0 0.808 3 -62)',
-            renderPrimitives(getFrame('headAcc', g.headAcc2), g.headAcc2Colors, collector, 'hacc2')
-          )}
-
-          {/* Ahoge */}
-          {renderSlot(
+            )}
+          </g>
+        ),
+      },
+      {
+        key: 'faceAcc2',
+        order: 110 + zOf('faceAcc2'),
+        node: renderSlot(
+          'faceAcc2',
+          'matrix(0.785 0 0 0.808 -12 -13)',
+          renderPrimitives(getFrame('faceAcc', g.faceAcc2), g.faceAcc2Colors, collector, 'facc2')
+        ),
+      },
+      {
+        key: 'faceAcc1',
+        order: 120 + zOf('faceAcc1'),
+        node: renderSlot(
+          'faceAcc1',
+          'matrix(0.785 0 0 0.808 -12 -13)',
+          renderPrimitives(getFrame('faceAcc', g.faceAcc1), g.faceAcc1Colors, collector, 'facc1')
+        ),
+      },
+      {
+        key: 'glasses',
+        order: 130 + zOf('glasses'),
+        node: renderSlot(
+          'glasses',
+          'matrix(0.785 0 0 0.808 10 -25)',
+          <g data-export-part="glasses">
+            {renderPrimitives(getFrame('glasses', g.glasses), g.glassesColors, collector, 'glasses')}
+          </g>
+        ),
+      },
+      {
+        key: 'earLeft',
+        order: 140 + zOf('earLeft'),
+        node: renderSlot(
+          'earLeft',
+          'translate(-45 -21.1)',
+          renderPrimitives(getFrame('ears', g.earLeft), g.earColors, collector, 'earL')
+        ),
+      },
+      {
+        key: 'sideHairLeft',
+        order: 150 + zOf('sideHairLeft'),
+        node: renderSlot(
+          'sideHairLeft',
+          'translate(-40 0)',
+          renderPrimitives(
+            getFrame('sideHair', g.sideHairLeft),
+            g.hairColors,
+            collector,
+            'sideL',
+            1,
+            g.hairFadeOpacity
+          )
+        ),
+      },
+      {
+        key: 'frontHair',
+        order: 160 + zOf('frontHair'),
+        node: renderSlot(
+          'frontHair',
+          'translate(8 -81) matrix(0.785 0 0 0.808 -5.6 15.8)',
+          <g id="rig-hair-front" data-export-part="hair_front">
+            {renderPrimitives(
+              getFrame('frontHair', g.frontHair),
+              g.hairColors,
+              collector,
+              'frontHair',
+              1,
+              g.hairFadeOpacity
+            )}
+          </g>
+        ),
+      },
+      {
+        key: 'eyebrowLeft',
+        order: 170 + zOf('eyebrowLeft'),
+        node: renderSlot(
+          'eyebrowLeft',
+          'translate(-12.2 -59.5) matrix(0.901 0 0 0.927 0.7 0.6)',
+          renderPrimitives(getFrame('eyebrows', g.eyebrowLeft), g.eyebrowColors, collector, 'browL')
+        ),
+      },
+      {
+        key: 'eyebrowRight',
+        order: 175 + zOf('eyebrowRight'),
+        node: renderSlot(
+          'eyebrowRight',
+          'translate(34 -59) matrix(-0.591 0 0 0.927 -0.5 0.6)',
+          renderPrimitives(getFrame('eyebrows', g.eyebrowRight), g.eyebrowColors, collector, 'browR')
+        ),
+      },
+      {
+        key: 'headAcc2',
+        order: 185 + zOf('headAcc2'),
+        node: renderSlot(
+          'headAcc2',
+          'matrix(0.785 0 0 0.808 3 -62)',
+          renderPrimitives(getFrame('headAcc', g.headAcc2), g.headAcc2Colors, collector, 'hacc2')
+        ),
+      },
+      {
+        key: 'ahoge',
+        order: 195 + zOf('ahoge'),
+        node: renderSlot(
+          'ahoge',
+          'translate(-12.8 -92.9) matrix(0.785 0 0 0.808 -0.7 -0.1)',
+          renderPrimitives(
+            getFrame('ahoge', g.ahoge),
+            g.hairColors,
+            collector,
             'ahoge',
-            'translate(-12.8 -92.9) matrix(0.785 0 0 0.808 -0.7 -0.1)',
-            renderPrimitives(
-              getFrame('ahoge', g.ahoge),
-              g.hairColors,
-              collector,
-              'ahoge',
-              1,
-              g.hairFadeOpacity
-            )
-          )}
+            1,
+            g.hairFadeOpacity
+          )
+        ),
+      },
+      {
+        key: 'hat',
+        order: 205 + zOf('hat'),
+        node: renderSlot(
+          'hat',
+          'matrix(0.785 0 0 0.808 4 -62)',
+          <g data-export-part="headgear">
+            {renderPrimitives(getFrame('hat', g.hat), g.hatColors, collector, 'hat')}
+          </g>
+        ),
+      },
+      {
+        key: 'headAcc1',
+        order: 215 + zOf('headAcc1'),
+        node: renderSlot(
+          'headAcc1',
+          'matrix(0.785 0 0 0.808 3 -62)',
+          renderPrimitives(getFrame('headAcc', g.headAcc1), g.headAcc1Colors, collector, 'hacc1')
+        ),
+      },
+    ];
 
-          {/* Hat */}
-          {renderSlot(
-            'hat',
-            'matrix(0.785 0 0 0.808 4 -62)',
-            <g data-export-part="headgear">
-              {renderPrimitives(getFrame('hat', g.hat), g.hatColors, collector, 'hat')}
-            </g>
-          )}
+    headLayers.sort((a, b) => a.order - b.order);
 
-          {/* Head Accessory 1 (front-most) */}
-          {renderSlot(
-            'headAcc1',
-            'matrix(0.785 0 0 0.808 3 -62)',
-            renderPrimitives(getFrame('headAcc', g.headAcc1), g.headAcc1Colors, collector, 'hacc1')
-          )}
+    return (
+      <g transform={headTransform}>
+        <g transform={adjOf('head')}>
+          {headLayers.map((l) => (l.node ? <g key={l.key}>{l.node}</g> : null))}
         </g>
       </g>
     );
@@ -1262,31 +1321,53 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     [activePose, rigOverrides]
   );
 
+  const POSE_PART_Z_SLOT: Partial<Record<string, GachaAdjustableSlotId>> = {
+    backhair: 'backHair',
+    cape: 'cape',
+    tail: 'tail',
+    wings: 'wings',
+    backweapon: 'weaponLeft',
+    belt: 'belt',
+    shield: 'shield',
+    weapon: 'weaponRight',
+    scarf: 'scarf',
+    head: 'head',
+  };
+
   const renderedPoseParts =
     activePose && solvedRig
-      ? activePose.map(([partName, mat], idx) => {
-          const content = renderPosePart(partName);
-          if (!content) return null;
-          const attrs = POSE_PART_RIG_ATTRS[partName];
-          const finalMat = solvedRig.partMatrices.get(partName as GachaRigPartName) ?? mat;
-          return (
-            <g
-              key={`${partName}-${idx}`}
-              id={attrs?.id}
-              data-rig-bone={attrs?.bone}
-              data-export-part={attrs?.exportPart}
-              transform={matAttr(finalMat)}
-            >
-              {content}
-            </g>
-          );
-        })
+      ? activePose
+          .map(([partName, mat], idx) => {
+            const zSlot = POSE_PART_Z_SLOT[partName];
+            const zOffset = zSlot ? (g.adjustments[zSlot]?.z ?? 0) * 15 : 0;
+            return { partName, mat, idx, order: idx * 10 + zOffset };
+          })
+          .sort((a, b) => a.order - b.order)
+          .map(({ partName, mat, idx }) => {
+            const content = renderPosePart(partName);
+            if (!content) return null;
+            const attrs = POSE_PART_RIG_ATTRS[partName];
+            const finalMat = solvedRig.partMatrices.get(partName as GachaRigPartName) ?? mat;
+            return (
+              <g
+                key={`${partName}-${idx}`}
+                id={attrs?.id}
+                data-rig-bone={attrs?.bone}
+                data-export-part={attrs?.exportPart}
+                transform={matAttr(finalMat)}
+              >
+                {content}
+              </g>
+            );
+          })
       : null;
 
   const rigPinPositions = poseInteractive?.enabled && solvedRig ? solvedRig.pinPositions : null;
 
   const renderExtraItemsLayer = (order: 'back' | 'front'): ReactNode => {
-    const items = (g.extraItems ?? []).filter((it) => it.layerOrder === order);
+    const items = (g.extraItems ?? [])
+      .filter((it) => it.layerOrder === order)
+      .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     if (items.length === 0) return null;
     const interactive = Boolean(editInteractive?.enabled);
 

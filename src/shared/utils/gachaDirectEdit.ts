@@ -324,6 +324,7 @@ export function getSlotAdjustment(
     sy: cur.sy ?? 1,
     rot: cur.rot ?? 0,
     flipX: Boolean(cur.flipX),
+    z: cur.z ?? 0,
   };
 }
 

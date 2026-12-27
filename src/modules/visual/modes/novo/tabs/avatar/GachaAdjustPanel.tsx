@@ -1,5 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   Eye,
   EyeOff,
@@ -101,6 +103,7 @@ export function GachaAdjustPanel({
     sy: adjustment?.sy ?? DEFAULT_PART_ADJUSTMENT.sy,
     rot: adjustment?.rot ?? DEFAULT_PART_ADJUSTMENT.rot,
     flipX: adjustment?.flipX ?? DEFAULT_PART_ADJUSTMENT.flipX,
+    z: adjustment?.z ?? 0,
   };
 
   const isModified =
@@ -109,6 +112,7 @@ export function GachaAdjustPanel({
     Math.abs(current.sx - 1) > 0.001 ||
     Math.abs(current.sy - 1) > 0.001 ||
     current.rot !== 0 ||
+    (current.z ?? 0) !== 0 ||
     Boolean(current.flipX);
 
   const patch = (partial: Partial<GachaPartAdjustment>) => {
@@ -272,6 +276,48 @@ export function GachaAdjustPanel({
             ariaLabel={`Rotação de ${slotLabel}`}
             onChange={(rot) => patch({ rot })}
           />
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[var(--cg-ink-muted)]">Hierarquia (Camada Z)</span>
+              <div className="inline-flex items-center gap-1">
+                <AccessibleTooltip content="Enviar para trás (-1)" side="top">
+                  <button
+                    type="button"
+                    aria-label={`Enviar ${slotLabel} para trás`}
+                    onClick={() => patch({ z: Math.max(-20, (current.z ?? 0) - 1) })}
+                    className="w-6 h-6 inline-flex items-center justify-center rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                </AccessibleTooltip>
+                <span className="min-w-[28px] text-center font-mono tabular-nums text-[var(--cg-ink)]">
+                  {(current.z ?? 0) > 0 ? `+${current.z}` : (current.z ?? 0)}
+                </span>
+                <AccessibleTooltip content="Trazer para frente (+1)" side="top">
+                  <button
+                    type="button"
+                    aria-label={`Trazer ${slotLabel} para frente`}
+                    onClick={() => patch({ z: Math.min(20, (current.z ?? 0) + 1) })}
+                    className="w-6 h-6 inline-flex items-center justify-center rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                </AccessibleTooltip>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={-20}
+              max={20}
+              step={1}
+              value={current.z ?? 0}
+              onChange={(e) => patch({ z: Number(e.target.value) })}
+              onDoubleClick={() => patch({ z: 0 })}
+              aria-label={`Hierarquia de camada de ${slotLabel}`}
+              className="odira-range w-full"
+            />
+          </div>
         </div>
       )}
     </div>

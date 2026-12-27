@@ -15,6 +15,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Eye,
   EyeOff,
   Film,
@@ -749,7 +751,57 @@ export function GachaNebulaStage({
               <span className="text-[11px] font-medium text-[var(--cg-ink)]">
                 {selectedExtra.label}
               </span>
-              <AccessibleTooltip content={selectedExtra.layerOrder === 'front' ? 'Enviar para trás' : 'Trazer para frente'}>
+              <AccessibleTooltip content="Enviar para trás (-1)">
+                <button
+                  type="button"
+                  aria-label="Enviar peça extra para trás"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        extraItems: (gacha.extraItems ?? []).map((it) =>
+                          it.id === selectedExtra.id
+                            ? { ...it, z: Math.max(-20, (it.z ?? 0) - 1) }
+                            : it
+                        ),
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <span
+                className="text-[10px] font-mono text-[var(--cg-ink-muted)]"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                Z{(selectedExtra.z ?? 0) > 0 ? `+${selectedExtra.z}` : (selectedExtra.z ?? 0)}
+              </span>
+              <AccessibleTooltip content="Trazer para frente (+1)">
+                <button
+                  type="button"
+                  aria-label="Trazer peça extra para frente"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        extraItems: (gacha.extraItems ?? []).map((it) =>
+                          it.id === selectedExtra.id
+                            ? { ...it, z: Math.min(20, (it.z ?? 0) + 1) }
+                            : it
+                        ),
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content={selectedExtra.layerOrder === 'front' ? 'Enviar para trás do corpo' : 'Trazer para frente do corpo'}>
                 <button
                   type="button"
                   aria-label="Alternar camada frente ou trás"
@@ -836,6 +888,60 @@ export function GachaNebulaStage({
               <span className="text-[11px] font-medium text-[var(--cg-ink)]">
                 {GACHA_SLOT_LABELS[selectedSlot]}
               </span>
+              <AccessibleTooltip content="Enviar peça para trás (-1)">
+                <button
+                  type="button"
+                  aria-label="Enviar peça para trás"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        adjustments: {
+                          ...gacha.adjustments,
+                          [selectedSlot]: {
+                            ...selectedSlotAdj,
+                            z: Math.max(-20, (selectedSlotAdj.z ?? 0) - 1),
+                          },
+                        },
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <span
+                className="text-[10px] font-mono text-[var(--cg-ink-muted)]"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                Z{(selectedSlotAdj.z ?? 0) > 0 ? `+${selectedSlotAdj.z}` : (selectedSlotAdj.z ?? 0)}
+              </span>
+              <AccessibleTooltip content="Trazer peça para frente (+1)">
+                <button
+                  type="button"
+                  aria-label="Trazer peça para frente"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        adjustments: {
+                          ...gacha.adjustments,
+                          [selectedSlot]: {
+                            ...selectedSlotAdj,
+                            z: Math.min(20, (selectedSlotAdj.z ?? 0) + 1),
+                          },
+                        },
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
               <AccessibleTooltip content="Espelhar peça">
                 <button
                   type="button"

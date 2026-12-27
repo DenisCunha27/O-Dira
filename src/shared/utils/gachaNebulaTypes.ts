@@ -74,6 +74,8 @@ export interface GachaPartAdjustment {
   sy: number;
   rot: number;
   flipX?: boolean;
+  /** Relative Z-order hierarchy offset (-20 = behind, 0 = default, +20 = front) */
+  z?: number;
 }
 
 export type GachaRigPartName =
@@ -120,6 +122,8 @@ export interface GachaExtraItem {
   rot: number;
   flipX?: boolean;
   opacity?: number;
+  /** Relative Z-order among extra items (-20..20) */
+  z?: number;
 }
 
 export type GachaAdjustableSlotId =
@@ -309,6 +313,7 @@ export const DEFAULT_PART_ADJUSTMENT: GachaPartAdjustment = {
   sy: 1,
   rot: 0,
   flipX: false,
+  z: 0,
 };
 
 export function deriveDarkOutline(hex: string, factor = 0.42): string {
