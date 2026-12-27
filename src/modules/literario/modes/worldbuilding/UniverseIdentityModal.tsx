@@ -47,7 +47,9 @@ export function saveUniverseIdentity(universeId: string, config: UniverseIdentit
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as Record<string, UniverseIdentityConfig>) : {};
-    parsed[universeId] = config;
+    // Avoid storing Base64 coverImage inside localStorage (persisted in IndexedDB via Universe.worldIdentity)
+    const { coverImage: _omitCover, ...lightweight } = config;
+    parsed[universeId] = lightweight;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
   } catch {
     // Ignore storage quota errors gracefully

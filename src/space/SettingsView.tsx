@@ -3,7 +3,6 @@ import {
   Accessibility,
   AlignLeft,
   BookOpen,
-  Bot,
   Check,
   Cloud,
   Database,
@@ -27,7 +26,6 @@ import {
 } from 'lucide-react';
 import { VaultStoragePersistenceCard } from '../shared/components/VaultStoragePersistenceCard';
 import { GoogleDriveIcon } from '../shared/components/FirebaseCloudPanel';
-import { AiSettingsSection } from './settings/AiSettingsSection';
 import { VaultRecoverySection } from './settings/VaultRecoverySection';
 import { CreatedSpacesSection } from './settings/CreatedSpacesSection';
 import { ShortcutsAccessibilitySection } from './settings/ShortcutsAccessibilitySection';
@@ -71,7 +69,6 @@ import { AccessibleTooltip } from '../shared/ui';
 
 export type SettingsTab =
   | 'aparencia'
-  | 'ia'
   | 'acessibilidade'
   | 'drive'
   | 'cofre'
@@ -81,7 +78,6 @@ export type SettingsTab =
 
 const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'aparencia',
-  'ia',
   'acessibilidade',
   'drive',
   'cofre',
@@ -481,7 +477,6 @@ export function SettingsView({
     icon: typeof Palette;
   }> = [
     { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', group: 'global', icon: Palette },
-    { id: 'ia', label: 'IA & Gemma', desc: 'Chave local da API Gemma e limites', group: 'global', icon: Bot },
     { id: 'acessibilidade', label: 'Acessibilidade & Atalhos', desc: 'Contraste, movimento e produtividade', group: 'global', icon: Accessibility },
     { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', group: 'global', icon: Cloud },
     { id: 'cofre', label: 'Cofre & Recuperação', desc: 'Backups, conflitos e armazenamento', group: 'global', icon: Database },
@@ -2395,14 +2390,6 @@ export function SettingsView({
                   </div>
                 </SectionCard>
               </>
-            )}
-
-            {tab === 'ia' && (
-              <AiSettingsSection
-                settings={settings}
-                onUpdateSettings={onUpdateSettings}
-                onNotify={onNotify}
-              />
             )}
 
             {tab === 'acessibilidade' && (

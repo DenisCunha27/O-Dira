@@ -539,8 +539,44 @@ export function CommandPalette({
     // 5. Demais itens indexados em todos os espaços (quando pesquisando)
     if (q) {
       if (vault) {
-        // Bíblia do Mundo (inclui 'local')
+        // Entidades Unificadas (nome, apelidos/aliases e tags)
+        const seenEntityIds = new Set<string>();
+        for (const ent of vault.entities || []) {
+          seenEntityIds.add(ent.id);
+          if (
+            normalizeText(
+              `${ent.name} ${(ent.aliases || []).join(' ')} ${(ent.tags || []).join(' ')} ${ent.type} ${ent.summary || ''}`
+            ).includes(q)
+          ) {
+            const targetUniverseId =
+              ent.universeId === 'local' ? resolvedActiveUniverseId : ent.universeId;
+            list.push({
+              id: `entity_${ent.id}`,
+              group: 'Entidades do Universo',
+              label: ent.name,
+              meta: `${getSpaceName(ent.universeId)} · ${ent.type}${
+                ent.aliases.length > 0 ? ` · ${ent.aliases.slice(0, 2).join(', ')}` : ''
+              }${ent.tags.length > 0 ? ` · #${ent.tags.slice(0, 2).join(' #')}` : ''}`,
+              icon: ent.type === 'personagem' ? 'character' : 'note',
+              onRun: () =>
+                runTarget(
+                  {
+                    universeId: targetUniverseId,
+                    moduleId: 'literario',
+                    subTool: 'biblia',
+                    subTab: 'biblia',
+                    itemType: 'bible',
+                    itemId: ent.id,
+                  },
+                  () => onSelectModule?.('literario')
+                ),
+            });
+          }
+        }
+
+        // Bíblia do Mundo (inclui 'local', evitando duplicar se já estiver em entities)
         for (const entry of vault.worldBibleEntries || []) {
+          if (seenEntityIds.has(entry.id)) continue;
           if (normalizeText(`${entry.title} ${entry.category} ${entry.summary || ''} ${(entry.tags || []).join(' ')}`).includes(q)) {
             const targetUniverseId =
               entry.universeId === 'local' ? resolvedActiveUniverseId : entry.universeId;

@@ -707,6 +707,21 @@ function ODirãShell() {
                           maps={app.spaceMaps}
                           locations={app.spaceLocations}
                           bibleEntries={app.spaceBibleEntries}
+                          entities={app.spaceEntities}
+                          visualBoard={app.spaceVisualBoard}
+                          onSaveEntity={app.handleSaveEntity}
+                          onDeleteEntity={app.handleDeleteEntity}
+                          onUpdateUniverseTheme={(theme) =>
+                            app.handleUpdateUniverseTheme(app.activeUniverse!.id, theme)
+                          }
+                          onAddCustomCategory={(cat) =>
+                            app.handleAddUniverseCategory(app.activeUniverse!.id, cat)
+                          }
+                          onSaveVisualBoard={(board) =>
+                            app.handleSaveVisualBoard(app.activeUniverse!.id, board)
+                          }
+                          onCreateManuscriptItem={app.handleCreateManuscriptItem}
+                          onReorderManuscript={app.handleReorderManuscript}
                           conlangDictionaries={app.spaceConlangDictionaries}
                           libraryData={app.activeLibraryData}
                           activeNoteId={app.activeNoteId}

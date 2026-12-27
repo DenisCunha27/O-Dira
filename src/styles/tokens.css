@@ -1,0 +1,210 @@
+/* ============================================================================
+ * O-Dirã — Centralized Design Tokens & Editorial Print Rules
+ * All visual customization (including per-universe No-Code Theme Studio) is
+ * applied strictly via CSS Custom Properties (XSS-safe).
+ * ========================================================================== */
+
+:root {
+  /* Base semantic surface & text tokens (dark-first default) */
+  --odira-card-opacity: 1;
+  --odira-bg-dim: 0;
+  --odira-surface-alpha: color-mix(in srgb, var(--bg-surface) calc(var(--odira-card-opacity) * 100%), transparent);
+
+  /* Mention & TipTap editorial tokens */
+  --odira-mention-bg: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  --odira-mention-border: color-mix(in srgb, var(--accent-primary) 42%, transparent);
+  --odira-mention-text: var(--cg-accent-text, var(--accent-primary));
+
+  /* Editorial Print Defaults (configured dynamically before window.print) */
+  --odira-print-page-w: 140mm;
+  --odira-print-page-h: 210mm;
+  --odira-print-margin-top: 18mm;
+  --odira-print-margin-bottom: 18mm;
+  --odira-print-margin-inner: 20mm;
+  --odira-print-margin-outer: 16mm;
+}
+
+/* ============================================================================
+ * TipTap Rich-Text Editor & Mention Styling
+ * ========================================================================== */
+.odira-tiptap-editor .ProseMirror {
+  outline: none;
+  min-height: 55vh;
+  font-family: var(--cg-font-body);
+  color: var(--text-primary);
+  line-height: 1.78;
+  font-size: var(--cg-base-size, 15px);
+}
+
+.odira-tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-secondary);
+  opacity: 0.55;
+  pointer-events: none;
+  height: 0;
+}
+
+.odira-tiptap-editor .ProseMirror h1 {
+  font-family: var(--cg-font-display);
+  font-size: 1.75em;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 1.15em 0 0.45em;
+}
+
+.odira-tiptap-editor .ProseMirror h2 {
+  font-family: var(--cg-font-display);
+  font-size: 1.38em;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 1em 0 0.4em;
+}
+
+.odira-tiptap-editor .ProseMirror h3 {
+  font-family: var(--cg-font-display);
+  font-size: 1.14em;
+  font-weight: 600;
+  margin: 0.85em 0 0.35em;
+}
+
+.odira-tiptap-editor .ProseMirror p {
+  margin: 0 0 0.8em;
+}
+
+.odira-tiptap-editor .ProseMirror blockquote {
+  border-left: 3px solid var(--accent-primary);
+  padding-left: 1rem;
+  margin: 0.85em 0;
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.odira-tiptap-editor .ProseMirror ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+  margin: 0.5em 0 0.8em;
+}
+
+.odira-tiptap-editor .ProseMirror ol {
+  list-style: decimal;
+  padding-left: 1.4rem;
+  margin: 0.5em 0 0.8em;
+}
+
+.odira-tiptap-editor .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.4em 0;
+}
+
+.odira-tiptap-editor .ProseMirror pre {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  overflow-x: auto;
+  margin: 0.85em 0;
+}
+
+.odira-mention-chip,
+.odira-tiptap-editor .ProseMirror span[data-type="mention"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.42rem;
+  margin: 0 0.08rem;
+  border-radius: 0.375rem;
+  background-color: var(--odira-mention-bg);
+  border: 1px solid var(--odira-mention-border);
+  color: var(--odira-mention-text);
+  font-weight: 600;
+  font-size: 0.92em;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.odira-mention-chip:hover,
+.odira-tiptap-editor .ProseMirror span[data-type="mention"]:hover {
+  opacity: 0.9;
+}
+
+/* ============================================================================
+ * Universe Scoped Theme Container
+ * ========================================================================== */
+.odira-universe-themed {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.odira-universe-themed .odira-card-surface {
+  background-color: var(--odira-surface-alpha);
+}
+
+/* ============================================================================
+ * Reduced Motion Guarantee (GPU-only transitions)
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .odira-mention-chip,
+  .odira-tiptap-editor .ProseMirror span[data-type="mention"],
+  .odira-toast-enter {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ============================================================================
+ * Brazilian Editorial Print Stylesheet (UICLAP / Clube de Autores / KDP)
+ * Supports 14x21 cm, 16x23 cm, and A4 via dedicated print document or @page
+ * ========================================================================== */
+@media print {
+  @page {
+    size: 140mm 210mm;
+    margin: 18mm 16mm 18mm 20mm;
+  }
+
+  html[data-print-size="14x21"] {
+    --odira-print-page-w: 140mm;
+    --odira-print-page-h: 210mm;
+  }
+
+  html[data-print-size="16x23"] {
+    --odira-print-page-w: 160mm;
+    --odira-print-page-h: 230mm;
+  }
+
+  html[data-print-size="a4"] {
+    --odira-print-page-w: 210mm;
+    --odira-print-page-h: 297mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .odira-print-chapter {
+    page-break-before: always;
+    break-before: page;
+  }
+
+  .odira-print-chapter:first-of-type {
+    page-break-before: auto;
+    break-before: auto;
+  }
+
+  .odira-print-chapter h1,
+  .odira-print-chapter h2,
+  .odira-print-chapter h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .odira-print-chapter p,
+  .odira-print-chapter blockquote {
+    widows: 2;
+    orphans: 2;
+  }
+}

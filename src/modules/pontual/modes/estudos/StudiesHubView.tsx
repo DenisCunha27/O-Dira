@@ -3,13 +3,10 @@ import {
   CheckCircle2,
   Layers,
   Lightbulb,
-  Loader2,
   RotateCcw,
   RotateCw,
   Shuffle,
-  Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import type {
   CalendarWorkspaceData,
@@ -25,8 +22,6 @@ import { ProfessorsView } from './tabs/ProfessorsView';
 import { StudyGalleryView } from './tabs/StudyGalleryView';
 import { BlackboardGalleryView } from './tabs/BlackboardGalleryView';
 import { AccessibleTooltip } from '../../../../shared/ui';
-import { generateAiJson, generateAiText, useAiAvailability } from '../../../../services/aiService';
-import { parseAiFlashcardsJson } from '../../../../shared/utils/aiJsonLogic';
 
 interface StudiesHubViewProps {
   data: CalendarWorkspaceData;
@@ -56,7 +51,6 @@ export interface GeneratedFlashcard {
 }
 
 type FlashcardMark = 'remembered' | 'review';
-type AiDeckSourceMode = 'assunto' | 'texto' | 'material';
 
 const SUBTABS = STUDY_SUBTABS_REGISTRY;
 
@@ -183,7 +177,6 @@ export function StudiesHubView({
   externalCreateTrigger,
   onNotify,
 }: StudiesHubViewProps) {
-  const { available: aiAvailable } = useAiAvailability();
   const [flashcardsMode, setFlashcardsMode] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [onlyReviewMode, setOnlyReviewMode] = useState(false);
@@ -234,44 +227,6 @@ export function StudiesHubView({
     const t = window.setTimeout(() => setConfirmClearAi(false), 3500);
     return () => window.clearTimeout(t);
   }, [confirmClearAi]);
-  const [aiModalOpen, setAiModalOpen] = useState(false);
-  const [aiSourceMode, setAiSourceMode] = useState<AiDeckSourceMode>('assunto');
-  const [aiSubject, setAiSubject] = useState('');
-  const [aiInputText, setAiInputText] = useState('');
-  const [aiSelectedSourceId, setAiSelectedSourceId] = useState('');
-  const [aiCardCount, setAiCardCount] = useState(8);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-
-  // Quick AI Tutor for missed flashcard
-  const [missedCard, setMissedCard] = useState<GeneratedFlashcard | null>(null);
-  const [tutorText, setTutorText] = useState<string | null>(null);
-  const [tutorLoading, setTutorLoading] = useState(false);
-  const [tutorError, setTutorError] = useState<string | null>(null);
-
-  const materialOptions = useMemo(() => {
-    const docs = data.studyDocs.map((d) => ({
-      id: `doc:${d.id}`,
-      label: `Material · ${d.title} (${d.subject || 'Geral'})`,
-      subject: d.subject || 'Estudos',
-      title: d.title,
-      content: [
-        d.summary,
-        ...(d.blocks || []).map((b) => b.content || ''),
-      ]
-        .filter(Boolean)
-        .join('\n')
-        .trim(),
-    }));
-    const boards = (data.blackboardPhotos || []).map((b) => ({
-      id: `board:${b.id}`,
-      label: `Lousa · ${b.title || b.caption || b.subject || 'Foto'}`,
-      subject: b.subject || 'Lousa',
-      title: b.title || b.caption || 'Lousa',
-      content: [b.title, b.caption, b.notes].filter(Boolean).join('\n').trim(),
-    }));
-    return [...docs, ...boards];
-  }, [data.blackboardPhotos, data.studyDocs]);
 
   const allFlashcards = useMemo(() => {
     const docCards = generateFlashcardsFromDocs(data.studyDocs);
@@ -365,15 +320,6 @@ export function StudiesHubView({
       };
     });
 
-    if (status === 'review') {
-      setMissedCard(activeCard);
-      setTutorText(null);
-      setTutorError(null);
-    } else {
-      setMissedCard(null);
-      setTutorText(null);
-      setTutorError(null);
-    }
     setFlipped(false);
     setShowHint(false);
     setCardIndex((prev) => getNextCardIndexAfterMark(prev, status, onlyReviewMode));
@@ -384,9 +330,6 @@ export function StudiesHubView({
     setCardIndex(0);
     setFlipped(false);
     setShowHint(false);
-    setMissedCard(null);
-    setTutorText(null);
-    setTutorError(null);
     if (!reviewOnly) {
       onUpdateData((prev) => ({
         ...prev,
@@ -401,7 +344,7 @@ export function StudiesHubView({
   activeCardHasHintRef.current = Boolean(activeCard?.hint);
 
   useEffect(() => {
-    if (!flashcardsMode || aiModalOpen || !activeCard) return;
+    if (!flashcardsMode || !activeCard) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -421,104 +364,7 @@ export function StudiesHubView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flashcardsMode, aiModalOpen, activeCard?.id]);
-
-  const handleExplainMissed = async () => {
-    if (!missedCard || !aiAvailable || tutorLoading) return;
-    setTutorLoading(true);
-    setTutorError(null);
-    try {
-      const res = await generateAiText({
-        systemPrompt:
-          'Você é um tutor didático conciso em português. Responda em no máximo 3 linhas curtas e diretas, sem markdown pesado.',
-        prompt: `Matéria: ${missedCard.subject}\nPergunta do flashcard: ${missedCard.front}\nResposta correta: ${missedCard.back}\nExplique de forma clara e direta (máximo 3 linhas) por que essa resposta está correta e como memorizar.`,
-        temperature: 0.4,
-        maxOutputTokens: 220,
-      });
-      setTutorText(res.text);
-    } catch (err) {
-      setTutorError(err instanceof Error ? err.message : 'Não foi possível gerar a explicação.');
-    } finally {
-      setTutorLoading(false);
-    }
-  };
-
-  const handleGenerateAiDeck = async () => {
-    if (!aiAvailable || aiGenerating) return;
-    setAiError(null);
-
-    const count = Math.max(5, Math.min(20, Math.round(aiCardCount)));
-    let subject = aiSubject.trim() || 'Estudos';
-    let sourceTitle = 'IA · Assunto';
-    let referenceBody = aiInputText.trim();
-
-    if (aiSourceMode === 'material') {
-      const picked = materialOptions.find((m) => m.id === aiSelectedSourceId) || materialOptions[0];
-      if (!picked || !picked.content) {
-        setAiError('Selecione um material ou anote conteúdo na Lousa/Estudos antes de gerar.');
-        return;
-      }
-      subject = aiSubject.trim() || picked.subject;
-      sourceTitle = `IA · ${picked.title}`;
-      referenceBody = picked.content.slice(0, 7000);
-    } else if (aiSourceMode === 'texto') {
-      if (referenceBody.length < 12) {
-        setAiError('Cole um texto ou resumo com pelo menos 12 caracteres.');
-        return;
-      }
-      sourceTitle = 'IA · Texto colado';
-    } else {
-      if (referenceBody.length < 3) {
-        setAiError('Informe o assunto para gerar o baralho.');
-        return;
-      }
-      sourceTitle = `IA · ${referenceBody.slice(0, 32)}`;
-    }
-
-    setAiGenerating(true);
-    try {
-      const prompt =
-        aiSourceMode === 'assunto'
-          ? `Crie exatamente ${count} flashcards de estudo em português sobre o assunto: "${referenceBody}" (Matéria: ${subject}).`
-          : `Com base no conteúdo abaixo (Matéria: ${subject}), crie exatamente ${count} flashcards de estudo em português cobrindo os conceitos principais:\n\n${referenceBody}`;
-
-      const { data: parsedCards } = await generateAiJson(
-        {
-          systemPrompt:
-            'Responda APENAS com JSON válido no formato {"cards":[{"front":"pergunta objetiva","back":"resposta clara","hint":"dica curta sem entregar a resposta"}]}. Sem texto extra fora do JSON.',
-          prompt,
-          temperature: 0.45,
-          maxOutputTokens: 2400,
-        },
-        (raw) => parseAiFlashcardsJson(raw, subject, sourceTitle, count)
-      );
-
-      if (parsedCards.length === 0) {
-        setAiError('A IA não retornou cartas válidas. Tente detalhar um pouco mais o tema.');
-        return;
-      }
-
-      const stamped: GeneratedFlashcard[] = parsedCards.map((c, idx) => ({
-        ...c,
-        id: `ai_${Date.now()}_${idx}`,
-        isAi: true,
-      }));
-
-      setAiCards((prev) => [...stamped, ...prev]);
-      setSubjectFilter(subject);
-      setOnlyReviewMode(false);
-      setCardIndex(0);
-      setFlipped(false);
-      setShowHint(false);
-      setAiModalOpen(false);
-      setAiInputText('');
-      onNotify?.(`${stamped.length} flashcards gerados em "${subject}"!`);
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Erro ao gerar baralho com IA.');
-    } finally {
-      setAiGenerating(false);
-    }
-  };
+  }, [flashcardsMode, activeCard?.id]);
 
   return (
     <div className="h-full flex flex-col bg-transparent">
@@ -608,7 +454,7 @@ export function StudiesHubView({
               {/* Header & Filters */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <AccessibleTooltip
-                  content="Gerados automaticamente dos seus materiais ou em 1 clique com IA."
+                  content="Gerados localmente a partir dos seus materiais de estudo."
                   side="right"
                 >
                   <h2 tabIndex={0} className="text-base font-semibold text-[var(--cg-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)] rounded">
@@ -616,30 +462,6 @@ export function StudiesHubView({
                   </h2>
                 </AccessibleTooltip>
                 <div className="flex flex-wrap items-center gap-2">
-                  <AccessibleTooltip
-                    content={
-                      aiAvailable
-                        ? 'Gerar baralho (5 a 20 cartas) em 1 clique com IA'
-                        : 'Configure GEMINI_API_KEY no servidor para gerar baralhos com IA'
-                    }
-                    side="top"
-                  >
-                    <button
-                      type="button"
-                      disabled={!aiAvailable}
-                      onClick={() => {
-                        setAiError(null);
-                        if (!aiSelectedSourceId && materialOptions[0]) {
-                          setAiSelectedSourceId(materialOptions[0].id);
-                        }
-                        setAiModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Gerar com IA</span>
-                    </button>
-                  </AccessibleTooltip>
                   <select
                     value={subjectFilter}
                     onChange={(e) => {
@@ -773,16 +595,6 @@ export function StudiesHubView({
                     Nenhum flashcard disponível ainda
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                    {aiAvailable && (
-                      <button
-                        type="button"
-                        onClick={() => setAiModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-semibold cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Gerar com IA</span>
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -930,202 +742,7 @@ export function StudiesHubView({
                   </div>
                 </div>
               )}
-
-              {/* Quick Tutor Strip on Review Miss */}
-              {missedCard && aiAvailable && (
-                <div className="p-3 rounded-xl bg-[var(--cg-surface)] border border-amber-400/35 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-amber-200 truncate">
-                      Errou: <strong className="text-[var(--cg-ink)]">{missedCard.front}</strong>
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <AccessibleTooltip
-                        content="Abrir explicação rápida (máx. 3 linhas) do porquê da resposta correta"
-                        side="top"
-                      >
-                        <button
-                          type="button"
-                          disabled={tutorLoading}
-                          onClick={handleExplainMissed}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          {tutorLoading ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3 h-3" />
-                          )}
-                          <span>Explicar</span>
-                        </button>
-                      </AccessibleTooltip>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMissedCard(null);
-                          setTutorText(null);
-                          setTutorError(null);
-                        }}
-                        aria-label="Fechar tutor"
-                        className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                  {tutorText && (
-                    <p className="text-xs text-[var(--cg-ink)] leading-relaxed border-t border-[var(--cg-border)] pt-2 whitespace-pre-line">
-                      {tutorText}
-                    </p>
-                  )}
-                  {tutorError && (
-                    <p className="text-xs text-rose-300 border-t border-[var(--cg-border)] pt-2">
-                      {tutorError}
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
-
-            {/* 1-Click AI Deck Generator Modal */}
-            {aiModalOpen && (
-              <div
-                onClick={() => !aiGenerating && setAiModalOpen(false)}
-                className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-lg rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-border)] p-5 space-y-3.5 shadow-2xl"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cg-ink)]">
-                      <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)]" />
-                      <span>Gerar Flashcards com IA</span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={aiGenerating}
-                      onClick={() => setAiModalOpen(false)}
-                      aria-label="Fechar"
-                      className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        ['assunto', 'Assunto'],
-                        ['texto', 'Colar Texto'],
-                        ['material', 'Material / Lousa'],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setAiSourceMode(id)}
-                        className={`py-1.5 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                          aiSourceMode === id
-                            ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent-text)]'
-                            : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <label className="sm:col-span-2 space-y-1 text-xs">
-                      <span className="text-[var(--cg-ink-muted)] block">Matéria</span>
-                      <input
-                        type="text"
-                        value={aiSubject}
-                        onChange={(e) => setAiSubject(e.target.value)}
-                        placeholder="Ex: Biologia, História..."
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs"
-                      />
-                    </label>
-                    <label className="space-y-1 text-xs">
-                      <span className="text-[var(--cg-ink-muted)] block">
-                        Cartas ({aiCardCount})
-                      </span>
-                      <input
-                        type="range"
-                        min={5}
-                        max={20}
-                        value={aiCardCount}
-                        onChange={(e) => setAiCardCount(Number(e.target.value))}
-                        className="w-full accent-[var(--cg-accent)] mt-1.5"
-                      />
-                    </label>
-                  </div>
-
-                  {aiSourceMode === 'material' ? (
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-[var(--cg-ink-muted)] block">Material ou Lousa</span>
-                      <select
-                        value={aiSelectedSourceId}
-                        onChange={(e) => setAiSelectedSourceId(e.target.value)}
-                        className="w-full px-2.5 py-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs"
-                      >
-                        {materialOptions.length === 0 ? (
-                          <option value="">Nenhum material ou lousa salvo</option>
-                        ) : (
-                          materialOptions.map((opt) => (
-                            <option key={opt.id} value={opt.id}>
-                              {opt.label}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </label>
-                  ) : (
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-[var(--cg-ink-muted)] block">
-                        {aiSourceMode === 'assunto' ? 'Assunto / Tópico' : 'Conteúdo para transformar'}
-                      </span>
-                      <textarea
-                        rows={aiSourceMode === 'texto' ? 5 : 2}
-                        value={aiInputText}
-                        onChange={(e) => setAiInputText(e.target.value)}
-                        placeholder={
-                          aiSourceMode === 'assunto'
-                            ? 'Ex: Fotossíntese e ciclo de Calvin'
-                            : 'Cole aqui seus apontamentos ou resumo...'
-                        }
-                        className="w-full px-2.5 py-2 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] text-xs resize-none"
-                      />
-                    </label>
-                  )}
-
-                  {aiError && <p className="text-xs text-rose-300">{aiError}</p>}
-
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={aiGenerating}
-                      onClick={() => setAiModalOpen(false)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={aiGenerating || !aiAvailable}
-                      onClick={handleGenerateAiDeck}
-                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      {aiGenerating ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
-                      )}
-                      <span>{aiGenerating ? 'Gerando...' : `Gerar ${aiCardCount} cartas`}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         ) : (
           <>

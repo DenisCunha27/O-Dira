@@ -14,11 +14,17 @@
     "check:no-ai-media": "node -e \"const fs=require('fs'),p=require('path');const bad=/(generateImages|imagen-|veo-|dall-e|stable-diffusion|midjourney)/i;function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(/\\.(ts|tsx)$/.test(e.name)&&!e.name.endsWith('.test.ts')){const c=fs.readFileSync(f,'utf8');if(bad.test(c)){console.error('AI media reference found in',f);process.exit(1);}}}}walk('src');console.log('check:no-ai-media passed');\""
   },
   "dependencies": {
-    "@google/genai": "^3.9.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@tiptap/extension-mention": "^3.35.3",
+    "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "@types/express": "^5.0.6",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "@xyflow/react": "^13.1.0",
+    "docx": "^9.21.0",
     "dompurify": "^3.5.1",
     "express": "^5.3.0",
     "firebase": "^13.4.0",
@@ -28,6 +34,7 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-zoom-pan-pinch": "^4.4.0",
     "three": "^0.187.0",
     "vite": "^8.3.0"
   },

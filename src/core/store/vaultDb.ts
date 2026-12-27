@@ -122,7 +122,7 @@ export function setDriveFolderPreference(name: string): void {
   }
 }
 
-export const CURRENT_VAULT_SCHEMA_VERSION = 5;
+export const CURRENT_VAULT_SCHEMA_VERSION = 6;
 export const STORAGE_QUOTA_EXCEEDED_EVENT = 'odira:storage-quota-exceeded';
 
 export interface VaultSaveResult {
@@ -163,7 +163,7 @@ function notifyQuotaExceeded(context: string): void {
   );
 }
 
-const MAX_LS_FALLBACK_CHARS = 3_800_000;
+const MAX_LS_FALLBACK_CHARS = 512_000;
 let cachedVaultDbPromise: Promise<IDBDatabase> | null = null;
 let didRequestPersist = false;
 
@@ -479,22 +479,9 @@ export async function saveVaultToStorage(vault: VaultDatabase): Promise<VaultSav
     return { committed: true, backend: 'drive_only' };
   }
 
-  let lsCommitted = false;
   let quotaHit = false;
 
-  // Write localStorage fallback synchronously when within safe quota (survives instant reload)
-  try {
-    const serialized = JSON.stringify(vaultWithSchema);
-    if (serialized.length <= MAX_LS_FALLBACK_CHARS) {
-      localStorage.setItem(LS_FALLBACK_KEY, serialized);
-      lsCommitted = true;
-    }
-  } catch (err) {
-    if (isQuotaExceededError(err)) {
-      quotaHit = true;
-    }
-  }
-
+  // Primary write: asynchronous IndexedDB (no 5 MB localStorage ceiling or main-thread JSON stall)
   try {
     const db = await openIdb();
     await new Promise<void>((resolve, reject) => {
@@ -511,15 +498,22 @@ export async function saveVaultToStorage(vault: VaultDatabase): Promise<VaultSav
       quotaHit = true;
       notifyQuotaExceeded('indexeddb');
     }
-    if (lsCommitted) {
-      return {
-        committed: true,
-        backend: 'localstorage',
-        quotaExceeded: quotaHit || undefined,
-      };
-    }
-    if (quotaHit) {
-      notifyQuotaExceeded('localstorage');
+    // Fallback to localStorage only when IndexedDB fails and payload is compact
+    try {
+      const serialized = JSON.stringify(vaultWithSchema);
+      if (serialized.length <= MAX_LS_FALLBACK_CHARS) {
+        localStorage.setItem(LS_FALLBACK_KEY, serialized);
+        return {
+          committed: true,
+          backend: 'localstorage',
+          quotaExceeded: quotaHit || undefined,
+        };
+      }
+    } catch (lsErr) {
+      if (isQuotaExceededError(lsErr)) {
+        quotaHit = true;
+        notifyQuotaExceeded('localstorage');
+      }
     }
     return {
       committed: false,

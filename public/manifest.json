@@ -1,0 +1,17 @@
+{
+  "name": "O-Dirã — Oficina de Escrita e Worldbuilding",
+  "short_name": "O-Dirã",
+  "description": "Ferramenta local-first de escrita criativa e worldbuilding visual focada em autoria humana.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0E1116",
+  "theme_color": "#0E1116",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 48x48 32x32 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

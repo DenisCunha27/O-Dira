@@ -200,6 +200,15 @@ export interface VaultNote {
   coverImage?: string;
   editorMode: EditorMode;
   blocks: NoteBlock[];
+  /** Rich HTML serialized by TipTap Core (synchronized with blocks for full backwards compatibility). */
+  richHtml?: string;
+  /** Hierarchical Binder role: Parte -> Capítulo -> Cena. */
+  manuscriptKind?: 'parte' | 'capitulo' | 'cena';
+  parentDocId?: string | null;
+  arcName?: string;
+  arcColor?: string;
+  wordGoal?: number;
+  goalDeadline?: string;
   docComments?: DocComment[];
   properties: NoteProperties;
   pinned?: boolean;
@@ -257,10 +266,12 @@ export interface TimelineEvent {
   dateLabel: string;
   eraId: string;
   track: string;
+  order?: number;
   category: TimelineCategory;
   importance: number;
   description: string;
   linkedNoteIds: string[];
+  entityIds?: string[];
 }
 
 export type MapPinCategory =
@@ -286,6 +297,7 @@ export interface MapPin {
   layerId?: string;
   region: string;
   description: string;
+  entityId?: string;
   linkedNoteId?: string;
   linkedLocationId?: string;
   linkedBibleEntryId?: string;
@@ -1911,6 +1923,130 @@ export interface UniverseWorldIdentity {
   motto?: string;
 }
 
+export type WorldEntityBlockKind = 'text' | 'attributes' | 'toggle' | 'gallery' | 'links';
+
+export interface WorldEntityAttributeItem {
+  id: string;
+  key: string;
+  value: string;
+}
+
+export interface WorldEntityGalleryImage {
+  id: string;
+  url: string;
+  caption?: string;
+  blobId?: string;
+}
+
+export interface WorldEntityRelationLink {
+  id: string;
+  targetEntityId: string;
+  relation: string;
+}
+
+export type WorldEntityBlock =
+  | { id: string; kind: 'text'; title: string; content: string }
+  | { id: string; kind: 'attributes'; title: string; items: WorldEntityAttributeItem[] }
+  | { id: string; kind: 'toggle'; title: string; collapsed?: boolean; content: string }
+  | { id: string; kind: 'gallery'; title: string; images: WorldEntityGalleryImage[] }
+  | { id: string; kind: 'links'; title: string; links: WorldEntityRelationLink[] };
+
+export interface WorldEntityStateMilestone {
+  id: string;
+  label: string;
+  eraId?: string;
+  eventId?: string;
+  chapterId?: string;
+  status?: string;
+  location?: string;
+  notes?: string;
+  order: number;
+}
+
+export interface WorldEntity {
+  id: string;
+  universeId: string;
+  type: string;
+  name: string;
+  aliases: string[];
+  portrait?: string;
+  status?: string;
+  summary: string;
+  tags: string[];
+  blocks: WorldEntityBlock[];
+  fields?: Record<string, string>;
+  states: WorldEntityStateMilestone[];
+  folder?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UniverseCustomCategory {
+  id: string;
+  label: string;
+  accent: string;
+}
+
+export type UniverseThemePresetId =
+  | 'claro'
+  | 'escuro'
+  | 'sepia'
+  | 'pergaminho'
+  | 'noir'
+  | 'cyberpunk'
+  | 'custom';
+
+export interface UniverseThemeJson {
+  preset: UniverseThemePresetId;
+  bg: string;
+  sidebar: string;
+  surface: string;
+  surfaceSoft: string;
+  border: string;
+  ink: string;
+  inkMuted: string;
+  accent: string;
+  accentContrast: string;
+  headingFont: string;
+  bodyFont: string;
+  backgroundImage?: string;
+  backgroundDim?: number;
+  cardOpacity: number;
+}
+
+export interface VisualBoardNodeData {
+  id: string;
+  kind: 'entity' | 'note' | 'image';
+  x: number;
+  y: number;
+  entityId?: string;
+  title?: string;
+  content?: string;
+  imageUrl?: string;
+  color?: string;
+}
+
+export interface VisualBoardEdgeData {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+  color?: string;
+  dashed?: boolean;
+}
+
+export interface VisualBoardData {
+  nodes: VisualBoardNodeData[];
+  edges: VisualBoardEdgeData[];
+  updatedAt: string;
+}
+
+export interface UniverseWritingGoal {
+  dailyWords: number;
+  totalTargetWords?: number;
+  deadline?: string;
+}
+
 export interface Universe {
   id: string;
   autoIcon?: string;
@@ -1921,6 +2057,9 @@ export interface Universe {
   description: string;
   eras: TimelineEra[];
   worldIdentity?: UniverseWorldIdentity;
+  theme_json?: UniverseThemeJson;
+  customCategories?: UniverseCustomCategory[];
+  writingGoal?: UniverseWritingGoal;
   createdAt: string;
   updatedAt: string;
 }
@@ -2223,8 +2362,13 @@ export interface VaultDatabase {
   migrations?: {
     locationsToBibleV1?: boolean;
     galleryTreesToMoodBoardV1?: boolean;
+    entitiesUnifiedV1?: boolean;
   };
   universes: Universe[];
+  /** Unified Single Source of Truth for all worldbuilding entities (characters, locations, factions, items, rules, custom categories). */
+  entities?: WorldEntity[];
+  /** Per-universe visual relationship/genealogy/moodboard flow graphs (@xyflow/react). */
+  visualBoards?: Record<string, VisualBoardData>;
   notes: VaultNote[];
   folders?: VaultFolder[];
   locations?: WorldLocation[];

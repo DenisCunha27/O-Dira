@@ -21,18 +21,27 @@ import type {
   TimelineEra,
   TimelineEvent,
   Universe,
+  UniverseCustomCategory,
+  UniverseThemeJson,
   UniverseWorldIdentity,
   VaultDatabase,
   VaultFolder,
   VaultMergeRecoveryItem,
   VaultNote,
+  VisualBoardData,
   VisualSubTool,
   VisualWorkspaceData,
   WorldBibleEntry,
   WorldBuildingSubTab,
+  WorldEntity,
   WorldLocation,
   WorldMap,
 } from '../types/vault';
+import {
+  buildUnifiedEntities,
+  deleteEntityFromVault,
+  upsertEntityInVault,
+} from '../entities/entityRegistry';
 import {
   applySettingsToDocument,
   createEmptyVault,
@@ -1284,6 +1293,19 @@ export function useVaultApp() {
     () => (vault.worldBibleEntries || []).filter((e) => e.universeId === activeSpaceId),
     [vault.worldBibleEntries, activeSpaceId]
   );
+  const spaceEntities = useMemo(
+    () =>
+      buildUnifiedEntities(
+        (vault.entities || []).filter((e) => e.universeId === activeSpaceId),
+        spaceNotes,
+        spaceBibleEntries
+      ),
+    [vault.entities, activeSpaceId, spaceNotes, spaceBibleEntries]
+  );
+  const spaceVisualBoard = useMemo<VisualBoardData | undefined>(
+    () => vault.visualBoards?.[activeSpaceId],
+    [vault.visualBoards, activeSpaceId]
+  );
   const spaceConlangDictionaries = useMemo(
     () => (vault.conlangDictionaries || []).filter((d) => d.universeId === activeSpaceId),
     [vault.conlangDictionaries, activeSpaceId]
@@ -2118,6 +2140,146 @@ export function useVaultApp() {
     [updateVault, worldSubTab, literaryIdeaTab]
   );
 
+  const handleSaveEntity = useCallback(
+    (entity: WorldEntity) => {
+      updateVault((prev) => upsertEntityInVault(prev, entity), true);
+    },
+    [updateVault]
+  );
+
+  const handleDeleteEntity = useCallback(
+    (entityId: string) => {
+      updateVault((prev) => deleteEntityFromVault(prev, entityId), true);
+    },
+    [updateVault]
+  );
+
+  const handleUpdateUniverseTheme = useCallback(
+    (universeId: string, theme_json: UniverseThemeJson | undefined) => {
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          universes: prev.universes.map((u) =>
+            u.id === universeId ? { ...u, theme_json, updatedAt: now } : u
+          ),
+        }),
+        true
+      );
+    },
+    [updateVault]
+  );
+
+  const handleAddUniverseCategory = useCallback(
+    (universeId: string, category: UniverseCustomCategory) => {
+      const now = new Date().toISOString();
+      updateVault(
+        (prev) => ({
+          ...prev,
+          universes: prev.universes.map((u) => {
+            if (u.id !== universeId) return u;
+            const list = u.customCategories || [];
+            if (list.some((c) => c.id === category.id)) return u;
+            return { ...u, customCategories: [...list, category], updatedAt: now };
+          }),
+        }),
+        true
+      );
+    },
+    [updateVault]
+  );
+
+  const handleSaveVisualBoard = useCallback(
+    (universeId: string, board: VisualBoardData) => {
+      updateVault(
+        (prev) => ({
+          ...prev,
+          visualBoards: {
+            ...(prev.visualBoards || {}),
+            [universeId]: board,
+          },
+        }),
+        false
+      );
+    },
+    [updateVault]
+  );
+
+  const handleCreateManuscriptItem = useCallback(
+    (
+      kind: 'parte' | 'capitulo' | 'cena',
+      parentDocId?: string | null,
+      folderId?: string | null
+    ): VaultNote => {
+      const now = new Date().toISOString();
+      const existingDocs = vaultRef.current.notes.filter(
+        (n) => n.universeId === activeSpaceId && n.type !== 'personagem' && n.noteStyle !== 'livre'
+      );
+      const maxOrder = existingDocs.reduce((m, d) => Math.max(m, d.sortOrder ?? 0), 0);
+      const labelByKind =
+        kind === 'parte'
+          ? `Parte ${existingDocs.filter((d) => d.manuscriptKind === 'parte').length + 1}`
+          : kind === 'cena'
+            ? `Cena ${existingDocs.filter((d) => d.manuscriptKind === 'cena').length + 1}`
+            : `Capítulo ${existingDocs.filter((d) => (d.manuscriptKind || 'capitulo') === 'capitulo').length + 1}`;
+      const created: VaultNote = {
+        id: generateId('doc'),
+        universeId: activeSpaceId,
+        title: labelByKind,
+        aliases: [],
+        type: 'historia',
+        supertags: [],
+        summary: '',
+        editorMode: 'documento',
+        manuscriptKind: kind,
+        parentDocId: parentDocId ?? null,
+        folderId: folderId ?? undefined,
+        sortOrder: maxOrder + 1,
+        blocks: [{ id: generateId('b'), type: 'paragraph', content: '', indent: 0 }],
+        richHtml: '<p></p>',
+        properties: {
+          status: 'rascunho',
+          custom: {},
+        },
+        snapshots: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      updateVault((prev) => ({ ...prev, notes: [...prev.notes, created] }), true);
+      setActiveNoteId(created.id);
+      return created;
+    },
+    [activeSpaceId, updateVault]
+  );
+
+  const handleReorderManuscript = useCallback(
+    (draggedId: string, targetId: string) => {
+      if (draggedId === targetId) return;
+      updateVault((prev) => {
+        const docs = prev.notes
+          .filter(
+            (n) =>
+              n.universeId === activeSpaceId && n.type !== 'personagem' && n.noteStyle !== 'livre'
+          )
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        const fromIdx = docs.findIndex((d) => d.id === draggedId);
+        const toIdx = docs.findIndex((d) => d.id === targetId);
+        if (fromIdx < 0 || toIdx < 0) return prev;
+        const copy = [...docs];
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(toIdx, 0, moved);
+        const orderById = new Map(copy.map((d, idx) => [d.id, idx + 1]));
+        return {
+          ...prev,
+          notes: prev.notes.map((n) =>
+            orderById.has(n.id) ? { ...n, sortOrder: orderById.get(n.id) } : n
+          ),
+        };
+      }, false);
+    },
+    [activeSpaceId, updateVault]
+  );
+
   const handleDuplicateUniverse = useCallback(
     (id: string) => {
       const src = vaultRef.current.universes.find((u) => u.id === id);
@@ -2632,6 +2794,8 @@ export function useVaultApp() {
     spaceMaps,
     spaceLocations,
     spaceBibleEntries,
+    spaceEntities,
+    spaceVisualBoard,
     spaceConlangDictionaries,
     spaceTrees,
     spaceQuickNotes,
@@ -2688,6 +2852,13 @@ export function useVaultApp() {
     handleRenameUniverse,
     handleChangeUniverseIcon,
     handleUpdateUniverseIdentity,
+    handleSaveEntity,
+    handleDeleteEntity,
+    handleUpdateUniverseTheme,
+    handleAddUniverseCategory,
+    handleSaveVisualBoard,
+    handleCreateManuscriptItem,
+    handleReorderManuscript,
     handleDuplicateUniverse,
     handleDeleteUniverse,
     handleClearEntireVault,

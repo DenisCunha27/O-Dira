@@ -21,12 +21,6 @@ import {
   reviewFsrsCard,
   reviewSm2Card,
 } from '../shared/utils/fsrsEngine';
-import {
-  AI_MODEL_CASCADE,
-  applyCharacterChatTokenBudget,
-  GEMMA_TPM_CEILING,
-  runWithModelCascade,
-} from '../shared/utils/tokenBudget';
 
 describe('P1: XSS Sanitization (SVG, contentEditable HTML, Story Engine Export)', () => {
   it('strips foreignObject, script, animate, set and inline event handlers from SVG', () => {
@@ -141,7 +135,7 @@ describe('P2: WebRTC 16 KiB Binary Chunking, Signaling TTL & Scoped Shortcuts', 
   });
 });
 
-describe('P3: FSRS (DSR), 2D Visibility Polygon & Character Chat Token Budget', () => {
+describe('P3: FSRS (DSR)', () => {
   it('computes FSRS DSR reviews with increasing stability and legacy SM-2 compatibility', () => {
     const now = 1_700_000_000_000;
     const card = createNewFsrsCard(now);
@@ -157,36 +151,5 @@ describe('P3: FSRS (DSR), 2D Visibility Polygon & Character Chat Token Budget', 
 
     const sm2 = reviewSm2Card({ easeFactor: 2.5, intervalDays: 1, reps: 1 }, 4);
     expect(sm2.intervalDays).toBe(6);
-  });
-
-  it('enforces Character Chat Token Budget under 15,000 TPM and runs model cascade fallback', async () => {
-    const hugeLore = Array.from({ length: 40 }, (_, i) => `Lore ${i}: ${'x'.repeat(2000)}`);
-    const manyTurns = Array.from({ length: 20 }, (_, i) => ({
-      role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
-      content: `Turno ${i}: texto de teste`,
-    }));
-
-    const budgeted = applyCharacterChatTokenBudget({
-      systemPrompt: 'Você é um personagem de RPG.',
-      loreEntries: hugeLore,
-      turns: manyTurns,
-    });
-
-    expect(budgeted.estimatedTokens).toBeLessThan(GEMMA_TPM_CEILING);
-    expect(budgeted.turns.length).toBeLessThanOrEqual(12);
-    expect(budgeted.trimmedLoreCount).toBeGreaterThan(0);
-
-    let calls = 0;
-    const res = await runWithModelCascade(
-      async (model) => {
-        calls += 1;
-        if (model === AI_MODEL_CASCADE[0]) throw new Error('HTTP 429 rate limit');
-        return `ok:${model}`;
-      },
-      { baseDelayMs: 1 }
-    );
-    expect(calls).toBe(2);
-    expect(res.model).toBe('gemini-3.1-flash-lite');
-    expect(res.result).toBe('ok:gemini-3.1-flash-lite');
   });
 });
