@@ -3,7 +3,11 @@ import type {
   CharacterAvatarConfig,
   CharacterExtraPart,
 } from '../../../../../../core/types/vault';
-import { GachaNebulaSvg } from './GachaNebulaSvg';
+import {
+  GachaNebulaSvg,
+  type GachaEditInteractive,
+  type GachaPoseInteractive,
+} from './GachaNebulaSvg';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
 import {
   renderArticulatedArm,
@@ -128,6 +132,8 @@ interface AvatarSvgProps {
   extraPartInteractive?: AvatarExtraPartInteractive;
   cropMode?: 'bust' | 'full';
   viewBoxOverride?: string;
+  gachaEditInteractive?: GachaEditInteractive;
+  gachaPoseInteractive?: GachaPoseInteractive;
 }
 
 /**
@@ -785,6 +791,8 @@ export function AvatarSvg({
   extraPartInteractive,
   cropMode = 'bust',
   viewBoxOverride,
+  gachaEditInteractive,
+  gachaPoseInteractive,
 }: AvatarSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const c = normalizeAvatarConfig(rawConfig);
@@ -798,6 +806,8 @@ export function AvatarSvg({
         svgRef={svgRef}
         cropMode={cropMode}
         viewBoxOverride={viewBoxOverride}
+        editInteractive={gachaEditInteractive}
+        poseInteractive={gachaPoseInteractive}
       />
     );
   }

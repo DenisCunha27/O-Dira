@@ -5,7 +5,6 @@ import {
   createDefaultGachaNebulaConfig,
   deriveDarkOutline,
   deriveLightTint,
-  GACHA_NEBULA_PRESETS,
   normalizeGachaNebulaConfig,
   randomizeGachaNebulaConfig,
 } from '../shared/utils/gachaNebulaTypes';
@@ -75,12 +74,40 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(deriveLightTint('#804020')).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it('curated presets all normalize cleanly with valid swatches', () => {
-    expect(GACHA_NEBULA_PRESETS.length).toBeGreaterThanOrEqual(6);
-    for (const preset of GACHA_NEBULA_PRESETS) {
-      expect(preset.swatch).toMatch(/^#[0-9a-f]{6}$/i);
-      const merged = normalizeGachaNebulaConfig(preset.patch);
-      expect(merged.version).toBe(1);
-    }
+  it('direct drag helpers move, scale, rotate, arrow-nudge, and Shift-mirror slots & rig bones cleanly', async () => {
+    const {
+      applySlotMoveDrag,
+      applySlotScaleDrag,
+      applySlotRotateDrag,
+      applySlotArrowNudge,
+      applyRigBoneRotateDrag,
+      applyRigBoneMoveDrag,
+      DEFAULT_RIG_OVERRIDE,
+    } = await import('../shared/utils/gachaDirectEdit');
+
+    const moved = applySlotMoveDrag({}, 'eyeLeft', { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 }, 12, -5, true);
+    expect(moved.eyeLeft?.dx).toBe(12);
+    expect(moved.eyeLeft?.dy).toBe(-5);
+    expect(moved.eyeRight?.dx).toBe(-12);
+    expect(moved.eyeRight?.dy).toBe(-5);
+
+    const scaled = applySlotScaleDrag(moved, 'frontHair', { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 }, 20, 10, true, false);
+    expect(scaled.frontHair?.sx).toBeGreaterThan(1);
+    expect(scaled.frontHair?.sy).toBe(scaled.frontHair?.sx);
+
+    const rotated = applySlotRotateDrag({}, 'eyebrowLeft', { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 }, 15, true);
+    expect(rotated.eyebrowLeft?.rot).toBe(15);
+    expect(rotated.eyebrowRight?.rot).toBe(-15);
+
+    const nudged = applySlotArrowNudge({}, 'hat', 'ArrowUp', 4, false);
+    expect(nudged.hat?.dy).toBe(-4);
+
+    const rigRot = applyRigBoneRotateDrag({}, 'shoulder', DEFAULT_RIG_OVERRIDE, 25, true);
+    expect(rigRot.shoulder?.rot).toBe(25);
+    expect(rigRot.backshoulder?.rot).toBe(-25);
+
+    const rigMove = applyRigBoneMoveDrag({}, 'handx', DEFAULT_RIG_OVERRIDE, 10, -8, true);
+    expect(rigMove.handx?.dx).toBe(10);
+    expect(rigMove.backhand?.dx).toBe(-10);
   });
 });

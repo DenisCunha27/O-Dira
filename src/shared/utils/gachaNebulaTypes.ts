@@ -76,6 +76,33 @@ export interface GachaPartAdjustment {
   flipX?: boolean;
 }
 
+export type GachaRigPartName =
+  | 'backhair'
+  | 'cape'
+  | 'tail'
+  | 'wings'
+  | 'backshoulder'
+  | 'backhand'
+  | 'backweapon'
+  | 'backthigh'
+  | 'backfoot'
+  | 'body'
+  | 'thigh'
+  | 'foot'
+  | 'belt'
+  | 'shield'
+  | 'weapon'
+  | 'shoulder'
+  | 'handx'
+  | 'scarf'
+  | 'head';
+
+export interface GachaRigBoneOverride {
+  dx: number;
+  dy: number;
+  rot: number;
+}
+
 export type GachaAdjustableSlotId =
   | 'head'
   | 'frontHair'
@@ -246,8 +273,10 @@ export interface GachaNebulaConfig {
   pet: number;
   petColors: GachaSlotColors;
 
-  /** Per-slot fine adjustments (Gacha Nebula Adjust feature) */
+  /** Per-slot fine adjustments (Gacha Nebula Adjust feature & direct canvas drag) */
   adjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
+  /** Per-bone pose overrides applied on top of any of the 631 base poses via direct rig drag */
+  rigOverrides?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
   /** Optional hidden slots */
   hiddenSlots?: Partial<Record<GachaAdjustableSlotId, boolean>>;
 }
@@ -429,6 +458,7 @@ export function createDefaultGachaNebulaConfig(): GachaNebulaConfig {
     petColors: makeSlotColors('#F59E0B', '#78350F', '#FEF3C7', '#1E293B'),
 
     adjustments: {},
+    rigOverrides: {},
     hiddenSlots: {},
   };
 }
@@ -495,215 +525,10 @@ export function normalizeGachaNebulaConfig(
     fxColors: normalizeSlotColors(raw.fxColors, base.fxColors),
     petColors: normalizeSlotColors(raw.petColors, base.petColors),
     adjustments: raw.adjustments ? { ...raw.adjustments } : {},
+    rigOverrides: raw.rigOverrides ? { ...raw.rigOverrides } : {},
     hiddenSlots: raw.hiddenSlots ? { ...raw.hiddenSlots } : {},
   };
 }
-
-/** Curated starter presets using authentic Gacha Nebula asset indices */
-export interface GachaNebulaPreset {
-  id: string;
-  label: string;
-  swatch: string;
-  patch: Partial<GachaNebulaConfig>;
-}
-
-export const GACHA_NEBULA_PRESETS: readonly GachaNebulaPreset[] = [
-  {
-    id: 'estrelar',
-    label: 'Estrelar',
-    swatch: '#4F7DF3',
-    patch: createDefaultGachaNebulaConfig(),
-  },
-  {
-    id: 'cyber',
-    label: 'Cyber',
-    swatch: '#06B6D4',
-    patch: {
-      poseIndex: 4,
-      skinColor: '#F5D5C6',
-      skinOutline: '#A86F5B',
-      frontHair: 148,
-      rearHair: 88,
-      backHair: 24,
-      sideHairLeft: 12,
-      sideHairRight: 12,
-      ahoge: 0,
-      hairColors: { c1: '#1E293B', c2: '#090D16', c3: '#22D3EE', c4: '#0891B2', c5: '#06B6D4' },
-      eyeLeft: 42,
-      eyeRight: 42,
-      eyeLeftColors: { c1: '#06B6D4', c2: '#082F49', c3: '#F0F9FF', c4: '#67E8F9' },
-      eyeRightColors: { c1: '#06B6D4', c2: '#082F49', c3: '#F0F9FF', c4: '#67E8F9' },
-      mouth: 18,
-      glasses: 24,
-      glassesColors: makeSlotColors('#0E7490', '#083344', '#67E8F9'),
-      shirt: 82,
-      shirtColors: makeSlotColors('#0F172A', '#020617', '#22D3EE'),
-      jacket: 64,
-      jacketColors: makeSlotColors('#1E293B', '#090D16', '#06B6D4'),
-      sleeves: 64,
-      sleevesColors: makeSlotColors('#1E293B', '#090D16', '#22D3EE'),
-      pants: 32,
-      pantsColors: makeSlotColors('#0F172A', '#020617', '#334155'),
-      shoes: 54,
-      shoesColors: makeSlotColors('#0F172A', '#020617', '#22D3EE'),
-      scarf: 0,
-      belt: 40,
-      beltColors: makeSlotColors('#1E293B', '#090D16', '#22D3EE'),
-      wings: 0,
-      cape: 0,
-    },
-  },
-  {
-    id: 'arcano',
-    label: 'Arcano',
-    swatch: '#A855F7',
-    patch: {
-      poseIndex: 11,
-      skinColor: '#FDE8DC',
-      skinOutline: '#B88370',
-      frontHair: 215,
-      rearHair: 140,
-      backHair: 68,
-      ponytail: 0,
-      sideHairLeft: 25,
-      sideHairRight: 25,
-      ahoge: 14,
-      hairColors: { c1: '#EDE9FE', c2: '#5B21B6', c3: '#FFFFFF', c4: '#C4B5FD', c5: '#9333EA' },
-      eyeLeft: 76,
-      eyeRight: 76,
-      eyeLeftColors: { c1: '#A855F7', c2: '#3B0764', c3: '#FFFFFF', c4: '#E9D5FF' },
-      eyeRightColors: { c1: '#A855F7', c2: '#3B0764', c3: '#FFFFFF', c4: '#E9D5FF' },
-      mouth: 12,
-      hat: 34,
-      hatColors: makeSlotColors('#3B0764', '#1A0330', '#F59E0B'),
-      shirt: 115,
-      shirtColors: makeSlotColors('#4C1D95', '#1E0845', '#FBBF24'),
-      jacket: 42,
-      jacketColors: makeSlotColors('#2E1065', '#12052E', '#F59E0B'),
-      sleeves: 88,
-      sleevesColors: makeSlotColors('#4C1D95', '#1E0845', '#FBBF24'),
-      cape: 22,
-      capeColors: makeSlotColors('#3B0764', '#160329', '#C084FC'),
-      belt: 76,
-      beltColors: makeSlotColors('#2E1065', '#12052E', '#F59E0B'),
-      shoes: 44,
-      shoesColors: makeSlotColors('#2E1065', '#12052E', '#F59E0B'),
-      weaponRight: 112,
-      weaponRightColors: makeSlotColors('#F59E0B', '#78350F', '#C084FC'),
-    },
-  },
-  {
-    id: 'carmesim',
-    label: 'Guerreiro',
-    swatch: '#EF4444',
-    patch: {
-      poseIndex: 28,
-      skinColor: '#E5B293',
-      skinOutline: '#8F583D',
-      frontHair: 74,
-      rearHair: 45,
-      backHair: 18,
-      ahoge: 22,
-      hairColors: { c1: '#7F1D1D', c2: '#2C0707', c3: '#F87171', c4: '#B91C1C', c5: '#450A0A' },
-      eyeLeft: 28,
-      eyeRight: 28,
-      eyeLeftColors: { c1: '#F59E0B', c2: '#451A03', c3: '#FFFBEB', c4: '#FDE68A' },
-      eyeRightColors: { c1: '#F59E0B', c2: '#451A03', c3: '#FFFBEB', c4: '#FDE68A' },
-      eyebrowLeft: 18,
-      eyebrowRight: 18,
-      mouth: 36,
-      shirt: 54,
-      shirtColors: makeSlotColors('#27272A', '#09090B', '#DC2626'),
-      jacket: 72,
-      jacketColors: makeSlotColors('#991B1B', '#3B0808', '#F59E0B'),
-      shoulder: 14,
-      shoulderColors: makeSlotColors('#52525B', '#18181B', '#F59E0B'),
-      sleeves: 48,
-      sleevesColors: makeSlotColors('#27272A', '#09090B', '#DC2626'),
-      gloves: 6,
-      glovesColors: makeSlotColors('#18181B', '#09090B', '#DC2626'),
-      pants: 24,
-      pantsColors: makeSlotColors('#18181B', '#09090B', '#52525B'),
-      shoes: 68,
-      shoesColors: makeSlotColors('#27272A', '#09090B', '#F59E0B'),
-      cape: 12,
-      capeColors: makeSlotColors('#7F1D1D', '#2D0707', '#F59E0B'),
-      weaponRight: 24,
-      weaponRightColors: makeSlotColors('#CBD5E1', '#334155', '#F59E0B'),
-    },
-  },
-  {
-    id: 'celestial',
-    label: 'Celestial',
-    swatch: '#F59E0B',
-    patch: {
-      poseIndex: 7,
-      skinColor: '#C68B66',
-      skinOutline: '#734429',
-      frontHair: 310,
-      rearHair: 220,
-      backHair: 95,
-      sideHairLeft: 38,
-      sideHairRight: 38,
-      hairColors: { c1: '#FEF3C7', c2: '#92400E', c3: '#FFFFFF', c4: '#FDE68A', c5: '#F59E0B' },
-      eyeLeft: 112,
-      eyeRight: 112,
-      eyeLeftColors: { c1: '#38BDF8', c2: '#0C4A6E', c3: '#FFFFFF', c4: '#BAE6FD' },
-      eyeRightColors: { c1: '#38BDF8', c2: '#0C4A6E', c3: '#FFFFFF', c4: '#BAE6FD' },
-      mouth: 8,
-      headAcc1: 124,
-      headAcc1Colors: makeSlotColors('#FBBF24', '#92400E', '#FEF3C7'),
-      shirt: 168,
-      shirtColors: makeSlotColors('#F8FAFC', '#64748B', '#F59E0B'),
-      jacket: 0,
-      belt: 118,
-      beltColors: makeSlotColors('#F8FAFC', '#64748B', '#F59E0B'),
-      sleeves: 110,
-      sleevesColors: makeSlotColors('#F8FAFC', '#64748B', '#F59E0B'),
-      wings: 18,
-      wingsColors: makeSlotColors('#FFFFFF', '#94A3B8', '#FEF3C7'),
-      shoes: 82,
-      shoesColors: makeSlotColors('#F8FAFC', '#64748B', '#F59E0B'),
-    },
-  },
-  {
-    id: 'casual',
-    label: 'Urbano',
-    swatch: '#10B981',
-    patch: {
-      poseIndex: 2,
-      skinColor: '#8D583B',
-      skinOutline: '#4A2816',
-      frontHair: 265,
-      rearHair: 162,
-      backHair: 0,
-      ponytail: 42,
-      ahoge: 8,
-      hairColors: { c1: '#1C1917', c2: '#090807', c3: '#57534E', c4: '#292524', c5: '#10B981' },
-      eyeLeft: 58,
-      eyeRight: 58,
-      eyeLeftColors: { c1: '#10B981', c2: '#064E3B', c3: '#FFFFFF', c4: '#6EE7B7' },
-      eyeRightColors: { c1: '#10B981', c2: '#064E3B', c3: '#FFFFFF', c4: '#6EE7B7' },
-      mouth: 24,
-      earLeft: 14,
-      earRight: 14,
-      earColors: makeSlotColors('#8D583B', '#4A2816', '#B97A57'),
-      shirt: 42,
-      shirtColors: makeSlotColors('#F1F5F9', '#475569', '#10B981'),
-      jacket: 28,
-      jacketColors: makeSlotColors('#065F46', '#022C22', '#34D399'),
-      sleeves: 32,
-      sleevesColors: makeSlotColors('#065F46', '#022C22', '#34D399'),
-      pants: 16,
-      pantsColors: makeSlotColors('#1E293B', '#0F172A', '#64748B'),
-      shoes: 28,
-      shoesColors: makeSlotColors('#F8FAFC', '#334155', '#10B981'),
-      scarf: 0,
-      belt: 18,
-      beltColors: makeSlotColors('#27272A', '#09090B', '#D4D4D8'),
-    },
-  },
-];
 
 const RANDOM_SKINS = [
   ['#FFF0E6', '#C28972'],

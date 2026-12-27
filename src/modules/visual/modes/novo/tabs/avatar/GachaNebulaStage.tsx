@@ -1,30 +1,64 @@
 /**
- * GachaNebulaStage — Interactive pan/zoom/focus camera viewport for Gacha Nebula characters.
- * Pure semantic CSS tokens, touch-none gesture safety, non-passive wheel zoom, icon-only controls with AccessibleTooltip.
+ * GachaNebulaStage — Interactive 3-mode canvas viewport (Visualizar | Editar | Posar)
+ * for Gacha Nebula characters:
+ * - Visualizar: pan, wheel zoom, camera focus presets
+ * - Editar: direct click+drag on any character part (move, rotate, scale gizmo, Shift-mirror, keyboard arrows)
+ * - Posar: interactive 19-pin 2D rig dragging (rotate/move limbs over any of the 631 poses, Shift-mirror)
  */
 
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  Eye,
+  EyeOff,
   Film,
   FlipHorizontal2,
   Grid,
   Layers,
+  Maximize2,
+  Move,
   PenTool,
   RotateCcw,
+  RotateCw,
   Sparkles,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
+import {
+  normalizeGachaNebulaConfig,
+  type GachaAdjustableSlotId,
+  type GachaNebulaConfig,
+  type GachaPartAdjustment,
+  type GachaRigBoneOverride,
+  type GachaRigPartName,
+} from '../../../../../../shared/utils/gachaNebulaTypes';
+import {
+  applyRigBoneMoveDrag,
+  applyRigBoneRotateDrag,
+  applySlotArrowNudge,
+  applySlotMoveDrag,
+  applySlotRotateDrag,
+  applySlotScaleDrag,
+  GACHA_RIG_PART_LABELS,
+  GACHA_SLOT_LABELS,
+  getRigBoneOverride,
+  getSlotAdjustment,
+  type GachaCanvasMode,
+  type GachaEditToolMode,
+  type GachaPoseToolMode,
+} from '../../../../../../shared/utils/gachaDirectEdit';
 import { AccessibleTooltip } from '../../../../../../shared/ui';
 import { useCustomization } from '../../../../../../core/contexts/CustomizationProvider';
 import { AvatarSvg } from './AvatarSvg';
+import type { GachaEditInteractive, GachaPoseInteractive } from './GachaNebulaSvg';
 
 export type GachaCameraFocus = 'corpo' | 'cabeca' | 'torso' | 'pernas';
 
@@ -46,16 +80,71 @@ export interface GachaNebulaStageProps {
   config: CharacterAvatarConfig;
   name?: string;
   transparent: boolean;
+  canvasMode: GachaCanvasMode;
+  selectedSlot: GachaAdjustableSlotId | null;
+  selectedRigPart: GachaRigPartName | null;
+  onChangeCanvasMode: (mode: GachaCanvasMode) => void;
+  onSelectSlot: (slot: GachaAdjustableSlotId | null) => void;
+  onSelectRigPart: (part: GachaRigPartName | null) => void;
+  onPatchGacha: (patch: Partial<GachaNebulaConfig>, commitHistory?: boolean) => void;
   onToggleTransparent: () => void;
   onToggleFlipX: () => void;
   svgRef?: React.Ref<SVGSVGElement>;
   onSendToStudio?: (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => void;
 }
 
+function clientToSvgPoint(
+  svg: SVGSVGElement,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null {
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svg.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const inv = pt.matrixTransform(ctm.inverse());
+  return { x: inv.x, y: inv.y };
+}
+
+type ActiveDragState =
+  | { kind: 'pan'; startX: number; startY: number; panX: number; panY: number; moved: boolean }
+  | {
+      kind: 'slot';
+      slot: GachaAdjustableSlotId;
+      action: 'move' | 'rotate' | 'scale';
+      startClientX: number;
+      startClientY: number;
+      startSvg: { x: number; y: number };
+      origAdj: GachaPartAdjustment;
+      baseAdjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
+      latestAdjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
+      moved: boolean;
+    }
+  | {
+      kind: 'rig';
+      part: GachaRigPartName;
+      action: 'move' | 'rotate';
+      startClientX: number;
+      startClientY: number;
+      startSvg: { x: number; y: number };
+      origOv: GachaRigBoneOverride;
+      baseOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
+      latestOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
+      moved: boolean;
+    };
+
 export function GachaNebulaStage({
   config,
   name,
   transparent,
+  canvasMode,
+  selectedSlot,
+  selectedRigPart,
+  onChangeCanvasMode,
+  onSelectSlot,
+  onSelectRigPart,
+  onPatchGacha,
   onToggleTransparent,
   onToggleFlipX,
   svgRef,
@@ -67,13 +156,31 @@ export function GachaNebulaStage({
     Math.min(2.0, Number(custom?.settings.visual?.avatarZoomSensitivity ?? 1))
   );
 
+  const gacha = useMemo(() => normalizeGachaNebulaConfig(config.gachaNebula), [config.gachaNebula]);
+
   const [focus, setFocus] = useState<GachaCameraFocus>('corpo');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [sendMenuOpen, setSendMenuOpen] = useState(false);
+  const [editTool, setEditTool] = useState<GachaEditToolMode>('mover');
+  const [poseTool, setPoseTool] = useState<GachaPoseToolMode>('rotacionar');
+  const [hoveredSlot, setHoveredSlot] = useState<GachaAdjustableSlotId | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
+  const localSvgRef = useRef<SVGSVGElement | null>(null);
+  const dragRef = useRef<ActiveDragState | null>(null);
+
+  const setMergedSvgRef = useCallback(
+    (el: SVGSVGElement | null) => {
+      localSvgRef.current = el;
+      if (typeof svgRef === 'function') {
+        svgRef(el);
+      } else if (svgRef && 'current' in svgRef) {
+        (svgRef as React.MutableRefObject<SVGSVGElement | null>).current = el;
+      }
+    },
+    [svgRef]
+  );
 
   const baseBox = CAMERA_PRESETS[focus].box;
   const viewW = baseBox.w / zoom;
@@ -94,6 +201,7 @@ export function GachaNebulaStage({
     setPan({ x: 0, y: 0 });
   }, []);
 
+  // Non-passive wheel zoom
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -106,56 +214,355 @@ export function GachaNebulaStage({
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomSensitivity]);
 
+  // Keyboard arrow nudging & Escape
   useEffect(() => {
-    if (!sendMenuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSendMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [sendMenuOpen]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-  const handlePointerDown = useCallback(
+      if (e.key === 'Escape') {
+        setSendMenuOpen(false);
+        onSelectSlot(null);
+        onSelectRigPart(null);
+        return;
+      }
+
+      if (
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown' &&
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight'
+      ) {
+        return;
+      }
+
+      if (canvasMode === 'editar' && selectedSlot) {
+        e.preventDefault();
+        const step = e.altKey ? 6 : 1.5;
+        const nextAdj = applySlotArrowNudge(gacha.adjustments, selectedSlot, e.key, step, e.shiftKey);
+        onPatchGacha({ adjustments: nextAdj }, true);
+      } else if (canvasMode === 'posar' && selectedRigPart) {
+        e.preventDefault();
+        const orig = getRigBoneOverride(gacha.rigOverrides, selectedRigPart);
+        if (poseTool === 'rotacionar' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          const deg = (e.key === 'ArrowRight' ? 1 : -1) * (e.altKey ? 10 : 3);
+          const nextOv = applyRigBoneRotateDrag(
+            gacha.rigOverrides,
+            selectedRigPart,
+            orig,
+            deg,
+            e.shiftKey
+          );
+          onPatchGacha({ rigOverrides: nextOv }, true);
+        } else {
+          const step = e.altKey ? 6 : 2;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          const nextOv = applyRigBoneMoveDrag(
+            gacha.rigOverrides,
+            selectedRigPart,
+            orig,
+            dx,
+            dy,
+            e.shiftKey
+          );
+          onPatchGacha({ rigOverrides: nextOv }, true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    canvasMode,
+    selectedSlot,
+    selectedRigPart,
+    poseTool,
+    gacha.adjustments,
+    gacha.rigOverrides,
+    onPatchGacha,
+    onSelectSlot,
+    onSelectRigPart,
+  ]);
+
+  const handleSlotPointerDown = useCallback(
+    (slot: GachaAdjustableSlotId, handle: 'body' | 'scale' | 'rotate', e: ReactPointerEvent<SVGElement>) => {
+      if (e.button !== 0) return;
+      const svg = localSvgRef.current;
+      const stage = stageRef.current;
+      if (!svg || !stage) return;
+      const svgPt = clientToSvgPoint(svg, e.clientX, e.clientY);
+      if (!svgPt) return;
+
+      onSelectSlot(slot);
+      stage.setPointerCapture(e.pointerId);
+
+      const action: 'move' | 'rotate' | 'scale' =
+        handle === 'rotate'
+          ? 'rotate'
+          : handle === 'scale'
+            ? 'scale'
+            : editTool === 'rotacionar'
+              ? 'rotate'
+              : editTool === 'escalar'
+                ? 'scale'
+                : 'move';
+
+      const origAdj = getSlotAdjustment(gacha.adjustments, slot);
+      dragRef.current = {
+        kind: 'slot',
+        slot,
+        action,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startSvg: svgPt,
+        origAdj,
+        baseAdjustments: gacha.adjustments,
+        latestAdjustments: gacha.adjustments,
+        moved: false,
+      };
+    },
+    [editTool, gacha.adjustments, onSelectSlot]
+  );
+
+  const handleRigPartPointerDown = useCallback(
+    (part: GachaRigPartName, mode: 'move' | 'rotate', e: ReactPointerEvent<SVGElement>) => {
+      if (e.button !== 0) return;
+      const svg = localSvgRef.current;
+      const stage = stageRef.current;
+      if (!svg || !stage) return;
+      const svgPt = clientToSvgPoint(svg, e.clientX, e.clientY);
+      if (!svgPt) return;
+
+      onSelectRigPart(part);
+      stage.setPointerCapture(e.pointerId);
+
+      const origOv = getRigBoneOverride(gacha.rigOverrides, part);
+      const baseOverrides = gacha.rigOverrides ?? {};
+      dragRef.current = {
+        kind: 'rig',
+        part,
+        action: e.altKey ? 'move' : mode,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startSvg: svgPt,
+        origOv,
+        baseOverrides,
+        latestOverrides: baseOverrides,
+        moved: false,
+      };
+    },
+    [gacha.rigOverrides, onSelectRigPart]
+  );
+
+  const handleStagePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      dragRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y };
+      dragRef.current = {
+        kind: 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        panX: pan.x,
+        panY: pan.y,
+        moved: false,
+      };
     },
     [pan.x, pan.y]
   );
 
-  const handlePointerMove = useCallback(
+  const handleStagePointerMove = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       const el = stageRef.current;
+      const svg = localSvgRef.current;
       if (!drag || !el) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dx = ((e.clientX - drag.startX) / rect.width) * viewW;
-      const dy = ((e.clientY - drag.startY) / rect.height) * viewH;
-      setPan({ x: drag.panX + dx, y: drag.panY + dy });
+
+      if (drag.kind === 'pan') {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+        if (dist > 3) drag.moved = true;
+        const dx = ((e.clientX - drag.startX) / rect.width) * viewW;
+        const dy = ((e.clientY - drag.startY) / rect.height) * viewH;
+        setPan({ x: drag.panX + dx, y: drag.panY + dy });
+        return;
+      }
+
+      if (!svg) return;
+      const svgPt = clientToSvgPoint(svg, e.clientX, e.clientY);
+      if (!svgPt) return;
+
+      const rootScale = Math.max(0.5, 1.92 * (gacha.bodyScale || 1));
+      const flipMul = gacha.flipX || config.flipX ? -1 : 1;
+      const flashDx = ((svgPt.x - drag.startSvg.x) / rootScale) * flipMul;
+      const flashDy = (svgPt.y - drag.startSvg.y) / rootScale;
+      const screenDx = e.clientX - drag.startClientX;
+      const screenDy = e.clientY - drag.startClientY;
+      if (Math.hypot(screenDx, screenDy) > 2) drag.moved = true;
+
+      if (drag.kind === 'slot') {
+        let nextAdj: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
+        if (drag.action === 'move') {
+          nextAdj = applySlotMoveDrag(
+            drag.baseAdjustments,
+            drag.slot,
+            drag.origAdj,
+            flashDx,
+            flashDy,
+            e.shiftKey
+          );
+        } else if (drag.action === 'rotate') {
+          const deltaDeg = screenDx * 0.9 * flipMul;
+          nextAdj = applySlotRotateDrag(
+            drag.baseAdjustments,
+            drag.slot,
+            drag.origAdj,
+            deltaDeg,
+            e.shiftKey
+          );
+        } else {
+          nextAdj = applySlotScaleDrag(
+            drag.baseAdjustments,
+            drag.slot,
+            drag.origAdj,
+            screenDx * 0.65,
+            screenDy * 0.65,
+            !e.altKey,
+            e.shiftKey
+          );
+        }
+        drag.latestAdjustments = nextAdj;
+        onPatchGacha({ adjustments: nextAdj }, false);
+        return;
+      }
+
+      if (drag.kind === 'rig') {
+        const nextOv =
+          drag.action === 'rotate'
+            ? applyRigBoneRotateDrag(
+                drag.baseOverrides,
+                drag.part,
+                drag.origOv,
+                screenDx * 0.85 * flipMul,
+                e.shiftKey
+              )
+            : applyRigBoneMoveDrag(
+                drag.baseOverrides,
+                drag.part,
+                drag.origOv,
+                flashDx,
+                flashDy,
+                e.shiftKey
+              );
+        drag.latestOverrides = nextOv;
+        onPatchGacha({ rigOverrides: nextOv }, false);
+      }
     },
-    [viewW, viewH]
+    [viewW, viewH, gacha.bodyScale, gacha.flipX, config.flipX, onPatchGacha]
   );
 
-  const handlePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragRef.current) {
+  const handleStagePointerUp = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag) return;
       dragRef.current = null;
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // ignore if already released
       }
-    }
-  }, []);
+
+      if (drag.kind === 'pan' && !drag.moved) {
+        if (canvasMode === 'editar') onSelectSlot(null);
+        if (canvasMode === 'posar') onSelectRigPart(null);
+      } else if (drag.kind === 'slot' && drag.moved) {
+        onPatchGacha({ adjustments: drag.latestAdjustments }, true);
+      } else if (drag.kind === 'rig' && drag.moved) {
+        onPatchGacha({ rigOverrides: drag.latestOverrides }, true);
+      }
+    },
+    [canvasMode, onPatchGacha, onSelectSlot, onSelectRigPart]
+  );
+
+  const editInteractive: GachaEditInteractive | undefined = useMemo(() => {
+    if (canvasMode !== 'editar') return undefined;
+    return {
+      enabled: true,
+      toolMode: editTool,
+      selectedSlot,
+      hoveredSlot,
+      onHoverSlot: setHoveredSlot,
+      onSlotPointerDown: handleSlotPointerDown,
+    };
+  }, [canvasMode, editTool, selectedSlot, hoveredSlot, handleSlotPointerDown]);
+
+  const poseInteractive: GachaPoseInteractive | undefined = useMemo(() => {
+    if (canvasMode !== 'posar') return undefined;
+    return {
+      enabled: true,
+      toolMode: poseTool,
+      selectedRigPart,
+      onRigPartPointerDown: handleRigPartPointerDown,
+    };
+  }, [canvasMode, poseTool, selectedRigPart, handleRigPartPointerDown]);
+
+  const hasAnyRigOverrides = useMemo(
+    () =>
+      Object.values(gacha.rigOverrides ?? {}).some(
+        (ov) => ov && (ov.dx !== 0 || ov.dy !== 0 || ov.rot !== 0)
+      ),
+    [gacha.rigOverrides]
+  );
+
+  const selectedSlotAdj = selectedSlot ? getSlotAdjustment(gacha.adjustments, selectedSlot) : null;
+  const selectedSlotHidden = selectedSlot ? Boolean(gacha.hiddenSlots?.[selectedSlot]) : false;
 
   return (
     <div
       className="relative flex flex-col w-full h-full min-h-[300px] lg:min-h-0 overflow-hidden select-none"
       style={{ backgroundColor: 'var(--cg-bg)' }}
     >
-      {/* Top floating camera focus bar */}
-      <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-center sm:justify-start pointer-events-none">
+      {/* Top floating bar: Canvas interaction mode + camera focus */}
+      <div className="absolute top-2 left-2 right-2 z-10 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+        {/* 3-Mode Switcher: Visualizar | Editar | Posar */}
+        <div
+          className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border pointer-events-auto"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--cg-surface) 92%, transparent)',
+            borderColor: 'var(--cg-border)',
+          }}
+          role="tablist"
+          aria-label="Modo de interação do palco"
+        >
+          {(
+            [
+              { id: 'visualizar', label: 'Ver', icon: <Eye className="w-3.5 h-3.5" /> },
+              { id: 'editar', label: 'Arrastar', icon: <PenTool className="w-3.5 h-3.5" /> },
+              { id: 'posar', label: 'Posar', icon: <Move className="w-3.5 h-3.5" /> },
+            ] as const
+          ).map((m) => {
+            const active = canvasMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onChangeCanvasMode(m.id)}
+                className="px-2 py-1 text-[11px] font-medium rounded-md inline-flex items-center gap-1 transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
+                  color: active ? '#ffffff' : 'var(--cg-ink-muted)',
+                }}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Camera Focus Pills */}
         <div
           className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border pointer-events-auto"
           style={{
@@ -176,8 +583,8 @@ export function GachaNebulaStage({
                 onClick={() => handleFocusChange(key)}
                 className="px-2 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer"
                 style={{
-                  backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
-                  color: active ? '#ffffff' : 'var(--cg-ink-muted)',
+                  backgroundColor: active ? 'var(--cg-accent-soft)' : 'transparent',
+                  color: active ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
                 }}
               >
                 {CAMERA_PRESETS[key].label}
@@ -187,7 +594,216 @@ export function GachaNebulaStage({
         </div>
       </div>
 
-      {/* Bottom-left camera utility controls (zero mobile clipping) */}
+      {/* Sub-toolbar for Editar or Posar mode */}
+      {canvasMode === 'editar' ? (
+        <div className="absolute top-12 left-2 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
+          <div
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border pointer-events-auto"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--cg-surface) 92%, transparent)',
+              borderColor: 'var(--cg-border)',
+            }}
+          >
+            {(
+              [
+                { id: 'mover', label: 'Mover peça', icon: <Move className="w-[14px] h-[14px]" /> },
+                { id: 'rotacionar', label: 'Rotacionar peça', icon: <RotateCw className="w-[14px] h-[14px]" /> },
+                { id: 'escalar', label: 'Redimensionar peça', icon: <Maximize2 className="w-[14px] h-[14px]" /> },
+              ] as const
+            ).map((t) => (
+              <AccessibleTooltip key={t.id} content={t.label}>
+                <button
+                  type="button"
+                  aria-label={t.label}
+                  onClick={() => setEditTool(t.id)}
+                  className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
+                  style={{
+                    backgroundColor: editTool === t.id ? 'var(--cg-accent)' : 'transparent',
+                    color: editTool === t.id ? '#ffffff' : 'var(--cg-ink-muted)',
+                  }}
+                >
+                  {t.icon}
+                </button>
+              </AccessibleTooltip>
+            ))}
+          </div>
+
+          {selectedSlot && selectedSlotAdj ? (
+            <div
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border pointer-events-auto"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--cg-surface) 94%, transparent)',
+                borderColor: 'var(--cg-accent)',
+              }}
+            >
+              <span className="text-[11px] font-medium text-[var(--cg-ink)]">
+                {GACHA_SLOT_LABELS[selectedSlot]}
+              </span>
+              <AccessibleTooltip content="Espelhar peça">
+                <button
+                  type="button"
+                  aria-label="Espelhar peça"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        adjustments: {
+                          ...gacha.adjustments,
+                          [selectedSlot]: { ...selectedSlotAdj, flipX: !selectedSlotAdj.flipX },
+                        },
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{
+                    color: selectedSlotAdj.flipX ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                  }}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content={selectedSlotHidden ? 'Mostrar peça' : 'Ocultar peça'}>
+                <button
+                  type="button"
+                  aria-label={selectedSlotHidden ? 'Mostrar peça' : 'Ocultar peça'}
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        hiddenSlots: {
+                          ...(gacha.hiddenSlots ?? {}),
+                          [selectedSlot]: !selectedSlotHidden,
+                        },
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  {selectedSlotHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Resetar ajustes da peça">
+                <button
+                  type="button"
+                  aria-label="Resetar ajustes da peça"
+                  onClick={() => {
+                    const nextAdj = { ...gacha.adjustments };
+                    delete nextAdj[selectedSlot];
+                    onPatchGacha({ adjustments: nextAdj }, true);
+                  }}
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Desselecionar">
+                <button
+                  type="button"
+                  aria-label="Desselecionar"
+                  onClick={() => onSelectSlot(null)}
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {canvasMode === 'posar' ? (
+        <div className="absolute top-12 left-2 z-10 flex flex-wrap items-center gap-1.5 pointer-events-none">
+          <div
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border pointer-events-auto"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--cg-surface) 92%, transparent)',
+              borderColor: 'var(--cg-border)',
+            }}
+          >
+            <AccessibleTooltip content="Girar junta">
+              <button
+                type="button"
+                aria-label="Girar junta"
+                onClick={() => setPoseTool('rotacionar')}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
+                style={{
+                  backgroundColor: poseTool === 'rotacionar' ? 'var(--cg-accent)' : 'transparent',
+                  color: poseTool === 'rotacionar' ? '#ffffff' : 'var(--cg-ink-muted)',
+                }}
+              >
+                <RotateCw className="w-[14px] h-[14px]" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Mover junta">
+              <button
+                type="button"
+                aria-label="Mover junta"
+                onClick={() => setPoseTool('mover')}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
+                style={{
+                  backgroundColor: poseTool === 'mover' ? 'var(--cg-accent)' : 'transparent',
+                  color: poseTool === 'mover' ? '#ffffff' : 'var(--cg-ink-muted)',
+                }}
+              >
+                <Move className="w-[14px] h-[14px]" />
+              </button>
+            </AccessibleTooltip>
+            {hasAnyRigOverrides ? (
+              <AccessibleTooltip content="Limpar ajustes manuais da pose">
+                <button
+                  type="button"
+                  aria-label="Limpar ajustes manuais da pose"
+                  onClick={() => onPatchGacha({ rigOverrides: {} }, true)}
+                  className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <RotateCcw className="w-[14px] h-[14px]" />
+                </button>
+              </AccessibleTooltip>
+            ) : null}
+          </div>
+
+          {selectedRigPart ? (
+            <div
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border pointer-events-auto"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--cg-surface) 94%, transparent)',
+                borderColor: 'var(--cg-accent)',
+              }}
+            >
+              <span className="text-[11px] font-medium text-[var(--cg-ink)]">
+                {GACHA_RIG_PART_LABELS[selectedRigPart]}
+              </span>
+              <span
+                className="text-[10px] text-[var(--cg-ink-muted)]"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {getRigBoneOverride(gacha.rigOverrides, selectedRigPart).rot}°
+              </span>
+              <AccessibleTooltip content="Resetar esta junta">
+                <button
+                  type="button"
+                  aria-label="Resetar esta junta"
+                  onClick={() => {
+                    const nextOv = { ...(gacha.rigOverrides ?? {}) };
+                    delete nextOv[selectedRigPart];
+                    onPatchGacha({ rigOverrides: nextOv }, true);
+                  }}
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Bottom-left camera utility controls */}
       <div
         className="absolute bottom-2 left-2 z-10 inline-flex items-center gap-0.5 p-0.5 rounded-lg border"
         style={{
@@ -202,8 +818,8 @@ export function GachaNebulaStage({
             onClick={onToggleFlipX}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer"
             style={{
-              backgroundColor: config.gachaNebula?.flipX ? 'var(--cg-accent-soft)' : 'transparent',
-              color: config.gachaNebula?.flipX ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+              backgroundColor: gacha.flipX ? 'var(--cg-accent-soft)' : 'transparent',
+              color: gacha.flipX ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
             }}
           >
             <FlipHorizontal2 className="w-[15px] h-[15px]" />
@@ -269,13 +885,13 @@ export function GachaNebulaStage({
         </AccessibleTooltip>
       </div>
 
-      {/* Main SVG viewport */}
+      {/* Main interactive SVG viewport */}
       <div
         ref={stageRef}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={handleStagePointerUp}
+        onPointerCancel={handleStagePointerUp}
         data-testid="char-preview-box"
         className="flex-1 w-full h-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
         style={
@@ -290,19 +906,21 @@ export function GachaNebulaStage({
         }
       >
         <AvatarSvg
-          svgRef={svgRef}
+          svgRef={setMergedSvgRef}
           config={config}
           name={name}
           transparent={transparent}
           cropMode="full"
           viewBoxOverride={viewBoxStr}
+          gachaEditInteractive={editInteractive}
+          gachaPoseInteractive={poseInteractive}
           className="w-full h-full max-h-[640px] object-contain"
         />
       </div>
 
       {/* Bottom-right Send to Studio quick launcher */}
       {onSendToStudio ? (
-        <div className="absolute bottom-2.5 right-2.5 z-10">
+        <div className="absolute bottom-2 right-2 z-10">
           <div className="relative">
             <AccessibleTooltip content="Enviar para Estúdio">
               <button

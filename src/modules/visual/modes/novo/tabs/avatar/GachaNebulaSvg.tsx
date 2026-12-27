@@ -5,18 +5,23 @@
  * Also exports <GachaPartPreviewSvg> for live-colored asset thumbnails in picker grids.
  */
 
-import { memo, useId, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { memo, useId, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import {
-  DEFAULT_PART_ADJUSTMENT,
   normalizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
+  type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
+import {
+  GACHA_RIG_BONE_LINKS,
+  type GachaEditToolMode,
+  type GachaPoseToolMode,
+} from '../../../../../../shared/utils/gachaDirectEdit';
 import {
   getCachedEyePart,
   getCachedGlovesPart,
@@ -327,6 +332,30 @@ const POSE_PART_RIG_ATTRS: Record<string, { id: string; bone: string; exportPart
 
 // ==================== MAIN COMPONENT ====================
 
+export interface GachaEditInteractive {
+  enabled: boolean;
+  toolMode: GachaEditToolMode;
+  selectedSlot: GachaAdjustableSlotId | null;
+  hoveredSlot: GachaAdjustableSlotId | null;
+  onHoverSlot: (slot: GachaAdjustableSlotId | null) => void;
+  onSlotPointerDown: (
+    slot: GachaAdjustableSlotId,
+    handle: 'body' | 'scale' | 'rotate',
+    e: ReactPointerEvent<SVGElement>
+  ) => void;
+}
+
+export interface GachaPoseInteractive {
+  enabled: boolean;
+  toolMode: GachaPoseToolMode;
+  selectedRigPart: GachaRigPartName | null;
+  onRigPartPointerDown: (
+    part: GachaRigPartName,
+    mode: 'move' | 'rotate',
+    e: ReactPointerEvent<SVGElement>
+  ) => void;
+}
+
 export interface GachaNebulaSvgProps {
   config: CharacterAvatarConfig;
   name?: string;
@@ -336,6 +365,8 @@ export interface GachaNebulaSvgProps {
   svgRef?: React.Ref<SVGSVGElement>;
   cropMode?: 'bust' | 'full';
   viewBoxOverride?: string;
+  editInteractive?: GachaEditInteractive;
+  poseInteractive?: GachaPoseInteractive;
 }
 
 export const GachaNebulaSvg = memo(function GachaNebulaSvg({
@@ -347,6 +378,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   svgRef,
   cropMode = 'bust',
   viewBoxOverride,
+  editInteractive,
+  poseInteractive,
 }: GachaNebulaSvgProps) {
   const uid = useId().replace(/:/g, '');
   const g = useMemo(() => normalizeGachaNebulaConfig(config.gachaNebula), [config.gachaNebula]);
@@ -369,6 +402,13 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     gradCounter: 0,
   };
 
+  const editCursor =
+    editInteractive?.toolMode === 'rotacionar'
+      ? 'grab'
+      : editInteractive?.toolMode === 'escalar'
+        ? 'nwse-resize'
+        : 'move';
+
   const renderSlot = (
     slotId: GachaAdjustableSlotId,
     baseTransform: string | undefined,
@@ -376,8 +416,97 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   ): ReactNode => {
     if (!content || isHidden(slotId)) return null;
     const adj = adjOf(slotId);
-    if (!baseTransform && !adj) return content;
-    const inner = adj ? <g transform={adj}>{content}</g> : content;
+    const interactive = Boolean(editInteractive?.enabled);
+    const isSelected = interactive && editInteractive?.selectedSlot === slotId;
+    const isHovered = interactive && editInteractive?.hoveredSlot === slotId && !isSelected;
+
+    const gizmoOverlay = isSelected && editInteractive ? (
+      <g data-sculpt-ui="true" data-acc-gizmo="true">
+        <circle
+          cx="0"
+          cy="0"
+          r="26"
+          fill="rgba(59,130,246,0.06)"
+          stroke="#3B82F6"
+          strokeWidth="1.4"
+          strokeDasharray="4 3"
+          pointerEvents="none"
+        />
+        <circle cx="0" cy="0" r="3" fill="#3B82F6" stroke="#ffffff" strokeWidth="1" pointerEvents="none" />
+        {/* Top Rotation Handle */}
+        <line x1="0" y1="-26" x2="0" y2="-40" stroke="#3B82F6" strokeWidth="1.4" pointerEvents="none" />
+        <circle
+          cx="0"
+          cy="-42"
+          r="5.5"
+          fill="#3B82F6"
+          stroke="#ffffff"
+          strokeWidth="1.4"
+          data-gizmo-handle="rotate"
+          style={{ cursor: 'grab' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            editInteractive.onSlotPointerDown(slotId, 'rotate', e);
+          }}
+        />
+        {/* Bottom-Right Scale Handle */}
+        <rect
+          x="16"
+          y="16"
+          width="10"
+          height="10"
+          rx="2"
+          fill="#F59E0B"
+          stroke="#ffffff"
+          strokeWidth="1.4"
+          data-gizmo-handle="scale"
+          style={{ cursor: 'nwse-resize' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            editInteractive.onSlotPointerDown(slotId, 'scale', e);
+          }}
+        />
+      </g>
+    ) : isHovered ? (
+      <circle
+        data-sculpt-ui="true"
+        cx="0"
+        cy="0"
+        r="24"
+        fill="none"
+        stroke="#60A5FA"
+        strokeWidth="1.2"
+        strokeDasharray="3 3"
+        opacity="0.75"
+        pointerEvents="none"
+      />
+    ) : null;
+
+    const inner = (
+      <g
+        data-gacha-slot={slotId}
+        transform={adj}
+        style={interactive ? { cursor: editCursor } : undefined}
+        onPointerEnter={
+          interactive ? (e) => { e.stopPropagation(); editInteractive?.onHoverSlot(slotId); } : undefined
+        }
+        onPointerLeave={
+          interactive ? () => editInteractive?.onHoverSlot(null) : undefined
+        }
+        onPointerDown={
+          interactive
+            ? (e) => {
+                e.stopPropagation();
+                editInteractive?.onSlotPointerDown(slotId, 'body', e);
+              }
+            : undefined
+        }
+      >
+        {content}
+        {gizmoOverlay}
+      </g>
+    );
+
     return baseTransform ? <g transform={baseTransform}>{inner}</g> : inner;
   };
 
@@ -1033,12 +1162,19 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const flipMul = g.flipX || config.flipX ? -1 : 1;
   const rootTransform = `translate(160 562) scale(${rootScale * flipMul} ${rootScale})`;
 
+  const rigOverrides = g.rigOverrides ?? {};
+
   const renderedPoseParts = activePose
     ? activePose.map(([partName, mat], idx) => {
         const content = renderPosePart(partName);
         if (!content) return null;
         const attrs = POSE_PART_RIG_ATTRS[partName];
-        return (
+        const ov = rigOverrides[partName as GachaRigPartName];
+        const ovTransform =
+          ov && (ov.dx !== 0 || ov.dy !== 0 || ov.rot !== 0)
+            ? `translate(${ov.dx} ${ov.dy}) rotate(${ov.rot})`
+            : undefined;
+        const partNode = (
           <g
             key={`${partName}-${idx}`}
             id={attrs?.id}
@@ -1046,11 +1182,30 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             data-export-part={attrs?.exportPart}
             transform={matAttr(mat)}
           >
-            {content}
+            {ovTransform ? <g transform={ovTransform}>{content}</g> : content}
           </g>
         );
+        return partNode;
       })
     : null;
+
+  // Compute live rig pin positions for interactive Pose mode overlay
+  const rigPinPositions = useMemo(() => {
+    if (!poseInteractive?.enabled || !activePose) return null;
+    const map = new Map<GachaRigPartName, { x: number; y: number; rot: number }>();
+    for (const [partName, mat] of activePose) {
+      const rp = partName as GachaRigPartName;
+      const ov = rigOverrides[rp];
+      // Offset head pin slightly up so it sits on head center instead of neck base
+      const extraY = rp === 'head' ? -36 : 0;
+      map.set(rp, {
+        x: mat[4] + (ov?.dx ?? 0),
+        y: mat[5] + extraY + (ov?.dy ?? 0),
+        rot: ov?.rot ?? 0,
+      });
+    }
+    return map;
+  }, [poseInteractive?.enabled, activePose, rigOverrides]);
 
   const shadowNode =
     g.shadow > 0
@@ -1153,6 +1308,72 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         {renderedPoseParts}
         {fxNode}
         {emoteNode}
+
+        {poseInteractive?.enabled && rigPinPositions ? (
+          <g data-sculpt-ui="true">
+            {GACHA_RIG_BONE_LINKS.map(([from, to]) => {
+              const a = rigPinPositions.get(from);
+              const b = rigPinPositions.get(to);
+              if (!a || !b) return null;
+              return (
+                <line
+                  key={`${from}-${to}`}
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke="#60A5FA"
+                  strokeWidth="1.6"
+                  strokeDasharray="3 2.5"
+                  opacity="0.72"
+                  pointerEvents="none"
+                />
+              );
+            })}
+            {Array.from(rigPinPositions.entries()).map(([part, pos]) => {
+              const selected = poseInteractive.selectedRigPart === part;
+              const modified = Boolean(
+                rigOverrides[part] &&
+                  (rigOverrides[part]!.dx !== 0 ||
+                    rigOverrides[part]!.dy !== 0 ||
+                    rigOverrides[part]!.rot !== 0)
+              );
+              return (
+                <g
+                  key={part}
+                  data-pose-handle={part}
+                  transform={`translate(${pos.x} ${pos.y})`}
+                  style={{ cursor: poseInteractive.toolMode === 'mover' ? 'move' : 'grab' }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    poseInteractive.onRigPartPointerDown(
+                      part,
+                      poseInteractive.toolMode === 'mover' ? 'move' : 'rotate',
+                      e
+                    );
+                  }}
+                >
+                  {selected ? (
+                    <circle
+                      r="14"
+                      fill="rgba(59,130,246,0.14)"
+                      stroke="#3B82F6"
+                      strokeWidth="1.4"
+                      strokeDasharray="3 2.5"
+                    />
+                  ) : null}
+                  <circle r="10" fill="transparent" />
+                  <circle
+                    r={selected ? 5.6 : 4.4}
+                    fill={selected ? '#3B82F6' : modified ? '#F59E0B' : '#0F172A'}
+                    stroke="#ffffff"
+                    strokeWidth="1.6"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        ) : null}
       </g>
 
       {!activePose ? (

@@ -58,7 +58,6 @@ import {
 import {
   createDefaultGachaNebulaConfig,
   deriveDarkOutline,
-  GACHA_NEBULA_PRESETS,
   makeSlotColors,
   normalizeGachaNebulaConfig,
   randomizeGachaNebulaConfig,
@@ -67,8 +66,10 @@ import {
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
+  type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
+import type { GachaCanvasMode } from '../../../../../../shared/utils/gachaDirectEdit';
 import { useGachaNebulaAssets } from '../../../../../../shared/utils/gachaNebulaLoader';
 import { generateId } from '../../../../../../shared/utils/vaultLogic';
 import { triggerBlobDownload } from '../../../../../../core/store/blobDb';
@@ -317,6 +318,9 @@ export function CharacterStudioView({
   const [future, setFuture] = useState<CharacterAvatarConfig[]>([]);
   const [activeTab, setActiveTab] = useState<StudioTabId>('base');
   const [transparentExport, setTransparentExport] = useState(false);
+  const [canvasMode, setCanvasMode] = useState<GachaCanvasMode>('editar');
+  const [selectedSlot, setSelectedSlot] = useState<GachaAdjustableSlotId | null>(null);
+  const [selectedRigPart, setSelectedRigPart] = useState<GachaRigPartName | null>(null);
 
   // Sub-tabs per main tab
   const [baseSub, setBaseSub] = useState<'poses' | 'cabeca' | 'maos'>('poses');
@@ -401,8 +405,41 @@ export function CharacterStudioView({
     });
   }, []);
 
+  const preDragSnapshotRef = useRef<CharacterAvatarConfig | null>(null);
+
   const updateGacha = useCallback(
-    (patch: Partial<GachaNebulaConfig>) => {
+    (patch: Partial<GachaNebulaConfig>, commitHistory = true) => {
+      if (!commitHistory) {
+        setConfig((prev) => {
+          if (!preDragSnapshotRef.current) {
+            preDragSnapshotRef.current = prev;
+          }
+          return {
+            ...prev,
+            gachaNebula: {
+              ...normalizeGachaNebulaConfig(prev.gachaNebula),
+              ...patch,
+            },
+          };
+        });
+        return;
+      }
+
+      const snap = preDragSnapshotRef.current;
+      preDragSnapshotRef.current = null;
+      if (snap) {
+        setHistory((h) => [...h.slice(-39), snap]);
+        setFuture([]);
+        setConfig((prev) => ({
+          ...prev,
+          gachaNebula: {
+            ...normalizeGachaNebulaConfig(prev.gachaNebula),
+            ...patch,
+          },
+        }));
+        return;
+      }
+
       commitConfig((prev) => ({
         ...prev,
         gachaNebula: {
@@ -765,11 +802,11 @@ export function CharacterStudioView({
 
   const renderBaseTab = () => (
     <div className="space-y-3">
-      {/* Presets strip */}
+      {/* Compact Randomizer bar (no presets — direct canvas drag handles posing & styling) */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-            Presets Gacha Nebula
+            Base & Sorteio
           </span>
           <div className="flex items-center gap-1">
             <AccessibleTooltip content="Travas do sorteio">
@@ -844,28 +881,6 @@ export function CharacterStudioView({
             })}
           </div>
         ) : null}
-
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-          {GACHA_NEBULA_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => updateGacha(preset.patch)}
-              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer truncate"
-              style={{
-                backgroundColor: 'var(--cg-surface-soft)',
-                borderColor: 'var(--cg-border)',
-                color: 'var(--cg-ink)',
-              }}
-            >
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: preset.swatch }}
-              />
-              <span className="truncate">{preset.label}</span>
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Skin color editor */}
@@ -1950,6 +1965,17 @@ export function CharacterStudioView({
             config={config}
             name={name}
             transparent={transparentExport}
+            canvasMode={canvasMode}
+            selectedSlot={selectedSlot}
+            selectedRigPart={selectedRigPart}
+            onChangeCanvasMode={(nextMode) => {
+              setCanvasMode(nextMode);
+              if (nextMode !== 'editar') setSelectedSlot(null);
+              if (nextMode !== 'posar') setSelectedRigPart(null);
+            }}
+            onSelectSlot={setSelectedSlot}
+            onSelectRigPart={setSelectedRigPart}
+            onPatchGacha={updateGacha}
             onToggleTransparent={() => setTransparentExport((v) => !v)}
             onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
             onSendToStudio={onSendToStudio ? (t) => void handleSendToStudio(t) : undefined}
