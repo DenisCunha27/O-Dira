@@ -103,6 +103,25 @@ export interface GachaRigBoneOverride {
   rot: number;
 }
 
+export type GachaExtraAnchor = 'head' | 'body' | 'back';
+
+export interface GachaExtraItem {
+  id: string;
+  category: GachaPartCategoryKey;
+  frameIndex: number;
+  label: string;
+  anchor: GachaExtraAnchor;
+  layerOrder: 'front' | 'back';
+  colors: GachaSlotColors;
+  dx: number;
+  dy: number;
+  sx: number;
+  sy: number;
+  rot: number;
+  flipX?: boolean;
+  opacity?: number;
+}
+
 export type GachaAdjustableSlotId =
   | 'head'
   | 'frontHair'
@@ -275,8 +294,10 @@ export interface GachaNebulaConfig {
 
   /** Per-slot fine adjustments (Gacha Nebula Adjust feature & direct canvas drag) */
   adjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
-  /** Per-bone pose overrides applied on top of any of the 631 base poses via direct rig drag */
+  /** Per-bone pose overrides applied hierarchically (FK) over the character skeleton */
   rigOverrides?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
+  /** Unlimited extra independent pieces (multiple hairs, accessories, wings, props, etc.) */
+  extraItems?: GachaExtraItem[];
   /** Optional hidden slots */
   hiddenSlots?: Partial<Record<GachaAdjustableSlotId, boolean>>;
 }
@@ -459,6 +480,7 @@ export function createDefaultGachaNebulaConfig(): GachaNebulaConfig {
 
     adjustments: {},
     rigOverrides: {},
+    extraItems: [],
     hiddenSlots: {},
   };
 }
@@ -526,6 +548,7 @@ export function normalizeGachaNebulaConfig(
     petColors: normalizeSlotColors(raw.petColors, base.petColors),
     adjustments: raw.adjustments ? { ...raw.adjustments } : {},
     rigOverrides: raw.rigOverrides ? { ...raw.rigOverrides } : {},
+    extraItems: Array.isArray(raw.extraItems) ? raw.extraItems.map((it) => ({ ...it })) : [],
     hiddenSlots: raw.hiddenSlots ? { ...raw.hiddenSlots } : {},
   };
 }

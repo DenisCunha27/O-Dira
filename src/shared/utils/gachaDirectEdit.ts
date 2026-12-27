@@ -7,10 +7,13 @@
 import {
   DEFAULT_PART_ADJUSTMENT,
   type GachaAdjustableSlotId,
+  type GachaExtraAnchor,
   type GachaPartAdjustment,
+  type GachaPartCategoryKey,
   type GachaRigBoneOverride,
   type GachaRigPartName,
 } from './gachaNebulaTypes';
+import type { GachaPoseEntry, Matrix6 } from './gachaNebulaLoader';
 
 export type GachaEditToolMode = 'mover' | 'rotacionar' | 'escalar';
 export type GachaPoseToolMode = 'rotacionar' | 'mover';
@@ -83,6 +86,164 @@ export const GACHA_RIG_PART_LABELS: Record<GachaRigPartName, string> = {
   backweapon: 'Arma Dir.',
   shield: 'Escudo',
 };
+
+/** Anatomical parent map for true Forward Kinematics (FK) rig propagation */
+export const GACHA_RIG_PARENT: Partial<Record<GachaRigPartName, GachaRigPartName>> = {
+  body: 'belt',
+  tail: 'belt',
+  thigh: 'belt',
+  foot: 'thigh',
+  backthigh: 'belt',
+  backfoot: 'backthigh',
+  head: 'body',
+  backhair: 'head',
+  scarf: 'body',
+  cape: 'body',
+  wings: 'body',
+  shield: 'body',
+  shoulder: 'body',
+  handx: 'shoulder',
+  weapon: 'handx',
+  backshoulder: 'body',
+  backhand: 'backshoulder',
+  backweapon: 'backhand',
+};
+
+/** Default extra-item anchor bone by category so added pieces move with the right body part */
+export function getDefaultExtraAnchor(category: GachaPartCategoryKey): GachaExtraAnchor {
+  switch (category) {
+    case 'frontHair':
+    case 'rearHair':
+    case 'backHair':
+    case 'ponytail':
+    case 'sideHair':
+    case 'ahoge':
+    case 'headShape':
+    case 'eyeLeft':
+    case 'eyeRight':
+    case 'pupils':
+    case 'eyeHighlight':
+    case 'eyebrows':
+    case 'mouth':
+    case 'nose':
+    case 'blush':
+    case 'faceShadow':
+    case 'ears':
+    case 'hat':
+    case 'glasses':
+    case 'headAcc':
+    case 'faceAcc':
+    case 'emote':
+      return 'head';
+    case 'cape':
+    case 'wings':
+    case 'tail':
+      return 'back';
+    default:
+      return 'body';
+  }
+}
+
+const IDENTITY_MAT: Matrix6 = [1, 0, 0, 1, 0, 0];
+
+export function matMul6(m1: Matrix6, m2: Matrix6): Matrix6 {
+  const [a1, b1, c1, d1, e1, f1] = m1;
+  const [a2, b2, c2, d2, e2, f2] = m2;
+  return [
+    a1 * a2 + c1 * b2,
+    b1 * a2 + d1 * b2,
+    a1 * c2 + c1 * d2,
+    b1 * c2 + d1 * d2,
+    a1 * e2 + c1 * f2 + e1,
+    b1 * e2 + d1 * f2 + f1,
+  ];
+}
+
+export function applyMat6(m: Matrix6, x: number, y: number): { x: number; y: number } {
+  return {
+    x: m[0] * x + m[2] * y + m[4],
+    y: m[1] * x + m[3] * y + m[5],
+  };
+}
+
+function makePivotDeltaMat(px: number, py: number, dx: number, dy: number, rotDeg: number): Matrix6 {
+  if (dx === 0 && dy === 0 && rotDeg === 0) return IDENTITY_MAT;
+  const rad = (rotDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // T(px + dx, py + dy) * R(rot) * T(-px, -py)
+  const tx = px + dx - (cos * px - sin * py);
+  const ty = py + dy - (sin * px + cos * py);
+  return [cos, sin, -sin, cos, tx, ty];
+}
+
+export interface SolvedRigPose {
+  /** Final world matrix for each pose part (preserving z-order while propagating parent transforms) */
+  partMatrices: Map<GachaRigPartName, Matrix6>;
+  /** Accumulated parent-to-self FK chain matrix (for attaching extra items & pins) */
+  chainMatrices: Map<GachaRigPartName, Matrix6>;
+  /** Live pin coordinates in Flash character space for Pose mode */
+  pinPositions: Map<GachaRigPartName, { x: number; y: number; rot: number }>;
+}
+
+/**
+ * Forward Kinematics (FK) solver for Gacha Nebula's 19-part skeleton.
+ * Rotating/moving `belt` moves the whole body; `body` moves head/arms/wings/cape;
+ * `head` moves backhair; `shoulder` swings handx+weapon; `thigh` swings foot.
+ */
+export function computeHierarchicalPoseTransforms(
+  pose: GachaPoseEntry,
+  overrides?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>
+): SolvedRigPose {
+  const restMap = new Map<GachaRigPartName, Matrix6>();
+  for (const [partName, mat] of pose) {
+    restMap.set(partName as GachaRigPartName, mat);
+  }
+
+  const chainMatrices = new Map<GachaRigPartName, Matrix6>();
+  const visiting = new Set<GachaRigPartName>();
+
+  const resolveChain = (part: GachaRigPartName): Matrix6 => {
+    const cached = chainMatrices.get(part);
+    if (cached) return cached;
+    if (visiting.has(part)) return IDENTITY_MAT;
+    visiting.add(part);
+
+    const parent = GACHA_RIG_PARENT[part];
+    const parentChain = parent && restMap.has(parent) ? resolveChain(parent) : IDENTITY_MAT;
+
+    const rest = restMap.get(part) ?? IDENTITY_MAT;
+    const ov = overrides?.[part];
+    const localDelta =
+      ov && (ov.dx !== 0 || ov.dy !== 0 || ov.rot !== 0)
+        ? makePivotDeltaMat(rest[4], rest[5], ov.dx, ov.dy, ov.rot)
+        : IDENTITY_MAT;
+
+    const fullChain = matMul6(parentChain, localDelta);
+    chainMatrices.set(part, fullChain);
+    visiting.delete(part);
+    return fullChain;
+  };
+
+  const partMatrices = new Map<GachaRigPartName, Matrix6>();
+  const pinPositions = new Map<GachaRigPartName, { x: number; y: number; rot: number }>();
+
+  for (const [part, rest] of restMap.entries()) {
+    const chain = resolveChain(part);
+    partMatrices.set(part, matMul6(chain, rest));
+
+    // Place the interactive pin cleanly on the bone's anatomical joint/center
+    const localPinY = part === 'head' ? -36 : 0;
+    const worldPin = applyMat6(chain, rest[4], rest[5] + localPinY);
+    pinPositions.set(part, {
+      x: worldPin.x,
+      y: worldPin.y,
+      rot: overrides?.[part]?.rot ?? 0,
+    });
+  }
+
+  return { partMatrices, chainMatrices, pinPositions };
+}
 
 /** Visual skeleton links drawn in Pose mode to connect articulated Gacha Nebula rig parts */
 export const GACHA_RIG_BONE_LINKS: ReadonlyArray<readonly [GachaRigPartName, GachaRigPartName]> = [

@@ -27,6 +27,7 @@ import {
   RotateCcw,
   RotateCw,
   Sparkles,
+  Trash2,
   X,
   ZoomIn,
   ZoomOut,
@@ -35,6 +36,7 @@ import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import {
   normalizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
+  type GachaExtraItem,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaRigBoneOverride,
@@ -82,9 +84,11 @@ export interface GachaNebulaStageProps {
   transparent: boolean;
   canvasMode: GachaCanvasMode;
   selectedSlot: GachaAdjustableSlotId | null;
+  selectedExtraId: string | null;
   selectedRigPart: GachaRigPartName | null;
   onChangeCanvasMode: (mode: GachaCanvasMode) => void;
   onSelectSlot: (slot: GachaAdjustableSlotId | null) => void;
+  onSelectExtra: (id: string | null) => void;
   onSelectRigPart: (part: GachaRigPartName | null) => void;
   onPatchGacha: (patch: Partial<GachaNebulaConfig>, commitHistory?: boolean) => void;
   onToggleTransparent: () => void;
@@ -122,6 +126,18 @@ type ActiveDragState =
       moved: boolean;
     }
   | {
+      kind: 'extra';
+      id: string;
+      action: 'move' | 'rotate' | 'scale';
+      startClientX: number;
+      startClientY: number;
+      startSvg: { x: number; y: number };
+      origItem: GachaExtraItem;
+      baseItems: GachaExtraItem[];
+      latestItems: GachaExtraItem[];
+      moved: boolean;
+    }
+  | {
       kind: 'rig';
       part: GachaRigPartName;
       action: 'move' | 'rotate';
@@ -140,9 +156,11 @@ export function GachaNebulaStage({
   transparent,
   canvasMode,
   selectedSlot,
+  selectedExtraId,
   selectedRigPart,
   onChangeCanvasMode,
   onSelectSlot,
+  onSelectExtra,
   onSelectRigPart,
   onPatchGacha,
   onToggleTransparent,
@@ -165,6 +183,7 @@ export function GachaNebulaStage({
   const [editTool, setEditTool] = useState<GachaEditToolMode>('mover');
   const [poseTool, setPoseTool] = useState<GachaPoseToolMode>('rotacionar');
   const [hoveredSlot, setHoveredSlot] = useState<GachaAdjustableSlotId | null>(null);
+  const [hoveredExtraId, setHoveredExtraId] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const localSvgRef = useRef<SVGSVGElement | null>(null);
@@ -223,6 +242,7 @@ export function GachaNebulaStage({
       if (e.key === 'Escape') {
         setSendMenuOpen(false);
         onSelectSlot(null);
+        onSelectExtra(null);
         onSelectRigPart(null);
         return;
       }
@@ -293,6 +313,7 @@ export function GachaNebulaStage({
       const svgPt = clientToSvgPoint(svg, e.clientX, e.clientY);
       if (!svgPt) return;
 
+      onSelectExtra(null);
       onSelectSlot(slot);
       stage.setPointerCapture(e.pointerId);
 
@@ -322,6 +343,49 @@ export function GachaNebulaStage({
       };
     },
     [editTool, gacha.adjustments, onSelectSlot]
+  );
+
+  const handleExtraPointerDown = useCallback(
+    (id: string, handle: 'body' | 'scale' | 'rotate', e: ReactPointerEvent<SVGElement>) => {
+      if (e.button !== 0) return;
+      const svg = localSvgRef.current;
+      const stage = stageRef.current;
+      if (!svg || !stage) return;
+      const svgPt = clientToSvgPoint(svg, e.clientX, e.clientY);
+      if (!svgPt) return;
+      const items = gacha.extraItems ?? [];
+      const found = items.find((it) => it.id === id);
+      if (!found) return;
+
+      onSelectSlot(null);
+      onSelectExtra(id);
+      stage.setPointerCapture(e.pointerId);
+
+      const action: 'move' | 'rotate' | 'scale' =
+        handle === 'rotate'
+          ? 'rotate'
+          : handle === 'scale'
+            ? 'scale'
+            : editTool === 'rotacionar'
+              ? 'rotate'
+              : editTool === 'escalar'
+                ? 'scale'
+                : 'move';
+
+      dragRef.current = {
+        kind: 'extra',
+        id,
+        action,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startSvg: svgPt,
+        origItem: { ...found },
+        baseItems: items,
+        latestItems: items,
+        moved: false,
+      };
+    },
+    [editTool, gacha.extraItems, onSelectExtra, onSelectSlot]
   );
 
   const handleRigPartPointerDown = useCallback(
@@ -436,6 +500,31 @@ export function GachaNebulaStage({
         return;
       }
 
+      if (drag.kind === 'extra') {
+        const nextItems = drag.baseItems.map((it) => {
+          if (it.id !== drag.id) return it;
+          if (drag.action === 'move') {
+            return {
+              ...drag.origItem,
+              dx: Math.round((drag.origItem.dx + flashDx) * 10) / 10,
+              dy: Math.round((drag.origItem.dy + flashDy) * 10) / 10,
+            };
+          }
+          if (drag.action === 'rotate') {
+            const rot = Math.max(-180, Math.min(180, Math.round(drag.origItem.rot + screenDx * 0.9 * flipMul)));
+            return { ...drag.origItem, rot };
+          }
+          const sx = Math.max(0.25, Math.min(2.5, Math.round((drag.origItem.sx + screenDx * 0.008) * 100) / 100));
+          const sy = e.altKey
+            ? Math.max(0.25, Math.min(2.5, Math.round((drag.origItem.sy + screenDy * 0.008) * 100) / 100))
+            : sx;
+          return { ...drag.origItem, sx, sy };
+        });
+        drag.latestItems = nextItems;
+        onPatchGacha({ extraItems: nextItems }, false);
+        return;
+      }
+
       if (drag.kind === 'rig') {
         const nextOv =
           drag.action === 'rotate'
@@ -473,10 +562,15 @@ export function GachaNebulaStage({
       }
 
       if (drag.kind === 'pan' && !drag.moved) {
-        if (canvasMode === 'editar') onSelectSlot(null);
+        if (canvasMode === 'editar') {
+          onSelectSlot(null);
+          onSelectExtra(null);
+        }
         if (canvasMode === 'posar') onSelectRigPart(null);
       } else if (drag.kind === 'slot' && drag.moved) {
         onPatchGacha({ adjustments: drag.latestAdjustments }, true);
+      } else if (drag.kind === 'extra' && drag.moved) {
+        onPatchGacha({ extraItems: drag.latestItems }, true);
       } else if (drag.kind === 'rig' && drag.moved) {
         onPatchGacha({ rigOverrides: drag.latestOverrides }, true);
       }
@@ -490,11 +584,24 @@ export function GachaNebulaStage({
       enabled: true,
       toolMode: editTool,
       selectedSlot,
+      selectedExtraId,
       hoveredSlot,
+      hoveredExtraId,
       onHoverSlot: setHoveredSlot,
+      onHoverExtra: setHoveredExtraId,
       onSlotPointerDown: handleSlotPointerDown,
+      onExtraPointerDown: handleExtraPointerDown,
     };
-  }, [canvasMode, editTool, selectedSlot, hoveredSlot, handleSlotPointerDown]);
+  }, [
+    canvasMode,
+    editTool,
+    selectedSlot,
+    selectedExtraId,
+    hoveredSlot,
+    hoveredExtraId,
+    handleSlotPointerDown,
+    handleExtraPointerDown,
+  ]);
 
   const poseInteractive: GachaPoseInteractive | undefined = useMemo(() => {
     if (canvasMode !== 'posar') return undefined;
@@ -516,6 +623,9 @@ export function GachaNebulaStage({
 
   const selectedSlotAdj = selectedSlot ? getSlotAdjustment(gacha.adjustments, selectedSlot) : null;
   const selectedSlotHidden = selectedSlot ? Boolean(gacha.hiddenSlots?.[selectedSlot]) : false;
+  const selectedExtra = selectedExtraId
+    ? (gacha.extraItems ?? []).find((it) => it.id === selectedExtraId) ?? null
+    : null;
 
   return (
     <div
@@ -627,6 +737,93 @@ export function GachaNebulaStage({
               </AccessibleTooltip>
             ))}
           </div>
+
+          {selectedExtra ? (
+            <div
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border pointer-events-auto"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--cg-surface) 94%, transparent)',
+                borderColor: 'var(--cg-accent)',
+              }}
+            >
+              <span className="text-[11px] font-medium text-[var(--cg-ink)]">
+                {selectedExtra.label}
+              </span>
+              <AccessibleTooltip content={selectedExtra.layerOrder === 'front' ? 'Enviar para trás' : 'Trazer para frente'}>
+                <button
+                  type="button"
+                  aria-label="Alternar camada frente ou trás"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        extraItems: (gacha.extraItems ?? []).map((it) =>
+                          it.id === selectedExtra.id
+                            ? { ...it, layerOrder: it.layerOrder === 'front' ? 'back' : 'front' }
+                            : it
+                        ),
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Espelhar peça extra">
+                <button
+                  type="button"
+                  aria-label="Espelhar peça extra"
+                  onClick={() =>
+                    onPatchGacha(
+                      {
+                        extraItems: (gacha.extraItems ?? []).map((it) =>
+                          it.id === selectedExtra.id ? { ...it, flipX: !it.flipX } : it
+                        ),
+                      },
+                      true
+                    )
+                  }
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{
+                    color: selectedExtra.flipX ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                  }}
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Remover peça extra">
+                <button
+                  type="button"
+                  aria-label="Remover peça extra"
+                  onClick={() => {
+                    onPatchGacha(
+                      {
+                        extraItems: (gacha.extraItems ?? []).filter((it) => it.id !== selectedExtra.id),
+                      },
+                      true
+                    );
+                    onSelectExtra(null);
+                  }}
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer text-red-400"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Desselecionar">
+                <button
+                  type="button"
+                  aria-label="Desselecionar"
+                  onClick={() => onSelectExtra(null)}
+                  className="w-6 h-6 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
+          ) : null}
 
           {selectedSlot && selectedSlotAdj ? (
             <div

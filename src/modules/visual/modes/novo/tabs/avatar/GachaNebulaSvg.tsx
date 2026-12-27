@@ -5,12 +5,23 @@
  * Also exports <GachaPartPreviewSvg> for live-colored asset thumbnails in picker grids.
  */
 
-import { memo, useId, useMemo, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import {
   normalizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
+  type GachaExtraItem,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
@@ -18,6 +29,7 @@ import {
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
 import {
+  computeHierarchicalPoseTransforms,
   GACHA_RIG_BONE_LINKS,
   type GachaEditToolMode,
   type GachaPoseToolMode,
@@ -289,6 +301,13 @@ function computeRequiredCategories(g: GachaNebulaConfig): GachaPartCategoryKey[]
   if (g.emote > 0) set.add('emote');
   if (g.shadow > 0) set.add('shadow');
   if (g.pet > 0) set.add('pet');
+  if (g.extraItems && g.extraItems.length > 0) {
+    for (const ex of g.extraItems) {
+      set.add(ex.category);
+      if (ex.category === 'shirt') set.add('shirtLower');
+      if (ex.category === 'jacket') set.add('jacketLower');
+    }
+  }
   return Array.from(set).sort();
 }
 
@@ -336,14 +355,129 @@ export interface GachaEditInteractive {
   enabled: boolean;
   toolMode: GachaEditToolMode;
   selectedSlot: GachaAdjustableSlotId | null;
+  selectedExtraId?: string | null;
   hoveredSlot: GachaAdjustableSlotId | null;
+  hoveredExtraId?: string | null;
   onHoverSlot: (slot: GachaAdjustableSlotId | null) => void;
+  onHoverExtra?: (id: string | null) => void;
   onSlotPointerDown: (
     slot: GachaAdjustableSlotId,
     handle: 'body' | 'scale' | 'rotate',
     e: ReactPointerEvent<SVGElement>
   ) => void;
+  onExtraPointerDown?: (
+    id: string,
+    handle: 'body' | 'scale' | 'rotate',
+    e: ReactPointerEvent<SVGElement>
+  ) => void;
 }
+
+/**
+ * Measures the exact tight SVG bounding box of a geometry <g> (via getBBox) so the
+ * selection rectangle, rotate knob, and scale knob hug ONLY the actual asset bounds.
+ */
+function TightAssetGizmo({
+  geomRef,
+  depKey,
+  onHandleDown,
+}: {
+  geomRef: React.RefObject<SVGGElement | null>;
+  depKey: string;
+  onHandleDown: (handle: 'rotate' | 'scale', e: ReactPointerEvent<SVGElement>) => void;
+}) {
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = geomRef.current;
+    if (!el || typeof el.getBBox !== 'function') {
+      setBox(null);
+      return;
+    }
+    try {
+      const b = el.getBBox();
+      if (b.width > 0.5 && b.height > 0.5) {
+        setBox({ x: b.x, y: b.y, w: b.width, h: b.height });
+      } else {
+        setBox(null);
+      }
+    } catch {
+      setBox(null);
+    }
+  }, [geomRef, depKey]);
+
+  if (!box) return null;
+  const cx = box.x + box.w / 2;
+  const pad = 2;
+  const rx = box.x - pad;
+  const ry = box.y - pad;
+  const rw = box.w + pad * 2;
+  const rh = box.h + pad * 2;
+
+  return (
+    <g data-sculpt-ui="true" data-acc-gizmo="true">
+      <rect
+        x={rx}
+        y={ry}
+        width={rw}
+        height={rh}
+        rx="2"
+        fill="none"
+        stroke="#3B82F6"
+        strokeWidth="1.2"
+        strokeDasharray="3.5 2.5"
+        vectorEffect="non-scaling-stroke"
+        pointerEvents="none"
+      />
+      {/* Top Rotation Handle */}
+      <line
+        x1={cx}
+        y1={ry}
+        x2={cx}
+        y2={ry - 14}
+        stroke="#3B82F6"
+        strokeWidth="1.2"
+        vectorEffect="non-scaling-stroke"
+        pointerEvents="none"
+      />
+      <circle
+        cx={cx}
+        cy={ry - 16}
+        r="5"
+        fill="#3B82F6"
+        stroke="#ffffff"
+        strokeWidth="1.3"
+        data-gizmo-handle="rotate"
+        style={{ cursor: 'grab' }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onHandleDown('rotate', e);
+        }}
+      />
+      {/* Bottom-Right Scale Handle */}
+      <rect
+        x={rx + rw - 4.5}
+        y={ry + rh - 4.5}
+        width="9"
+        height="9"
+        rx="1.8"
+        fill="#F59E0B"
+        stroke="#ffffff"
+        strokeWidth="1.3"
+        data-gizmo-handle="scale"
+        style={{ cursor: 'nwse-resize' }}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onHandleDown('scale', e);
+        }}
+      />
+    </g>
+  );
+}
+
+const HOVER_SILHOUETTE_FILTER =
+  'drop-shadow(0 0 1px #60A5FA) drop-shadow(0 0 1px #60A5FA)';
+const SELECT_SILHOUETTE_FILTER =
+  'drop-shadow(0 0 1.4px #3B82F6) drop-shadow(0 0 1.2px #3B82F6)';
 
 export interface GachaPoseInteractive {
   enabled: boolean;
@@ -384,7 +518,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const uid = useId().replace(/:/g, '');
   const g = useMemo(() => normalizeGachaNebulaConfig(config.gachaNebula), [config.gachaNebula]);
   const requiredParts = useMemo(() => computeRequiredCategories(g), [g]);
-  const { manifest, poses } = useGachaNebulaAssets(requiredParts);
+  const { manifest, poses, version: assetVersion } = useGachaNebulaAssets(requiredParts);
+  const selectedGeomRef = useRef<SVGGElement | null>(null);
 
   const viewBox =
     viewBoxOverride ?? (cropMode === 'full' ? '0 0 320 640' : '44 52 232 232');
@@ -409,6 +544,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         ? 'nwse-resize'
         : 'move';
 
+  const gizmoDepKey = `${editInteractive?.selectedSlot ?? ''}:${editInteractive?.selectedExtraId ?? ''}:${assetVersion}:${JSON.stringify(g.adjustments[editInteractive?.selectedSlot as GachaAdjustableSlotId] ?? null)}`;
+
   const renderSlot = (
     slotId: GachaAdjustableSlotId,
     baseTransform: string | undefined,
@@ -417,76 +554,24 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     if (!content || isHidden(slotId)) return null;
     const adj = adjOf(slotId);
     const interactive = Boolean(editInteractive?.enabled);
-    const isSelected = interactive && editInteractive?.selectedSlot === slotId;
+    const isSelected = interactive && editInteractive?.selectedSlot === slotId && !editInteractive?.selectedExtraId;
     const isHovered = interactive && editInteractive?.hoveredSlot === slotId && !isSelected;
 
-    const gizmoOverlay = isSelected && editInteractive ? (
-      <g data-sculpt-ui="true" data-acc-gizmo="true">
-        <circle
-          cx="0"
-          cy="0"
-          r="26"
-          fill="rgba(59,130,246,0.06)"
-          stroke="#3B82F6"
-          strokeWidth="1.4"
-          strokeDasharray="4 3"
-          pointerEvents="none"
-        />
-        <circle cx="0" cy="0" r="3" fill="#3B82F6" stroke="#ffffff" strokeWidth="1" pointerEvents="none" />
-        {/* Top Rotation Handle */}
-        <line x1="0" y1="-26" x2="0" y2="-40" stroke="#3B82F6" strokeWidth="1.4" pointerEvents="none" />
-        <circle
-          cx="0"
-          cy="-42"
-          r="5.5"
-          fill="#3B82F6"
-          stroke="#ffffff"
-          strokeWidth="1.4"
-          data-gizmo-handle="rotate"
-          style={{ cursor: 'grab' }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            editInteractive.onSlotPointerDown(slotId, 'rotate', e);
-          }}
-        />
-        {/* Bottom-Right Scale Handle */}
-        <rect
-          x="16"
-          y="16"
-          width="10"
-          height="10"
-          rx="2"
-          fill="#F59E0B"
-          stroke="#ffffff"
-          strokeWidth="1.4"
-          data-gizmo-handle="scale"
-          style={{ cursor: 'nwse-resize' }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            editInteractive.onSlotPointerDown(slotId, 'scale', e);
-          }}
-        />
-      </g>
-    ) : isHovered ? (
-      <circle
-        data-sculpt-ui="true"
-        cx="0"
-        cy="0"
-        r="24"
-        fill="none"
-        stroke="#60A5FA"
-        strokeWidth="1.2"
-        strokeDasharray="3 3"
-        opacity="0.75"
-        pointerEvents="none"
-      />
-    ) : null;
+    const slotStyle: CSSProperties | undefined = interactive
+      ? {
+          cursor: editCursor,
+          filter: isSelected
+            ? SELECT_SILHOUETTE_FILTER
+            : isHovered
+              ? HOVER_SILHOUETTE_FILTER
+              : undefined,
+        }
+      : undefined;
 
     const inner = (
       <g
         data-gacha-slot={slotId}
         transform={adj}
-        style={interactive ? { cursor: editCursor } : undefined}
         onPointerEnter={
           interactive ? (e) => { e.stopPropagation(); editInteractive?.onHoverSlot(slotId); } : undefined
         }
@@ -502,8 +587,16 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             : undefined
         }
       >
-        {content}
-        {gizmoOverlay}
+        <g ref={isSelected ? selectedGeomRef : undefined} style={slotStyle}>
+          {content}
+        </g>
+        {isSelected && editInteractive ? (
+          <TightAssetGizmo
+            geomRef={selectedGeomRef}
+            depKey={gizmoDepKey}
+            onHandleDown={(h, e) => editInteractive.onSlotPointerDown(slotId, h, e)}
+          />
+        ) : null}
       </g>
     );
 
@@ -1164,48 +1257,111 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
   const rigOverrides = g.rigOverrides ?? {};
 
-  const renderedPoseParts = activePose
-    ? activePose.map(([partName, mat], idx) => {
-        const content = renderPosePart(partName);
-        if (!content) return null;
-        const attrs = POSE_PART_RIG_ATTRS[partName];
-        const ov = rigOverrides[partName as GachaRigPartName];
-        const ovTransform =
-          ov && (ov.dx !== 0 || ov.dy !== 0 || ov.rot !== 0)
-            ? `translate(${ov.dx} ${ov.dy}) rotate(${ov.rot})`
-            : undefined;
-        const partNode = (
-          <g
-            key={`${partName}-${idx}`}
-            id={attrs?.id}
-            data-rig-bone={attrs?.bone}
-            data-export-part={attrs?.exportPart}
-            transform={matAttr(mat)}
-          >
-            {ovTransform ? <g transform={ovTransform}>{content}</g> : content}
-          </g>
-        );
-        return partNode;
-      })
-    : null;
+  const solvedRig = useMemo(
+    () => (activePose ? computeHierarchicalPoseTransforms(activePose, rigOverrides) : null),
+    [activePose, rigOverrides]
+  );
 
-  // Compute live rig pin positions for interactive Pose mode overlay
-  const rigPinPositions = useMemo(() => {
-    if (!poseInteractive?.enabled || !activePose) return null;
-    const map = new Map<GachaRigPartName, { x: number; y: number; rot: number }>();
-    for (const [partName, mat] of activePose) {
-      const rp = partName as GachaRigPartName;
-      const ov = rigOverrides[rp];
-      // Offset head pin slightly up so it sits on head center instead of neck base
-      const extraY = rp === 'head' ? -36 : 0;
-      map.set(rp, {
-        x: mat[4] + (ov?.dx ?? 0),
-        y: mat[5] + extraY + (ov?.dy ?? 0),
-        rot: ov?.rot ?? 0,
-      });
-    }
-    return map;
-  }, [poseInteractive?.enabled, activePose, rigOverrides]);
+  const renderedPoseParts =
+    activePose && solvedRig
+      ? activePose.map(([partName, mat], idx) => {
+          const content = renderPosePart(partName);
+          if (!content) return null;
+          const attrs = POSE_PART_RIG_ATTRS[partName];
+          const finalMat = solvedRig.partMatrices.get(partName as GachaRigPartName) ?? mat;
+          return (
+            <g
+              key={`${partName}-${idx}`}
+              id={attrs?.id}
+              data-rig-bone={attrs?.bone}
+              data-export-part={attrs?.exportPart}
+              transform={matAttr(finalMat)}
+            >
+              {content}
+            </g>
+          );
+        })
+      : null;
+
+  const rigPinPositions = poseInteractive?.enabled && solvedRig ? solvedRig.pinPositions : null;
+
+  const renderExtraItemsLayer = (order: 'back' | 'front'): ReactNode => {
+    const items = (g.extraItems ?? []).filter((it) => it.layerOrder === order);
+    if (items.length === 0) return null;
+    const interactive = Boolean(editInteractive?.enabled);
+
+    return items.map((item: GachaExtraItem) => {
+      const anchorBone: GachaRigPartName = item.anchor === 'head' ? 'head' : 'body';
+      const anchorMat = solvedRig?.partMatrices.get(anchorBone);
+      const localOffset = item.anchor === 'head' ? 'translate(0 -48)' : 'translate(0 0)';
+      const fx = item.flipX ? -1 : 1;
+      const itemTransform = `translate(${item.dx} ${item.dy}) rotate(${item.rot}) scale(${item.sx * fx} ${item.sy})`;
+      const isSelected = interactive && editInteractive?.selectedExtraId === item.id;
+      const isHovered = interactive && editInteractive?.hoveredExtraId === item.id && !isSelected;
+
+      let prims: readonly GachaPrim[] | undefined;
+      if (item.category === 'eyeLeft' || item.category === 'eyeRight') {
+        prims = getEyeFrame(item.category, item.frameIndex)?.p;
+      } else if (item.category === 'hands') {
+        prims = getCachedHandsPart()?.[item.frameIndex - 1]?.p;
+      } else {
+        prims = getFrame(item.category, item.frameIndex);
+      }
+      if (!prims || prims.length === 0) return null;
+
+      const styleObj: CSSProperties | undefined = interactive
+        ? {
+            cursor: editCursor,
+            filter: isSelected
+              ? SELECT_SILHOUETTE_FILTER
+              : isHovered
+                ? HOVER_SILHOUETTE_FILTER
+                : undefined,
+          }
+        : undefined;
+
+      return (
+        <g key={item.id} transform={anchorMat ? matAttr(anchorMat) : undefined}>
+          <g transform={localOffset}>
+            <g
+              data-gacha-extra={item.id}
+              transform={itemTransform}
+              onPointerEnter={
+                interactive
+                  ? (e) => {
+                      e.stopPropagation();
+                      editInteractive?.onHoverExtra?.(item.id);
+                    }
+                  : undefined
+              }
+              onPointerLeave={
+                interactive ? () => editInteractive?.onHoverExtra?.(null) : undefined
+              }
+              onPointerDown={
+                interactive
+                  ? (e) => {
+                      e.stopPropagation();
+                      editInteractive?.onExtraPointerDown?.(item.id, 'body', e);
+                    }
+                  : undefined
+              }
+            >
+              <g ref={isSelected ? selectedGeomRef : undefined} style={styleObj}>
+                {renderPrimitives(prims, item.colors, collector, `ex-${item.id}`, item.opacity ?? 1)}
+              </g>
+              {isSelected && editInteractive?.onExtraPointerDown ? (
+                <TightAssetGizmo
+                  geomRef={selectedGeomRef}
+                  depKey={`${item.id}:${item.dx}:${item.dy}:${item.sx}:${item.sy}:${item.rot}:${assetVersion}`}
+                  onHandleDown={(h, e) => editInteractive.onExtraPointerDown?.(item.id, h, e)}
+                />
+              ) : null}
+            </g>
+          </g>
+        </g>
+      );
+    });
+  };
 
   const shadowNode =
     g.shadow > 0
@@ -1304,8 +1460,10 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
       <g transform={rootTransform}>
         {shadowNode ? <g transform="translate(0 6)">{shadowNode}</g> : null}
+        {renderExtraItemsLayer('back')}
         {petNode}
         {renderedPoseParts}
+        {renderExtraItemsLayer('front')}
         {fxNode}
         {emoteNode}
 

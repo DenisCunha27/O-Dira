@@ -110,4 +110,52 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(rigMove.handx?.dx).toBe(10);
     expect(rigMove.backhand?.dx).toBe(-10);
   });
+
+  it('emote.json contains distinct clipped emote icons (not identical full spritesheet)', () => {
+    const emotes = JSON.parse(
+      readFileSync(resolve(ASSET_ROOT, 'parts/emote.json'), 'utf8')
+    ) as Array<Array<{ i?: number }>>;
+    expect(emotes.length).toBe(32);
+    const uniqueIds = new Set<number>();
+    for (const frame of emotes) {
+      for (const p of frame) {
+        if (typeof p.i === 'number') uniqueIds.add(p.i);
+      }
+    }
+    expect(uniqueIds.size).toBeGreaterThanOrEqual(18);
+  });
+
+  it('hierarchical FK solver propagates parent rotations to attached child bones (shoulder->handx->weapon, head->backhair, thigh->foot)', async () => {
+    const { computeHierarchicalPoseTransforms } = await import('../shared/utils/gachaDirectEdit');
+    const poses = JSON.parse(
+      readFileSync(resolve(ASSET_ROOT, 'poses.json'), 'utf8')
+    ) as Array<Array<[string, [number, number, number, number, number, number]]>>;
+    const restPose = poses[0];
+
+    const neutral = computeHierarchicalPoseTransforms(restPose, {});
+    const raised = computeHierarchicalPoseTransforms(restPose, {
+      shoulder: { dx: 0, dy: 0, rot: -45 },
+      head: { dx: 0, dy: 0, rot: 25 },
+      thigh: { dx: 0, dy: 0, rot: 30 },
+    });
+
+    // Shoulder rotation must move handx and weapon in world space
+    const handNeutral = neutral.pinPositions.get('handx')!;
+    const handRaised = raised.pinPositions.get('handx')!;
+    expect(Math.hypot(handRaised.x - handNeutral.x, handRaised.y - handNeutral.y)).toBeGreaterThan(10);
+
+    const wpnNeutral = neutral.pinPositions.get('weapon')!;
+    const wpnRaised = raised.pinPositions.get('weapon')!;
+    expect(Math.hypot(wpnRaised.x - wpnNeutral.x, wpnRaised.y - wpnNeutral.y)).toBeGreaterThan(10);
+
+    // Head rotation must propagate to backhair
+    const bhNeutral = neutral.partMatrices.get('backhair')!;
+    const bhRotated = raised.partMatrices.get('backhair')!;
+    expect(Math.abs(bhRotated[1] - bhNeutral[1])).toBeGreaterThan(0.3);
+
+    // Thigh rotation must move foot in world space
+    const footNeutral = neutral.pinPositions.get('foot')!;
+    const footRaised = raised.pinPositions.get('foot')!;
+    expect(Math.hypot(footRaised.x - footNeutral.x, footRaised.y - footNeutral.y)).toBeGreaterThan(10);
+  });
 });

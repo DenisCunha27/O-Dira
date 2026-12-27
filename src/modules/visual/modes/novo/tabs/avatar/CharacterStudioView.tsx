@@ -1,8 +1,7 @@
 /**
  * CharacterStudioView — Full Gacha Nebula Character Creator integrated into O-Dirã.
- * Modular, strict TypeScript (no any), semantic --cg-* tokens, icon-only accessible controls,
- * 52 Gacha Nebula asset banks (7,300+ items), 631 authentic poses, multi-layer c1-c5 coloring,
- * per-part Adjust transforms, Undo/Redo, Presets, Randomizer, Save/Link, WebP/SVG/ZIP/Studio export.
+ * Organized collapsible sections across ALL tabs, dense compact previews, unlimited multi-piece
+ * extra layers (+ button on every asset), direct canvas drag + tight bbox gizmo, and hierarchical FK rig posing.
  */
 
 import {
@@ -15,7 +14,9 @@ import {
 } from 'react';
 import {
   ArrowLeft,
+  Ban,
   Check,
+  ChevronDown,
   Copy,
   Dices,
   Download,
@@ -24,6 +25,7 @@ import {
   FolderArchive,
   Glasses,
   Image as ImageIcon,
+  Layers,
   Link2,
   Lock,
   Plus,
@@ -63,13 +65,17 @@ import {
   randomizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
+  type GachaExtraItem,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
   type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
-import type { GachaCanvasMode } from '../../../../../../shared/utils/gachaDirectEdit';
+import {
+  getDefaultExtraAnchor,
+  type GachaCanvasMode,
+} from '../../../../../../shared/utils/gachaDirectEdit';
 import { useGachaNebulaAssets } from '../../../../../../shared/utils/gachaNebulaLoader';
 import { generateId } from '../../../../../../shared/utils/vaultLogic';
 import { triggerBlobDownload } from '../../../../../../core/store/blobDb';
@@ -97,7 +103,6 @@ import { GachaNebulaStage } from './GachaNebulaStage';
 import { GachaAssetGrid } from './GachaAssetGrid';
 import { GachaColorEditor } from './GachaColorEditor';
 import { GachaAdjustPanel } from './GachaAdjustPanel';
-import { GachaPoseBrowser } from './GachaPoseBrowser';
 import { cloneSvgWithInlinedImages } from './gachaSvgExportHelper';
 
 export interface CharacterStudioViewProps {
@@ -197,7 +202,6 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
     return normalized;
   }
   const baseGacha = createDefaultGachaNebulaConfig();
-  // Carry over basic legacy palette when upgrading a pre-Nebula avatar
   if (raw?.skinColor) {
     baseGacha.skinColor = raw.skinColor;
     baseGacha.skinOutline = deriveDarkOutline(raw.skinColor, 0.58);
@@ -227,48 +231,109 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
   };
 }
 
-function SubTabPills<T extends string>({
-  items,
-  active,
-  onSelect,
+/** Compact, scannable collapsible section shared across all creator tabs */
+function StudioSection({
+  title,
+  valueBadge,
+  totalCount,
+  open,
+  onToggle,
+  onClear,
+  children,
 }: {
-  items: ReadonlyArray<{ id: T; label: string; count?: number }>;
-  active: T;
-  onSelect: (id: T) => void;
+  title: string;
+  valueBadge?: string;
+  totalCount?: number;
+  open: boolean;
+  onToggle: () => void;
+  onClear?: () => void;
+  children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap gap-1" role="tablist">
-      {items.map((item) => {
-        const isActive = item.id === active;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => onSelect(item.id)}
-            className="px-2 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1"
-            style={{
-              backgroundColor: isActive ? 'var(--cg-accent)' : 'var(--cg-surface-soft)',
-              borderColor: isActive ? 'var(--cg-accent)' : 'var(--cg-border)',
-              color: isActive ? '#ffffff' : 'var(--cg-ink)',
-            }}
-          >
-            <span>{item.label}</span>
-            {item.count !== undefined ? (
-              <span
-                className="text-[10px] opacity-75"
-                style={{ fontVariantNumeric: 'tabular-nums' }}
+    <div
+      className="rounded-lg border overflow-hidden"
+      style={{
+        backgroundColor: 'var(--cg-surface-soft)',
+        borderColor: open ? 'color-mix(in srgb, var(--cg-accent) 45%, var(--cg-border))' : 'var(--cg-border)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-1 px-2.5 h-8">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+        >
+          <ChevronDown
+            className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${open ? 'rotate-0' : '-rotate-90'}`}
+            style={{ color: 'var(--cg-ink-muted)' }}
+          />
+          <span className="text-xs font-semibold truncate text-[var(--cg-ink)]">{title}</span>
+          {totalCount !== undefined ? (
+            <span
+              className="text-[10px] text-[var(--cg-ink-muted)] shrink-0"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              ({totalCount})
+            </span>
+          ) : null}
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {valueBadge ? (
+            <span
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono"
+              style={{
+                backgroundColor: valueBadge === '—' ? 'transparent' : 'var(--cg-accent-soft)',
+                color: valueBadge === '—' ? 'var(--cg-ink-muted)' : 'var(--cg-accent-text)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {valueBadge}
+            </span>
+          ) : null}
+          {onClear ? (
+            <AccessibleTooltip content={`Limpar ${title}`}>
+              <button
+                type="button"
+                aria-label={`Limpar ${title}`}
+                onClick={onClear}
+                className="w-6 h-6 inline-flex items-center justify-center rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
               >
-                {item.count}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
+                <Ban className="w-3 h-3" />
+              </button>
+            </AccessibleTooltip>
+          ) : null}
+        </div>
+      </div>
+
+      {open ? (
+        <div
+          className="px-2.5 pb-2.5 pt-2 border-t space-y-2"
+          style={{ borderColor: 'var(--cg-border)', backgroundColor: 'var(--cg-surface)' }}
+        >
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }
+
+const DEFAULT_OPEN_SECTIONS: Record<string, boolean> = {
+  // Base
+  'base:headShape': true,
+  'base:handLeft': true,
+  // Cabelo
+  'hair:frontHair': true,
+  // Rosto
+  'face:eyes': true,
+  // Roupas
+  'cloth:shirt': true,
+  // Acessórios
+  'acc:hat': true,
+  // Extras
+  'extra:wings': true,
+};
 
 export function CharacterStudioView({
   universeId,
@@ -284,7 +349,17 @@ export function CharacterStudioView({
   onCloseStudio,
   onNotify,
 }: CharacterStudioViewProps) {
-  const { manifest, poses } = useGachaNebulaAssets(['headShape', 'frontHair', 'rearHair', 'eyeLeft', 'mouth', 'shirt', 'pantsThigh', 'shoes']);
+  const { manifest } = useGachaNebulaAssets([
+    'headShape',
+    'hands',
+    'frontHair',
+    'rearHair',
+    'eyeLeft',
+    'mouth',
+    'shirt',
+    'pantsThigh',
+    'shoes',
+  ]);
 
   const universeAvatars = useMemo(
     () => avatars.filter((a) => a.universeId === universeId),
@@ -320,17 +395,12 @@ export function CharacterStudioView({
   const [transparentExport, setTransparentExport] = useState(false);
   const [canvasMode, setCanvasMode] = useState<GachaCanvasMode>('editar');
   const [selectedSlot, setSelectedSlot] = useState<GachaAdjustableSlotId | null>(null);
+  const [selectedExtraId, setSelectedExtraId] = useState<string | null>(null);
   const [selectedRigPart, setSelectedRigPart] = useState<GachaRigPartName | null>(null);
 
-  // Sub-tabs per main tab
-  const [baseSub, setBaseSub] = useState<'poses' | 'cabeca' | 'maos'>('poses');
-  const [hairSub, setHairSub] = useState<'frontHair' | 'rearHair' | 'backHair' | 'ponytail' | 'ponytail2' | 'sideHairLeft' | 'sideHairRight' | 'ahoge'>('frontHair');
-  const [faceSub, setFaceSub] = useState<'eyes' | 'pupils' | 'eyeHighlight' | 'eyebrows' | 'mouth' | 'nose' | 'blush' | 'faceShadow' | 'ears'>('eyes');
-  const [clothSub, setClothSub] = useState<'shirt' | 'shirtExtra' | 'jacket' | 'shirtLogo' | 'sleeves' | 'shoulder' | 'wrist' | 'gloves' | 'pants' | 'socks' | 'thighAcc' | 'knee' | 'shoes'>('shirt');
-  const [accSub, setAccSub] = useState<'hat' | 'glasses' | 'headAcc1' | 'headAcc2' | 'faceAcc1' | 'faceAcc2' | 'scarf' | 'belt'>('hat');
-  const [extraSub, setExtraSub] = useState<'cape' | 'wings' | 'tail' | 'weaponRight' | 'weaponLeft' | 'shield' | 'fx' | 'emote' | 'pet'>('wings');
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(DEFAULT_OPEN_SECTIONS);
+  const [extrasDrawerOpen, setExtrasDrawerOpen] = useState(true);
 
-  // Popovers & modals
   const [savedOpen, setSavedOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [randLocks, setRandLocks] = useState<Partial<Record<RandLockKey, boolean>>>({});
@@ -344,8 +414,12 @@ export function CharacterStudioView({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const savingSelfRef = useRef(false);
+  const preDragSnapshotRef = useRef<CharacterAvatarConfig | null>(null);
 
-  // Sync only when switching to a genuinely different avatar outside self-save
+  const toggleSection = useCallback((key: string) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
   useEffect(() => {
     if (savingSelfRef.current) {
       savingSelfRef.current = false;
@@ -362,7 +436,6 @@ export function CharacterStudioView({
     }
   }, [initialRecord, editingId]);
 
-  // Global Escape closes popovers/modals
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -387,14 +460,14 @@ export function CharacterStudioView({
   );
 
   const categoryCounts = useMemo(() => {
-    const map: Record<string, number> = { poses: poses?.length ?? manifest?.poseCount ?? 631 };
+    const map: Record<string, number> = { poses: 1 };
     if (manifest) {
       for (const [k, meta] of Object.entries(manifest.categories)) {
         map[k] = meta.count;
       }
     }
     return map;
-  }, [manifest, poses]);
+  }, [manifest]);
 
   const commitConfig = useCallback((updater: (prev: CharacterAvatarConfig) => CharacterAvatarConfig) => {
     setConfig((prev) => {
@@ -404,8 +477,6 @@ export function CharacterStudioView({
       return next;
     });
   }, []);
-
-  const preDragSnapshotRef = useRef<CharacterAvatarConfig | null>(null);
 
   const updateGacha = useCallback(
     (patch: Partial<GachaNebulaConfig>, commitHistory = true) => {
@@ -451,6 +522,60 @@ export function CharacterStudioView({
     [commitConfig]
   );
 
+  const handleAddExtraItem = useCallback(
+    (category: GachaPartCategoryKey, label: string, frameIndex: number, colors: GachaSlotColors) => {
+      const anchor = getDefaultExtraAnchor(category);
+      const newItem: GachaExtraItem = {
+        id: generateId('gex'),
+        category,
+        frameIndex,
+        label: `${label} #${frameIndex}`,
+        anchor,
+        layerOrder: anchor === 'back' ? 'back' : 'front',
+        colors: { ...colors },
+        dx: 0,
+        dy: 0,
+        sx: 0.8,
+        sy: 0.8,
+        rot: 0,
+        flipX: false,
+        opacity: 1,
+      };
+      updateGacha({ extraItems: [...(gacha.extraItems ?? []), newItem] }, true);
+      setCanvasMode('editar');
+      setSelectedSlot(null);
+      setSelectedExtraId(newItem.id);
+      setExtrasDrawerOpen(true);
+      onNotify(`Peça extra adicionada: ${newItem.label}`);
+    },
+    [gacha.extraItems, updateGacha, onNotify]
+  );
+
+  const updateExtraItem = useCallback(
+    (id: string, patch: Partial<GachaExtraItem>) => {
+      updateGacha(
+        {
+          extraItems: (gacha.extraItems ?? []).map((it) =>
+            it.id === id ? { ...it, ...patch } : it
+          ),
+        },
+        true
+      );
+    },
+    [gacha.extraItems, updateGacha]
+  );
+
+  const removeExtraItem = useCallback(
+    (id: string) => {
+      updateGacha(
+        { extraItems: (gacha.extraItems ?? []).filter((it) => it.id !== id) },
+        true
+      );
+      if (selectedExtraId === id) setSelectedExtraId(null);
+    },
+    [gacha.extraItems, selectedExtraId, updateGacha]
+  );
+
   const updateAdjustment = useCallback(
     (slotId: GachaAdjustableSlotId, adj: GachaPartAdjustment) => {
       commitConfig((prev) => {
@@ -459,10 +584,7 @@ export function CharacterStudioView({
           ...prev,
           gachaNebula: {
             ...cur,
-            adjustments: {
-              ...cur.adjustments,
-              [slotId]: adj,
-            },
+            adjustments: { ...cur.adjustments, [slotId]: adj },
           },
         };
       });
@@ -476,10 +598,7 @@ export function CharacterStudioView({
         const cur = normalizeGachaNebulaConfig(prev.gachaNebula);
         const nextAdj = { ...cur.adjustments };
         delete nextAdj[slotId];
-        return {
-          ...prev,
-          gachaNebula: { ...cur, adjustments: nextAdj },
-        };
+        return { ...prev, gachaNebula: { ...cur, adjustments: nextAdj } };
       });
     },
     [commitConfig]
@@ -589,7 +708,6 @@ export function CharacterStudioView({
     onNotify,
   ]);
 
-  // Keyboard shortcuts Ctrl+Z / Ctrl+Y / Ctrl+S
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -637,7 +755,7 @@ export function CharacterStudioView({
   }, []);
 
   const handleRandomize = useCallback(() => {
-    updateGacha(randomizeGachaNebulaConfig(gacha, categoryCounts, randLocks));
+    updateGacha(randomizeGachaNebulaConfig(gacha, categoryCounts, { ...randLocks, pose: true }));
   }, [updateGacha, gacha, categoryCounts, randLocks]);
 
   const handleExportWebp = useCallback(async () => {
@@ -740,13 +858,7 @@ export function CharacterStudioView({
         target === 'pixel_anim' || target === 'video'
           ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
           : undefined;
-      onSendToStudio({
-        target,
-        name: name || 'Personagem',
-        svgText,
-        pngBlob,
-        rigJson,
-      });
+      onSendToStudio({ target, name: name || 'Personagem', svgText, pngBlob, rigJson });
     },
     [name, config, onSendToStudio, onNotify]
   );
@@ -798,15 +910,117 @@ export function CharacterStudioView({
     [commitConfig, onNotify]
   );
 
-  // ==================== INSPECTOR TAB CONTENT ====================
+  // ==================== EXTRA ITEMS MANAGER ====================
 
-  const renderBaseTab = () => (
-    <div className="space-y-3">
-      {/* Compact Randomizer bar (no presets — direct canvas drag handles posing & styling) */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
+  const extraItems = gacha.extraItems ?? [];
+  const selectedExtra = selectedExtraId
+    ? extraItems.find((it) => it.id === selectedExtraId) ?? null
+    : null;
+
+  const renderExtraItemsBar = () => {
+    if (extraItems.length === 0) return null;
+    return (
+      <div
+        className="mb-2.5 rounded-lg border overflow-hidden"
+        style={{ backgroundColor: 'var(--cg-surface-soft)', borderColor: 'var(--cg-accent)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setExtrasDrawerOpen((v) => !v)}
+          className="w-full px-2.5 h-8 flex items-center justify-between text-xs font-semibold cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+            <span>Peças Extras ({extraItems.length})</span>
+          </span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform ${extrasDrawerOpen ? 'rotate-0' : '-rotate-90'}`}
+          />
+        </button>
+
+        {extrasDrawerOpen ? (
+          <div
+            className="p-2 border-t space-y-2"
+            style={{ borderColor: 'var(--cg-border)', backgroundColor: 'var(--cg-surface)' }}
+          >
+            <div className="flex flex-wrap gap-1">
+              {extraItems.map((it) => {
+                const active = it.id === selectedExtraId;
+                return (
+                  <div
+                    key={it.id}
+                    className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border text-[11px]"
+                    style={{
+                      backgroundColor: active ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                      borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
+                      color: active ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanvasMode('editar');
+                        setSelectedSlot(null);
+                        setSelectedExtraId(it.id);
+                      }}
+                      className="cursor-pointer truncate max-w-[120px]"
+                    >
+                      {it.label}
+                    </button>
+                    <AccessibleTooltip content={it.layerOrder === 'front' ? 'Frente → Trás' : 'Trás → Frente'}>
+                      <button
+                        type="button"
+                        aria-label="Alternar ordem frente/trás"
+                        onClick={() =>
+                          updateExtraItem(it.id, {
+                            layerOrder: it.layerOrder === 'front' ? 'back' : 'front',
+                          })
+                        }
+                        className="w-5 h-5 inline-flex items-center justify-center rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content={`Remover ${it.label}`}>
+                      <button
+                        type="button"
+                        aria-label={`Remover ${it.label}`}
+                        onClick={() => removeExtraItem(it.id)}
+                        className="w-5 h-5 inline-flex items-center justify-center rounded text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </AccessibleTooltip>
+                  </div>
+                );
+              })}
+            </div>
+
+            {selectedExtra ? (
+              <GachaColorEditor
+                label={`Cor: ${selectedExtra.label}`}
+                colors={selectedExtra.colors}
+                layers={THREE_LAYERS}
+                palette={OUTFIT_PALETTE}
+                onChange={(colors) => updateExtraItem(selectedExtra.id, { colors })}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
+  // ==================== ORGANIZED TABS ====================
+
+  const renderBaseTab = () => {
+    const skinColors: GachaSlotColors = { c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor };
+    return (
+      <div className="space-y-2.5">
+        {/* Compact Randomizer & Proportions bar (no pose presets!) */}
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-            Base & Sorteio
+            Base, Cabeça & Mãos
           </span>
           <div className="flex items-center gap-1">
             <AccessibleTooltip content="Travas do sorteio">
@@ -814,7 +1028,7 @@ export function CharacterStudioView({
                 type="button"
                 aria-label="Travas do sorteio"
                 onClick={() => setRandOpen((v) => !v)}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md border cursor-pointer"
                 style={{
                   backgroundColor: randOpen ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
                   borderColor: 'var(--cg-border)',
@@ -828,12 +1042,12 @@ export function CharacterStudioView({
                 )}
               </button>
             </AccessibleTooltip>
-            <AccessibleTooltip content="Sortear personagem aleatório">
+            <AccessibleTooltip content="Sortear personagem">
               <button
                 type="button"
-                aria-label="Sortear personagem aleatório"
+                aria-label="Sortear personagem"
                 onClick={handleRandomize}
-                className="w-7 h-7 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md border cursor-pointer"
                 style={{
                   backgroundColor: 'var(--cg-accent)',
                   borderColor: 'var(--cg-accent)',
@@ -858,7 +1072,6 @@ export function CharacterStudioView({
                 ['clothes', 'Roupas'],
                 ['accessories', 'Acessórios'],
                 ['colors', 'Cores'],
-                ['pose', 'Pose'],
               ] as ReadonlyArray<readonly [RandLockKey, string]>
             ).map(([k, lbl]) => {
               const locked = Boolean(randLocks[k]);
@@ -881,52 +1094,95 @@ export function CharacterStudioView({
             })}
           </div>
         ) : null}
-      </div>
 
-      {/* Skin color editor */}
-      <GachaColorEditor
-        label="Pele"
-        colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
-        layers={TWO_LAYERS}
-        palette={SKIN_SWATCHES}
-        onChange={(next) =>
-          updateGacha({ skinColor: next.c1, skinOutline: next.c2 })
-        }
-        onAutoOutline={() =>
-          updateGacha({ skinOutline: deriveDarkOutline(gacha.skinColor, 0.58) })
-        }
-      />
-
-      <SubTabPills
-        active={baseSub}
-        onSelect={setBaseSub}
-        items={[
-          { id: 'poses', label: 'Poses', count: categoryCounts.poses },
-          { id: 'cabeca', label: 'Cabeça', count: countOf('headShape', 31) },
-          { id: 'maos', label: 'Mãos', count: countOf('hands', 64) },
-        ]}
-      />
-
-      {baseSub === 'poses' ? (
-        <GachaPoseBrowser
-          poseIndex={gacha.poseIndex}
-          totalPoses={categoryCounts.poses}
-          flipX={gacha.flipX}
-          bodyScale={gacha.bodyScale}
-          headScale={gacha.headScale}
-          shadow={gacha.shadow}
-          shadowOpacity={gacha.shadowOpacity}
-          onSelectPose={(poseIndex) => updateGacha({ poseIndex })}
-          onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
-          onChangeBodyScale={(bodyScale) => updateGacha({ bodyScale })}
-          onChangeHeadScale={(headScale) => updateGacha({ headScale })}
-          onChangeShadow={(shadow) => updateGacha({ shadow })}
-          onChangeShadowOpacity={(shadowOpacity) => updateGacha({ shadowOpacity })}
+        <GachaColorEditor
+          label="Pele"
+          colors={skinColors}
+          layers={TWO_LAYERS}
+          palette={SKIN_SWATCHES}
+          onChange={(next) => updateGacha({ skinColor: next.c1, skinOutline: next.c2 })}
+          onAutoOutline={() => updateGacha({ skinOutline: deriveDarkOutline(gacha.skinColor, 0.58) })}
         />
-      ) : null}
 
-      {baseSub === 'cabeca' ? (
-        <>
+        {/* Compact Proportions & Ground Shadow */}
+        <div
+          className="grid grid-cols-2 gap-x-3 gap-y-1.5 p-2 rounded-lg border text-[11px]"
+          style={{ backgroundColor: 'var(--cg-surface-soft)', borderColor: 'var(--cg-border)' }}
+        >
+          <label className="flex items-center gap-1.5">
+            <span className="text-[var(--cg-ink-muted)] shrink-0">Corpo</span>
+            <input
+              type="range"
+              min={0.75}
+              max={1.3}
+              step={0.02}
+              value={gacha.bodyScale}
+              aria-label="Escala do corpo"
+              onChange={(e) => updateGacha({ bodyScale: Number(e.target.value) })}
+              className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {Math.round(gacha.bodyScale * 100)}%
+            </span>
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-[var(--cg-ink-muted)] shrink-0">Cabeça</span>
+            <input
+              type="range"
+              min={0.75}
+              max={1.3}
+              step={0.02}
+              value={gacha.headScale}
+              aria-label="Escala da cabeça"
+              onChange={(e) => updateGacha({ headScale: Number(e.target.value) })}
+              className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {Math.round(gacha.headScale * 100)}%
+            </span>
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-[var(--cg-ink-muted)] shrink-0">Sombra</span>
+            <input
+              type="range"
+              min={0}
+              max={20}
+              step={1}
+              value={gacha.shadow}
+              aria-label="Estilo da sombra no chão"
+              onChange={(e) => updateGacha({ shadow: Number(e.target.value) })}
+              className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {gacha.shadow > 0 ? `#${gacha.shadow}` : 'Off'}
+            </span>
+          </label>
+          <label className="flex items-center gap-1.5">
+            <span className="text-[var(--cg-ink-muted)] shrink-0">Opac.</span>
+            <input
+              type="range"
+              min={0}
+              max={0.85}
+              step={0.05}
+              value={gacha.shadowOpacity}
+              aria-label="Opacidade da sombra no chão"
+              onChange={(e) => updateGacha({ shadowOpacity: Number(e.target.value) })}
+              className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {Math.round(gacha.shadowOpacity * 100)}%
+            </span>
+          </label>
+        </div>
+
+        {/* Head Shape directly in Base tab */}
+        <StudioSection
+          title="Formato da Cabeça"
+          valueBadge={`#${gacha.headShape}`}
+          totalCount={countOf('headShape', 31)}
+          open={Boolean(openSections['base:headShape'])}
+          onToggle={() => toggleSection('base:headShape')}
+        >
           <GachaAdjustPanel
             slotId="head"
             slotLabel="Cabeça"
@@ -936,59 +1192,80 @@ export function CharacterStudioView({
           />
           <GachaAssetGrid
             category="headShape"
-            label="Formato da Cabeça"
+            label="Cabeça"
             totalCount={countOf('headShape', 31)}
             value={gacha.headShape}
             allowNone={false}
-            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            compactHeader
+            colors={skinColors}
             onChange={(headShape) => updateGacha({ headShape })}
           />
-        </>
-      ) : null}
+        </StudioSection>
 
-      {baseSub === 'maos' ? (
-        <div className="space-y-3">
+        {/* Left & Right Hands directly in Base tab */}
+        <StudioSection
+          title="Mão Esquerda (Frente)"
+          valueBadge={`#${gacha.handLeft}`}
+          totalCount={countOf('hands', 64)}
+          open={Boolean(openSections['base:handLeft'])}
+          onToggle={() => toggleSection('base:handLeft')}
+        >
           <GachaAssetGrid
             category="hands"
-            label="Mão Esquerda (Frente)"
+            label="Mão Esq."
             totalCount={countOf('hands', 64)}
             value={gacha.handLeft}
             allowNone={false}
-            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            compactHeader
+            colors={skinColors}
             onChange={(handLeft) => updateGacha({ handLeft })}
           />
+        </StudioSection>
+
+        <StudioSection
+          title="Mão Direita (Trás)"
+          valueBadge={`#${gacha.handRight}`}
+          totalCount={countOf('hands', 64)}
+          open={Boolean(openSections['base:handRight'])}
+          onToggle={() => toggleSection('base:handRight')}
+        >
           <GachaAssetGrid
             category="hands"
-            label="Mão Direita (Trás)"
+            label="Mão Dir."
             totalCount={countOf('hands', 64)}
             value={gacha.handRight}
             allowNone={false}
-            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            compactHeader
+            colors={skinColors}
             onChange={(handRight) => updateGacha({ handRight })}
           />
-        </div>
-      ) : null}
-    </div>
-  );
+        </StudioSection>
+      </div>
+    );
+  };
 
   const renderHairTab = () => {
-    const hairMap: Record<
-      typeof hairSub,
-      { cat: GachaPartCategoryKey; label: string; slot: GachaAdjustableSlotId; val: number; fallback: number; set: (v: number) => void }
-    > = {
-      frontHair: { cat: 'frontHair', label: 'Franja', slot: 'frontHair', val: gacha.frontHair, fallback: 425, set: (frontHair) => updateGacha({ frontHair }) },
-      rearHair: { cat: 'rearHair', label: 'Traseiro', slot: 'rearHair', val: gacha.rearHair, fallback: 360, set: (rearHair) => updateGacha({ rearHair }) },
-      backHair: { cat: 'backHair', label: 'Fundo', slot: 'backHair', val: gacha.backHair, fallback: 147, set: (backHair) => updateGacha({ backHair }) },
-      ponytail: { cat: 'ponytail', label: 'Rabo 1', slot: 'ponytail', val: gacha.ponytail, fallback: 138, set: (ponytail) => updateGacha({ ponytail }) },
-      ponytail2: { cat: 'ponytail', label: 'Rabo 2', slot: 'ponytail2', val: gacha.ponytail2, fallback: 138, set: (ponytail2) => updateGacha({ ponytail2 }) },
-      sideHairLeft: { cat: 'sideHair', label: 'Lateral E', slot: 'sideHairLeft', val: gacha.sideHairLeft, fallback: 73, set: (sideHairLeft) => updateGacha({ sideHairLeft }) },
-      sideHairRight: { cat: 'sideHair', label: 'Lateral D', slot: 'sideHairRight', val: gacha.sideHairRight, fallback: 73, set: (sideHairRight) => updateGacha({ sideHairRight }) },
-      ahoge: { cat: 'ahoge', label: 'Ahoge', slot: 'ahoge', val: gacha.ahoge, fallback: 70, set: (ahoge) => updateGacha({ ahoge }) },
-    };
-    const cur = hairMap[hairSub];
+    const sections: ReadonlyArray<{
+      key: string;
+      cat: GachaPartCategoryKey;
+      slot: GachaAdjustableSlotId;
+      label: string;
+      val: number;
+      fallback: number;
+      set: (v: number) => void;
+    }> = [
+      { key: 'hair:frontHair', cat: 'frontHair', slot: 'frontHair', label: 'Franja', val: gacha.frontHair, fallback: 425, set: (frontHair) => updateGacha({ frontHair }) },
+      { key: 'hair:rearHair', cat: 'rearHair', slot: 'rearHair', label: 'Cabelo Traseiro', val: gacha.rearHair, fallback: 360, set: (rearHair) => updateGacha({ rearHair }) },
+      { key: 'hair:backHair', cat: 'backHair', slot: 'backHair', label: 'Cabelo de Fundo', val: gacha.backHair, fallback: 147, set: (backHair) => updateGacha({ backHair }) },
+      { key: 'hair:ponytail', cat: 'ponytail', slot: 'ponytail', label: 'Rabo de Cavalo 1', val: gacha.ponytail, fallback: 138, set: (ponytail) => updateGacha({ ponytail }) },
+      { key: 'hair:ponytail2', cat: 'ponytail', slot: 'ponytail2', label: 'Rabo de Cavalo 2', val: gacha.ponytail2, fallback: 138, set: (ponytail2) => updateGacha({ ponytail2 }) },
+      { key: 'hair:sideHairLeft', cat: 'sideHair', slot: 'sideHairLeft', label: 'Mecha Lateral Esq.', val: gacha.sideHairLeft, fallback: 73, set: (sideHairLeft) => updateGacha({ sideHairLeft }) },
+      { key: 'hair:sideHairRight', cat: 'sideHair', slot: 'sideHairRight', label: 'Mecha Lateral Dir.', val: gacha.sideHairRight, fallback: 73, set: (sideHairRight) => updateGacha({ sideHairRight }) },
+      { key: 'hair:ahoge', cat: 'ahoge', slot: 'ahoge', label: 'Ahoge (Topo)', val: gacha.ahoge, fallback: 70, set: (ahoge) => updateGacha({ ahoge }) },
+    ];
 
     return (
-      <div className="space-y-3">
+      <div className="space-y-2">
         <GachaColorEditor
           label="Cores do Cabelo"
           colors={gacha.hairColors}
@@ -1015,571 +1292,566 @@ export function CharacterStudioView({
           }
         />
 
-        <SubTabPills
-          active={hairSub}
-          onSelect={setHairSub}
-          items={[
-            { id: 'frontHair', label: 'Franja', count: countOf('frontHair', 425) },
-            { id: 'rearHair', label: 'Traseiro', count: countOf('rearHair', 360) },
-            { id: 'backHair', label: 'Fundo', count: countOf('backHair', 147) },
-            { id: 'ponytail', label: 'Rabo 1', count: countOf('ponytail', 138) },
-            { id: 'ponytail2', label: 'Rabo 2' },
-            { id: 'sideHairLeft', label: 'Lateral E', count: countOf('sideHair', 73) },
-            { id: 'sideHairRight', label: 'Lateral D' },
-            { id: 'ahoge', label: 'Ahoge', count: countOf('ahoge', 70) },
-          ]}
-        />
-
-        <GachaAdjustPanel
-          slotId={cur.slot}
-          slotLabel={cur.label}
-          adjustment={gacha.adjustments[cur.slot]}
-          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
-          onChange={(adj) => updateAdjustment(cur.slot, adj)}
-          onToggleHidden={() => toggleSlotHidden(cur.slot)}
-          onReset={() => resetAdjustment(cur.slot)}
-        />
-
-        <GachaAssetGrid
-          category={cur.cat}
-          label={cur.label}
-          totalCount={countOf(cur.cat, cur.fallback)}
-          value={cur.val}
-          colors={gacha.hairColors}
-          onChange={cur.set}
-        />
+        {sections.map((sec) => (
+          <StudioSection
+            key={sec.key}
+            title={sec.label}
+            valueBadge={sec.val > 0 ? `#${sec.val}` : '—'}
+            totalCount={countOf(sec.cat, sec.fallback)}
+            open={Boolean(openSections[sec.key])}
+            onToggle={() => toggleSection(sec.key)}
+            onClear={sec.val > 0 ? () => sec.set(0) : undefined}
+          >
+            <GachaAdjustPanel
+              slotId={sec.slot}
+              slotLabel={sec.label}
+              adjustment={gacha.adjustments[sec.slot]}
+              hidden={Boolean(gacha.hiddenSlots?.[sec.slot])}
+              onChange={(adj) => updateAdjustment(sec.slot, adj)}
+              onToggleHidden={() => toggleSlotHidden(sec.slot)}
+              onReset={() => resetAdjustment(sec.slot)}
+            />
+            <GachaAssetGrid
+              category={sec.cat}
+              label={sec.label}
+              totalCount={countOf(sec.cat, sec.fallback)}
+              value={sec.val}
+              compactHeader
+              colors={gacha.hairColors}
+              onChange={sec.set}
+              onAddExtra={(idx) => handleAddExtraItem(sec.cat, sec.label, idx, gacha.hairColors)}
+            />
+          </StudioSection>
+        ))}
       </div>
     );
   };
 
   const renderFaceTab = () => (
-    <div className="space-y-3">
-      <SubTabPills
-        active={faceSub}
-        onSelect={setFaceSub}
-        items={[
-          { id: 'eyes', label: 'Olhos', count: countOf('eyeLeft', 210) },
-          { id: 'pupils', label: 'Pupilas', count: countOf('pupils', 140) },
-          { id: 'eyeHighlight', label: 'Brilho', count: countOf('eyeHighlight', 34) },
-          { id: 'eyebrows', label: 'Sobrancelhas', count: countOf('eyebrows', 126) },
-          { id: 'mouth', label: 'Boca', count: countOf('mouth', 358) },
-          { id: 'nose', label: 'Nariz', count: countOf('nose', 57) },
-          { id: 'blush', label: 'Blush', count: countOf('blush', 58) },
-          { id: 'faceShadow', label: 'Sombra', count: countOf('faceShadow', 30) },
-          { id: 'ears', label: 'Orelhas', count: countOf('ears', 83) },
-        ]}
-      />
-
-      {faceSub === 'eyes' ? (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia / Olhos independentes</span>
-            <button
-              type="button"
-              onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
-              className="px-2 py-1 text-[11px] rounded-md border cursor-pointer"
-              style={{
-                backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
-                borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
-                color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-              }}
-            >
-              {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
-            </button>
-          </div>
+    <div className="space-y-2">
+      <StudioSection
+        title="Olhos"
+        valueBadge={gacha.eyeLeft > 0 ? `#${gacha.eyeLeft}` : '—'}
+        totalCount={countOf('eyeLeft', 210)}
+        open={Boolean(openSections['face:eyes'])}
+        onToggle={() => toggleSection('face:eyes')}
+        onClear={gacha.eyeLeft > 0 ? () => updateGacha({ eyeLeft: 0, eyeRight: 0 }) : undefined}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia</span>
+          <button
+            type="button"
+            onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
+            className="px-2 py-0.5 text-[11px] rounded border cursor-pointer"
+            style={{
+              backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+              borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
+              color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+            }}
+          >
+            {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
+          </button>
+        </div>
+        <GachaColorEditor
+          label={gacha.linkEyes ? 'Cor dos Olhos' : 'Olho Esquerdo'}
+          colors={gacha.eyeLeftColors}
+          layers={EYE_LAYERS}
+          palette={EYE_PALETTE}
+          onChange={(eyeLeftColors) =>
+            updateGacha(
+              gacha.linkEyes
+                ? { eyeLeftColors, eyeRightColors: eyeLeftColors }
+                : { eyeLeftColors }
+            )
+          }
+        />
+        {!gacha.linkEyes ? (
           <GachaColorEditor
-            label={gacha.linkEyes ? 'Cor dos Olhos' : 'Olho Esquerdo'}
-            colors={gacha.eyeLeftColors}
+            label="Olho Direito"
+            colors={gacha.eyeRightColors}
             layers={EYE_LAYERS}
             palette={EYE_PALETTE}
-            onChange={(eyeLeftColors) =>
-              updateGacha(
-                gacha.linkEyes
-                  ? { eyeLeftColors, eyeRightColors: eyeLeftColors }
-                  : { eyeLeftColors }
-              )
-            }
+            onChange={(eyeRightColors) => updateGacha({ eyeRightColors })}
           />
-          {!gacha.linkEyes ? (
-            <GachaColorEditor
-              label="Olho Direito"
-              colors={gacha.eyeRightColors}
-              layers={EYE_LAYERS}
-              palette={EYE_PALETTE}
-              onChange={(eyeRightColors) => updateGacha({ eyeRightColors })}
-            />
-          ) : null}
-          <GachaAdjustPanel
-            slotId="eyeLeft"
-            slotLabel="Olho Esquerdo"
-            adjustment={gacha.adjustments.eyeLeft}
-            hidden={Boolean(gacha.hiddenSlots?.eyeLeft)}
-            onChange={(adj) => updateAdjustment('eyeLeft', adj)}
-            onToggleHidden={() => toggleSlotHidden('eyeLeft')}
-            onReset={() => resetAdjustment('eyeLeft')}
-          />
+        ) : null}
+        <GachaAssetGrid
+          category="eyeLeft"
+          label={gacha.linkEyes ? 'Olhos' : 'Olho Esq.'}
+          totalCount={countOf('eyeLeft', 210)}
+          value={gacha.eyeLeft}
+          compactHeader
+          colors={gacha.eyeLeftColors}
+          onChange={(v) => updateGacha(gacha.linkEyes ? { eyeLeft: v, eyeRight: v } : { eyeLeft: v })}
+          onAddExtra={(idx) => handleAddExtraItem('eyeLeft', 'Olho', idx, gacha.eyeLeftColors)}
+        />
+        {!gacha.linkEyes ? (
           <GachaAssetGrid
-            category="eyeLeft"
-            label={gacha.linkEyes ? 'Olhos' : 'Olho Esquerdo'}
-            totalCount={countOf('eyeLeft', 210)}
-            value={gacha.eyeLeft}
-            colors={gacha.eyeLeftColors}
-            onChange={(v) => updateGacha(gacha.linkEyes ? { eyeLeft: v, eyeRight: v } : { eyeLeft: v })}
+            category="eyeRight"
+            label="Olho Dir."
+            totalCount={countOf('eyeRight', 210)}
+            value={gacha.eyeRight}
+            colors={gacha.eyeRightColors}
+            onChange={(eyeRight) => updateGacha({ eyeRight })}
           />
-          {!gacha.linkEyes ? (
-            <GachaAssetGrid
-              category="eyeRight"
-              label="Olho Direito"
-              totalCount={countOf('eyeRight', 210)}
-              value={gacha.eyeRight}
-              colors={gacha.eyeRightColors}
-              onChange={(eyeRight) => updateGacha({ eyeRight })}
-            />
-          ) : null}
-        </>
-      ) : null}
+        ) : null}
+      </StudioSection>
 
-      {faceSub === 'pupils' ? (
-        <>
-          <GachaColorEditor
-            label="Cor das Pupilas"
-            colors={gacha.pupilLeftColors}
-            layers={THREE_LAYERS}
-            palette={EYE_PALETTE}
-            onChange={(c) => updateGacha({ pupilLeftColors: c, pupilRightColors: c })}
-          />
-          <GachaAdjustPanel
-            slotId="pupilLeft"
-            slotLabel="Pupila"
-            adjustment={gacha.adjustments.pupilLeft}
-            hidden={Boolean(gacha.hiddenSlots?.pupilLeft)}
-            onChange={(adj) => {
-              updateAdjustment('pupilLeft', adj);
-              if (gacha.linkEyes) updateAdjustment('pupilRight', adj);
-            }}
-            onToggleHidden={() => toggleSlotHidden('pupilLeft')}
-            onReset={() => {
-              resetAdjustment('pupilLeft');
-              resetAdjustment('pupilRight');
-            }}
-          />
-          <GachaAssetGrid
-            category="pupils"
-            label="Pupilas"
-            totalCount={countOf('pupils', 140)}
-            value={gacha.pupilLeft}
-            colors={gacha.pupilLeftColors}
-            onChange={(v) => updateGacha({ pupilLeft: v, pupilRight: v })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Pupilas"
+        valueBadge={gacha.pupilLeft > 0 ? `#${gacha.pupilLeft}` : '—'}
+        totalCount={countOf('pupils', 140)}
+        open={Boolean(openSections['face:pupils'])}
+        onToggle={() => toggleSection('face:pupils')}
+        onClear={gacha.pupilLeft > 0 ? () => updateGacha({ pupilLeft: 0, pupilRight: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Cor das Pupilas"
+          colors={gacha.pupilLeftColors}
+          layers={THREE_LAYERS}
+          palette={EYE_PALETTE}
+          onChange={(c) => updateGacha({ pupilLeftColors: c, pupilRightColors: c })}
+        />
+        <GachaAssetGrid
+          category="pupils"
+          label="Pupilas"
+          totalCount={countOf('pupils', 140)}
+          value={gacha.pupilLeft}
+          compactHeader
+          colors={gacha.pupilLeftColors}
+          onChange={(v) => updateGacha({ pupilLeft: v, pupilRight: v })}
+          onAddExtra={(idx) => handleAddExtraItem('pupils', 'Pupila', idx, gacha.pupilLeftColors)}
+        />
+      </StudioSection>
 
-      {faceSub === 'eyeHighlight' ? (
-        <>
-          <div className="flex items-center gap-2 text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={gacha.eyeHighlightOpacity}
-              aria-label="Opacidade do brilho dos olhos"
-              onChange={(e) => updateGacha({ eyeHighlightOpacity: Number(e.target.value) })}
-              className="flex-1 accent-[var(--cg-accent)]"
-            />
-            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
-              {Math.round(gacha.eyeHighlightOpacity * 100)}%
-            </span>
-          </div>
-          <GachaAssetGrid
-            category="eyeHighlight"
-            label="Brilho nos Olhos"
-            totalCount={countOf('eyeHighlight', 34)}
-            value={gacha.eyeHighlight}
-            colors={{ c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' }}
-            onChange={(eyeHighlight) => updateGacha({ eyeHighlight })}
+      <StudioSection
+        title="Brilho dos Olhos"
+        valueBadge={gacha.eyeHighlight > 0 ? `#${gacha.eyeHighlight}` : '—'}
+        totalCount={countOf('eyeHighlight', 34)}
+        open={Boolean(openSections['face:eyeHighlight'])}
+        onToggle={() => toggleSection('face:eyeHighlight')}
+        onClear={gacha.eyeHighlight > 0 ? () => updateGacha({ eyeHighlight: 0 }) : undefined}
+      >
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={gacha.eyeHighlightOpacity}
+            aria-label="Opacidade do brilho dos olhos"
+            onChange={(e) => updateGacha({ eyeHighlightOpacity: Number(e.target.value) })}
+            className="flex-1 accent-[var(--cg-accent)]"
           />
-        </>
-      ) : null}
+          <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+            {Math.round(gacha.eyeHighlightOpacity * 100)}%
+          </span>
+        </div>
+        <GachaAssetGrid
+          category="eyeHighlight"
+          label="Brilho"
+          totalCount={countOf('eyeHighlight', 34)}
+          value={gacha.eyeHighlight}
+          compactHeader
+          colors={{ c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' }}
+          onChange={(eyeHighlight) => updateGacha({ eyeHighlight })}
+        />
+      </StudioSection>
 
-      {faceSub === 'eyebrows' ? (
-        <>
-          <GachaColorEditor
-            label="Sobrancelhas"
-            colors={gacha.eyebrowColors}
-            layers={TWO_LAYERS}
-            palette={HAIR_PALETTE}
-            onChange={(eyebrowColors) => updateGacha({ eyebrowColors })}
-          />
-          <GachaAdjustPanel
-            slotId="eyebrowLeft"
-            slotLabel="Sobrancelhas"
-            adjustment={gacha.adjustments.eyebrowLeft}
-            hidden={Boolean(gacha.hiddenSlots?.eyebrowLeft)}
-            onChange={(adj) => {
-              updateAdjustment('eyebrowLeft', adj);
-              updateAdjustment('eyebrowRight', adj);
-            }}
-            onToggleHidden={() => toggleSlotHidden('eyebrowLeft')}
-            onReset={() => {
-              resetAdjustment('eyebrowLeft');
-              resetAdjustment('eyebrowRight');
-            }}
-          />
-          <GachaAssetGrid
-            category="eyebrows"
-            label="Sobrancelhas"
-            totalCount={countOf('eyebrows', 126)}
-            value={gacha.eyebrowLeft}
-            colors={gacha.eyebrowColors}
-            onChange={(v) => updateGacha({ eyebrowLeft: v, eyebrowRight: v })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Sobrancelhas"
+        valueBadge={gacha.eyebrowLeft > 0 ? `#${gacha.eyebrowLeft}` : '—'}
+        totalCount={countOf('eyebrows', 126)}
+        open={Boolean(openSections['face:eyebrows'])}
+        onToggle={() => toggleSection('face:eyebrows')}
+        onClear={gacha.eyebrowLeft > 0 ? () => updateGacha({ eyebrowLeft: 0, eyebrowRight: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Sobrancelhas"
+          colors={gacha.eyebrowColors}
+          layers={TWO_LAYERS}
+          palette={HAIR_PALETTE}
+          onChange={(eyebrowColors) => updateGacha({ eyebrowColors })}
+        />
+        <GachaAssetGrid
+          category="eyebrows"
+          label="Sobrancelha"
+          totalCount={countOf('eyebrows', 126)}
+          value={gacha.eyebrowLeft}
+          compactHeader
+          colors={gacha.eyebrowColors}
+          onChange={(v) => updateGacha({ eyebrowLeft: v, eyebrowRight: v })}
+          onAddExtra={(idx) => handleAddExtraItem('eyebrows', 'Sobrancelha', idx, gacha.eyebrowColors)}
+        />
+      </StudioSection>
 
-      {faceSub === 'mouth' ? (
-        <>
-          <GachaColorEditor
-            label="Boca"
-            colors={gacha.mouthColors}
-            layers={THREE_LAYERS}
-            palette={LIP_PALETTE}
-            onChange={(mouthColors) => updateGacha({ mouthColors })}
-          />
-          <GachaAdjustPanel
-            slotId="mouth"
-            slotLabel="Boca"
-            adjustment={gacha.adjustments.mouth}
-            hidden={Boolean(gacha.hiddenSlots?.mouth)}
-            onChange={(adj) => updateAdjustment('mouth', adj)}
-            onToggleHidden={() => toggleSlotHidden('mouth')}
-            onReset={() => resetAdjustment('mouth')}
-          />
-          <GachaAssetGrid
-            category="mouth"
-            label="Boca / Expressão"
-            totalCount={countOf('mouth', 358)}
-            value={gacha.mouth}
-            colors={gacha.mouthColors}
-            onChange={(mouth) => updateGacha({ mouth })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Boca / Expressão"
+        valueBadge={gacha.mouth > 0 ? `#${gacha.mouth}` : '—'}
+        totalCount={countOf('mouth', 358)}
+        open={Boolean(openSections['face:mouth'])}
+        onToggle={() => toggleSection('face:mouth')}
+        onClear={gacha.mouth > 0 ? () => updateGacha({ mouth: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Boca"
+          colors={gacha.mouthColors}
+          layers={THREE_LAYERS}
+          palette={LIP_PALETTE}
+          onChange={(mouthColors) => updateGacha({ mouthColors })}
+        />
+        <GachaAssetGrid
+          category="mouth"
+          label="Boca"
+          totalCount={countOf('mouth', 358)}
+          value={gacha.mouth}
+          compactHeader
+          colors={gacha.mouthColors}
+          onChange={(mouth) => updateGacha({ mouth })}
+          onAddExtra={(idx) => handleAddExtraItem('mouth', 'Boca', idx, gacha.mouthColors)}
+        />
+      </StudioSection>
 
-      {faceSub === 'nose' ? (
-        <>
-          <GachaColorEditor
-            label="Nariz"
-            colors={gacha.noseColors}
-            layers={TWO_LAYERS}
-            palette={SKIN_SWATCHES}
-            onChange={(noseColors) => updateGacha({ noseColors })}
-          />
-          <GachaAdjustPanel
-            slotId="nose"
-            slotLabel="Nariz"
-            adjustment={gacha.adjustments.nose}
-            hidden={Boolean(gacha.hiddenSlots?.nose)}
-            onChange={(adj) => updateAdjustment('nose', adj)}
-            onToggleHidden={() => toggleSlotHidden('nose')}
-            onReset={() => resetAdjustment('nose')}
-          />
-          <GachaAssetGrid
-            category="nose"
-            label="Nariz"
-            totalCount={countOf('nose', 57)}
-            value={gacha.nose}
-            colors={gacha.noseColors}
-            onChange={(nose) => updateGacha({ nose })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Nariz"
+        valueBadge={gacha.nose > 0 ? `#${gacha.nose}` : '—'}
+        totalCount={countOf('nose', 57)}
+        open={Boolean(openSections['face:nose'])}
+        onToggle={() => toggleSection('face:nose')}
+        onClear={gacha.nose > 0 ? () => updateGacha({ nose: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Nariz"
+          colors={gacha.noseColors}
+          layers={TWO_LAYERS}
+          palette={SKIN_SWATCHES}
+          onChange={(noseColors) => updateGacha({ noseColors })}
+        />
+        <GachaAssetGrid
+          category="nose"
+          label="Nariz"
+          totalCount={countOf('nose', 57)}
+          value={gacha.nose}
+          compactHeader
+          colors={gacha.noseColors}
+          onChange={(nose) => updateGacha({ nose })}
+        />
+      </StudioSection>
 
-      {faceSub === 'blush' ? (
-        <>
-          <GachaColorEditor
-            label="Blush"
-            colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
-            layers={[{ key: 'c1', label: 'Cor' }]}
-            palette={LIP_PALETTE}
-            onChange={(c) => updateGacha({ blushColor: c.c1 })}
-            extraControl={
-              <div className="flex items-center gap-2 text-[11px]">
-                <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={gacha.blushOpacity}
-                  aria-label="Intensidade do blush"
-                  onChange={(e) => updateGacha({ blushOpacity: Number(e.target.value) })}
-                  className="flex-1 accent-[var(--cg-accent)]"
-                />
-                <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
-                  {Math.round(gacha.blushOpacity * 100)}%
-                </span>
-              </div>
-            }
-          />
-          <GachaAssetGrid
-            category="blush"
-            label="Blush / Rubor"
-            totalCount={countOf('blush', 58)}
-            value={gacha.blush}
-            colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
-            onChange={(blush) => updateGacha({ blush })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Blush / Rubor"
+        valueBadge={gacha.blush > 0 ? `#${gacha.blush}` : '—'}
+        totalCount={countOf('blush', 58)}
+        open={Boolean(openSections['face:blush'])}
+        onToggle={() => toggleSection('face:blush')}
+        onClear={gacha.blush > 0 ? () => updateGacha({ blush: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Blush"
+          colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
+          layers={[{ key: 'c1', label: 'Cor' }]}
+          palette={LIP_PALETTE}
+          onChange={(c) => updateGacha({ blushColor: c.c1 })}
+          extraControl={
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={gacha.blushOpacity}
+                aria-label="Intensidade do blush"
+                onChange={(e) => updateGacha({ blushOpacity: Number(e.target.value) })}
+                className="flex-1 accent-[var(--cg-accent)]"
+              />
+              <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+                {Math.round(gacha.blushOpacity * 100)}%
+              </span>
+            </div>
+          }
+        />
+        <GachaAssetGrid
+          category="blush"
+          label="Blush"
+          totalCount={countOf('blush', 58)}
+          value={gacha.blush}
+          compactHeader
+          colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
+          onChange={(blush) => updateGacha({ blush })}
+          onAddExtra={(idx) =>
+            handleAddExtraItem('blush', 'Blush', idx, {
+              c1: gacha.blushColor,
+              c2: gacha.blushColor,
+              c3: gacha.blushColor,
+            })
+          }
+        />
+      </StudioSection>
 
-      {faceSub === 'faceShadow' ? (
-        <>
-          <div className="flex items-center gap-2 text-[11px]">
-            <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={gacha.faceShadowOpacity}
-              aria-label="Intensidade da sombra facial"
-              onChange={(e) => updateGacha({ faceShadowOpacity: Number(e.target.value) })}
-              className="flex-1 accent-[var(--cg-accent)]"
-            />
-            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
-              {Math.round(gacha.faceShadowOpacity * 100)}%
-            </span>
-          </div>
-          <GachaAssetGrid
-            category="faceShadow"
-            label="Sombra Facial"
-            totalCount={countOf('faceShadow', 30)}
-            value={gacha.faceShadow}
-            colors={{ c1: '#1a1530', c2: '#1a1530', c3: '#1a1530' }}
-            onChange={(faceShadow) => updateGacha({ faceShadow })}
+      <StudioSection
+        title="Sombra Facial"
+        valueBadge={gacha.faceShadow > 0 ? `#${gacha.faceShadow}` : '—'}
+        totalCount={countOf('faceShadow', 30)}
+        open={Boolean(openSections['face:faceShadow'])}
+        onToggle={() => toggleSection('face:faceShadow')}
+        onClear={gacha.faceShadow > 0 ? () => updateGacha({ faceShadow: 0 }) : undefined}
+      >
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={gacha.faceShadowOpacity}
+            aria-label="Intensidade da sombra facial"
+            onChange={(e) => updateGacha({ faceShadowOpacity: Number(e.target.value) })}
+            className="flex-1 accent-[var(--cg-accent)]"
           />
-        </>
-      ) : null}
+          <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+            {Math.round(gacha.faceShadowOpacity * 100)}%
+          </span>
+        </div>
+        <GachaAssetGrid
+          category="faceShadow"
+          label="Sombra Facial"
+          totalCount={countOf('faceShadow', 30)}
+          value={gacha.faceShadow}
+          compactHeader
+          colors={{ c1: '#1a1530', c2: '#1a1530', c3: '#1a1530' }}
+          onChange={(faceShadow) => updateGacha({ faceShadow })}
+        />
+      </StudioSection>
 
-      {faceSub === 'ears' ? (
-        <>
-          <GachaColorEditor
-            label="Orelhas"
-            colors={gacha.earColors}
-            layers={THREE_LAYERS}
-            palette={SKIN_SWATCHES}
-            onChange={(earColors) => updateGacha({ earColors })}
-          />
-          <GachaAssetGrid
-            category="ears"
-            label="Orelhas"
-            totalCount={countOf('ears', 83)}
-            value={gacha.earLeft}
-            colors={gacha.earColors}
-            onChange={(v) => updateGacha({ earLeft: v, earRight: v })}
-          />
-        </>
-      ) : null}
+      <StudioSection
+        title="Orelhas"
+        valueBadge={gacha.earLeft > 0 ? `#${gacha.earLeft}` : '—'}
+        totalCount={countOf('ears', 83)}
+        open={Boolean(openSections['face:ears'])}
+        onToggle={() => toggleSection('face:ears')}
+        onClear={gacha.earLeft > 0 ? () => updateGacha({ earLeft: 0, earRight: 0 }) : undefined}
+      >
+        <GachaColorEditor
+          label="Orelhas"
+          colors={gacha.earColors}
+          layers={THREE_LAYERS}
+          palette={SKIN_SWATCHES}
+          onChange={(earColors) => updateGacha({ earColors })}
+        />
+        <GachaAssetGrid
+          category="ears"
+          label="Orelhas"
+          totalCount={countOf('ears', 83)}
+          value={gacha.earLeft}
+          compactHeader
+          colors={gacha.earColors}
+          onChange={(v) => updateGacha({ earLeft: v, earRight: v })}
+          onAddExtra={(idx) => handleAddExtraItem('ears', 'Orelha', idx, gacha.earColors)}
+        />
+      </StudioSection>
     </div>
   );
 
   const renderClothesTab = () => {
-    const map: Record<
-      typeof clothSub,
-      { cat: GachaPartCategoryKey; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol: (c: GachaSlotColors) => void }
-    > = {
-      shirt: { cat: 'shirt', label: 'Camisa', val: gacha.shirt, fallback: 324, colors: gacha.shirtColors, setVal: (shirt) => updateGacha({ shirt }), setCol: (shirtColors) => updateGacha({ shirtColors }) },
-      shirtExtra: { cat: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
-      jacket: { cat: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
-      shirtLogo: { cat: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
-      sleeves: { cat: 'sleevesUpper', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
-      shoulder: { cat: 'shoulder', label: 'Ombreira', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
-      wrist: { cat: 'wrist', label: 'Pulso', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
-      gloves: { cat: 'gloves', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
-      pants: { cat: 'pantsThigh', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
-      socks: { cat: 'socksLeg', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
-      thighAcc: { cat: 'thighAcc', label: 'Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
-      knee: { cat: 'knee', label: 'Joelho', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
-      shoes: { cat: 'shoes', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
-    };
-    const cur = map[clothSub];
+    const items: ReadonlyArray<{
+      key: string;
+      cat: GachaPartCategoryKey;
+      label: string;
+      val: number;
+      fallback: number;
+      colors: GachaSlotColors;
+      setVal: (v: number) => void;
+      setCol: (c: GachaSlotColors) => void;
+    }> = [
+      { key: 'cloth:shirt', cat: 'shirt', label: 'Camisa', val: gacha.shirt, fallback: 324, colors: gacha.shirtColors, setVal: (shirt) => updateGacha({ shirt }), setCol: (shirtColors) => updateGacha({ shirtColors }) },
+      { key: 'cloth:shirtExtra', cat: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
+      { key: 'cloth:jacket', cat: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
+      { key: 'cloth:shirtLogo', cat: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
+      { key: 'cloth:sleeves', cat: 'sleevesUpper', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
+      { key: 'cloth:shoulder', cat: 'shoulder', label: 'Ombreiras', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
+      { key: 'cloth:wrist', cat: 'wrist', label: 'Pulsos', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
+      { key: 'cloth:gloves', cat: 'gloves', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
+      { key: 'cloth:pants', cat: 'pantsThigh', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
+      { key: 'cloth:socks', cat: 'socksLeg', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
+      { key: 'cloth:thighAcc', cat: 'thighAcc', label: 'Acessório Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
+      { key: 'cloth:knee', cat: 'knee', label: 'Joelheiras', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
+      { key: 'cloth:shoes', cat: 'shoes', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
+    ];
 
     return (
-      <div className="space-y-3">
-        <SubTabPills
-          active={clothSub}
-          onSelect={setClothSub}
-          items={[
-            { id: 'shirt', label: 'Camisa', count: countOf('shirt', 324) },
-            { id: 'shirtExtra', label: 'Camisa 2', count: countOf('shirtExtra', 309) },
-            { id: 'jacket', label: 'Jaqueta', count: countOf('jacket', 151) },
-            { id: 'shirtLogo', label: 'Estampa', count: countOf('shirtLogo', 94) },
-            { id: 'sleeves', label: 'Mangas', count: countOf('sleevesUpper', 184) },
-            { id: 'shoulder', label: 'Ombreira', count: countOf('shoulder', 42) },
-            { id: 'wrist', label: 'Pulso', count: countOf('wrist', 57) },
-            { id: 'gloves', label: 'Luvas', count: 20 },
-            { id: 'pants', label: 'Calças', count: countOf('pantsThigh', 90) },
-            { id: 'socks', label: 'Meias', count: countOf('socksLeg', 170) },
-            { id: 'thighAcc', label: 'Coxa', count: countOf('thighAcc', 24) },
-            { id: 'knee', label: 'Joelho', count: countOf('knee', 39) },
-            { id: 'shoes', label: 'Sapatos', count: countOf('shoes', 152) },
-          ]}
-        />
-
-        <GachaColorEditor
-          label={`Cores: ${cur.label}`}
-          colors={cur.colors}
-          layers={THREE_LAYERS}
-          palette={OUTFIT_PALETTE}
-          onChange={cur.setCol}
-        />
-
-        <GachaAssetGrid
-          category={cur.cat}
-          label={cur.label}
-          totalCount={countOf(cur.cat, cur.fallback)}
-          value={cur.val}
-          colors={cur.colors}
-          onChange={cur.setVal}
-        />
+      <div className="space-y-2">
+        {items.map((item) => (
+          <StudioSection
+            key={item.key}
+            title={item.label}
+            valueBadge={item.val > 0 ? `#${item.val}` : '—'}
+            totalCount={countOf(item.cat, item.fallback)}
+            open={Boolean(openSections[item.key])}
+            onToggle={() => toggleSection(item.key)}
+            onClear={item.val > 0 ? () => item.setVal(0) : undefined}
+          >
+            <GachaColorEditor
+              label={`Cores: ${item.label}`}
+              colors={item.colors}
+              layers={THREE_LAYERS}
+              palette={OUTFIT_PALETTE}
+              onChange={item.setCol}
+            />
+            <GachaAssetGrid
+              category={item.cat}
+              label={item.label}
+              totalCount={countOf(item.cat, item.fallback)}
+              value={item.val}
+              compactHeader
+              colors={item.colors}
+              onChange={item.setVal}
+              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+            />
+          </StudioSection>
+        ))}
       </div>
     );
   };
 
   const renderAccessoriesTab = () => {
-    const map: Record<
-      typeof accSub,
-      { cat: GachaPartCategoryKey; slot: GachaAdjustableSlotId; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol: (c: GachaSlotColors) => void }
-    > = {
-      hat: { cat: 'hat', slot: 'hat', label: 'Chapéu', val: gacha.hat, fallback: 191, colors: gacha.hatColors, setVal: (hat) => updateGacha({ hat }), setCol: (hatColors) => updateGacha({ hatColors }) },
-      glasses: { cat: 'glasses', slot: 'glasses', label: 'Óculos', val: gacha.glasses, fallback: 91, colors: gacha.glassesColors, setVal: (glasses) => updateGacha({ glasses }), setCol: (glassesColors) => updateGacha({ glassesColors }) },
-      headAcc1: { cat: 'headAcc', slot: 'headAcc1', label: 'Cabeça 1', val: gacha.headAcc1, fallback: 534, colors: gacha.headAcc1Colors, setVal: (headAcc1) => updateGacha({ headAcc1 }), setCol: (headAcc1Colors) => updateGacha({ headAcc1Colors }) },
-      headAcc2: { cat: 'headAcc', slot: 'headAcc2', label: 'Cabeça 2', val: gacha.headAcc2, fallback: 534, colors: gacha.headAcc2Colors, setVal: (headAcc2) => updateGacha({ headAcc2 }), setCol: (headAcc2Colors) => updateGacha({ headAcc2Colors }) },
-      faceAcc1: { cat: 'faceAcc', slot: 'faceAcc1', label: 'Rosto 1', val: gacha.faceAcc1, fallback: 266, colors: gacha.faceAcc1Colors, setVal: (faceAcc1) => updateGacha({ faceAcc1 }), setCol: (faceAcc1Colors) => updateGacha({ faceAcc1Colors }) },
-      faceAcc2: { cat: 'faceAcc', slot: 'faceAcc2', label: 'Rosto 2', val: gacha.faceAcc2, fallback: 266, colors: gacha.faceAcc2Colors, setVal: (faceAcc2) => updateGacha({ faceAcc2 }), setCol: (faceAcc2Colors) => updateGacha({ faceAcc2Colors }) },
-      scarf: { cat: 'scarf', slot: 'scarf', label: 'Cachecol', val: gacha.scarf, fallback: 255, colors: gacha.scarfColors, setVal: (scarf) => updateGacha({ scarf }), setCol: (scarfColors) => updateGacha({ scarfColors }) },
-      belt: { cat: 'belt', slot: 'belt', label: 'Cinto / Saia', val: gacha.belt, fallback: 241, colors: gacha.beltColors, setVal: (belt) => updateGacha({ belt }), setCol: (beltColors) => updateGacha({ beltColors }) },
-    };
-    const cur = map[accSub];
+    const items: ReadonlyArray<{
+      key: string;
+      cat: GachaPartCategoryKey;
+      slot: GachaAdjustableSlotId;
+      label: string;
+      val: number;
+      fallback: number;
+      colors: GachaSlotColors;
+      setVal: (v: number) => void;
+      setCol: (c: GachaSlotColors) => void;
+    }> = [
+      { key: 'acc:hat', cat: 'hat', slot: 'hat', label: 'Chapéu', val: gacha.hat, fallback: 191, colors: gacha.hatColors, setVal: (hat) => updateGacha({ hat }), setCol: (hatColors) => updateGacha({ hatColors }) },
+      { key: 'acc:glasses', cat: 'glasses', slot: 'glasses', label: 'Óculos', val: gacha.glasses, fallback: 91, colors: gacha.glassesColors, setVal: (glasses) => updateGacha({ glasses }), setCol: (glassesColors) => updateGacha({ glassesColors }) },
+      { key: 'acc:headAcc1', cat: 'headAcc', slot: 'headAcc1', label: 'Cabeça 1', val: gacha.headAcc1, fallback: 534, colors: gacha.headAcc1Colors, setVal: (headAcc1) => updateGacha({ headAcc1 }), setCol: (headAcc1Colors) => updateGacha({ headAcc1Colors }) },
+      { key: 'acc:headAcc2', cat: 'headAcc', slot: 'headAcc2', label: 'Cabeça 2', val: gacha.headAcc2, fallback: 534, colors: gacha.headAcc2Colors, setVal: (headAcc2) => updateGacha({ headAcc2 }), setCol: (headAcc2Colors) => updateGacha({ headAcc2Colors }) },
+      { key: 'acc:faceAcc1', cat: 'faceAcc', slot: 'faceAcc1', label: 'Rosto 1', val: gacha.faceAcc1, fallback: 266, colors: gacha.faceAcc1Colors, setVal: (faceAcc1) => updateGacha({ faceAcc1 }), setCol: (faceAcc1Colors) => updateGacha({ faceAcc1Colors }) },
+      { key: 'acc:faceAcc2', cat: 'faceAcc', slot: 'faceAcc2', label: 'Rosto 2', val: gacha.faceAcc2, fallback: 266, colors: gacha.faceAcc2Colors, setVal: (faceAcc2) => updateGacha({ faceAcc2 }), setCol: (faceAcc2Colors) => updateGacha({ faceAcc2Colors }) },
+      { key: 'acc:scarf', cat: 'scarf', slot: 'scarf', label: 'Cachecol / Colar', val: gacha.scarf, fallback: 255, colors: gacha.scarfColors, setVal: (scarf) => updateGacha({ scarf }), setCol: (scarfColors) => updateGacha({ scarfColors }) },
+      { key: 'acc:belt', cat: 'belt', slot: 'belt', label: 'Cinto / Saia', val: gacha.belt, fallback: 241, colors: gacha.beltColors, setVal: (belt) => updateGacha({ belt }), setCol: (beltColors) => updateGacha({ beltColors }) },
+    ];
 
     return (
-      <div className="space-y-3">
-        <SubTabPills
-          active={accSub}
-          onSelect={setAccSub}
-          items={[
-            { id: 'hat', label: 'Chapéu', count: countOf('hat', 191) },
-            { id: 'glasses', label: 'Óculos', count: countOf('glasses', 91) },
-            { id: 'headAcc1', label: 'Cabeça 1', count: countOf('headAcc', 534) },
-            { id: 'headAcc2', label: 'Cabeça 2' },
-            { id: 'faceAcc1', label: 'Rosto 1', count: countOf('faceAcc', 266) },
-            { id: 'faceAcc2', label: 'Rosto 2' },
-            { id: 'scarf', label: 'Cachecol', count: countOf('scarf', 255) },
-            { id: 'belt', label: 'Cinto/Saia', count: countOf('belt', 241) },
-          ]}
-        />
-
-        <GachaColorEditor
-          label={`Cores: ${cur.label}`}
-          colors={cur.colors}
-          layers={THREE_LAYERS}
-          palette={OUTFIT_PALETTE}
-          onChange={cur.setCol}
-        />
-
-        <GachaAdjustPanel
-          slotId={cur.slot}
-          slotLabel={cur.label}
-          adjustment={gacha.adjustments[cur.slot]}
-          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
-          onChange={(adj) => updateAdjustment(cur.slot, adj)}
-          onToggleHidden={() => toggleSlotHidden(cur.slot)}
-          onReset={() => resetAdjustment(cur.slot)}
-        />
-
-        <GachaAssetGrid
-          category={cur.cat}
-          label={cur.label}
-          totalCount={countOf(cur.cat, cur.fallback)}
-          value={cur.val}
-          colors={cur.colors}
-          onChange={cur.setVal}
-        />
+      <div className="space-y-2">
+        {items.map((item) => (
+          <StudioSection
+            key={item.key}
+            title={item.label}
+            valueBadge={item.val > 0 ? `#${item.val}` : '—'}
+            totalCount={countOf(item.cat, item.fallback)}
+            open={Boolean(openSections[item.key])}
+            onToggle={() => toggleSection(item.key)}
+            onClear={item.val > 0 ? () => item.setVal(0) : undefined}
+          >
+            <GachaColorEditor
+              label={`Cores: ${item.label}`}
+              colors={item.colors}
+              layers={THREE_LAYERS}
+              palette={OUTFIT_PALETTE}
+              onChange={item.setCol}
+            />
+            <GachaAdjustPanel
+              slotId={item.slot}
+              slotLabel={item.label}
+              adjustment={gacha.adjustments[item.slot]}
+              hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
+              onChange={(adj) => updateAdjustment(item.slot, adj)}
+              onToggleHidden={() => toggleSlotHidden(item.slot)}
+              onReset={() => resetAdjustment(item.slot)}
+            />
+            <GachaAssetGrid
+              category={item.cat}
+              label={item.label}
+              totalCount={countOf(item.cat, item.fallback)}
+              value={item.val}
+              compactHeader
+              colors={item.colors}
+              onChange={item.setVal}
+              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+            />
+          </StudioSection>
+        ))}
       </div>
     );
   };
 
   const renderExtrasTab = () => {
-    const map: Record<
-      typeof extraSub,
-      { cat: GachaPartCategoryKey; slot: GachaAdjustableSlotId; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol?: (c: GachaSlotColors) => void }
-    > = {
-      wings: { cat: 'wings', slot: 'wings', label: 'Asas', val: gacha.wings, fallback: 84, colors: gacha.wingsColors, setVal: (wings) => updateGacha({ wings }), setCol: (wingsColors) => updateGacha({ wingsColors }) },
-      cape: { cat: 'cape', slot: 'cape', label: 'Capa', val: gacha.cape, fallback: 97, colors: gacha.capeColors, setVal: (cape) => updateGacha({ cape }), setCol: (capeColors) => updateGacha({ capeColors }) },
-      tail: { cat: 'tail', slot: 'tail', label: 'Cauda', val: gacha.tail, fallback: 132, colors: gacha.tailColors, setVal: (tail) => updateGacha({ tail }), setCol: (tailColors) => updateGacha({ tailColors }) },
-      weaponRight: { cat: 'weapon', slot: 'weaponRight', label: 'Arma Dir.', val: gacha.weaponRight, fallback: 425, colors: gacha.weaponRightColors, setVal: (weaponRight) => updateGacha({ weaponRight }), setCol: (weaponRightColors) => updateGacha({ weaponRightColors }) },
-      weaponLeft: { cat: 'weapon', slot: 'weaponLeft', label: 'Arma Esq.', val: gacha.weaponLeft, fallback: 425, colors: gacha.weaponLeftColors, setVal: (weaponLeft) => updateGacha({ weaponLeft }), setCol: (weaponLeftColors) => updateGacha({ weaponLeftColors }) },
-      shield: { cat: 'shield', slot: 'shield', label: 'Escudo', val: gacha.shield, fallback: 61, colors: gacha.shieldColors, setVal: (shield) => updateGacha({ shield }), setCol: (shieldColors) => updateGacha({ shieldColors }) },
-      fx: { cat: 'fx', slot: 'fx', label: 'Efeito FX', val: gacha.fx, fallback: 27, colors: gacha.fxColors, setVal: (fx) => updateGacha({ fx }), setCol: (fxColors) => updateGacha({ fxColors }) },
-      emote: { cat: 'emote', slot: 'emote', label: 'Emote', val: gacha.emote, fallback: 32, colors: { c1: '#ffffff', c2: '#111111', c3: '#ffffff' }, setVal: (emote) => updateGacha({ emote }) },
-      pet: { cat: 'pet', slot: 'pet', label: 'Pet', val: gacha.pet, fallback: 246, colors: gacha.petColors, setVal: (pet) => updateGacha({ pet }), setCol: (petColors) => updateGacha({ petColors }) },
-    };
-    const cur = map[extraSub];
+    const items: ReadonlyArray<{
+      key: string;
+      cat: GachaPartCategoryKey;
+      slot: GachaAdjustableSlotId;
+      label: string;
+      val: number;
+      fallback: number;
+      colors: GachaSlotColors;
+      setVal: (v: number) => void;
+      setCol?: (c: GachaSlotColors) => void;
+      extraLayers?: ReadonlyArray<{ key: GachaColorLayerKey; label: string }>;
+    }> = [
+      { key: 'extra:wings', cat: 'wings', slot: 'wings', label: 'Asas', val: gacha.wings, fallback: 84, colors: gacha.wingsColors, setVal: (wings) => updateGacha({ wings }), setCol: (wingsColors) => updateGacha({ wingsColors }) },
+      { key: 'extra:cape', cat: 'cape', slot: 'cape', label: 'Capa', val: gacha.cape, fallback: 97, colors: gacha.capeColors, setVal: (cape) => updateGacha({ cape }), setCol: (capeColors) => updateGacha({ capeColors }) },
+      { key: 'extra:tail', cat: 'tail', slot: 'tail', label: 'Cauda', val: gacha.tail, fallback: 132, colors: gacha.tailColors, setVal: (tail) => updateGacha({ tail }), setCol: (tailColors) => updateGacha({ tailColors }) },
+      { key: 'extra:weaponRight', cat: 'weapon', slot: 'weaponRight', label: 'Arma Dir.', val: gacha.weaponRight, fallback: 425, colors: gacha.weaponRightColors, setVal: (weaponRight) => updateGacha({ weaponRight }), setCol: (weaponRightColors) => updateGacha({ weaponRightColors }) },
+      { key: 'extra:weaponLeft', cat: 'weapon', slot: 'weaponLeft', label: 'Arma Esq.', val: gacha.weaponLeft, fallback: 425, colors: gacha.weaponLeftColors, setVal: (weaponLeft) => updateGacha({ weaponLeft }), setCol: (weaponLeftColors) => updateGacha({ weaponLeftColors }) },
+      { key: 'extra:shield', cat: 'shield', slot: 'shield', label: 'Escudo', val: gacha.shield, fallback: 61, colors: gacha.shieldColors, setVal: (shield) => updateGacha({ shield }), setCol: (shieldColors) => updateGacha({ shieldColors }) },
+      { key: 'extra:fx', cat: 'fx', slot: 'fx', label: 'Efeito FX', val: gacha.fx, fallback: 27, colors: gacha.fxColors, setVal: (fx) => updateGacha({ fx }), setCol: (fxColors) => updateGacha({ fxColors }) },
+      { key: 'extra:emote', cat: 'emote', slot: 'emote', label: 'Emote', val: gacha.emote, fallback: 32, colors: { c1: '#ffffff', c2: '#111111', c3: '#ffffff' }, setVal: (emote) => updateGacha({ emote }) },
+      { key: 'extra:pet', cat: 'pet', slot: 'pet', label: 'Pet', val: gacha.pet, fallback: 246, colors: gacha.petColors, setVal: (pet) => updateGacha({ pet }), setCol: (petColors) => updateGacha({ petColors }), extraLayers: [...THREE_LAYERS, { key: 'c4', label: 'Extra' }] },
+    ];
 
     return (
-      <div className="space-y-3">
-        <SubTabPills
-          active={extraSub}
-          onSelect={setExtraSub}
-          items={[
-            { id: 'wings', label: 'Asas', count: countOf('wings', 84) },
-            { id: 'cape', label: 'Capa', count: countOf('cape', 97) },
-            { id: 'tail', label: 'Cauda', count: countOf('tail', 132) },
-            { id: 'weaponRight', label: 'Arma D', count: countOf('weapon', 425) },
-            { id: 'weaponLeft', label: 'Arma E' },
-            { id: 'shield', label: 'Escudo', count: countOf('shield', 61) },
-            { id: 'fx', label: 'FX', count: countOf('fx', 27) },
-            { id: 'emote', label: 'Emote', count: countOf('emote', 32) },
-            { id: 'pet', label: 'Pet', count: countOf('pet', 246) },
-          ]}
-        />
-
-        {cur.setCol ? (
-          <GachaColorEditor
-            label={`Cores: ${cur.label}`}
-            colors={cur.colors}
-            layers={extraSub === 'pet' ? [...THREE_LAYERS, { key: 'c4', label: 'Extra' }] : THREE_LAYERS}
-            palette={OUTFIT_PALETTE}
-            onChange={cur.setCol}
-          />
-        ) : null}
-
-        <GachaAdjustPanel
-          slotId={cur.slot}
-          slotLabel={cur.label}
-          adjustment={gacha.adjustments[cur.slot]}
-          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
-          onChange={(adj) => updateAdjustment(cur.slot, adj)}
-          onToggleHidden={() => toggleSlotHidden(cur.slot)}
-          onReset={() => resetAdjustment(cur.slot)}
-        />
-
-        <GachaAssetGrid
-          category={cur.cat}
-          label={cur.label}
-          totalCount={countOf(cur.cat, cur.fallback)}
-          value={cur.val}
-          colors={cur.colors}
-          onChange={cur.setVal}
-        />
+      <div className="space-y-2">
+        {items.map((item) => (
+          <StudioSection
+            key={item.key}
+            title={item.label}
+            valueBadge={item.val > 0 ? `#${item.val}` : '—'}
+            totalCount={countOf(item.cat, item.fallback)}
+            open={Boolean(openSections[item.key])}
+            onToggle={() => toggleSection(item.key)}
+            onClear={item.val > 0 ? () => item.setVal(0) : undefined}
+          >
+            {item.setCol ? (
+              <GachaColorEditor
+                label={`Cores: ${item.label}`}
+                colors={item.colors}
+                layers={item.extraLayers ?? THREE_LAYERS}
+                palette={OUTFIT_PALETTE}
+                onChange={item.setCol}
+              />
+            ) : null}
+            <GachaAdjustPanel
+              slotId={item.slot}
+              slotLabel={item.label}
+              adjustment={gacha.adjustments[item.slot]}
+              hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
+              onChange={(adj) => updateAdjustment(item.slot, adj)}
+              onToggleHidden={() => toggleSlotHidden(item.slot)}
+              onReset={() => resetAdjustment(item.slot)}
+            />
+            <GachaAssetGrid
+              category={item.cat}
+              label={item.label}
+              totalCount={countOf(item.cat, item.fallback)}
+              value={item.val}
+              compactHeader
+              colors={item.colors}
+              onChange={item.setVal}
+              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+            />
+          </StudioSection>
+        ))}
       </div>
     );
   };
 
   const renderSceneTab = () => (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="space-y-1.5">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
           Fundo do Palco
@@ -1604,7 +1876,7 @@ export function CharacterStudioView({
                     backdropColorB: bg.b,
                   }))
                 }
-                className="flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer"
+                className="flex items-center gap-2 px-2 py-1.5 rounded-lg border text-xs cursor-pointer"
                 style={{
                   backgroundColor: 'var(--cg-surface-soft)',
                   borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
@@ -1792,7 +2064,10 @@ export function CharacterStudioView({
                 className="absolute right-0 top-10 z-30 w-72 max-h-80 overflow-y-auto rounded-xl border p-2 shadow-2xl space-y-1.5"
                 style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
               >
-                <div className="flex items-center justify-between px-1 pb-1 border-b" style={{ borderColor: 'var(--cg-border)' }}>
+                <div
+                  className="flex items-center justify-between px-1 pb-1 border-b"
+                  style={{ borderColor: 'var(--cg-border)' }}
+                >
                   <span className="text-xs font-semibold">Salvos ({universeAvatars.length})</span>
                   <AccessibleTooltip content="Novo personagem">
                     <button
@@ -1816,14 +2091,19 @@ export function CharacterStudioView({
                       key={av.id}
                       className="group flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer"
                       style={{
-                        backgroundColor: av.id === editingId ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                        backgroundColor:
+                          av.id === editingId ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
                         borderColor: av.id === editingId ? 'var(--cg-accent)' : 'var(--cg-border)',
                       }}
                       onClick={() => handleLoadSaved(av)}
                     >
                       <div className="w-9 h-9 rounded-md overflow-hidden shrink-0 bg-black/20">
                         {av.previewDataUrl ? (
-                          <img src={av.previewDataUrl} alt={av.name} className="w-full h-full object-cover" />
+                          <img
+                            src={av.previewDataUrl}
+                            alt={av.name}
+                            className="w-full h-full object-cover"
+                          />
                         ) : (
                           <AvatarSvg config={av.config} name={av.name} className="w-full h-full" />
                         )}
@@ -1950,7 +2230,11 @@ export function CharacterStudioView({
               className="w-8 h-8 inline-flex items-center justify-center rounded-md cursor-pointer disabled:opacity-50"
               style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
             >
-              {saving ? <Sparkles className="w-[15px] h-[15px]" /> : <Save className="w-[15px] h-[15px]" />}
+              {saving ? (
+                <Sparkles className="w-[15px] h-[15px]" />
+              ) : (
+                <Save className="w-[15px] h-[15px]" />
+              )}
             </button>
           </AccessibleTooltip>
         </div>
@@ -1959,7 +2243,10 @@ export function CharacterStudioView({
       {/* Main Split Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0">
         {/* Left: Interactive Gacha Nebula Stage */}
-        <section className="w-full lg:w-[46%] xl:w-[48%] h-[320px] sm:h-[380px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r" style={{ borderColor: 'var(--cg-border)' }}>
+        <section
+          className="w-full lg:w-[46%] xl:w-[48%] h-[320px] sm:h-[380px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r"
+          style={{ borderColor: 'var(--cg-border)' }}
+        >
           <GachaNebulaStage
             svgRef={svgRef}
             config={config}
@@ -1967,13 +2254,18 @@ export function CharacterStudioView({
             transparent={transparentExport}
             canvasMode={canvasMode}
             selectedSlot={selectedSlot}
+            selectedExtraId={selectedExtraId}
             selectedRigPart={selectedRigPart}
             onChangeCanvasMode={(nextMode) => {
               setCanvasMode(nextMode);
-              if (nextMode !== 'editar') setSelectedSlot(null);
+              if (nextMode !== 'editar') {
+                setSelectedSlot(null);
+                setSelectedExtraId(null);
+              }
               if (nextMode !== 'posar') setSelectedRigPart(null);
             }}
             onSelectSlot={setSelectedSlot}
+            onSelectExtra={setSelectedExtraId}
             onSelectRigPart={setSelectedRigPart}
             onPatchGacha={updateGacha}
             onToggleTransparent={() => setTransparentExport((v) => !v)}
@@ -1982,9 +2274,11 @@ export function CharacterStudioView({
           />
         </section>
 
-        {/* Right: Category Tabs & Inspector */}
-        <section className="flex-1 min-h-0 flex flex-col" style={{ backgroundColor: 'var(--cg-surface)' }}>
-          {/* Primary Category Tab Bar */}
+        {/* Right: Organized Category Tabs & Inspector */}
+        <section
+          className="flex-1 min-h-0 flex flex-col"
+          style={{ backgroundColor: 'var(--cg-surface)' }}
+        >
           <nav
             aria-label="Categorias do criador"
             className="shrink-0 px-2 py-1.5 border-b flex items-center gap-1 overflow-x-auto"
@@ -2013,8 +2307,8 @@ export function CharacterStudioView({
             })}
           </nav>
 
-          {/* Scrollable Inspector Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
+            {renderExtraItemsBar()}
             {activeTab === 'base' ? renderBaseTab() : null}
             {activeTab === 'cabelo' ? renderHairTab() : null}
             {activeTab === 'rosto' ? renderFaceTab() : null}
@@ -2092,7 +2386,9 @@ export function CharacterStudioView({
                             }
                             className="px-2 py-1 text-xs rounded-md border inline-flex items-center gap-1 cursor-pointer"
                             style={{
-                              backgroundColor: checked ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                              backgroundColor: checked
+                                ? 'var(--cg-accent-soft)'
+                                : 'var(--cg-surface-soft)',
                               borderColor: checked ? 'var(--cg-accent)' : 'var(--cg-border)',
                               color: checked ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
                             }}
