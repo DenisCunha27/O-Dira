@@ -202,11 +202,20 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
     return normalized;
   }
   const baseGacha = createDefaultGachaNebulaConfig();
-  if (raw?.skinColor) {
+  if (!raw) {
+    return {
+      ...normalized,
+      backdrop: 'solido',
+      backdropColorA: '#171D2E',
+      backdropColorB: '#0a0c13',
+      gachaNebula: baseGacha,
+    };
+  }
+  if (raw.skinColor) {
     baseGacha.skinColor = raw.skinColor;
     baseGacha.skinOutline = deriveDarkOutline(raw.skinColor, 0.58);
   }
-  if (raw?.hairColor) {
+  if (raw.hairColor) {
     baseGacha.hairColors = {
       ...baseGacha.hairColors,
       c1: raw.hairColor,
@@ -214,7 +223,7 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
       c5: raw.hairTipColor || baseGacha.hairColors.c5,
     };
   }
-  if (raw?.eyeColorLeft) {
+  if (raw.eyeColorLeft) {
     baseGacha.eyeLeftColors = {
       ...baseGacha.eyeLeftColors,
       c1: raw.eyeColorLeft,
@@ -222,7 +231,7 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
     };
     baseGacha.eyeRightColors = { ...baseGacha.eyeLeftColors };
   }
-  if (raw?.outfitColor) {
+  if (raw.outfitColor) {
     baseGacha.shirtColors = makeSlotColors(raw.outfitColor, undefined, raw.outfitAccent);
   }
   return {
@@ -845,7 +854,7 @@ export function CharacterStudioView({
     setEditingId(null);
     setName('Novo Personagem');
     setLinkedNoteId('');
-    setConfig(ensureGachaConfig(createDefaultAvatarConfig()));
+    setConfig(ensureGachaConfig());
     setHistory([]);
     setFuture([]);
     setSavedOpen(false);

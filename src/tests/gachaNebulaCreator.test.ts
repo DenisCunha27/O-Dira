@@ -47,7 +47,10 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(norm.frontHair).toBe(300);
     expect(norm.hairColors.c1).toBe('#ff0055');
     expect(norm.hairColors.c5).toBeTruthy();
-    expect(norm.shirt).toBeGreaterThan(0);
+    expect(norm.headShape).toBe(4);
+    expect(norm.eyeLeft).toBe(5);
+    expect(norm.adjustments.headSkin?.sx).toBe(0.84);
+    expect(norm.rigOverrides?.head?.rot).toBe(-15);
   });
 
   it('normalizeAvatarConfig preserves gachaNebula while keeping legacy configs untouched', () => {
