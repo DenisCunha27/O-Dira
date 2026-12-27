@@ -279,8 +279,6 @@ export interface GachaInclusiveConfig {
   /** Real body diversity & decoupled bust contour */
   bodyType: GachaBodyType;
   bustContour: GachaBustContour;
-  /** Continuous joint bridges & anatomical socket pivots */
-  continuousJoints: boolean;
 
   /** Curly, coily & afro hair library (3A-4C, locs, box braids, twists) */
   afroHairStyle: GachaAfroHairId;
@@ -487,7 +485,6 @@ export function createDefaultGachaInclusiveConfig(): GachaInclusiveConfig {
   return {
     bodyType: 'medio',
     bustContour: 'nenhum',
-    continuousJoints: true,
     afroHairStyle: 'nenhum',
     wheelchair: 'nenhum',
     wheelchairColor: '#334155',
@@ -532,7 +529,6 @@ export function normalizeGachaInclusiveConfig(
   return {
     ...base,
     ...raw,
-    continuousJoints: raw.continuousJoints ?? base.continuousJoints,
     prosthesis: {
       ...base.prosthesis,
       ...(raw.prosthesis ?? {}),

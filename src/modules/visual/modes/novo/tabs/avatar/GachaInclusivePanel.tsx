@@ -11,7 +11,6 @@ import {
   Ear,
   Eye,
   HeartHandshake,
-  Link2,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
@@ -229,51 +228,6 @@ export function GachaBodyDiversityControls({
           columns={4}
         />
       </div>
-
-      <AccessibleTooltip
-        content="Trava os encaixes das juntas e adiciona pontes contínuas para eliminar frestas entre torso, braços e pernas."
-        side="top"
-      >
-        <button
-          type="button"
-          role="switch"
-          aria-checked={inclusive.continuousJoints}
-          onClick={() => onPatchInclusive({ continuousJoints: !inclusive.continuousJoints })}
-          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)]"
-          style={{
-            backgroundColor: inclusive.continuousJoints
-              ? 'var(--cg-accent-soft)'
-              : 'var(--cg-surface-soft)',
-            borderColor: inclusive.continuousJoints ? 'var(--cg-accent)' : 'var(--cg-border)',
-          }}
-        >
-          <span className="flex items-center gap-1.5 min-w-0">
-            <Link2
-              className="w-3.5 h-3.5 shrink-0"
-              style={{
-                color: inclusive.continuousJoints ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
-              }}
-              aria-hidden="true"
-            />
-            <span className="text-[11px] font-semibold text-[var(--cg-ink)] truncate">
-              Articulação Contínua
-            </span>
-          </span>
-          <span
-            aria-hidden="true"
-            className="w-8 h-[18px] rounded-full p-0.5 transition-colors shrink-0 flex items-center"
-            style={{
-              backgroundColor: inclusive.continuousJoints ? 'var(--cg-accent)' : 'var(--cg-border)',
-            }}
-          >
-            <span
-              className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform duration-150 ${
-                inclusive.continuousJoints ? 'translate-x-3.5' : 'translate-x-0'
-              }`}
-            />
-          </span>
-        </button>
-      </AccessibleTooltip>
     </div>
   );
 }

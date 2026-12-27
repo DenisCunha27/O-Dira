@@ -43,7 +43,6 @@ import {
   AfroHairBackLayer,
   AfroHairFrontLayer,
   BodyDiversityOverlay,
-  ContinuousJointBridge,
   ExtraCapeVector,
   ExtraTailVector,
   ExtraWingsVector,
@@ -1218,12 +1217,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
     return (
       <g transform={headTransform}>
-        <ContinuousJointBridge
-          partName="head"
-          skinColor={g.skinColor}
-          skinOutline={g.skinOutline}
-          enabled={inc.continuousJoints}
-        />
         <g transform={adjOf('head')}>
           {headLayers.map((l) => (l.node ? <g key={l.key}>{l.node}</g> : null))}
         </g>
@@ -1328,14 +1321,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
     return (
       <g transform={wrapperTransform}>
-        <ContinuousJointBridge
-          partName={isBack ? 'backhand' : 'handx'}
-          skinColor={armProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
-          skinOutline={armProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
-          coverColor={g.sleeves > 0 ? g.sleevesColors.c1 : undefined}
-          coverOutline={g.sleeves > 0 ? g.sleevesColors.c2 : undefined}
-          enabled={inc.continuousJoints}
-        />
         {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
       </g>
     );
@@ -1497,19 +1482,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return (
-          <>
-            <ContinuousJointBridge
-              partName={partName}
-              skinColor={armProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
-              skinOutline={armProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
-              coverColor={g.sleeves > 0 ? g.sleevesColors.c1 : g.shirt > 0 ? g.shirtColors.c1 : undefined}
-              coverOutline={g.sleeves > 0 ? g.sleevesColors.c2 : g.shirt > 0 ? g.shirtColors.c2 : undefined}
-              enabled={inc.continuousJoints}
-            />
-            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
-          </>
-        );
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'backhand':
@@ -1594,19 +1567,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return (
-          <>
-            <ContinuousJointBridge
-              partName={partName}
-              skinColor={legProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
-              skinOutline={legProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
-              coverColor={g.pants > 0 ? g.pantsColors.c1 : undefined}
-              coverOutline={g.pants > 0 ? g.pantsColors.c2 : undefined}
-              enabled={inc.continuousJoints}
-            />
-            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
-          </>
-        );
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'backfoot':
@@ -1680,31 +1641,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return (
-          <>
-            <ContinuousJointBridge
-              partName={partName}
-              skinColor={legProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
-              skinOutline={legProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
-              coverColor={
-                legProsthesis === 'nenhum' && g.pants > 0
-                  ? g.pantsColors.c1
-                  : legProsthesis === 'nenhum' && g.socks > 0
-                    ? g.socksColors.c1
-                    : undefined
-              }
-              coverOutline={
-                legProsthesis === 'nenhum' && g.pants > 0
-                  ? g.pantsColors.c2
-                  : legProsthesis === 'nenhum' && g.socks > 0
-                    ? g.socksColors.c2
-                    : undefined
-              }
-              enabled={inc.continuousJoints}
-            />
-            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
-          </>
-        );
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'body': {
@@ -1767,19 +1704,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             ),
           },
         ].sort((a, b) => a.order - b.order);
-        return (
-          <>
-            <ContinuousJointBridge
-              partName="body"
-              skinColor={g.skinColor}
-              skinOutline={g.skinOutline}
-              coverColor={g.pants > 0 ? g.pantsColors.c1 : undefined}
-              coverOutline={g.pants > 0 ? g.pantsColors.c2 : undefined}
-              enabled={inc.continuousJoints}
-            />
-            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
-          </>
-        );
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'belt': {
@@ -1869,11 +1794,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   }, [g.rigOverrides, animFrame]);
 
   const solvedRig = useMemo(
-    () =>
-      activePose
-        ? computeHierarchicalPoseTransforms(activePose, effectiveRigOverrides, inc.continuousJoints)
-        : null,
-    [activePose, effectiveRigOverrides, inc.continuousJoints]
+    () => (activePose ? computeHierarchicalPoseTransforms(activePose, effectiveRigOverrides) : null),
+    [activePose, effectiveRigOverrides]
   );
 
   const POSE_PART_Z_SLOT: Partial<Record<string, GachaAdjustableSlotId>> = {
