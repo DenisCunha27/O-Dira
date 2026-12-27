@@ -21,6 +21,7 @@ export interface EntityCategoryMeta {
 
 export const BUILTIN_ENTITY_CATEGORIES: EntityCategoryMeta[] = [
   { id: 'personagem', label: 'Personagem', accent: '#F59E0B', builtIn: true },
+  { id: 'entidade', label: 'Entidade', accent: '#C084FC', builtIn: true },
   { id: 'local', label: 'Local', accent: '#10B981', builtIn: true },
   { id: 'faccao', label: 'Facção', accent: '#3B82F6', builtIn: true },
   { id: 'item', label: 'Item / Artefato', accent: '#06B6D4', builtIn: true },
@@ -48,6 +49,35 @@ export interface GenreEntityTemplate {
 }
 
 export const GENRE_TEMPLATES: GenreEntityTemplate[] = [
+  {
+    id: 'fantasia-entidade',
+    genre: 'fantasia',
+    genreLabel: 'Fantasia',
+    label: 'Deus / Deidade do Panteão',
+    type: 'entidade',
+    defaultStatus: 'Imortal',
+    summary: 'Divindade ou entidade primordial que une domínio cósmico, culto, plano e relíquias.',
+    tags: ['deidade', 'panteao', 'cosmico'],
+    blocks: [
+      {
+        kind: 'attributes',
+        title: 'Aspecto & Domínio Cósmico',
+        items: [
+          { id: 'e1', key: 'Epíteto / Título', value: '' },
+          { id: 'e2', key: 'Domínios', value: '' },
+          { id: 'e3', key: 'Plano / Morada', value: '' },
+          { id: 'e4', key: 'Culto / Ordem', value: '' },
+          { id: 'e5', key: 'Símbolo / Relíquia', value: '' },
+          { id: 'e6', key: 'Lei / Poder Regido', value: '' },
+          { id: 'e7', key: 'Natureza / Alinhamento', value: '' },
+        ],
+      },
+      { kind: 'gallery', title: 'Manifestações & Iconografia', images: [] },
+      { kind: 'links', title: 'Panteão, Avatares & Vínculos', links: [] },
+      { kind: 'text', title: 'Mitos, Dogmas & Origem', content: '' },
+      { kind: 'toggle', title: 'Verdadeira Natureza / Segredos', collapsed: true, content: '' },
+    ],
+  },
   {
     id: 'fantasia-personagem',
     genre: 'fantasia',
@@ -92,6 +122,34 @@ export const GENRE_TEMPLATES: GenreEntityTemplate[] = [
         ],
       },
       { kind: 'text', title: 'Funcionamento Prático', content: '' },
+    ],
+  },
+  {
+    id: 'scifi-entidade',
+    genre: 'scifi',
+    genreLabel: 'Ficção Científica',
+    label: 'Entidade Cósmica / Primordial',
+    type: 'entidade',
+    defaultStatus: 'Transcendente',
+    summary: 'Consciência estelar, ser extradimensional ou força fundamental do cosmos.',
+    tags: ['cosmico', 'primordial', 'sci-fi'],
+    blocks: [
+      {
+        kind: 'attributes',
+        title: 'Aspecto & Domínio Cósmico',
+        items: [
+          { id: 'se1', key: 'Epíteto / Título', value: '' },
+          { id: 'se2', key: 'Domínios', value: '' },
+          { id: 'se3', key: 'Plano / Morada', value: '' },
+          { id: 'se4', key: 'Culto / Ordem', value: '' },
+          { id: 'se5', key: 'Símbolo / Relíquia', value: '' },
+          { id: 'se6', key: 'Lei / Poder Regido', value: '' },
+          { id: 'se7', key: 'Natureza / Alinhamento', value: '' },
+        ],
+      },
+      { kind: 'gallery', title: 'Manifestações & Iconografia', images: [] },
+      { kind: 'links', title: 'Panteão, Avatares & Vínculos', links: [] },
+      { kind: 'text', title: 'Anomalias, Registros & Influência', content: '' },
     ],
   },
   {
@@ -507,6 +565,86 @@ export function createQuickCaptureEntity(
         content: '',
       },
     ],
+    states: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function createEntityByType(
+  universeId: string,
+  type = 'personagem',
+  name?: string
+): WorldEntity {
+  const now = new Date().toISOString();
+  if (type === 'entidade') {
+    return {
+      id: generateId('ent'),
+      universeId,
+      type: 'entidade',
+      name: name?.trim() || 'Nova Entidade',
+      aliases: [],
+      status: 'Imortal',
+      summary: '',
+      tags: ['deidade'],
+      fields: { cosmicTier: '5' },
+      blocks: [
+        {
+          id: generateId('blk'),
+          kind: 'attributes',
+          title: 'Aspecto & Domínio Cósmico',
+          items: [
+            { id: generateId('attr'), key: 'Epíteto / Título', value: '' },
+            { id: generateId('attr'), key: 'Domínios', value: '' },
+            { id: generateId('attr'), key: 'Plano / Morada', value: '' },
+            { id: generateId('attr'), key: 'Culto / Ordem', value: '' },
+            { id: generateId('attr'), key: 'Símbolo / Relíquia', value: '' },
+            { id: generateId('attr'), key: 'Lei / Poder Regido', value: '' },
+            { id: generateId('attr'), key: 'Natureza / Alinhamento', value: '' },
+          ],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'gallery',
+          title: 'Manifestações & Iconografia',
+          images: [],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'links',
+          title: 'Panteão, Avatares & Vínculos',
+          links: [],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'text',
+          title: 'Mitos, Dogmas & Origem',
+          content: '',
+        },
+        {
+          id: generateId('blk'),
+          kind: 'toggle',
+          title: 'Verdadeira Natureza / Segredos',
+          collapsed: true,
+          content: '',
+        },
+      ],
+      states: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  return {
+    id: generateId('ent'),
+    universeId,
+    type,
+    name: name?.trim() || 'Nova Ficha',
+    aliases: [],
+    status: 'Ativo',
+    summary: '',
+    tags: [],
+    blocks: [{ id: generateId('blk'), kind: 'text', title: 'Notas', content: '' }],
     states: [],
     createdAt: now,
     updatedAt: now,

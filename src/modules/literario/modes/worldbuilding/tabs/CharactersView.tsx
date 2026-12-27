@@ -6,6 +6,7 @@ import {
   Check,
   Folder,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   Link2,
   Palette,
@@ -36,12 +37,22 @@ import type {
   GalleryMediaItem,
   MoodBoard,
   Scene3DData,
+  TimelineEra,
   TimelineEvent,
+  UniverseCustomCategory,
   VaultNote,
+  VisualBoardData,
   WorldBibleEntry,
+  WorldEntity,
   WorldLocation,
   WorldMap,
 } from '../../../../../core/types/vault';
+import {
+  collectUnifiedBacklinks,
+  convertCharacterNoteToEntity,
+  type UnifiedBacklink,
+} from '../../../../../core/entities/entityRegistry';
+import { EntityForm } from '../../../../../components/domain/EntityForm';
 import {
   findBacklinksForTarget,
   type BacklinkMatch,
@@ -88,6 +99,10 @@ interface CharactersViewProps {
   avatars: CharacterAvatar[];
   locations?: WorldLocation[];
   bibleEntries?: WorldBibleEntry[];
+  entities?: WorldEntity[];
+  customCategories?: UniverseCustomCategory[];
+  eras?: TimelineEra[];
+  visualBoard?: VisualBoardData;
   events?: TimelineEvent[];
   maps?: WorldMap[];
   focusedCharacterId?: string | null;
@@ -97,6 +112,8 @@ interface CharactersViewProps {
   crossLinks?: CrossModuleLink[];
   onSelectNote?: (noteId: string) => void;
   onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
+  onNavigateBacklink?: (link: UnifiedBacklink) => void;
+  onSaveEntity?: (entity: WorldEntity) => void;
   onCreateCharacter: () => VaultNote;
   onUpdateNote: (id: string, patch: Partial<VaultNote>) => void;
   onPatchNote?: (id: string, updater: (current: VaultNote) => VaultNote) => void;
@@ -108,7 +125,7 @@ interface CharactersViewProps {
   onNotify: (msg: string) => void;
 }
 
-type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'relacoes' | 'galeria';
+type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'relacoes' | 'galeria' | 'blocos';
 
 const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof User }> = [
   { id: 'identidade', label: 'Identidade', icon: User },
@@ -116,6 +133,7 @@ const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof Use
   { id: 'habilidades', label: 'Poderes', icon: Swords },
   { id: 'relacoes', label: 'Relações', icon: Users },
   { id: 'galeria', label: 'Galeria', icon: ImageIcon },
+  { id: 'blocos', label: 'Blocos & Marcos', icon: Layers },
 ];
 
 const TOPIC_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#06B6D4'];
@@ -139,6 +157,10 @@ export function CharactersView({
   avatars,
   locations: _locations = [],
   bibleEntries = [],
+  entities = [],
+  customCategories = [],
+  eras = [],
+  visualBoard,
   events = [],
   maps = [],
   focusedCharacterId,
@@ -148,6 +170,8 @@ export function CharactersView({
   crossLinks = [],
   onSelectNote,
   onNavigateTarget,
+  onNavigateBacklink,
+  onSaveEntity,
   onCreateCharacter,
   onUpdateNote,
   onPatchNote,
@@ -2008,6 +2032,48 @@ export function CharactersView({
                   )}
                 </div>
               )}
+
+              {activeTab === 'blocos' && active && (() => {
+                const activeCharEntity =
+                  entities.find((e) => e.id === active.id) || convertCharacterNoteToEntity(active);
+                const unifiedLinks = collectUnifiedBacklinks(activeCharEntity, {
+                  notes,
+                  events,
+                  maps,
+                  entities,
+                  visualBoard,
+                });
+                const manuscriptChapters = notes.filter(
+                  (n) => n.type !== 'personagem' && n.noteStyle !== 'livre'
+                );
+                return (
+                  <div className="space-y-4">
+                    <EntityForm
+                      entity={activeCharEntity}
+                      allEntities={entities}
+                      customCategories={customCategories}
+                      hideHeader
+                      eras={eras}
+                      events={events}
+                      chapters={manuscriptChapters}
+                      backlinks={unifiedLinks}
+                      onChange={(nextEnt) => {
+                        onSaveEntity?.(nextEnt);
+                      }}
+                      onNavigateBacklink={onNavigateBacklink}
+                      onSelectEntity={(targetId) => {
+                        const targetEnt = entities.find((e) => e.id === targetId);
+                        if (targetEnt?.type === 'personagem') {
+                          setSelectedId(targetId);
+                        } else {
+                          onNavigateTarget?.('bible', targetId);
+                        }
+                      }}
+                      onNotify={onNotify}
+                    />
+                  </div>
+                );
+              })()}
 
               <WbEditorialRule />
 

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Archive, Network, Palette } from 'lucide-react';
+import { Archive, GitBranch, StickyNote } from 'lucide-react';
 import type {
   AppSettings,
   ArtModuleId,
@@ -28,7 +28,6 @@ import type {
   WorldLocation,
   WorldMap,
 } from '../../core/types/vault';
-import { DEFAULT_SETTINGS } from '../../core/data/settingsDefaults';
 import { generateId } from '../../shared/utils/vaultLogic';
 import {
   buildUnifiedEntities,
@@ -39,6 +38,7 @@ import {
   universeThemeToCssVars,
 } from '../../core/theme/universeTheme';
 import { LiteraryHomeView } from './LiteraryHomeView';
+import { UniverseGraphModal } from './modes/worldbuilding/UniverseGraphModal';
 import { UniverseHealthDrawer } from './modes/worldbuilding/UniverseHealthDrawer';
 import {
   loadUniverseIdentity,
@@ -52,8 +52,8 @@ import {
   buildCharacterFromQuickNote,
   resolveLiteraryRoute,
 } from './literaryStudioHelpers';
-import { ExportModal, ThemeStudio } from '../../components/domain';
-import { Button } from '../../components/ui';
+import { ExportModal } from '../../components/domain';
+import { IconButton, SegmentedTabs } from '../../components/ui';
 
 const DocumentsView = lazy(() =>
   import('./modes/documentos/DocumentsView').then((m) => ({ default: m.DocumentsView }))
@@ -63,31 +63,17 @@ const ModularWorldBiblePanel = lazy(() =>
     default: m.ModularWorldBiblePanel,
   }))
 );
-const WorldBibleView = lazy(() =>
-  import('./modes/worldbuilding/tabs/WorldBibleView').then((m) => ({ default: m.WorldBibleView }))
-);
 const CharactersView = lazy(() =>
   import('./modes/worldbuilding/tabs/CharactersView').then((m) => ({ default: m.CharactersView }))
-);
-const TimelineView = lazy(() =>
-  import('./modes/worldbuilding/tabs/TimelineView').then((m) => ({ default: m.TimelineView }))
 );
 const FictionalEraTimelineGrid = lazy(() =>
   import('./modes/worldbuilding/tabs/FictionalEraTimelineGrid').then((m) => ({
     default: m.FictionalEraTimelineGrid,
   }))
 );
-const MapView = lazy(() =>
-  import('./modes/worldbuilding/tabs/MapView').then((m) => ({ default: m.MapView }))
-);
 const InteractiveMapCanvas = lazy(() =>
   import('./modes/worldbuilding/tabs/InteractiveMapCanvas').then((m) => ({
     default: m.InteractiveMapCanvas,
-  }))
-);
-const VisualRelationFlowBoard = lazy(() =>
-  import('./modes/worldbuilding/VisualRelationFlowBoard').then((m) => ({
-    default: m.VisualRelationFlowBoard,
   }))
 );
 const ConlangDictionaryView = lazy(() =>
@@ -98,6 +84,17 @@ const ConlangDictionaryView = lazy(() =>
 const IdeasHubView = lazy(() =>
   import('./modes/ideias/IdeasHubView').then((m) => ({ default: m.IdeasHubView }))
 );
+
+const MODE_LABELS: Record<string, string> = {
+  inicio: 'Início',
+  documentos: 'Manuscrito',
+  biblia: 'Bíblia do Mundo',
+  personagens: 'Personagens',
+  cronologia: 'Cronologia',
+  mapas: 'Mapas',
+  dicionario: 'Dicionário',
+  ideias: 'Ideias',
+};
 
 export interface LiteraryModuleViewProps {
   universe: Universe;
@@ -184,7 +181,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     literaryTool,
     literaryIdeaTab = 'notas',
     worldSubTab,
-    darkMode,
     settings,
     notes,
     folders,
@@ -206,11 +202,9 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     crossLinks,
     quickNotes,
     onUpdateUniverseIdentity,
-    onUpdateUniverseTheme,
     onAddCustomCategory,
     onSaveEntity,
     onDeleteEntity,
-    onSaveVisualBoard,
     onCreateManuscriptItem,
     onReorderManuscript,
     onChangeLiteraryTool,
@@ -234,8 +228,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onUpdateMap,
     onDeleteMap,
     onSaveBibleEntry,
-    onPatchBibleEntry,
-    onDeleteBibleEntry,
     onSaveConlangDict,
     onPatchConlangDict,
     onDeleteConlangDict,
@@ -250,16 +242,11 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
 
   const [internalFocusedBibleId, setInternalFocusedBibleId] = useState<string | null>(null);
   const [internalFocusedCharacterId, setInternalFocusedCharacterId] = useState<string | null>(null);
-  const [internalFocusedEventId, setInternalFocusedEventId] = useState<string | null>(null);
   const [internalIdeaTab, setInternalIdeaTab] = useState<LiteraryIdeaTab>(literaryIdeaTab);
   const [graphOpen, setGraphOpen] = useState(false);
   const [healthOpen, setHealthOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
-  const [themeStudioOpen, setThemeStudioOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [bibleViewMode, setBibleViewMode] = useState<'modular' | 'classico'>('modular');
-  const [mapViewMode, setMapViewMode] = useState<'atlas' | 'vetorial'>('atlas');
-  const [timelineViewMode, setTimelineViewMode] = useState<'grid' | 'classico'>('grid');
 
   const unifiedEntities = useMemo(
     () => externalEntities || buildUnifiedEntities([], notes, bibleEntries),
@@ -302,7 +289,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     onUpdateUniverseIdentity?.(universe.id, next);
   };
 
-  // Merge No-Code Theme Studio CSS Custom Properties (XSS-safe) with identity accent fallback
+  // Apply No-Code Universe Theme (configured in Settings) safely via CSS Custom Properties
   const studioThemeStyle: CSSProperties | undefined = useMemo(() => {
     const themeVars = universeThemeToCssVars(universe.theme_json);
     if (themeVars) return themeVars;
@@ -323,6 +310,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   const resolvedRoute = resolveLiteraryRoute(literaryTool, worldSubTab, internalIdeaTab);
   const activeMode = resolvedRoute.literaryTool;
   const activeIdeaTab = onChangeLiteraryIdeaTab ? literaryIdeaTab : internalIdeaTab;
+  const modeTitle = MODE_LABELS[activeMode] || 'Literário';
 
   const handleSetIdeaTab = (tab: LiteraryIdeaTab) => {
     setInternalIdeaTab(tab);
@@ -330,8 +318,14 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   };
 
   const handleOpenUnifiedEntity = (entityId: string) => {
+    const found = unifiedEntities.find((e) => e.id === entityId);
+    if (found?.type === 'personagem') {
+      setInternalFocusedCharacterId(entityId);
+      onChangeWorldSubTab('personagens');
+      onChangeLiteraryTool('personagens');
+      return;
+    }
     setInternalFocusedBibleId(entityId);
-    setBibleViewMode('modular');
     onChangeWorldSubTab('biblia');
     onChangeLiteraryTool('biblia');
   };
@@ -341,7 +335,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
       onSelectNote(link.targetId);
       onChangeLiteraryTool('documentos');
     } else if (link.kind === 'event') {
-      setInternalFocusedEventId(link.targetId);
       onChangeWorldSubTab('cronologia');
       onChangeLiteraryTool('cronologia');
     } else if (link.kind === 'map') {
@@ -362,7 +355,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
       onChangeWorldSubTab('personagens');
       onChangeLiteraryTool('personagens');
     } else if (kind === 'event') {
-      setInternalFocusedEventId(id);
       onChangeWorldSubTab('cronologia');
       onChangeLiteraryTool('cronologia');
     } else if (kind === 'map') {
@@ -372,10 +364,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
       onSelectNote(id);
       onChangeLiteraryTool('documentos');
     }
-  };
-
-  const handleOpenLocationOrBible = (_kind: 'location' | 'bible', id: string) => {
-    handleOpenUnifiedEntity(id);
   };
 
   const safeBgUrl = isSafeBackgroundUrl(universe.theme_json?.backgroundImage)
@@ -389,7 +377,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         universe.theme_json ? 'odira-universe-themed' : 'bg-transparent'
       }`}
     >
-      {/* Safe per-universe background image layer from Theme Studio */}
+      {/* Safe per-universe background image layer from Settings Theme Studio */}
       {safeBgUrl && (
         <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
           <img src={safeBgUrl} alt="" className="w-full h-full object-cover" />
@@ -400,26 +388,45 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         </div>
       )}
 
-      {/* Compact Universe Utility Strip (No-Code Theme, Visual Board, Editorial Export) */}
-      <div className="relative z-10 shrink-0 h-9 px-3 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 flex items-center justify-between gap-2 text-[11px]">
-        <span className="font-semibold text-[var(--text-primary)] truncate">
-          {universe.name} · {unifiedEntities.length} ficha(s)
-        </span>
-        <div className="flex items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={() => setThemeStudioOpen(true)}>
-            <Palette className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Tema</span>
-          </Button>
-          <Button size="xs" variant="ghost" onClick={() => setGraphOpen(true)}>
-            <Network className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Quadro Visual</span>
-          </Button>
-          <Button size="xs" variant="accent-soft" onClick={() => setExportModalOpen(true)}>
-            <Archive className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Exportar BR / ZIP</span>
-          </Button>
+      {/* Single unified compact header (44px): mode name on left, export icon with ARIA on right */}
+      <header className="relative z-10 shrink-0 h-11 px-3.5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/95 flex items-center justify-between gap-2">
+        <h1 className="font-editorial text-sm font-semibold text-[var(--text-primary)] truncate">
+          {modeTitle}
+        </h1>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {activeMode === 'ideias' && (
+            <SegmentedTabs
+              size="xs"
+              value={activeIdeaTab}
+              onChange={handleSetIdeaTab}
+              items={[
+                {
+                  id: 'notas',
+                  label: 'Notas',
+                  icon: <StickyNote className="w-3.5 h-3.5" strokeWidth={1.75} />,
+                  badge: quickNotes.length,
+                },
+                {
+                  id: 'mapa_mental',
+                  label: 'Mapa Mental',
+                  icon: <GitBranch className="w-3.5 h-3.5" strokeWidth={1.75} />,
+                  badge: libraryData.mindMaps?.length || 0,
+                },
+              ]}
+            />
+          )}
+          <IconButton
+            label="Exportar BR / ZIP"
+            tooltip="Exportar BR (DOCX, PDF, EPUB 3) e Backup .ZIP"
+            size="sm"
+            variant="accent-soft"
+            onClick={() => setExportModalOpen(true)}
+          >
+            <Archive className="w-[15px] h-[15px]" strokeWidth={1.75} />
+          </IconButton>
         </div>
-      </div>
+      </header>
 
       <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
         <Suspense
@@ -453,7 +460,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               }}
               onOpenGraph={() => setGraphOpen(true)}
               onOpenHealth={() => setHealthOpen(true)}
-              onOpenIdentity={() => setThemeStudioOpen(true)}
+              onOpenIdentity={() => setIdentityOpen(true)}
             />
           )}
 
@@ -491,71 +498,33 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           )}
 
           {activeMode === 'biblia' && (
-            <div className="h-full flex flex-col min-h-0">
-              <div className="shrink-0 px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-end gap-1">
-                <Button
-                  size="xs"
-                  variant={bibleViewMode === 'modular' ? 'primary' : 'ghost'}
-                  onClick={() => setBibleViewMode('modular')}
-                >
-                  Fichas Modulares
-                </Button>
-                <Button
-                  size="xs"
-                  variant={bibleViewMode === 'classico' ? 'primary' : 'ghost'}
-                  onClick={() => setBibleViewMode('classico')}
-                >
-                  Clássico
-                </Button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-hidden">
-                {bibleViewMode === 'modular' ? (
-                  <ModularWorldBiblePanel
-                    universeId={universe.id}
-                    entities={unifiedEntities}
-                    customCategories={universe.customCategories}
-                    notes={notes}
-                    eras={universe.eras}
-                    events={events}
-                    maps={maps}
-                    visualBoard={visualBoard}
-                    selectedEntityId={focusedBibleId}
-                    onSelectEntityId={(id) => {
-                      setInternalFocusedBibleId(id);
-                      if (externalFocusedBibleId && id !== externalFocusedBibleId) {
-                        onClearFocusedBibleId?.();
-                      }
-                    }}
-                    onSaveEntity={(ent) => onSaveEntity?.(ent)}
-                    onDeleteEntity={(id) => onDeleteEntity?.(id)}
-                    onAddCustomCategory={(cat) => onAddCustomCategory?.(cat)}
-                    onNavigateBacklink={handleNavigateBacklink}
-                    onNotify={onNotify}
-                  />
-                ) : (
-                  <WorldBibleView
-                    universeId={universe.id}
-                    entries={bibleEntries}
-                    notes={notes}
-                    events={events}
-                    maps={maps}
-                    locations={locations}
-                    selectedEntryId={focusedBibleId}
-                    onSelectEntryId={(id) => {
-                      setInternalFocusedBibleId(id);
-                      if (externalFocusedBibleId && id !== externalFocusedBibleId) {
-                        onClearFocusedBibleId?.();
-                      }
-                    }}
-                    onNavigateTarget={handleNavigateTarget}
-                    onSaveEntry={onSaveBibleEntry}
-                    onPatchEntry={onPatchBibleEntry}
-                    onDeleteEntry={onDeleteBibleEntry}
-                    onNotify={onNotify}
-                  />
-                )}
-              </div>
-            </div>
+            <ModularWorldBiblePanel
+              universeId={universe.id}
+              entities={unifiedEntities}
+              customCategories={universe.customCategories}
+              notes={notes}
+              eras={universe.eras}
+              events={events}
+              maps={maps}
+              visualBoard={visualBoard}
+              selectedEntityId={focusedBibleId}
+              onSelectEntityId={(id) => {
+                setInternalFocusedBibleId(id);
+                if (externalFocusedBibleId && id !== externalFocusedBibleId) {
+                  onClearFocusedBibleId?.();
+                }
+              }}
+              onSaveEntity={(ent) => onSaveEntity?.(ent)}
+              onDeleteEntity={(id) => onDeleteEntity?.(id)}
+              onAddCustomCategory={(cat) => onAddCustomCategory?.(cat)}
+              onNavigateBacklink={handleNavigateBacklink}
+              onOpenCharacter={(charId) => {
+                setInternalFocusedCharacterId(charId);
+                onChangeWorldSubTab('personagens');
+                onChangeLiteraryTool('personagens');
+              }}
+              onNotify={onNotify}
+            />
           )}
 
           {activeMode === 'personagens' && (
@@ -565,6 +534,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               avatars={avatars}
               locations={locations}
               bibleEntries={bibleEntries}
+              entities={unifiedEntities}
+              customCategories={universe.customCategories}
+              eras={universe.eras}
+              visualBoard={visualBoard}
               events={events}
               maps={maps}
               focusedCharacterId={internalFocusedCharacterId}
@@ -577,6 +550,8 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
                 onChangeLiteraryTool('documentos');
               }}
               onNavigateTarget={handleNavigateTarget}
+              onNavigateBacklink={handleNavigateBacklink}
+              onSaveEntity={(ent) => onSaveEntity?.(ent)}
               onCreateCharacter={() => {
                 const now = new Date().toISOString();
                 const created: VaultNote = {
@@ -614,112 +589,29 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
           )}
 
           {activeMode === 'cronologia' && (
-            <div className="h-full flex flex-col min-h-0">
-              <div className="shrink-0 px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-end gap-1">
-                <Button
-                  size="xs"
-                  variant={timelineViewMode === 'grid' ? 'primary' : 'ghost'}
-                  onClick={() => setTimelineViewMode('grid')}
-                >
-                  Eras & Trilhas (Grid)
-                </Button>
-                <Button
-                  size="xs"
-                  variant={timelineViewMode === 'classico' ? 'primary' : 'ghost'}
-                  onClick={() => setTimelineViewMode('classico')}
-                >
-                  Crônica Clássica
-                </Button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-hidden">
-                {timelineViewMode === 'grid' ? (
-                  <FictionalEraTimelineGrid
-                    universeId={universe.id}
-                    eras={universe.eras}
-                    events={events}
-                    entities={unifiedEntities}
-                    onSaveEvent={onSaveEvent}
-                    onDeleteEvent={onDeleteEvent}
-                    onUpdateEras={onUpdateEras}
-                    onOpenEntity={handleOpenUnifiedEntity}
-                  />
-                ) : (
-                  <TimelineView
-                    universeId={universe.id}
-                    eras={universe.eras}
-                    events={events}
-                    notes={notes}
-                    bibleEntries={bibleEntries}
-                    maps={maps}
-                    focusedEventId={internalFocusedEventId}
-                    settings={settings}
-                    onSaveEvent={onSaveEvent}
-                    onDeleteEvent={onDeleteEvent}
-                    onUpdateEras={onUpdateEras}
-                    onSelectNote={(nid) => {
-                      onSelectNote(nid);
-                      onChangeLiteraryTool('documentos');
-                    }}
-                    onNavigateTarget={handleNavigateTarget}
-                  />
-                )}
-              </div>
-            </div>
+            <FictionalEraTimelineGrid
+              universeId={universe.id}
+              eras={universe.eras}
+              events={events}
+              entities={unifiedEntities}
+              onSaveEvent={onSaveEvent}
+              onDeleteEvent={onDeleteEvent}
+              onUpdateEras={onUpdateEras}
+              onOpenEntity={handleOpenUnifiedEntity}
+            />
           )}
 
           {activeMode === 'mapas' && (
-            <div className="h-full flex flex-col min-h-0">
-              <div className="shrink-0 px-3 py-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-end gap-1">
-                <Button
-                  size="xs"
-                  variant={mapViewMode === 'atlas' ? 'primary' : 'ghost'}
-                  onClick={() => setMapViewMode('atlas')}
-                >
-                  Atlas Zoom/Pinch
-                </Button>
-                <Button
-                  size="xs"
-                  variant={mapViewMode === 'vetorial' ? 'primary' : 'ghost'}
-                  onClick={() => setMapViewMode('vetorial')}
-                >
-                  Mapa Clássico
-                </Button>
-              </div>
-              <div className="flex-1 min-h-0 overflow-hidden">
-                {mapViewMode === 'atlas' ? (
-                  <InteractiveMapCanvas
-                    universeId={universe.id}
-                    maps={maps}
-                    entities={unifiedEntities}
-                    customCategories={universe.customCategories}
-                    onCreateMap={onCreateMap}
-                    onUpdateMap={onUpdateMap}
-                    onDeleteMap={onDeleteMap}
-                    onOpenEntity={handleOpenUnifiedEntity}
-                  />
-                ) : (
-                  <MapView
-                    universeId={universe.id}
-                    maps={maps}
-                    notes={notes}
-                    locations={locations}
-                    bibleEntries={bibleEntries}
-                    galleryItems={galleryItems}
-                    darkMode={darkMode}
-                    settings={settings ?? DEFAULT_SETTINGS}
-                    onCreateMap={onCreateMap}
-                    onUpdateMap={onUpdateMap}
-                    onDeleteMap={onDeleteMap}
-                    onSelectNote={(nid) => {
-                      onSelectNote(nid);
-                      onChangeLiteraryTool('documentos');
-                    }}
-                    onCreateLinkedNote={onCreateLinkedNote}
-                    onOpenLocationOrBible={handleOpenLocationOrBible}
-                  />
-                )}
-              </div>
-            </div>
+            <InteractiveMapCanvas
+              universeId={universe.id}
+              maps={maps}
+              entities={unifiedEntities}
+              customCategories={universe.customCategories}
+              onCreateMap={onCreateMap}
+              onUpdateMap={onUpdateMap}
+              onDeleteMap={onDeleteMap}
+              onOpenEntity={handleOpenUnifiedEntity}
+            />
           )}
 
           {activeMode === 'dicionario' && (
@@ -737,6 +629,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
             <IdeasHubView
               activeTab={activeIdeaTab}
               onChangeTab={handleSetIdeaTab}
+              hideHeader
               quickNotes={quickNotes}
               libraryData={libraryData}
               galleryItems={galleryItems}
@@ -778,31 +671,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         </Suspense>
       </div>
 
-      {/* Visual Relations, Genealogy & Moodboard Flow Board (@xyflow/react) */}
-      {graphOpen && (
-        <Suspense fallback={null}>
-          <VisualRelationFlowBoard
-            open={graphOpen}
-            universeName={universe.name}
-            entities={unifiedEntities}
-            customCategories={universe.customCategories}
-            board={visualBoard}
-            onSaveBoard={(next) => onSaveVisualBoard?.(next)}
-            onOpenEntity={handleOpenUnifiedEntity}
-            onClose={() => setGraphOpen(false)}
-          />
-        </Suspense>
-      )}
-
-      {/* No-Code Universe Theme Studio */}
-      <ThemeStudio
-        open={themeStudioOpen}
-        universeName={universe.name}
-        theme={universe.theme_json}
-        onChange={(next) => onUpdateUniverseTheme?.(next)}
-        onClose={() => setThemeStudioOpen(false)}
-      />
-
       {/* Brazilian Editorial Export + Open Universe .ZIP Backup */}
       <ExportModal
         open={exportModalOpen}
@@ -816,6 +684,16 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         onNotify={onNotify}
       />
 
+      <UniverseGraphModal
+        open={graphOpen}
+        onClose={() => setGraphOpen(false)}
+        universeName={universe.name}
+        bibleEntries={bibleEntries}
+        notes={notes}
+        events={events}
+        maps={maps}
+        onNavigateTarget={handleNavigateTarget}
+      />
       <UniverseHealthDrawer
         open={healthOpen}
         onClose={() => setHealthOpen(false)}

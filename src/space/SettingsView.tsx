@@ -42,8 +42,11 @@ import type {
   EditorWidthId,
   FontPairingId,
   Universe,
+  UniverseThemeJson,
   VaultMergeRecoveryItem,
 } from '../core/types/vault';
+import { ThemeStudio } from '../components/domain/ThemeStudio';
+import { UNIVERSE_THEME_PRESETS } from '../core/theme/universeTheme';
 import {
   ACCENT_SWATCHES,
   CURATED_THEMES,
@@ -108,6 +111,7 @@ interface SettingsViewProps {
   onChangeUniverseIcon: (id: string, icon: string) => void;
   onDuplicateUniverse: (id: string) => void;
   onDeleteUniverse: (id: string) => void;
+  onUpdateUniverseTheme?: (theme: UniverseThemeJson | undefined) => void;
   onExportVaultJson: () => void;
   onImportVaultJson: (file: File) => void;
   onClearEntireVault: () => void;
@@ -322,6 +326,7 @@ export function SettingsView({
   onRenameUniverse,
   onChangeUniverseIcon,
   onDeleteUniverse,
+  onUpdateUniverseTheme,
   onExportVaultJson,
   onImportVaultJson,
   onClearEntireVault,
@@ -485,6 +490,8 @@ export function SettingsView({
     { id: 'musico', label: 'Músico', desc: 'Reprodução entre abas, Mini-Player e BPM', group: 'modulos', icon: Music },
   ];
 
+  const [themeStudioOpen, setThemeStudioOpen] = useState(false);
+  const activeUniverseObj = universes.find((u) => u.id === activeUniverseId) || universes[0];
   const handleExportPrefs = () => {
     triggerFileDownload(
       'odira-preferencias.json',
@@ -1003,6 +1010,72 @@ export function SettingsView({
                     )}
                   </div>
                 </SectionCard>
+
+                {/* Box 0: Oficina de Temas por Universo (No-Code) */}
+                {activeUniverseObj && onUpdateUniverseTheme && (
+                  <SectionCard
+                    title={`Oficina de Temas do Espaço — ${activeUniverseObj.name}`}
+                    subtitle="Personalize paleta, fontes, fundo e opacidade dos cartões deste universo sem escrever CSS."
+                  >
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                        {UNIVERSE_THEME_PRESETS.map((preset) => {
+                          const selected = activeUniverseObj.theme_json?.preset === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => {
+                                onUpdateUniverseTheme({
+                                  ...preset.theme,
+                                  backgroundImage: activeUniverseObj.theme_json?.backgroundImage,
+                                });
+                                onNotify(`Tema "${preset.label}" aplicado ao espaço!`);
+                              }}
+                              className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                                selected
+                                  ? 'border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]'
+                                  : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/60'
+                              }`}
+                              style={{ backgroundColor: preset.theme.surface, color: preset.theme.ink }}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[11px] font-semibold truncate">{preset.label}</span>
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/25"
+                                  style={{ backgroundColor: preset.theme.accent }}
+                                />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setThemeStudioOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-contrast)] text-xs font-semibold hover:brightness-110 cursor-pointer"
+                        >
+                          <Palette className="w-3.5 h-3.5" />
+                          <span>Abrir Editor Visual do Universo</span>
+                        </button>
+                        {activeUniverseObj.theme_json && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateUniverseTheme(undefined);
+                              onNotify('Espaço restaurado para o tema global.');
+                            }}
+                            className={`${BTN_SECONDARY_CLS} text-xs`}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Usar tema global</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </SectionCard>
+                )}
 
                 {/* Box 1: Temas Prontos */}
                 <SectionCard
@@ -2532,6 +2605,15 @@ export function SettingsView({
           </div>
         </div>
       </div>
+      {activeUniverseObj && onUpdateUniverseTheme && (
+        <ThemeStudio
+          open={themeStudioOpen}
+          universeName={activeUniverseObj.name}
+          theme={activeUniverseObj.theme_json}
+          onChange={onUpdateUniverseTheme}
+          onClose={() => setThemeStudioOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -237,19 +237,9 @@ export function BaseHubView({
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs sm:text-sm text-[var(--cg-ink-muted)]">
-            <span
-              className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: baseAccent }}
-            />
-            <span className="font-medium text-[var(--cg-ink)]/90 truncate">{universe.name}</span>
-            {universe.tagline ? (
-              <>
-                <span className="opacity-40">·</span>
-                <span className="truncate">{universe.tagline}</span>
-              </>
-            ) : null}
-          </div>
+          <p className="font-editorial text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-white mt-1.5">
+            Bora Resenhar?!
+          </p>
         </header>
 
         {/* Direct Module Access Grid (2-col on mobile, 3-col on tablet, 5-col on desktop) */}

@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Check, Copy, FilePlus2, Pin, Plus, Search, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  FilePlus2,
+  Pin,
+  Plus,
+  StickyNote,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
 import type { ArtModuleId, QuickNoteItem } from '../../../../core/types/vault';
-import { AccessibleTooltip } from '../../../../shared/ui';
+import { AccessibleTooltip, IconButton, SearchInput } from '../../../../components/ui';
+import { WbEmptyState } from '../worldbuilding/WorldBuildingPrimitives';
 
 interface QuickNotesViewProps {
   notes: QuickNoteItem[];
@@ -88,80 +99,45 @@ export function QuickNotesView({
   };
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden bg-transparent">
-      {/* Compact Single-Line Header (48px) */}
-      <div className="h-12 px-3 sm:px-5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2.5 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <StickyNote className="w-4 h-4 text-[#F59E0B] shrink-0" strokeWidth={1.75} />
-          <h1 className="text-sm font-semibold text-[var(--cg-ink)] truncate">Notas Rápidas</h1>
-          <span className="text-xs font-mono tabular-nums text-[var(--cg-ink-muted)]">
-            {notes.length}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 flex-1 max-w-md justify-end">
-          <AccessibleTooltip
-            content={onlyPinned ? 'Mostrando apenas fixadas' : 'Filtrar apenas notas fixadas'}
-            side="bottom"
+    <div className="wb-studio h-full flex flex-col min-h-0 overflow-hidden bg-transparent">
+      {/* Standardized compact filter toolbar matching Mapa Mental */}
+      <div className="shrink-0 h-11 px-3 sm:px-5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/85 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 flex-1 max-w-sm">
+          <SearchInput
+            uiSize="sm"
+            value={query}
+            onValueChange={setQuery}
+            placeholder="Filtrar notas..."
+            containerClassName="flex-1 min-w-0"
+          />
+          <IconButton
+            label={onlyPinned ? 'Mostrar todas as notas' : 'Filtrar apenas fixadas'}
+            size="sm"
+            variant="secondary"
+            active={onlyPinned}
+            aria-pressed={onlyPinned}
+            onClick={() => setOnlyPinned((v) => !v)}
           >
-            <button
-              type="button"
-              onClick={() => setOnlyPinned((v) => !v)}
-              aria-label="Filtrar notas fixadas"
-              aria-pressed={onlyPinned}
-              className={`w-8 h-8 rounded-lg inline-flex items-center justify-center border transition-colors cursor-pointer shrink-0 ${
-                onlyPinned
-                  ? 'border-[#F59E0B]/50 bg-[#F59E0B]/15 text-[#F59E0B]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              <Pin className="w-[15px] h-[15px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-
-          <div className="relative flex-1 max-w-[220px]">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtrar..."
-              aria-label="Filtrar notas rápidas"
-              className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[#F59E0B]"
-            />
-            {query && (
-              <AccessibleTooltip content="Limpar filtro" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Limpar busca"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </AccessibleTooltip>
-            )}
-          </div>
-
-          <AccessibleTooltip content="Criar nota rápida em branco" side="bottom">
-            <button
-              type="button"
-              onClick={handleQuickAdd}
-              aria-label="Criar nova nota rápida"
-              className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-[#F59E0B] text-zinc-950 hover:brightness-105 transition-[transform,opacity] active:scale-[0.96] cursor-pointer shrink-0"
-            >
-              <Plus className="w-[15px] h-[15px]" strokeWidth={2} />
-            </button>
-          </AccessibleTooltip>
+            <Pin className="w-[15px] h-[15px]" strokeWidth={1.75} />
+          </IconButton>
         </div>
+
+        <IconButton
+          label="Criar nova nota rápida"
+          size="sm"
+          variant="primary"
+          onClick={handleQuickAdd}
+        >
+          <Plus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+        </IconButton>
       </div>
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-5 pb-20 md:pb-6 odira-scroll">
-        <div className="max-w-5xl mx-auto space-y-6">
+        <div className="max-w-5xl mx-auto space-y-5">
           {/* Quick Capture Composer */}
           <div
-            className="rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-4 space-y-3 shadow-sm"
+            className="wb-surface-card rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3 shadow-[var(--surface-top-highlight)]"
             style={{ borderTopWidth: 3, borderTopColor: draftColor }}
           >
             <textarea
@@ -176,9 +152,9 @@ export function QuickNotesView({
               }}
               placeholder="Ideia, trecho ou diálogo... (Ctrl+Enter)"
               aria-label="Nova nota rápida"
-              className="w-full bg-transparent text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none resize-none leading-relaxed"
+              className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:outline-none resize-none leading-relaxed"
             />
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--cg-border)]/70">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--wb-border-hairline)]">
               <div className="flex items-center gap-1.5">
                 {NOTE_COLORS.map((c) => (
                   <AccessibleTooltip key={c.id} content={`Cor ${c.label}`} side="top">
@@ -188,7 +164,7 @@ export function QuickNotesView({
                       aria-label={`Cor ${c.label}`}
                       className={`w-4 h-4 rounded-full border-2 transition-transform cursor-pointer ${
                         draftColor === c.id
-                          ? 'border-white scale-115'
+                          ? 'border-[var(--text-primary)] scale-110'
                           : 'border-transparent opacity-70 hover:opacity-100'
                       }`}
                       style={{ backgroundColor: c.id }}
@@ -196,40 +172,46 @@ export function QuickNotesView({
                   </AccessibleTooltip>
                 ))}
               </div>
-              <AccessibleTooltip content="Adicionar nota rápida (Ctrl+Enter)" side="top">
-                <button
-                  type="button"
-                  onClick={handleCreate}
-                  disabled={!draft.trim()}
-                  aria-label="Adicionar nota rápida"
-                  className="w-8 h-8 rounded-lg inline-flex items-center justify-center bg-[#F59E0B] text-zinc-950 hover:brightness-105 disabled:opacity-40 disabled:pointer-events-none transition-[transform,opacity] active:scale-[0.96] cursor-pointer"
-                >
-                  <Plus className="w-[15px] h-[15px]" strokeWidth={2} />
-                </button>
-              </AccessibleTooltip>
+              <IconButton
+                label="Adicionar nota rápida (Ctrl+Enter)"
+                size="sm"
+                variant="primary"
+                disabled={!draft.trim()}
+                onClick={handleCreate}
+              >
+                <Plus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+              </IconButton>
             </div>
           </div>
 
           {/* Notes Grid */}
           {filteredNotes.length === 0 ? (
-            <div className="py-14 text-center space-y-3 border border-dashed border-[var(--cg-border)] rounded-2xl bg-[var(--cg-surface)]/40">
-              <StickyNote className="w-7 h-7 text-[#F59E0B]/70 mx-auto" strokeWidth={1.75} />
-              <p className="text-sm font-medium text-[var(--cg-ink)]">
-                {query || onlyPinned ? 'Nenhuma nota encontrada' : 'Sem notas rápidas'}
-              </p>
-            </div>
+            <WbEmptyState
+              icon={<StickyNote className="w-7 h-7" />}
+              title={query || onlyPinned ? 'Nenhuma nota encontrada' : 'Sem notas rápidas'}
+              action={
+                <IconButton
+                  label="Criar nota rápida"
+                  size="md"
+                  variant="primary"
+                  onClick={handleQuickAdd}
+                >
+                  <Plus className="w-4 h-4" />
+                </IconButton>
+              }
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredNotes.map((note) => {
-                const accent = note.color || '#F59E0B';
+                const accent = note.color || 'var(--accent-primary)';
                 const isCopied = copiedId === note.id;
                 return (
                   <article
                     key={note.id}
-                    className="group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden transition-colors hover:border-white/20 shadow-sm"
+                    className="wb-surface-card group rounded-2xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] flex flex-col overflow-hidden transition-colors hover:border-[var(--wb-accent-ring)] shadow-[var(--surface-top-highlight)]"
                     style={{ borderTopWidth: 3, borderTopColor: accent }}
                   >
-                    <div className="px-3 py-1.5 border-b border-[var(--cg-border)]/60 flex items-center justify-between gap-2">
+                    <div className="px-3 py-1.5 border-b border-[var(--wb-border-hairline)] flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1">
                         {NOTE_COLORS.map((c) => (
                           <AccessibleTooltip key={c.id} content={`Cor ${c.label}`} side="top">
@@ -239,7 +221,7 @@ export function QuickNotesView({
                               aria-label={`Mudar cor para ${c.label}`}
                               className={`w-3.5 h-3.5 rounded-full transition-transform cursor-pointer ${
                                 accent === c.id
-                                  ? 'ring-1 ring-white scale-110'
+                                  ? 'ring-1 ring-[var(--text-primary)] scale-110'
                                   : 'opacity-40 hover:opacity-90'
                               }`}
                               style={{ backgroundColor: c.id }}
@@ -248,107 +230,87 @@ export function QuickNotesView({
                         ))}
                       </div>
                       <div className="flex items-center gap-0.5">
-                        <AccessibleTooltip content="Copiar texto" side="top">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopy(note)}
-                            aria-label="Copiar texto da nota"
-                            className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
-                          >
-                            {isCopied ? (
-                              <Check className="w-[14px] h-[14px] text-emerald-400" strokeWidth={2} />
-                            ) : (
-                              <Copy className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                            )}
-                          </button>
-                        </AccessibleTooltip>
+                        <IconButton
+                          label="Copiar texto da nota"
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => void handleCopy(note)}
+                        >
+                          {isCopied ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={2} />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          )}
+                        </IconButton>
 
                         {onPromoteToDocument && (
-                          <AccessibleTooltip content="Promover para Manuscrito" side="top">
-                            <button
-                              type="button"
-                              onClick={() => onPromoteToDocument(note)}
-                              disabled={!note.text.trim()}
-                              aria-label="Promover nota rápida para Manuscrito"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[#F59E0B] hover:bg-[#F59E0B]/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-                            >
-                              <FilePlus2 className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            label="Promover para Manuscrito"
+                            size="xs"
+                            variant="ghost"
+                            disabled={!note.text.trim()}
+                            onClick={() => onPromoteToDocument(note)}
+                          >
+                            <FilePlus2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </IconButton>
                         )}
 
                         {onPromoteToBible && (
-                          <AccessibleTooltip content="Promover para Verbete da Bíblia" side="top">
-                            <button
-                              type="button"
-                              onClick={() => onPromoteToBible(note)}
-                              disabled={!note.text.trim()}
-                              aria-label="Promover nota rápida para Bíblia do Mundo"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-amber-400 hover:bg-amber-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-                            >
-                              <BookOpen className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            label="Promover para Bíblia do Mundo"
+                            size="xs"
+                            variant="ghost"
+                            disabled={!note.text.trim()}
+                            onClick={() => onPromoteToBible(note)}
+                          >
+                            <BookOpen className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </IconButton>
                         )}
 
                         {onPromoteToCharacter && (
-                          <AccessibleTooltip content="Promover para Ficha de Personagem" side="top">
-                            <button
-                              type="button"
-                              onClick={() => onPromoteToCharacter(note)}
-                              disabled={!note.text.trim()}
-                              aria-label="Promover nota rápida para Personagem"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-sky-400 hover:bg-sky-500/12 disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
-                            >
-                              <UserPlus className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            label="Promover para Personagem"
+                            size="xs"
+                            variant="ghost"
+                            disabled={!note.text.trim()}
+                            onClick={() => onPromoteToCharacter(note)}
+                          >
+                            <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          </IconButton>
                         )}
 
-                        <AccessibleTooltip
-                          content={note.pinned ? 'Desafixar nota' : 'Fixar no topo'}
-                          side="top"
+                        <IconButton
+                          label={note.pinned ? 'Desafixar nota' : 'Fixar nota'}
+                          size="xs"
+                          variant="ghost"
+                          active={Boolean(note.pinned)}
+                          aria-pressed={Boolean(note.pinned)}
+                          onClick={() => onUpdateNote(note.id, { pinned: !note.pinned })}
                         >
-                          <button
-                            type="button"
-                            onClick={() => onUpdateNote(note.id, { pinned: !note.pinned })}
-                            aria-label={note.pinned ? 'Desafixar nota' : 'Fixar nota'}
-                            aria-pressed={Boolean(note.pinned)}
-                            className={`w-7 h-7 rounded-md inline-flex items-center justify-center transition-colors cursor-pointer ${
-                              note.pinned
-                                ? 'text-[#F59E0B] bg-[#F59E0B]/15'
-                                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
-                            }`}
-                          >
-                            <Pin className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                          </button>
-                        </AccessibleTooltip>
+                          <Pin className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        </IconButton>
 
                         {confirmDeleteId === note.id ? (
-                          <AccessibleTooltip content="Confirmar exclusão da nota rápida" side="top">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmDeleteId(null);
-                                onDeleteNote(note.id);
-                              }}
-                              aria-label="Confirmar exclusão da nota rápida"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-rose-400 bg-rose-500/15 hover:bg-rose-500/25 transition-colors cursor-pointer"
-                            >
-                              <Check className="w-[14px] h-[14px]" strokeWidth={2} />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            label="Confirmar exclusão"
+                            size="xs"
+                            variant="danger"
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              onDeleteNote(note.id);
+                            }}
+                          >
+                            <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                          </IconButton>
                         ) : (
-                          <AccessibleTooltip content="Excluir nota rápida" side="top">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(note.id)}
-                              aria-label="Excluir nota rápida"
-                              className="w-7 h-7 rounded-md inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            >
-                              <Trash2 className="w-[14px] h-[14px]" strokeWidth={1.75} />
-                            </button>
-                          </AccessibleTooltip>
+                          <IconButton
+                            label="Excluir nota rápida"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => setConfirmDeleteId(note.id)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-rose-400" strokeWidth={1.75} />
+                          </IconButton>
                         )}
                       </div>
                     </div>
@@ -359,7 +321,7 @@ export function QuickNotesView({
                       onChange={(e) => onUpdateNote(note.id, { text: e.target.value })}
                       placeholder="Escreva sua nota..."
                       aria-label="Conteúdo da nota rápida"
-                      className="w-full flex-1 p-3.5 bg-transparent text-xs sm:text-sm text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none resize-y leading-relaxed"
+                      className="w-full flex-1 p-3.5 bg-transparent text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:outline-none resize-y leading-relaxed"
                     />
                   </article>
                 );

@@ -1678,21 +1678,44 @@ export function useVaultApp() {
     [activeUniverse, spaceNotes, updateVault]
   );
 
+  const syncCharacterNoteToEntity = (prev: VaultDatabase, note: VaultNote | undefined): VaultDatabase => {
+    if (!note || note.type !== 'personagem') return prev;
+    const existing = (prev.entities || []).find((e) => e.id === note.id);
+    if (!existing) return prev;
+    const synced: WorldEntity = {
+      ...existing,
+      name: note.title || existing.name,
+      aliases: note.aliases?.length ? note.aliases : existing.aliases,
+      summary: note.summary ?? existing.summary,
+      portrait: note.customAvatarUrl || note.coverImage || existing.portrait,
+      status: note.characterProfile?.status || note.properties.status || existing.status,
+      tags: note.supertags ?? existing.tags,
+      updatedAt: note.updatedAt,
+    };
+    return upsertEntityInVault(prev, synced);
+  };
+
   const handleUpdateNote = useCallback(
     (id: string, patch: Partial<VaultNote>) => {
-      updateVault((prev) => ({
-        ...prev,
-        notes: prev.notes.map((n) =>
-          n.id === id ? { ...n, ...patch, updatedAt: new Date().toISOString() } : n
-        ),
-      }));
+      updateVault((prev) => {
+        const now = new Date().toISOString();
+        const nextNotes = prev.notes.map((n) =>
+          n.id === id ? { ...n, ...patch, updatedAt: now } : n
+        );
+        const updatedNote = nextNotes.find((n) => n.id === id);
+        return syncCharacterNoteToEntity({ ...prev, notes: nextNotes }, updatedNote);
+      });
     },
     [updateVault, worldSubTab, literaryIdeaTab]
   );
 
   const handlePatchNote = useCallback(
     (id: string, updater: (current: VaultNote) => VaultNote) => {
-      updateVault((prev) => patchNoteInVault(prev, id, updater));
+      updateVault((prev) => {
+        const next = patchNoteInVault(prev, id, updater);
+        const updatedNote = next.notes.find((n) => n.id === id);
+        return syncCharacterNoteToEntity(next, updatedNote);
+      });
     },
     [updateVault, worldSubTab, literaryIdeaTab]
   );

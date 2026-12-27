@@ -21,6 +21,7 @@ const MoodBoardView = lazy(() =>
 interface IdeasHubViewProps {
   activeTab: LiteraryIdeaTab;
   onChangeTab: (tab: LiteraryIdeaTab) => void;
+  hideHeader?: boolean;
   quickNotes: QuickNoteItem[];
   libraryData: LibraryWorkspaceData;
   galleryItems: GalleryMediaItem[];
@@ -40,6 +41,7 @@ interface IdeasHubViewProps {
 export function IdeasHubView({
   activeTab,
   onChangeTab,
+  hideHeader = false,
   quickNotes,
   libraryData,
   galleryItems,
@@ -55,8 +57,9 @@ export function IdeasHubView({
   const mindMapCount = libraryData.mindMaps?.length || 0;
 
   return (
-    <div className="h-full flex flex-col min-h-0 overflow-hidden bg-transparent">
-      {/* Compact single-line Ideas Hub switcher (44px) */}
+    <div className="wb-studio h-full flex flex-col min-h-0 overflow-hidden bg-transparent">
+      {/* Compact single-line Ideas Hub switcher (only when rendered standalone) */}
+      {!hideHeader && (
       <div className="h-11 px-3 sm:px-5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Lightbulb className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.75} />
@@ -113,6 +116,7 @@ export function IdeasHubView({
           </AccessibleTooltip>
         </div>
       </div>
+      )}
 
       {/* Body */}
       <div className="flex-1 min-h-0 overflow-hidden">

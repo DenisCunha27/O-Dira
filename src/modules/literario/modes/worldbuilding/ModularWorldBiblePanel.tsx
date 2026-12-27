@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, FolderPlus, Plus, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  FolderPlus,
+  LayoutGrid,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Sparkles,
+} from 'lucide-react';
 import type {
   TimelineEra,
   TimelineEvent,
@@ -11,15 +19,26 @@ import type {
 } from '../../../../core/types/vault';
 import {
   collectUnifiedBacklinks,
+  createEntityByType,
   createEntityFromTemplate,
   GENRE_TEMPLATES,
   getAllCategories,
+  getCategoryMeta,
   type UnifiedBacklink,
   type WorldGenreId,
 } from '../../../../core/entities/entityRegistry';
 import { generateId } from '../../../../shared/utils/vaultLogic';
-import { Button, EmptyState, Input, Modal, SearchInput } from '../../../../components/ui';
-import { EntityCard, EntityForm } from '../../../../components/domain';
+import {
+  AccessibleTooltip,
+  Button,
+  IconButton,
+  Input,
+  Modal,
+  SearchInput,
+} from '../../../../components/ui';
+import { EntityCard, EntityDossierView, EntityForm } from '../../../../components/domain';
+import { EntityCategoryIcon } from '../../../../components/domain/EntityCard';
+import { WbEmptyState } from './WorldBuildingPrimitives';
 
 export interface ModularWorldBiblePanelProps {
   universeId: string;
@@ -36,6 +55,7 @@ export interface ModularWorldBiblePanelProps {
   onDeleteEntity: (entityId: string) => void;
   onAddCustomCategory: (category: UniverseCustomCategory) => void;
   onNavigateBacklink: (link: UnifiedBacklink) => void;
+  onOpenCharacter?: (characterId: string) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -61,18 +81,28 @@ export function ModularWorldBiblePanel({
   onDeleteEntity,
   onAddCustomCategory,
   onNavigateBacklink,
+  onOpenCharacter,
   onNotify,
 }: ModularWorldBiblePanelProps) {
-  const [internalId, setInternalId] = useState<string | null>(entities[0]?.id || null);
+  const bibleEntities = useMemo(
+    () => entities.filter((e) => e.type !== 'personagem'),
+    [entities]
+  );
+  const [internalId, setInternalId] = useState<string | null>(bibleEntities[0]?.id || null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [viewMode, setViewMode] = useState<'editor' | 'dossier' | 'gallery'>('editor');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState<WorldGenreId>('fantasia');
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [newCatLabel, setNewCatLabel] = useState('');
-  const [newCatColor, setNewCatColor] = useState('#8B5CF6');
+  const [newCatColor, setNewCatColor] = useState('#C084FC');
 
-  const categories = useMemo(() => getAllCategories(customCategories), [customCategories]);
+  const categories = useMemo(
+    () => getAllCategories(customCategories).filter((c) => c.id !== 'personagem'),
+    [customCategories]
+  );
 
   const activeId = selectedEntityId ?? internalId;
   const setActiveId = (id: string | null) => {
@@ -80,9 +110,18 @@ export function ModularWorldBiblePanel({
     onSelectEntityId?.(id);
   };
 
+  const handleSelectLinkedEntity = (id: string) => {
+    const target = entities.find((e) => e.id === id);
+    if (target?.type === 'personagem') {
+      onOpenCharacter?.(id);
+      return;
+    }
+    setActiveId(id);
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return entities.filter((e) => {
+    return bibleEntities.filter((e) => {
       if (typeFilter !== 'all' && e.type !== typeFilter) return false;
       if (!q) return true;
       return (
@@ -92,11 +131,11 @@ export function ModularWorldBiblePanel({
         e.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [entities, query, typeFilter]);
+  }, [bibleEntities, query, typeFilter]);
 
   const activeEntity = useMemo(
-    () => entities.find((e) => e.id === activeId) || filtered[0] || null,
-    [entities, activeId, filtered]
+    () => bibleEntities.find((e) => e.id === activeId) || filtered[0] || null,
+    [bibleEntities, activeId, filtered]
   );
 
   const activeBacklinks = useMemo(() => {
@@ -115,24 +154,12 @@ export function ModularWorldBiblePanel({
     [notes]
   );
 
-  const handleCreateBlank = (type = typeFilter === 'all' ? 'personagem' : typeFilter) => {
-    const now = new Date().toISOString();
-    const created: WorldEntity = {
-      id: generateId('ent'),
-      universeId,
-      type,
-      name: 'Nova Ficha',
-      aliases: [],
-      status: 'Ativo',
-      summary: '',
-      tags: [],
-      blocks: [{ id: generateId('blk'), kind: 'text', title: 'Notas', content: '' }],
-      states: [],
-      createdAt: now,
-      updatedAt: now,
-    };
+  const handleCreateBlank = (type = typeFilter === 'all' ? 'local' : typeFilter) => {
+    const safeType = type === 'personagem' ? 'local' : type;
+    const created = createEntityByType(universeId, safeType);
     onSaveEntity(created);
     setActiveId(created.id);
+    setViewMode('editor');
   };
 
   const handleCreateCategory = () => {
@@ -146,100 +173,273 @@ export function ModularWorldBiblePanel({
     onAddCustomCategory({ id: id || generateId('cat'), label: clean, accent: newCatColor });
     setNewCatLabel('');
     setCategoryModalOpen(false);
-    onNotify?.(`Categoria "${clean}" adicionada ao universo!`);
+    onNotify?.(`Categoria "${clean}" adicionada!`);
   };
 
   return (
-    <div className="h-full flex flex-col md:flex-row min-h-0 overflow-hidden">
-      {/* Left rail: unified filter + entities list */}
-      <aside className="w-full md:w-[300px] lg:w-[330px] shrink-0 border-b md:border-b-0 md:border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col max-h-[38vh] md:max-h-none min-h-0">
-        <div className="p-3 border-b border-[var(--border-subtle)] space-y-2 shrink-0">
-          <div className="flex items-center justify-between gap-1.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              Entidades do Universo ({entities.length})
-            </h2>
-            <div className="flex items-center gap-1">
-              <Button size="xs" variant="ghost" onClick={() => setCategoryModalOpen(true)}>
-                <FolderPlus className="w-3.5 h-3.5" />
-                <span>Categoria</span>
-              </Button>
-              <Button size="xs" variant="secondary" onClick={() => setTemplateModalOpen(true)}>
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Template</span>
-              </Button>
-              <Button size="xs" variant="primary" onClick={() => handleCreateBlank()}>
-                <Plus className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <SearchInput
-            uiSize="sm"
-            value={query}
-            onValueChange={setQuery}
-            placeholder="Buscar nome, apelido ou #tag..."
-          />
-
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
-            <button
-              type="button"
-              onClick={() => setTypeFilter('all')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
-                typeFilter === 'all'
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                  : 'bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+    <div className="wb-studio h-full flex flex-col md:flex-row min-h-0 overflow-hidden bg-transparent">
+      {/* Simplified Icon-First Sidebar (collapsible on desktop, zero redundant title) */}
+      <aside
+        aria-label="Lista de fichas do universo"
+        className={`shrink-0 border-b md:border-b-0 md:border-r border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] flex flex-col min-h-0 transition-[width] duration-150 ${
+          sidebarCollapsed
+            ? 'w-full md:w-12 max-h-12 md:max-h-none'
+            : 'w-full md:w-[290px] lg:w-[315px] max-h-[38vh] md:max-h-none'
+        }`}
+      >
+        {sidebarCollapsed ? (
+          <div className="flex md:flex-col items-center justify-center gap-1.5 p-2">
+            <IconButton
+              label="Expandir barra lateral"
+              size="sm"
+              variant="ghost"
+              onClick={() => setSidebarCollapsed(false)}
             >
-              Todas ({entities.length})
-            </button>
-            {categories.map((cat) => {
-              const count = entities.filter((e) => e.type === cat.id).length;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setTypeFilter(cat.id)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
-                    typeFilter === cat.id
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                      : 'bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {cat.label} {count > 0 ? `(${count})` : ''}
-                </button>
-              );
-            })}
+              <PanelLeftOpen className="w-[15px] h-[15px]" strokeWidth={1.75} />
+            </IconButton>
+            <IconButton
+              label="Nova ficha"
+              size="sm"
+              variant="primary"
+              onClick={() => handleCreateBlank()}
+            >
+              <Plus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+            </IconButton>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="p-2.5 border-b border-[var(--wb-border-hairline)] space-y-2 shrink-0">
+              {/* Compact search + icon-only controls with ARIA tooltips */}
+              <div className="flex items-center gap-1">
+                <SearchInput
+                  uiSize="sm"
+                  value={query}
+                  onValueChange={setQuery}
+                  placeholder="Buscar..."
+                  containerClassName="flex-1 min-w-0"
+                />
+                <IconButton
+                  label="Nova categoria"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setCategoryModalOpen(true)}
+                >
+                  <FolderPlus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+                <IconButton
+                  label="Criar de template"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTemplateModalOpen(true)}
+                >
+                  <Sparkles className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+                <IconButton
+                  label={viewMode === 'gallery' ? 'Voltar ao editor' : 'Modo Galeria visual'}
+                  size="sm"
+                  variant="ghost"
+                  active={viewMode === 'gallery'}
+                  onClick={() => setViewMode((m) => (m === 'gallery' ? 'editor' : 'gallery'))}
+                >
+                  <LayoutGrid className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+                <IconButton
+                  label={typeFilter === 'entidade' ? 'Nova Entidade Cósmica' : 'Nova ficha'}
+                  size="sm"
+                  variant="primary"
+                  onClick={() => handleCreateBlank()}
+                >
+                  <Plus className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+                <IconButton
+                  label="Recolher barra lateral"
+                  size="sm"
+                  variant="ghost"
+                  className="hidden md:inline-flex"
+                  onClick={() => setSidebarCollapsed(true)}
+                >
+                  <PanelLeftClose className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+              </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 odira-scroll">
-          {filtered.length === 0 ? (
-            <EmptyState
-              icon={<BookOpen className="w-5 h-5" />}
-              title="Nenhuma ficha aqui"
-              actionLabel="Criar ficha"
-              onAction={() => handleCreateBlank()}
-            />
-          ) : (
-            filtered.map((ent) => (
-              <EntityCard
-                key={ent.id}
-                entity={ent}
-                customCategories={customCategories}
-                selected={activeEntity?.id === ent.id}
-                compact
-                onClick={() => setActiveId(ent.id)}
-              />
-            ))
-          )}
-        </div>
+              {/* Icon-first category filter bar with ARIA labels & tabular counts */}
+              <div
+                role="tablist"
+                aria-label="Filtrar por tipo de ficha"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5"
+              >
+                <AccessibleTooltip content={`Todas (${bibleEntities.length})`} side="bottom">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={typeFilter === 'all'}
+                    aria-label={`Todas as fichas (${bibleEntities.length})`}
+                    onClick={() => setTypeFilter('all')}
+                    className={`h-8 px-2 rounded-lg inline-flex items-center justify-center gap-1 text-[11px] font-mono tabular-nums shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+                      typeFilter === 'all'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] font-semibold'
+                        : 'bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <LayoutGrid className="w-[15px] h-[15px]" strokeWidth={1.75} aria-hidden="true" />
+                    <span>{bibleEntities.length}</span>
+                  </button>
+                </AccessibleTooltip>
+
+                {categories.map((cat) => {
+                  const count = bibleEntities.filter((e) => e.type === cat.id).length;
+                  const active = typeFilter === cat.id;
+                  return (
+                    <AccessibleTooltip
+                      key={cat.id}
+                      content={`${cat.label}${count > 0 ? ` (${count})` : ''}`}
+                      side="bottom"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={`${cat.label} (${count})`}
+                        onClick={() => setTypeFilter(cat.id)}
+                        style={
+                          active
+                            ? {
+                                backgroundColor: cat.accent,
+                                color: '#0B0E14',
+                              }
+                            : undefined
+                        }
+                        className={`h-8 min-w-[32px] px-1.5 rounded-lg inline-flex items-center justify-center gap-1 text-[10px] font-mono tabular-nums shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/70 ${
+                          active
+                            ? 'font-bold shadow-sm'
+                            : 'bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span style={!active ? { color: cat.accent } : undefined}>
+                          <EntityCategoryIcon type={cat.id} className="w-[15px] h-[15px]" />
+                        </span>
+                        {count > 0 && <span>{count}</span>}
+                      </button>
+                    </AccessibleTooltip>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5 odira-scroll">
+              {filtered.length === 0 ? (
+                <WbEmptyState
+                  icon={<BookOpen className="w-6 h-6" />}
+                  title="Sem fichas"
+                  action={
+                    <IconButton
+                      label="Criar ficha"
+                      size="md"
+                      variant="primary"
+                      onClick={() => handleCreateBlank()}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </IconButton>
+                  }
+                />
+              ) : (
+                filtered.map((ent) => (
+                  <EntityCard
+                    key={ent.id}
+                    entity={ent}
+                    customCategories={customCategories}
+                    selected={activeEntity?.id === ent.id}
+                    compact
+                    onClick={() => {
+                      setActiveId(ent.id);
+                      if (viewMode === 'gallery') setViewMode('editor');
+                    }}
+                  />
+                ))
+              )}
+            </div>
+          </>
+        )}
       </aside>
 
-      {/* Right pane: modular block builder */}
-      <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 odira-scroll">
-        {activeEntity ? (
-          <div className="max-w-4xl mx-auto">
-            <EntityForm
+      {/* Main Content: Gallery Grid, Official Dossier Reader, or Modular Editor */}
+      <main className="flex-1 min-h-0 overflow-hidden bg-transparent">
+        {viewMode === 'gallery' ? (
+          <div className="h-full overflow-y-auto p-4 sm:p-6 odira-scroll">
+            {filtered.length === 0 ? (
+              <WbEmptyState
+                icon={<BookOpen className="w-7 h-7" />}
+                title="Nenhuma ficha na galeria"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => handleCreateBlank()}>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Criar Ficha</span>
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 max-w-6xl mx-auto">
+                {filtered.map((ent) => {
+                  const cat = getCategoryMeta(ent.type, customCategories);
+                  const isCosmic = ent.type === 'entidade';
+                  return (
+                    <article
+                      key={ent.id}
+                      onClick={() => {
+                        setActiveId(ent.id);
+                        setViewMode('dossier');
+                      }}
+                      className="wb-surface-card rounded-2xl overflow-hidden border border-[var(--wb-border-hairline)] hover:border-[var(--wb-accent-ring)] transition-colors cursor-pointer group flex flex-col"
+                    >
+                      <div
+                        className="h-32 relative overflow-hidden flex items-center justify-center"
+                        style={{
+                          background: isCosmic
+                            ? `radial-gradient(circle at 30% 25%, color-mix(in srgb, ${cat.accent} 34%, transparent), var(--bg-app))`
+                            : `linear-gradient(135deg, color-mix(in srgb, ${cat.accent} 18%, var(--bg-app)), var(--bg-surface))`,
+                          color: cat.accent,
+                        }}
+                      >
+                        {ent.portrait ? (
+                          <img
+                            src={ent.portrait}
+                            alt={ent.name}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                          />
+                        ) : (
+                          <EntityCategoryIcon type={ent.type} className="w-10 h-10 opacity-75" />
+                        )}
+                        <div className="absolute inset-0" style={{ background: 'var(--wb-scrim)' }} />
+                        <span
+                          className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold backdrop-blur-md border"
+                          style={{
+                            backgroundColor: `color-mix(in srgb, ${cat.accent} 22%, rgba(0,0,0,0.45))`,
+                            borderColor: `color-mix(in srgb, ${cat.accent} 50%, transparent)`,
+                            color: '#FFFFFF',
+                          }}
+                        >
+                          {cat.label}
+                        </span>
+                      </div>
+                      <div className="p-3.5 space-y-1 flex-1">
+                        <h3 className="font-editorial text-base font-semibold text-[var(--text-primary)] truncate">
+                          {ent.name}
+                        </h3>
+                        {ent.summary && (
+                          <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
+                            {ent.summary}
+                          </p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : activeEntity ? (
+          viewMode === 'dossier' ? (
+            <EntityDossierView
               entity={activeEntity}
               allEntities={entities}
               customCategories={customCategories}
@@ -247,24 +447,47 @@ export function ModularWorldBiblePanel({
               events={events}
               chapters={chapters}
               backlinks={activeBacklinks}
-              onChange={onSaveEntity}
-              onDelete={(id) => {
-                onDeleteEntity(id);
-                setActiveId(null);
-                onNotify?.('Ficha removida.');
-              }}
+              onExitDossier={() => setViewMode('editor')}
+              onSelectEntity={handleSelectLinkedEntity}
               onNavigateBacklink={onNavigateBacklink}
-              onSelectEntity={(id) => setActiveId(id)}
-              onNotify={onNotify}
             />
-          </div>
+          ) : (
+            <div className="h-full overflow-y-auto p-4 sm:p-6 odira-scroll">
+              <div className="max-w-4xl mx-auto">
+                <EntityForm
+                  entity={activeEntity}
+                  allEntities={entities}
+                  customCategories={customCategories}
+                  excludedTypes={['personagem']}
+                  eras={eras}
+                  events={events}
+                  chapters={chapters}
+                  backlinks={activeBacklinks}
+                  onChange={onSaveEntity}
+                  onOpenDossier={() => setViewMode('dossier')}
+                  onDelete={(id) => {
+                    onDeleteEntity(id);
+                    setActiveId(null);
+                    onNotify?.('Ficha removida.');
+                  }}
+                  onNavigateBacklink={onNavigateBacklink}
+                  onSelectEntity={handleSelectLinkedEntity}
+                  onNotify={onNotify}
+                />
+              </div>
+            </div>
+          )
         ) : (
           <div className="h-full flex items-center justify-center">
-            <EmptyState
-              icon={<BookOpen className="w-6 h-6" />}
-              title="Selecione ou crie uma ficha modular"
-              actionLabel="Nova Ficha"
-              onAction={() => handleCreateBlank()}
+            <WbEmptyState
+              icon={<BookOpen className="w-7 h-7" />}
+              title="Crie sua primeira ficha"
+              action={
+                <Button variant="primary" size="sm" onClick={() => handleCreateBlank()}>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Nova Ficha</span>
+                </Button>
+              }
             />
           </div>
         )}
@@ -274,8 +497,8 @@ export function ModularWorldBiblePanel({
       <Modal
         open={templateModalOpen}
         onClose={() => setTemplateModalOpen(false)}
-        title="Templates Opcionais por Gênero"
-        subtitle="Comece enxuto e adicione blocos apenas quando precisar"
+        title="Templates por Gênero"
+        subtitle="Inclui Deuses / Entidades Cósmicas, Personagens, Facções e Sistemas"
         maxWidthClass="max-w-xl"
       >
         <div className="space-y-4">
@@ -293,7 +516,7 @@ export function ModularWorldBiblePanel({
           </div>
 
           <div className="grid sm:grid-cols-2 gap-2.5">
-            {GENRE_TEMPLATES.filter((t) => t.genre === selectedGenre).map((tpl) => (
+            {GENRE_TEMPLATES.filter((t) => t.genre === selectedGenre && t.type !== 'personagem').map((tpl) => (
               <button
                 key={tpl.id}
                 type="button"
@@ -301,12 +524,16 @@ export function ModularWorldBiblePanel({
                   const created = createEntityFromTemplate(universeId, tpl);
                   onSaveEntity(created);
                   setActiveId(created.id);
+                  setViewMode('editor');
                   setTemplateModalOpen(false);
                   onNotify?.(`Ficha criada a partir de "${tpl.label}"!`);
                 }}
-                className="p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]/50 hover:border-[var(--accent-primary)] text-left space-y-1 transition-colors cursor-pointer"
+                className="wb-surface-card p-3 rounded-xl border border-[var(--wb-border-hairline)] hover:border-[var(--wb-accent-ring)] text-left space-y-1 transition-colors cursor-pointer"
               >
-                <div className="text-xs font-semibold text-[var(--text-primary)]">{tpl.label}</div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                  <EntityCategoryIcon type={tpl.type} className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>{tpl.label}</span>
+                </div>
                 <p className="text-[11px] text-[var(--text-secondary)]">{tpl.summary}</p>
               </button>
             ))}
@@ -318,7 +545,7 @@ export function ModularWorldBiblePanel({
       <Modal
         open={categoryModalOpen}
         onClose={() => setCategoryModalOpen(false)}
-        title="Nova Categoria de Worldbuilding"
+        title="Nova Categoria"
         maxWidthClass="max-w-sm"
         footer={
           <div className="px-5 py-3 border-t border-[var(--border-subtle)] flex justify-end gap-2">
@@ -337,10 +564,10 @@ export function ModularWorldBiblePanel({
             <Input
               value={newCatLabel}
               onChange={(e) => setNewCatLabel(e.target.value)}
-              placeholder="Ex.: Naves, Guildas, Feitiços, Receitas..."
+              placeholder="Ex.: Naves, Guildas, Feitiços..."
             />
           </label>
-          <label className="flex items-center justify-between gap-2 text-xs">
+          <label className="flex items-center justify-between text-xs">
             <span className="text-[var(--text-secondary)]">Cor de destaque</span>
             <input
               type="color"
