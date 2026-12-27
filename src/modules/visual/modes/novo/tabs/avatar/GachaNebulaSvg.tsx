@@ -30,7 +30,6 @@ import {
 } from '../../../../../../shared/utils/gachaNebulaTypes';
 import {
   computeHierarchicalPoseTransforms,
-  GACHA_RIG_BONE_LINKS,
   type GachaEditToolMode,
   type GachaPoseToolMode,
 } from '../../../../../../shared/utils/gachaDirectEdit';
@@ -379,10 +378,12 @@ export interface GachaEditInteractive {
 function TightAssetGizmo({
   geomRef,
   depKey,
+  showScaleHandle = true,
   onHandleDown,
 }: {
   geomRef: React.RefObject<SVGGElement | null>;
   depKey: string;
+  showScaleHandle?: boolean;
   onHandleDown: (handle: 'rotate' | 'scale', e: ReactPointerEvent<SVGElement>) => void;
 }) {
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -454,22 +455,24 @@ function TightAssetGizmo({
         }}
       />
       {/* Bottom-Right Scale Handle */}
-      <rect
-        x={rx + rw - 4.5}
-        y={ry + rh - 4.5}
-        width="9"
-        height="9"
-        rx="1.8"
-        fill="#F59E0B"
-        stroke="#ffffff"
-        strokeWidth="1.3"
-        data-gizmo-handle="scale"
-        style={{ cursor: 'nwse-resize' }}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          onHandleDown('scale', e);
-        }}
-      />
+      {showScaleHandle ? (
+        <rect
+          x={rx + rw - 4.5}
+          y={ry + rh - 4.5}
+          width="9"
+          height="9"
+          rx="1.8"
+          fill="#F59E0B"
+          stroke="#ffffff"
+          strokeWidth="1.3"
+          data-gizmo-handle="scale"
+          style={{ cursor: 'nwse-resize' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onHandleDown('scale', e);
+          }}
+        />
+      ) : null}
     </g>
   );
 }
@@ -483,6 +486,8 @@ export interface GachaPoseInteractive {
   enabled: boolean;
   toolMode: GachaPoseToolMode;
   selectedRigPart: GachaRigPartName | null;
+  hoveredRigPart?: GachaRigPartName | null;
+  onHoverRigPart?: (part: GachaRigPartName | null) => void;
   onRigPartPointerDown: (
     part: GachaRigPartName,
     mode: 'move' | 'rotate',
@@ -520,6 +525,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const requiredParts = useMemo(() => computeRequiredCategories(g), [g]);
   const { manifest, poses, version: assetVersion } = useGachaNebulaAssets(requiredParts);
   const selectedGeomRef = useRef<SVGGElement | null>(null);
+  const selectedRigGeomRef = useRef<SVGGElement | null>(null);
 
   const viewBox =
     viewBoxOverride ?? (cropMode === 'full' ? '0 0 320 640' : '44 52 232 232');
@@ -641,9 +647,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       },
       {
         key: 'headSkin',
-        order: 30,
-        node: (
-          <g transform="matrix(0.785 0 0 0.808 -2.5 -47.2)" data-export-part="face">
+        order: 30 + zOf('headSkin'),
+        node: renderSlot(
+          'headSkin',
+          'matrix(0.785 0 0 0.808 -2.5 -47.2)',
+          <g data-export-part="face">
             {renderPrimitives(getFrame('headShape', g.headShape), skinColors, collector, 'headSkin')}
           </g>
         ),
@@ -943,6 +951,12 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     const prefix = isBack ? 'handR' : 'handL';
     const wrapperTransform = isBack ? 'matrix(-1 0 0 1 -0.8 1)' : 'translate(0.3 0)';
 
+    const handSlot: GachaAdjustableSlotId = isBack ? 'handRight' : 'handLeft';
+    const gloveSlot: GachaAdjustableSlotId = isBack ? 'glovesRight' : 'glovesLeft';
+    const wristSlot: GachaAdjustableSlotId = isBack ? 'wristRight' : 'wristLeft';
+    const slvSlot: GachaAdjustableSlotId = isBack ? 'sleevesLowerRight' : 'sleevesLowerLeft';
+    const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+
     let glovePrims: readonly GachaPrim[] | undefined;
     if (g.gloves > 0 && handFrame?.gs && glovesBank) {
       const bank = glovesBank[String(handFrame.gs)];
@@ -951,31 +965,64 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       }
     }
 
-    return (
-      <g transform={wrapperTransform}>
-        {handFrame ? renderPrimitives(handFrame.p, skinColors, collector, `${prefix}-skin`) : null}
-        {glovePrims ? (
-          <g transform={handFrame?.gm ? matAttr(handFrame.gm) : undefined}>
-            {renderPrimitives(glovePrims, g.glovesColors, collector, `${prefix}-glove`)}
-          </g>
-        ) : null}
-        <g transform={handFrame?.sm ? matAttr(handFrame.sm) : undefined}>
-          {g.wrist > 0 ? (
-            <g transform="translate(-3 9)">
-              {renderPrimitives(getFrame('wrist', g.wrist), g.wristColors, collector, `${prefix}-wrist`)}
-            </g>
-          ) : null}
-          {g.sleeves > 0 ? (
-            <g transform="translate(1.2 -6.4)">
-              {renderPrimitives(
-                getFrame('sleevesLower', g.sleeves),
-                g.sleevesColors,
-                collector,
-                `${prefix}-slv`
+    const parts: Array<{ key: string; order: number; node: ReactNode }> = [
+      {
+        key: 'skin',
+        order: 10 + zOf(handSlot),
+        node: handFrame
+          ? renderSlot(handSlot, undefined, renderPrimitives(handFrame.p, skinColors, collector, `${prefix}-skin`))
+          : null,
+      },
+      {
+        key: 'glove',
+        order: 20 + zOf(gloveSlot),
+        node: glovePrims
+          ? renderSlot(
+              gloveSlot,
+              handFrame?.gm ? matAttr(handFrame.gm) : undefined,
+              renderPrimitives(glovePrims, g.glovesColors, collector, `${prefix}-glove`)
+            )
+          : null,
+      },
+      {
+        key: 'wrist',
+        order: 30 + zOf(wristSlot),
+        node:
+          g.wrist > 0 ? (
+            <g transform={handFrame?.sm ? matAttr(handFrame.sm) : undefined}>
+              {renderSlot(
+                wristSlot,
+                'translate(-3 9)',
+                renderPrimitives(getFrame('wrist', g.wrist), g.wristColors, collector, `${prefix}-wrist`)
               )}
             </g>
-          ) : null}
-        </g>
+          ) : null,
+      },
+      {
+        key: 'slv',
+        order: 40 + zOf(slvSlot),
+        node:
+          g.sleeves > 0 ? (
+            <g transform={handFrame?.sm ? matAttr(handFrame.sm) : undefined}>
+              {renderSlot(
+                slvSlot,
+                'translate(1.2 -6.4)',
+                renderPrimitives(
+                  getFrame('sleevesLower', g.sleeves),
+                  g.sleevesColors,
+                  collector,
+                  `${prefix}-slv`
+                )
+              )}
+            </g>
+          ) : null,
+      },
+    ];
+    parts.sort((a, b) => a.order - b.order);
+
+    return (
+      <g transform={wrapperTransform}>
+        {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
       </g>
     );
   };
@@ -1063,34 +1110,36 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
       case 'backshoulder':
       case 'shoulder': {
-        const pfx = partName === 'backshoulder' ? 'shR' : 'shL';
-        return (
-          <>
-            <g transform="translate(0.1 0.2)">
-              {renderPrimitives(baseSkin?.shoulder, skinColors, collector, `${pfx}-skin`)}
-            </g>
-            {g.sleeves > 0 ? (
-              <g transform="translate(0.1 -0.1)">
-                {renderPrimitives(
-                  getFrame('sleevesUpper', g.sleeves),
-                  g.sleevesColors,
-                  collector,
-                  `${pfx}-slv`
-                )}
-              </g>
-            ) : null}
-            {g.shoulder > 0 ? (
-              <g transform="translate(2.5 -12.9)">
-                {renderPrimitives(
-                  getFrame('shoulder', g.shoulder),
-                  g.shoulderColors,
-                  collector,
-                  `${pfx}-pad`
-                )}
-              </g>
-            ) : null}
-          </>
-        );
+        const isBack = partName === 'backshoulder';
+        const pfx = isBack ? 'shR' : 'shL';
+        const skinSlot: GachaAdjustableSlotId = isBack ? 'armRightSkin' : 'armLeftSkin';
+        const slvSlot: GachaAdjustableSlotId = isBack ? 'sleevesRight' : 'sleevesLeft';
+        const padSlot: GachaAdjustableSlotId = isBack ? 'shoulderRight' : 'shoulderLeft';
+        const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const parts = [
+          {
+            key: 'skin',
+            order: 10 + zOf(skinSlot),
+            node: renderSlot(skinSlot, 'translate(0.1 0.2)', renderPrimitives(baseSkin?.shoulder, skinColors, collector, `${pfx}-skin`)),
+          },
+          {
+            key: 'slv',
+            order: 20 + zOf(slvSlot),
+            node:
+              g.sleeves > 0
+                ? renderSlot(slvSlot, 'translate(0.1 -0.1)', renderPrimitives(getFrame('sleevesUpper', g.sleeves), g.sleevesColors, collector, `${pfx}-slv`))
+                : null,
+          },
+          {
+            key: 'pad',
+            order: 30 + zOf(padSlot),
+            node:
+              g.shoulder > 0
+                ? renderSlot(padSlot, 'translate(2.5 -12.9)', renderPrimitives(getFrame('shoulder', g.shoulder), g.shoulderColors, collector, `${pfx}-pad`))
+                : null,
+          },
+        ].sort((a, b) => a.order - b.order);
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'backhand':
@@ -1115,180 +1164,186 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
       case 'backthigh':
       case 'thigh': {
-        const pfx = partName === 'backthigh' ? 'thR' : 'thL';
-        return (
-          <>
-            <g transform="translate(-1 1.6)">
-              {renderPrimitives(baseSkin?.thigh, skinColors, collector, `${pfx}-skin`)}
-            </g>
-            {g.socks > 0 ? (
-              <g transform="translate(-0.9 2)">
-                {renderPrimitives(
-                  getFrame('socksThigh', g.socks),
-                  g.socksColors,
-                  collector,
-                  `${pfx}-sock`
-                )}
-              </g>
-            ) : null}
-            {g.pants > 0 ? (
-              <g transform="translate(0 -0.1)">
-                {renderPrimitives(
-                  getFrame('pantsThigh', g.pants),
-                  g.pantsColors,
-                  collector,
-                  `${pfx}-pant`
-                )}
-              </g>
-            ) : null}
-            {g.thighAcc > 0
-              ? renderPrimitives(
-                  getFrame('thighAcc', g.thighAcc),
-                  g.thighAccColors,
-                  collector,
-                  `${pfx}-acc`
-                )
-              : null}
-          </>
-        );
+        const isBack = partName === 'backthigh';
+        const pfx = isBack ? 'thR' : 'thL';
+        const skinSlot: GachaAdjustableSlotId = isBack ? 'thighRightSkin' : 'thighLeftSkin';
+        const sockSlot: GachaAdjustableSlotId = isBack ? 'socksThighRight' : 'socksThighLeft';
+        const pantSlot: GachaAdjustableSlotId = isBack ? 'pantsThighRight' : 'pantsThighLeft';
+        const accSlot: GachaAdjustableSlotId = isBack ? 'thighAccRight' : 'thighAccLeft';
+        const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const parts = [
+          {
+            key: 'skin',
+            order: 10 + zOf(skinSlot),
+            node: renderSlot(skinSlot, 'translate(-1 1.6)', renderPrimitives(baseSkin?.thigh, skinColors, collector, `${pfx}-skin`)),
+          },
+          {
+            key: 'sock',
+            order: 20 + zOf(sockSlot),
+            node:
+              g.socks > 0
+                ? renderSlot(sockSlot, 'translate(-0.9 2)', renderPrimitives(getFrame('socksThigh', g.socks), g.socksColors, collector, `${pfx}-sock`))
+                : null,
+          },
+          {
+            key: 'pant',
+            order: 30 + zOf(pantSlot),
+            node:
+              g.pants > 0
+                ? renderSlot(pantSlot, 'translate(0 -0.1)', renderPrimitives(getFrame('pantsThigh', g.pants), g.pantsColors, collector, `${pfx}-pant`))
+                : null,
+          },
+          {
+            key: 'acc',
+            order: 40 + zOf(accSlot),
+            node:
+              g.thighAcc > 0
+                ? renderSlot(accSlot, undefined, renderPrimitives(getFrame('thighAcc', g.thighAcc), g.thighAccColors, collector, `${pfx}-acc`))
+                : null,
+          },
+        ].sort((a, b) => a.order - b.order);
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
       case 'backfoot':
       case 'foot': {
-        const pfx = partName === 'backfoot' ? 'ftR' : 'ftL';
-        return (
-          <>
-            <g transform="translate(-0.4 1.6)">
-              {renderPrimitives(baseSkin?.foot, skinColors, collector, `${pfx}-skin`)}
-            </g>
-            {g.socks > 0 ? (
-              <g transform="translate(-0.9 -13.2)">
-                {renderPrimitives(
-                  getFrame('socksLeg', g.socks),
-                  g.socksColors,
-                  collector,
-                  `${pfx}-sock`
-                )}
-              </g>
-            ) : null}
-            {g.pants > 0 ? (
-              <g transform="translate(-0.9 -13.2)">
-                {renderPrimitives(
-                  getFrame('pantsLeg', g.pants),
-                  g.pantsColors,
-                  collector,
-                  `${pfx}-pant`
-                )}
-              </g>
-            ) : null}
-            {g.shoes > 0 ? (
-              <g transform="translate(-1.8 17.8)">
-                {renderPrimitives(
-                  getFrame('shoes', g.shoes),
-                  g.shoesColors,
-                  collector,
-                  `${pfx}-shoe`
-                )}
-              </g>
-            ) : null}
-            {g.knee > 0 ? (
-              <g transform="translate(0.4 -18.1)">
-                {renderPrimitives(getFrame('knee', g.knee), g.kneeColors, collector, `${pfx}-knee`)}
-              </g>
-            ) : null}
-          </>
-        );
+        const isBack = partName === 'backfoot';
+        const pfx = isBack ? 'ftR' : 'ftL';
+        const skinSlot: GachaAdjustableSlotId = isBack ? 'footRightSkin' : 'footLeftSkin';
+        const sockSlot: GachaAdjustableSlotId = isBack ? 'socksLegRight' : 'socksLegLeft';
+        const pantSlot: GachaAdjustableSlotId = isBack ? 'pantsLegRight' : 'pantsLegLeft';
+        const shoeSlot: GachaAdjustableSlotId = isBack ? 'shoeRight' : 'shoeLeft';
+        const kneeSlot: GachaAdjustableSlotId = isBack ? 'kneeRight' : 'kneeLeft';
+        const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const parts = [
+          {
+            key: 'skin',
+            order: 10 + zOf(skinSlot),
+            node: renderSlot(skinSlot, 'translate(-0.4 1.6)', renderPrimitives(baseSkin?.foot, skinColors, collector, `${pfx}-skin`)),
+          },
+          {
+            key: 'sock',
+            order: 20 + zOf(sockSlot),
+            node:
+              g.socks > 0
+                ? renderSlot(sockSlot, 'translate(-0.9 -13.2)', renderPrimitives(getFrame('socksLeg', g.socks), g.socksColors, collector, `${pfx}-sock`))
+                : null,
+          },
+          {
+            key: 'pant',
+            order: 30 + zOf(pantSlot),
+            node:
+              g.pants > 0
+                ? renderSlot(pantSlot, 'translate(-0.9 -13.2)', renderPrimitives(getFrame('pantsLeg', g.pants), g.pantsColors, collector, `${pfx}-pant`))
+                : null,
+          },
+          {
+            key: 'shoe',
+            order: 40 + zOf(shoeSlot),
+            node:
+              g.shoes > 0
+                ? renderSlot(shoeSlot, 'translate(-1.8 17.8)', renderPrimitives(getFrame('shoes', g.shoes), g.shoesColors, collector, `${pfx}-shoe`))
+                : null,
+          },
+          {
+            key: 'knee',
+            order: 50 + zOf(kneeSlot),
+            node:
+              g.knee > 0
+                ? renderSlot(kneeSlot, 'translate(0.4 -18.1)', renderPrimitives(getFrame('knee', g.knee), g.kneeColors, collector, `${pfx}-knee`))
+                : null,
+          },
+        ].sort((a, b) => a.order - b.order);
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
       }
 
-      case 'body':
-        return (
-          <>
-            <g transform="translate(0.6 0)">
-              {renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin')}
-            </g>
-            {g.pants > 0 ? (
-              <g transform="translate(0.5 29.6)">
-                {renderPrimitives(
-                  getFrame('pantsPelvis', g.pants),
-                  g.pantsColors,
-                  collector,
-                  'body-pant'
-                )}
-              </g>
-            ) : null}
-            {g.shirt > 0 ? (
-              <g transform="translate(-0.1 -0.1)">
-                {renderPrimitives(getFrame('shirt', g.shirt), g.shirtColors, collector, 'body-shirt')}
-              </g>
-            ) : null}
-            {g.shirtExtra > 0 ? (
-              <g transform="translate(-0.1 -0.1)">
-                {renderPrimitives(
-                  getFrame('shirtExtra', g.shirtExtra),
-                  g.shirtExtraColors,
-                  collector,
-                  'body-shirt2'
-                )}
-              </g>
-            ) : null}
-          </>
-        );
+      case 'body': {
+        const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const parts = [
+          {
+            key: 'skin',
+            order: 10 + zOf('torsoSkin'),
+            node: renderSlot('torsoSkin', 'translate(0.6 0)', renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin')),
+          },
+          {
+            key: 'pant',
+            order: 20 + zOf('pantsPelvis'),
+            node:
+              g.pants > 0
+                ? renderSlot('pantsPelvis', 'translate(0.5 29.6)', renderPrimitives(getFrame('pantsPelvis', g.pants), g.pantsColors, collector, 'body-pant'))
+                : null,
+          },
+          {
+            key: 'shirt',
+            order: 30 + zOf('shirt'),
+            node:
+              g.shirt > 0
+                ? renderSlot('shirt', 'translate(-0.1 -0.1)', renderPrimitives(getFrame('shirt', g.shirt), g.shirtColors, collector, 'body-shirt'))
+                : null,
+          },
+          {
+            key: 'shirt2',
+            order: 40 + zOf('shirtExtra'),
+            node:
+              g.shirtExtra > 0
+                ? renderSlot('shirtExtra', 'translate(-0.1 -0.1)', renderPrimitives(getFrame('shirtExtra', g.shirtExtra), g.shirtExtraColors, collector, 'body-shirt2'))
+                : null,
+          },
+        ].sort((a, b) => a.order - b.order);
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+      }
 
-      case 'belt':
-        return (
-          <>
-            {g.shirt > 0 ? (
-              <g transform="translate(-0.4 1.6)">
-                {renderPrimitives(
-                  getFrame('shirtLower', g.shirt),
-                  g.shirtColors,
-                  collector,
-                  'belt-shirt'
-                )}
-              </g>
-            ) : null}
-            {renderSlot(
-              'belt',
-              'translate(0.5 -4.6)',
-              renderPrimitives(getFrame('belt', g.belt), g.beltColors, collector, 'belt1')
-            )}
-            {g.shirtLogo > 0 ? (
-              <g transform="translate(3.3 -33.4)">
-                {renderPrimitives(
-                  getFrame('shirtLogo', g.shirtLogo),
-                  g.shirtLogoColors,
-                  collector,
-                  'logo'
-                )}
-              </g>
-            ) : null}
-            {g.jacket > 0 ? (
-              <>
-                <g transform="translate(0.5 -29.5)">
-                  {renderPrimitives(
-                    getFrame('jacket', g.jacket),
-                    g.jacketColors,
-                    collector,
-                    'jacket1'
-                  )}
-                </g>
-                <g transform="translate(-0.7 -1.8)">
-                  {renderPrimitives(
-                    getFrame('jacketLower', g.jacket),
-                    g.jacketColors,
-                    collector,
-                    'jacket2'
-                  )}
-                </g>
-              </>
-            ) : null}
-            {renderSlot(
-              'shield',
-              undefined,
-              renderPrimitives(getFrame('shield', g.shield), g.shieldColors, collector, 'shield')
-            )}
-          </>
-        );
+      case 'belt': {
+        const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const parts = [
+          {
+            key: 'shirtLower',
+            order: 10 + zOf('shirtLower'),
+            node:
+              g.shirt > 0
+                ? renderSlot('shirtLower', 'translate(-0.4 1.6)', renderPrimitives(getFrame('shirtLower', g.shirt), g.shirtColors, collector, 'belt-shirt'))
+                : null,
+          },
+          {
+            key: 'belt',
+            order: 20 + zOf('belt'),
+            node: renderSlot('belt', 'translate(0.5 -4.6)', renderPrimitives(getFrame('belt', g.belt), g.beltColors, collector, 'belt1')),
+          },
+          {
+            key: 'logo',
+            order: 30 + zOf('shirtLogo'),
+            node:
+              g.shirtLogo > 0
+                ? renderSlot('shirtLogo', 'translate(3.3 -33.4)', renderPrimitives(getFrame('shirtLogo', g.shirtLogo), g.shirtLogoColors, collector, 'logo'))
+                : null,
+          },
+          {
+            key: 'jacket',
+            order: 40 + zOf('jacket'),
+            node:
+              g.jacket > 0
+                ? renderSlot(
+                    'jacket',
+                    undefined,
+                    <>
+                      <g transform="translate(0.5 -29.5)">
+                        {renderPrimitives(getFrame('jacket', g.jacket), g.jacketColors, collector, 'jacket1')}
+                      </g>
+                      <g transform="translate(-0.7 -1.8)">
+                        {renderPrimitives(getFrame('jacketLower', g.jacket), g.jacketColors, collector, 'jacket2')}
+                      </g>
+                    </>
+                  )
+                : null,
+          },
+          {
+            key: 'shield',
+            order: 50 + zOf('shield'),
+            node: renderSlot('shield', undefined, renderPrimitives(getFrame('shield', g.shield), g.shieldColors, collector, 'shield')),
+          },
+        ].sort((a, b) => a.order - b.order);
+        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+      }
 
       case 'scarf':
         return renderSlot(
@@ -1334,6 +1389,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     head: 'head',
   };
 
+  const poseDepKey = `${poseInteractive?.selectedRigPart ?? ''}:${assetVersion}:${JSON.stringify(rigOverrides)}`;
+
   const renderedPoseParts =
     activePose && solvedRig
       ? activePose
@@ -1347,22 +1404,82 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             const content = renderPosePart(partName);
             if (!content) return null;
             const attrs = POSE_PART_RIG_ATTRS[partName];
-            const finalMat = solvedRig.partMatrices.get(partName as GachaRigPartName) ?? mat;
+            const rp = partName as GachaRigPartName;
+            const finalMat = solvedRig.partMatrices.get(rp) ?? mat;
+            const poseOn = Boolean(poseInteractive?.enabled);
+            const isRigSelected = poseOn && poseInteractive?.selectedRigPart === rp;
+            const isRigHovered = poseOn && poseInteractive?.hoveredRigPart === rp && !isRigSelected;
+
+            const poseStyle: CSSProperties | undefined = poseOn
+              ? {
+                  cursor: poseInteractive?.toolMode === 'mover' ? 'move' : 'grab',
+                  filter: isRigSelected
+                    ? SELECT_SILHOUETTE_FILTER
+                    : isRigHovered
+                      ? HOVER_SILHOUETTE_FILTER
+                      : undefined,
+                }
+              : undefined;
+
             return (
               <g
                 key={`${partName}-${idx}`}
                 id={attrs?.id}
                 data-rig-bone={attrs?.bone}
                 data-export-part={attrs?.exportPart}
+                data-pose-handle={poseOn ? rp : undefined}
                 transform={matAttr(finalMat)}
+                onPointerEnter={
+                  poseOn
+                    ? (e) => {
+                        e.stopPropagation();
+                        poseInteractive?.onHoverRigPart?.(rp);
+                      }
+                    : undefined
+                }
+                onPointerLeave={
+                  poseOn ? () => poseInteractive?.onHoverRigPart?.(null) : undefined
+                }
+                onPointerDown={
+                  poseOn
+                    ? (e) => {
+                        e.stopPropagation();
+                        poseInteractive?.onRigPartPointerDown(
+                          rp,
+                          poseInteractive.toolMode === 'mover' ? 'move' : 'rotate',
+                          e
+                        );
+                      }
+                    : undefined
+                }
               >
-                {content}
+                <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
+                  {content}
+                </g>
+                {isRigSelected && poseInteractive ? (
+                  <>
+                    <TightAssetGizmo
+                      geomRef={selectedRigGeomRef}
+                      depKey={poseDepKey}
+                      showScaleHandle={false}
+                      onHandleDown={(_, e) => poseInteractive.onRigPartPointerDown(rp, 'rotate', e)}
+                    />
+                    <circle
+                      data-sculpt-ui="true"
+                      cx="0"
+                      cy="0"
+                      r="3.2"
+                      fill="#3B82F6"
+                      stroke="#ffffff"
+                      strokeWidth="1.2"
+                      pointerEvents="none"
+                    />
+                  </>
+                ) : null}
               </g>
             );
           })
       : null;
-
-  const rigPinPositions = poseInteractive?.enabled && solvedRig ? solvedRig.pinPositions : null;
 
   const renderExtraItemsLayer = (order: 'back' | 'front'): ReactNode => {
     const items = (g.extraItems ?? [])
@@ -1547,72 +1664,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         {renderExtraItemsLayer('front')}
         {fxNode}
         {emoteNode}
-
-        {poseInteractive?.enabled && rigPinPositions ? (
-          <g data-sculpt-ui="true">
-            {GACHA_RIG_BONE_LINKS.map(([from, to]) => {
-              const a = rigPinPositions.get(from);
-              const b = rigPinPositions.get(to);
-              if (!a || !b) return null;
-              return (
-                <line
-                  key={`${from}-${to}`}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  stroke="#60A5FA"
-                  strokeWidth="1.6"
-                  strokeDasharray="3 2.5"
-                  opacity="0.72"
-                  pointerEvents="none"
-                />
-              );
-            })}
-            {Array.from(rigPinPositions.entries()).map(([part, pos]) => {
-              const selected = poseInteractive.selectedRigPart === part;
-              const modified = Boolean(
-                rigOverrides[part] &&
-                  (rigOverrides[part]!.dx !== 0 ||
-                    rigOverrides[part]!.dy !== 0 ||
-                    rigOverrides[part]!.rot !== 0)
-              );
-              return (
-                <g
-                  key={part}
-                  data-pose-handle={part}
-                  transform={`translate(${pos.x} ${pos.y})`}
-                  style={{ cursor: poseInteractive.toolMode === 'mover' ? 'move' : 'grab' }}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    poseInteractive.onRigPartPointerDown(
-                      part,
-                      poseInteractive.toolMode === 'mover' ? 'move' : 'rotate',
-                      e
-                    );
-                  }}
-                >
-                  {selected ? (
-                    <circle
-                      r="14"
-                      fill="rgba(59,130,246,0.14)"
-                      stroke="#3B82F6"
-                      strokeWidth="1.4"
-                      strokeDasharray="3 2.5"
-                    />
-                  ) : null}
-                  <circle r="10" fill="transparent" />
-                  <circle
-                    r={selected ? 5.6 : 4.4}
-                    fill={selected ? '#3B82F6' : modified ? '#F59E0B' : '#0F172A'}
-                    stroke="#ffffff"
-                    strokeWidth="1.6"
-                  />
-                </g>
-              );
-            })}
-          </g>
-        ) : null}
       </g>
 
       {!activePose ? (

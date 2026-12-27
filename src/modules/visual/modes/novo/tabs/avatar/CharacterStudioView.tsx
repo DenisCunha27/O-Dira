@@ -1754,6 +1754,7 @@ export function CharacterStudioView({
     const items: ReadonlyArray<{
       key: string;
       cat: GachaPartCategoryKey;
+      slot: GachaAdjustableSlotId;
       label: string;
       val: number;
       fallback: number;
@@ -1761,19 +1762,19 @@ export function CharacterStudioView({
       setVal: (v: number) => void;
       setCol: (c: GachaSlotColors) => void;
     }> = [
-      { key: 'cloth:shirt', cat: 'shirt', label: 'Camisa', val: gacha.shirt, fallback: 324, colors: gacha.shirtColors, setVal: (shirt) => updateGacha({ shirt }), setCol: (shirtColors) => updateGacha({ shirtColors }) },
-      { key: 'cloth:shirtExtra', cat: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
-      { key: 'cloth:jacket', cat: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
-      { key: 'cloth:shirtLogo', cat: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
-      { key: 'cloth:sleeves', cat: 'sleevesUpper', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
-      { key: 'cloth:shoulder', cat: 'shoulder', label: 'Ombreiras', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
-      { key: 'cloth:wrist', cat: 'wrist', label: 'Pulsos', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
-      { key: 'cloth:gloves', cat: 'gloves', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
-      { key: 'cloth:pants', cat: 'pantsThigh', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
-      { key: 'cloth:socks', cat: 'socksLeg', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
-      { key: 'cloth:thighAcc', cat: 'thighAcc', label: 'Acessório Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
-      { key: 'cloth:knee', cat: 'knee', label: 'Joelheiras', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
-      { key: 'cloth:shoes', cat: 'shoes', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
+      { key: 'cloth:shirt', cat: 'shirt', slot: 'shirt', label: 'Camisa', val: gacha.shirt, fallback: 324, colors: gacha.shirtColors, setVal: (shirt) => updateGacha({ shirt }), setCol: (shirtColors) => updateGacha({ shirtColors }) },
+      { key: 'cloth:shirtExtra', cat: 'shirtExtra', slot: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
+      { key: 'cloth:jacket', cat: 'jacket', slot: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
+      { key: 'cloth:shirtLogo', cat: 'shirtLogo', slot: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
+      { key: 'cloth:sleeves', cat: 'sleevesUpper', slot: 'sleevesLeft', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
+      { key: 'cloth:shoulder', cat: 'shoulder', slot: 'shoulderLeft', label: 'Ombreiras', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
+      { key: 'cloth:wrist', cat: 'wrist', slot: 'wristLeft', label: 'Pulsos', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
+      { key: 'cloth:gloves', cat: 'gloves', slot: 'glovesLeft', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
+      { key: 'cloth:pants', cat: 'pantsThigh', slot: 'pantsThighLeft', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
+      { key: 'cloth:socks', cat: 'socksLeg', slot: 'socksLegLeft', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
+      { key: 'cloth:thighAcc', cat: 'thighAcc', slot: 'thighAccLeft', label: 'Acessório Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
+      { key: 'cloth:knee', cat: 'knee', slot: 'kneeLeft', label: 'Joelheiras', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
+      { key: 'cloth:shoes', cat: 'shoes', slot: 'shoeLeft', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
     ];
 
     return (
@@ -1794,6 +1795,15 @@ export function CharacterStudioView({
               layers={THREE_LAYERS}
               palette={OUTFIT_PALETTE}
               onChange={item.setCol}
+            />
+            <GachaAdjustPanel
+              slotId={item.slot}
+              slotLabel={item.label}
+              adjustment={gacha.adjustments[item.slot]}
+              hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
+              onChange={(adj) => updateAdjustment(item.slot, adj)}
+              onToggleHidden={() => toggleSlotHidden(item.slot)}
+              onReset={() => resetAdjustment(item.slot)}
             />
             <GachaAssetGrid
               category={item.cat}

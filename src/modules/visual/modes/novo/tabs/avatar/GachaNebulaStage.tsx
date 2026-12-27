@@ -186,6 +186,7 @@ export function GachaNebulaStage({
   const [poseTool, setPoseTool] = useState<GachaPoseToolMode>('rotacionar');
   const [hoveredSlot, setHoveredSlot] = useState<GachaAdjustableSlotId | null>(null);
   const [hoveredExtraId, setHoveredExtraId] = useState<string | null>(null);
+  const [hoveredRigPart, setHoveredRigPart] = useState<GachaRigPartName | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const localSvgRef = useRef<SVGSVGElement | null>(null);
@@ -611,9 +612,11 @@ export function GachaNebulaStage({
       enabled: true,
       toolMode: poseTool,
       selectedRigPart,
+      hoveredRigPart,
+      onHoverRigPart: setHoveredRigPart,
       onRigPartPointerDown: handleRigPartPointerDown,
     };
-  }, [canvasMode, poseTool, selectedRigPart, handleRigPartPointerDown]);
+  }, [canvasMode, poseTool, selectedRigPart, hoveredRigPart, handleRigPartPointerDown]);
 
   const hasAnyRigOverrides = useMemo(
     () =>
