@@ -40,8 +40,6 @@ import {
 } from '../../../../../../shared/utils/gachaBodyRig';
 import type { SampledGachaAnimFrame } from '../../../../../../shared/utils/gachaKeyframes';
 import {
-  AfroHairBackLayer,
-  AfroHairFrontLayer,
   BodyDiversityOverlay,
   ExtraCapeVector,
   ExtraTailVector,
@@ -1135,20 +1133,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         ),
       },
       {
-        key: 'afroHairFront',
-        order: 162 + zOf('frontHair'),
-        node:
-          inc.afroHairStyle !== 'nenhum' ? (
-            <g transform={adjOf('frontHair')}>
-              <AfroHairFrontLayer
-                style={inc.afroHairStyle}
-                colors={g.hairColors}
-                fadeOpacity={g.hairFadeOpacity}
-              />
-            </g>
-          ) : null,
-      },
-      {
         key: 'eyebrowLeft',
         order: 170 + zOf('eyebrowLeft'),
         node: renderSlot(
@@ -1333,15 +1317,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       case 'backhair':
         return (
           <g transform="translate(0.3 -13.8)">
-            {inc.afroHairStyle !== 'nenhum' ? (
-              <g transform={adjOf('backHair')}>
-                <AfroHairBackLayer
-                  style={inc.afroHairStyle}
-                  colors={g.hairColors}
-                  fadeOpacity={g.hairFadeOpacity}
-                />
-              </g>
-            ) : null}
             <g transform="translate(-35.8 -43)">
               {renderSlot(
                 'ponytail2',

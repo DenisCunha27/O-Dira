@@ -81,7 +81,6 @@ import { SEATED_WHEELCHAIR_RIG_OVERRIDES } from '../../../../../../shared/utils/
 import { GachaWardrobePanel } from './GachaWardrobePanel';
 import {
   GachaAccessibilityControls,
-  GachaAfroHairSelector,
   GachaBodyDiversityControls,
   GachaExtraFantasySelector,
   GachaFaceInclusiveDetails,
@@ -1604,23 +1603,6 @@ export function CharacterStudioView({
             </div>
           }
         />
-
-        <StudioSection
-          title="Crespos, Cacheados & Afro (3A–4C)"
-          valueBadge={inclusive.afroHairStyle !== 'nenhum' ? inclusive.afroHairStyle.replace(/_/g, ' ') : '—'}
-          open={openSections['hair:afro'] ?? true}
-          onToggle={() => toggleSection('hair:afro')}
-          onClear={
-            inclusive.afroHairStyle !== 'nenhum'
-              ? () => updateInclusive({ afroHairStyle: 'nenhum' })
-              : undefined
-          }
-        >
-          <GachaAfroHairSelector
-            value={inclusive.afroHairStyle}
-            onChange={(afroHairStyle) => updateInclusive({ afroHairStyle })}
-          />
-        </StudioSection>
 
         {sections.map((sec) => (
           <StudioSection

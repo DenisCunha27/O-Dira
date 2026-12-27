@@ -15,7 +15,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type {
-  GachaAfroHairId,
   GachaBlushCalibration,
   GachaBodyType,
   GachaBustContour,
@@ -232,40 +231,7 @@ export function GachaBodyDiversityControls({
   );
 }
 
-/* ── 2. Curly, Coily & Afro Hair Library ───────────────────────────────────── */
-
-const AFRO_HAIR_OPTIONS: ReadonlyArray<PillOption<GachaAfroHairId>> = [
-  { id: 'nenhum', label: 'Nenhum' },
-  { id: 'cachos_3a', label: 'Cachos 3A' },
-  { id: 'cachos_3c', label: 'Cachos 3C' },
-  { id: 'afro_4c_volumoso', label: 'Afro 4C Volumoso' },
-  { id: 'afro_puffs', label: 'Afro Puffs' },
-  { id: 'locs_longos', label: 'Locs Longos' },
-  { id: 'box_braids', label: 'Box Braids' },
-  { id: 'twists_medios', label: 'Twists Médios' },
-];
-
-export interface GachaAfroHairSelectorProps {
-  value: GachaAfroHairId;
-  onChange: (next: GachaAfroHairId) => void;
-}
-
-export function GachaAfroHairSelector({ value, onChange }: GachaAfroHairSelectorProps) {
-  return (
-    <div className="space-y-1.5">
-      <SectionLabel text="Cabelos Cacheados, Crespos & Afro" />
-      <PillGroup
-        ariaLabel="Estilo de cabelo cacheado, crespo ou afro"
-        options={AFRO_HAIR_OPTIONS}
-        value={value}
-        onChange={onChange}
-        columns={2}
-      />
-    </div>
-  );
-}
-
-/* ── 3. Inclusive Face Details ─────────────────────────────────────────────── */
+/* ── 2. Inclusive Face Details ─────────────────────────────────────────────── */
 
 const BLUSH_CALIBRATION_OPTIONS: ReadonlyArray<PillOption<GachaBlushCalibration>> = [
   { id: 'padrao', label: 'Padrão', swatch: '#F48CA0' },

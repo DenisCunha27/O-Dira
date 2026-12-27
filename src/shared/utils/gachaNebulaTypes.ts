@@ -209,16 +209,6 @@ export type GachaBodyType = 'medio' | 'esguio' | 'curvilineo' | 'plus_size' | 'a
 
 export type GachaBustContour = 'nenhum' | 'suave' | 'medio' | 'acentuado';
 
-export type GachaAfroHairId =
-  | 'nenhum'
-  | 'cachos_3a'
-  | 'cachos_3c'
-  | 'afro_4c_volumoso'
-  | 'afro_puffs'
-  | 'locs_longos'
-  | 'box_braids'
-  | 'twists_medios';
-
 export type GachaWheelchairStyle = 'nenhum' | 'esportiva' | 'classica';
 
 export type GachaProsthesisStyle = 'nenhum' | 'bionica' | 'esportiva_lamina' | 'classica';
@@ -279,9 +269,6 @@ export interface GachaInclusiveConfig {
   /** Real body diversity & decoupled bust contour */
   bodyType: GachaBodyType;
   bustContour: GachaBustContour;
-
-  /** Curly, coily & afro hair library (3A-4C, locs, box braids, twists) */
-  afroHairStyle: GachaAfroHairId;
 
   /** Accessibility items */
   wheelchair: GachaWheelchairStyle;
@@ -485,7 +472,6 @@ export function createDefaultGachaInclusiveConfig(): GachaInclusiveConfig {
   return {
     bodyType: 'medio',
     bustContour: 'nenhum',
-    afroHairStyle: 'nenhum',
     wheelchair: 'nenhum',
     wheelchairColor: '#334155',
     prosthesis: {

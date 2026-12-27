@@ -328,11 +328,6 @@ export function extractHairFromGacha(g: GachaNebulaConfig): Partial<GachaNebulaC
 
   payload.adjustments = extractScopedAdjustments(g.adjustments, HAIR_ADJUSTMENT_SLOTS);
 
-  const inc = normalizeGachaInclusiveConfig(g.inclusive);
-  payload.inclusive = normalizeGachaInclusiveConfig({
-    afroHairStyle: inc.afroHairStyle,
-  });
-
   return payload;
 }
 
@@ -412,14 +407,6 @@ export function applyWardrobeEntry(
       payload.adjustments,
       HAIR_ADJUSTMENT_SLOTS
     );
-
-    if (payload.inclusive) {
-      const curInc: GachaInclusiveConfig = normalizeGachaInclusiveConfig(current.inclusive);
-      next.inclusive = {
-        ...curInc,
-        afroHairStyle: payload.inclusive.afroHairStyle ?? curInc.afroHairStyle,
-      };
-    }
 
     return next;
   }
@@ -612,20 +599,20 @@ export const BUILTIN_WARDROBE_ENTRIES: ReadonlyArray<WardrobeEntry> = [
     },
   },
   {
-    id: 'builtin-hair-box-braids',
+    id: 'builtin-hair-ondas-castanhas',
     kind: 'hair',
-    name: 'Box Braids & Brilho',
+    name: 'Ondas Castanhas',
     createdAt: 3,
     builtIn: true,
     previewColors: ['#2B1B17', '#6B3E26', '#D97706', '#140C0A'],
     payload: {
-      frontHair: 0,
-      rearHair: 0,
-      backHair: 0,
+      frontHair: 14,
+      rearHair: 26,
+      backHair: 9,
       ponytail: 0,
       ponytail2: 0,
-      sideHairLeft: 0,
-      sideHairRight: 0,
+      sideHairLeft: 5,
+      sideHairRight: 5,
       ahoge: 0,
       hairColors: {
         c1: '#2B1B17',
@@ -636,9 +623,6 @@ export const BUILTIN_WARDROBE_ENTRIES: ReadonlyArray<WardrobeEntry> = [
       },
       hairFadeOpacity: 0.45,
       adjustments: {},
-      inclusive: normalizeGachaInclusiveConfig({
-        afroHairStyle: 'box_braids',
-      }),
     },
   },
   {
@@ -666,9 +650,6 @@ export const BUILTIN_WARDROBE_ENTRIES: ReadonlyArray<WardrobeEntry> = [
       },
       hairFadeOpacity: 0.68,
       adjustments: {},
-      inclusive: normalizeGachaInclusiveConfig({
-        afroHairStyle: 'nenhum',
-      }),
     },
   },
   {

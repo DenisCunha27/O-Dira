@@ -175,7 +175,6 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
       inclusive: {
         ...createDefaultGachaNebulaConfig().inclusive!,
         bodyType: 'curvilineo' as const,
-        afroHairStyle: 'box_braids' as const,
         vitiligo: 'rosto' as const,
       },
     };
@@ -199,10 +198,9 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(dressed.inclusive?.bodyType).toBe('plus_size');
     expect(dressed.inclusive?.vitiligo).toBe('corpo');
 
-    const hairEntry = createWardrobeEntry('hair', 'Tranças', source);
+    const hairEntry = createWardrobeEntry('hair', 'Penteado 2', source);
     const styled = applyWardrobeEntry(target, hairEntry);
     expect(styled.frontHair).toBe(18);
-    expect(styled.inclusive?.afroHairStyle).toBe('box_braids');
     expect(styled.shirt).toBe(0);
     expect(styled.inclusive?.bodyType).toBe('plus_size');
   });
