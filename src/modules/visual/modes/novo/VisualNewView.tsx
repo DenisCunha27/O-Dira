@@ -173,6 +173,7 @@ interface VisualNewViewProps {
   onUpdatePaintProject: (id: string, updater: (p: VisualPaintProject) => VisualPaintProject) => void;
   onCreatePaintProject: (mode: 'pixel' | 'vector', width: number, height: number, name: string) => string;
   onSelectPaintProject: (id: string) => void;
+  onDeletePaintProject?: (id: string) => void;
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyToCharacterNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
@@ -439,6 +440,7 @@ export function VisualNewView({
   onUpdatePaintProject,
   onCreatePaintProject,
   onSelectPaintProject,
+  onDeletePaintProject,
   onSaveAvatar,
   onDeleteAvatar,
   onApplyToCharacterNote,
@@ -454,6 +456,17 @@ export function VisualNewView({
   const [mode, setMode] = useState<NewCreationMode>(
     activeProj?.mode === 'vector' ? 'vector' : 'pixel'
   );
+  const [confirmDeleteProj, setConfirmDeleteProj] = useState(false);
+
+  useEffect(() => {
+    setConfirmDeleteProj(false);
+  }, [activeProj?.id]);
+
+  useEffect(() => {
+    if (!confirmDeleteProj) return;
+    const t = window.setTimeout(() => setConfirmDeleteProj(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [confirmDeleteProj]);
   const [pixelTool, setPixelTool] = useState<PixelTool>('brush');
   const [lastMobilePaintTool, setLastMobilePaintTool] = useState<MobilePaintToolId>('brush');
   const [lastMobileSelectTool, setLastMobileSelectTool] = useState<MobileSelectToolId>('lasso');
@@ -2958,6 +2971,34 @@ export function VisualNewView({
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </AccessibleTooltip>
+
+            {paintProjects.length > 1 && onDeletePaintProject && (
+              <AccessibleTooltip
+                content={confirmDeleteProj ? 'Clique novamente para confirmar exclusão' : 'Excluir tela atual'}
+                side="bottom"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmDeleteProj) {
+                      setConfirmDeleteProj(true);
+                      return;
+                    }
+                    onDeletePaintProject(activeProj.id);
+                    setConfirmDeleteProj(false);
+                  }}
+                  aria-label={confirmDeleteProj ? 'Confirmar exclusão da tela atual' : 'Excluir tela atual'}
+                  className={`h-8 sm:h-auto inline-flex items-center justify-center gap-1 rounded-lg border transition cursor-pointer shrink-0 ${
+                    confirmDeleteProj
+                      ? 'px-2 sm:py-1 bg-rose-600 border-rose-500 text-white text-[11px] font-semibold'
+                      : 'w-8 sm:w-auto sm:p-1.5 border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-rose-400 hover:border-rose-500/60'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {confirmDeleteProj && <span>Excluir?</span>}
+                </button>
+              </AccessibleTooltip>
+            )}
 
             {mode === 'pixel' ? (
               <>
@@ -5617,13 +5658,16 @@ export function VisualNewView({
                 return;
               }
               if (target === 'vector') {
-                let targetId = activeProj?.mode === 'vector' ? activeProj.id : '';
-                const targetW = activeProj?.mode === 'vector' ? activeProj.width : 640;
-                const targetH = activeProj?.mode === 'vector' ? activeProj.height : 1280;
+                const existingVec =
+                  (activeProj?.mode === 'vector' ? activeProj : null) ??
+                  paintProjects.find((p) => p.mode === 'vector');
+                let targetId = existingVec?.id ?? '';
+                const targetW = existingVec?.width ?? 640;
+                const targetH = existingVec?.height ?? 1280;
                 if (!targetId) {
                   targetId = onCreatePaintProject('vector', targetW, targetH, `${name} (Vetor)`);
-                  onSelectPaintProject(targetId);
                 }
+                onSelectPaintProject(targetId);
                 const parsed = parseSvgToVectorShapes(svgText, {
                   width: targetW,
                   height: targetH,
@@ -5639,33 +5683,46 @@ export function VisualNewView({
                   updatedAt: new Date().toISOString(),
                 }));
                 setMode('vector');
-                onNotify(`"${name}" enviado para o Estúdio Vetorial (${parsed.shapes.length} forma(s))!`);
+                onNotify(`"${name}" adicionado ao Estúdio Vetorial (${parsed.shapes.length} forma(s))!`);
                 return;
               }
               if (target === 'pixel_anim' && pngBlob) {
-                let targetId = activeProj?.mode === 'pixel' ? activeProj.id : '';
+                const existingPix =
+                  (activeProj?.mode === 'pixel' ? activeProj : null) ??
+                  paintProjects.find((p) => p.mode === 'pixel');
+                let targetId = existingPix?.id ?? '';
                 if (!targetId) {
                   targetId = onCreatePaintProject('pixel', 640, 1280, `${name} (Animação 2D)`);
-                  onSelectPaintProject(targetId);
                 }
+                onSelectPaintProject(targetId);
                 const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
+                const newLayerId = generateId('lyr');
                 try {
                   await saveBlob(rasterBlobId, pngBlob, {
                     name: `${name || 'personagem'}.png`,
                     type: 'image/png',
                   });
-                  onUpdatePaintProject(targetId, (p) => {
-                    const firstIdx = p.layers.findIndex((l) => !l.isGroup);
-                    const idx = firstIdx >= 0 ? firstIdx : 0;
-                    return {
-                      ...p,
-                      layers: p.layers.map((l, i) => (i === idx ? { ...l, rasterBlobId } : l)),
-                      updatedAt: new Date().toISOString(),
-                    };
-                  });
+                  onUpdatePaintProject(targetId, (p) => ({
+                    ...p,
+                    layers: [
+                      ...p.layers,
+                      {
+                        id: newLayerId,
+                        name: name.trim() || 'Personagem',
+                        visible: true,
+                        locked: false,
+                        opacity: 1,
+                        blendMode: 'source-over',
+                        rasterBlobId,
+                        strokes: [],
+                      },
+                    ],
+                    updatedAt: new Date().toISOString(),
+                  }));
+                  setActiveLayerId(newLayerId);
                   setMode('pixel');
                   setTimelineOpen(true);
-                  onNotify(`"${name}" carregado na Timeline de Animação 2D!`);
+                  onNotify(`"${name}" adicionado como nova camada na Animação 2D!`);
                 } catch {
                   onNotify('Não foi possível enviar o personagem para a Animação 2D.');
                 }

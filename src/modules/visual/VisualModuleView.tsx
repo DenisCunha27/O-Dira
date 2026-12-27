@@ -22,7 +22,7 @@ import { VISUAL_MODES } from '../../core/registry/moduleModesRegistry';
 import { cloneScene3D, detectVisualFormatMode, pushVisualRecentFile } from '../../shared/utils/visualLogic';
 import { createStudioProject } from '../../shared/utils/craftLogic';
 import { generateId } from '../../shared/utils/vaultLogic';
-import { saveBlob } from '../../core/store/blobDb';
+import { deleteBlobsByIds, saveBlob } from '../../core/store/blobDb';
 import { DynamicIcon } from '../../core/registry/IconRegistry';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import { ModuleFormatConverterButton } from '../../shared/components/ModuleFormatConverter';
@@ -874,6 +874,36 @@ export function VisualModuleView({
             onSelectPaintProject={(id) =>
               onUpdateVisual((prev) => ({ ...prev, activePaintProjectId: id }))
             }
+            onDeletePaintProject={(id) => {
+              const target = visualData.paintProjects.find((p) => p.id === id);
+              if (!target || visualData.paintProjects.length <= 1) return;
+              const usedByOthers = new Set<string>();
+              for (const p of visualData.paintProjects) {
+                if (p.id === id) continue;
+                for (const l of p.layers) {
+                  if (l.rasterBlobId) usedByOthers.add(l.rasterBlobId);
+                }
+              }
+              const orphanBlobs = target.layers
+                .map((l) => l.rasterBlobId)
+                .filter((b): b is string => typeof b === 'string' && b.length > 0 && !usedByOthers.has(b));
+              if (orphanBlobs.length > 0) {
+                void deleteBlobsByIds(orphanBlobs);
+              }
+              onUpdateVisual((prev) => {
+                if (prev.paintProjects.length <= 1) return prev;
+                const nextProjects = prev.paintProjects.filter((p) => p.id !== id);
+                if (nextProjects.length === 0) return prev;
+                return {
+                  ...prev,
+                  paintProjects: nextProjects,
+                  activePaintProjectId:
+                    prev.activePaintProjectId === id ? nextProjects[0].id : prev.activePaintProjectId,
+                  recentFiles: prev.recentFiles.filter((rf) => rf.targetId !== id),
+                };
+              });
+              onNotify(`Tela "${target.name}" excluída.`);
+            }}
             onSaveAvatar={onSaveAvatar}
             onDeleteAvatar={onDeleteAvatar}
             onApplyToCharacterNote={onApplyToCharacterNote}
