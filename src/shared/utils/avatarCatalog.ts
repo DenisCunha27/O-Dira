@@ -1,5 +1,6 @@
 import type { CharacterAvatarConfig } from '../../core/types/vault';
 import { createNeutralRigPose, normalizeRigPose } from './avatarPoseEngine';
+import { normalizeGachaNebulaConfig } from './gachaNebulaTypes';
 import {
   AVATAR_BOTTOM_OUTFITS,
   AVATAR_FOOT_STYLES,
@@ -1451,6 +1452,7 @@ export function normalizeAvatarConfig(
   return {
     ...def,
     ...raw,
+    ...(raw.gachaNebula ? { gachaNebula: normalizeGachaNebulaConfig(raw.gachaNebula) } : {}),
     rigPose: normalizeRigPose(raw.rigPose),
     outfit: raw.outfit || def.outfit,
     collar: raw.collar || def.collar,

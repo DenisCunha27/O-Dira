@@ -1,38 +1,36 @@
+/**
+ * CharacterStudioView — Full Gacha Nebula Character Creator integrated into O-Dirã.
+ * Modular, strict TypeScript (no any), semantic --cg-* tokens, icon-only accessible controls,
+ * 52 Gacha Nebula asset banks (7,300+ items), 631 authentic poses, multi-layer c1-c5 coloring,
+ * per-part Adjust transforms, Undo/Redo, Presets, Randomizer, Save/Link, WebP/SVG/ZIP/Studio export.
+ */
+
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
 import {
   ArrowLeft,
   Check,
-  ChevronDown,
   Copy,
+  Dices,
   Download,
-  Eye,
-  EyeOff,
   Feather,
   FileCode2,
-  FlipHorizontal2,
   FolderArchive,
   Glasses,
-  Hand,
   Image as ImageIcon,
-  Layers,
   Link2,
   Lock,
-  Move,
-  PenTool,
   Plus,
   Redo2,
   RotateCcw,
-  RotateCw,
   Save,
+  Shirt,
   Smile,
   Sparkles,
   Trash2,
@@ -42,88 +40,40 @@ import {
   User,
   Users,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
   CharacterAvatarConfig,
-  CharacterExtraPart,
-  CharacterExtraPartKind,
   VaultNote,
 } from '../../../../../../core/types/vault';
 import {
-  AVATAR_AGE_DETAILS,
-  AVATAR_BACKDROPS,
-  AVATAR_BACK_ACCESSORIES,
-  AVATAR_BELTS,
-  AVATAR_BODY_TYPES,
-  AVATAR_BOTTOM_OUTFITS,
-  AVATAR_COLLARS,
-  AVATAR_EARRINGS,
-  AVATAR_EARS,
-  AVATAR_EFFECTS,
-  AVATAR_EYE_GAZES,
-  AVATAR_EYEBROWS,
-  AVATAR_EYES,
-  AVATAR_FACE_DETAILS,
-  AVATAR_FACE_MARKS,
-  AVATAR_FACIAL_HAIR,
-  AVATAR_FOOT_STYLES,
-  AVATAR_FRAMES,
-  AVATAR_FULL_PIECES,
-  AVATAR_GLASSES,
-  AVATAR_GLOVES_OPTIONS,
-  AVATAR_HAIR_AHOGE,
-  AVATAR_HAIR_BACK,
-  AVATAR_HAIR_COLOR_MODES,
-  AVATAR_HAIR_FRONT,
-  AVATAR_HAIR_SIDE,
-  AVATAR_HAIR_STREAKS,
-  AVATAR_HEADGEAR,
-  AVATAR_HYBRID_FANGS,
-  AVATAR_HYBRID_HORNS,
-  AVATAR_HYBRID_MARKS,
-  AVATAR_HYBRID_TAILS,
-  AVATAR_HYBRID_WINGS,
-  AVATAR_LEG_DETAILS,
-  AVATAR_LIGHT_DIRS,
-  AVATAR_MAKEUP,
-  AVATAR_MOUTHS,
-  AVATAR_NECKLACES,
-  AVATAR_NOSES,
-  AVATAR_OUTFITS,
-  AVATAR_OUTERWEAR,
-  AVATAR_PELVIS_SHAPES,
-  AVATAR_PROSTHETIC_STYLES,
-  AVATAR_PUPILS,
-  AVATAR_TORSO_SHAPES,
-  CULTURE_FILTER_CHIPS,
-  countTotalAvatarOptions,
   createDefaultAvatarConfig,
-  EXPRESSION_PRESETS,
   EYE_PALETTE,
-  filterAndGroupHairOptions,
-  HAIR_LENGTH_FILTERS,
   HAIR_PALETTE,
-  HAIR_TYPE_FILTERS,
   LIP_PALETTE,
   normalizeAvatarConfig,
   OUTFIT_PALETTE,
-  RIM_LIGHT_PALETTE,
   SKIN_PALETTE,
-  type AvatarCategoryKey,
-  type AvatarOption,
-  type CultureFilterTag,
-  type HairLengthCategory,
-  type HairTypeCategory,
 } from '../../../../../../shared/utils/avatarCatalog';
 import {
-  EDITABLE_ACCESSORY_SPECS,
-  type EditableAccessoryId,
-} from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
-import { sanitizePartSlug } from '../../../../../../shared/utils/avatarPartExport';
+  createDefaultGachaNebulaConfig,
+  deriveDarkOutline,
+  GACHA_NEBULA_PRESETS,
+  makeSlotColors,
+  normalizeGachaNebulaConfig,
+  randomizeGachaNebulaConfig,
+  type GachaAdjustableSlotId,
+  type GachaColorLayerKey,
+  type GachaNebulaConfig,
+  type GachaPartAdjustment,
+  type GachaPartCategoryKey,
+  type GachaSlotColors,
+} from '../../../../../../shared/utils/gachaNebulaTypes';
+import { useGachaNebulaAssets } from '../../../../../../shared/utils/gachaNebulaLoader';
+import { generateId } from '../../../../../../shared/utils/vaultLogic';
 import { triggerBlobDownload } from '../../../../../../core/store/blobDb';
+import { triggerFileDownload } from '../../../../../../core/store/vaultDb';
+import { AccessibleTooltip } from '../../../../../../shared/ui';
 import { prepareStandaloneAvatarSvg } from '../../../../shared/svgVectorImporter';
 import {
   buildAvatarPartsZip,
@@ -135,35 +85,21 @@ import {
   type PartExportFraming,
 } from './avatarPartExporter';
 import {
-  applyLineartDragDeform,
-  applyModeMoveDrag,
-  applyModeRotateDrag,
-  applyMoveArrowStep,
-  getMirrorPartId,
-  resolveModeTargetKey,
-  type SculptPartId,
-  type SculptToolMode,
-} from '../../../../../../shared/utils/avatarSculpt';
-import { mixHex } from '../../../../../../shared/utils/avatarColors';
-import { generateId } from '../../../../../../shared/utils/vaultLogic';
-import { triggerFileDownload } from '../../../../../../core/store/vaultDb';
-import { AccessibleTooltip, ChromaticTrianglePicker } from '../../../../../../shared/ui';
-import { AvatarSvg } from './AvatarSvg';
-import { AvatarOptionThumb, type ThumbColors, type ThumbKind } from './AvatarOptionThumb';
-import { AvatarCameraStage, type CanvasInteractionMode } from './AvatarCameraStage';
-import { AvatarPosePanel } from './AvatarPosePanel';
-import { AvatarHairCreatorPanel, type HairDrawSettings } from './AvatarHairCreatorPanel';
-import { AvatarFineTuneDrawer } from './AvatarFineTuneDrawer';
-import { normalizeRigPose, type RigJointId } from '../../../../../../shared/utils/avatarPoseEngine';
-import {
   buildAvatarRigManifest,
   renderAvatarSvgToPngBlob,
   serializeRig2dSvg,
 } from '../../../../../../shared/utils/avatarRigBridge';
-import { MobileCompactToggleButton } from '../../../../shared/MobileCompactToggleButton';
 import { downloadImageAsWebp, svgElementToWebpBlob } from '../../../../../../shared/utils/mediaConvert';
+import { sanitizePartSlug } from '../../../../../../shared/utils/avatarPartExport';
+import { AvatarSvg } from './AvatarSvg';
+import { GachaNebulaStage } from './GachaNebulaStage';
+import { GachaAssetGrid } from './GachaAssetGrid';
+import { GachaColorEditor } from './GachaColorEditor';
+import { GachaAdjustPanel } from './GachaAdjustPanel';
+import { GachaPoseBrowser } from './GachaPoseBrowser';
+import { cloneSvgWithInlinedImages } from './gachaSvgExportHelper';
 
-interface CharacterStudioViewProps {
+export interface CharacterStudioViewProps {
   universeId: string;
   avatars: CharacterAvatar[];
   characterNotes: VaultNote[];
@@ -184,15 +120,16 @@ interface CharacterStudioViewProps {
   onNotify: (msg: string) => void;
 }
 
-type StudioTab = AvatarCategoryKey | 'poses';
+type StudioTabId = 'base' | 'cabelo' | 'rosto' | 'roupas' | 'acessorios' | 'extras' | 'cena';
+type RandLockKey = 'hair' | 'face' | 'clothes' | 'accessories' | 'colors' | 'pose';
 
-function HairTabIcon({ className }: { className?: string }) {
+function HairIcon({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.9"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -205,250 +142,131 @@ function HairTabIcon({ className }: { className?: string }) {
   );
 }
 
-const TABS: Array<{
-  id: StudioTab;
+const MAIN_TABS: ReadonlyArray<{
+  id: StudioTabId;
   label: string;
-  renderIcon: (cls: string) => React.ReactNode;
+  renderIcon: (cls: string) => ReactNode;
 }> = [
-  { id: 'corpo', label: 'Corpo e Pele', renderIcon: (c) => <User className={c} /> },
-  { id: 'cabelo', label: 'Cabelo', renderIcon: (c) => <HairTabIcon className={c} /> },
-  { id: 'hibrido', label: 'Híbrido & Fantasia', renderIcon: (c) => <Feather className={c} /> },
+  { id: 'base', label: 'Base', renderIcon: (c) => <User className={c} /> },
+  { id: 'cabelo', label: 'Cabelo', renderIcon: (c) => <HairIcon className={c} /> },
   { id: 'rosto', label: 'Rosto', renderIcon: (c) => <Smile className={c} /> },
-  { id: 'detalhes', label: 'Detalhes', renderIcon: (c) => <Sparkles className={c} /> },
-  { id: 'acessorios', label: 'Roupas & Acessórios', renderIcon: (c) => <Glasses className={c} /> },
-  { id: 'poses', label: 'Poses & Rig 2D', renderIcon: (c) => <Move className={c} /> },
+  { id: 'roupas', label: 'Roupas', renderIcon: (c) => <Shirt className={c} /> },
+  { id: 'acessorios', label: 'Acessórios', renderIcon: (c) => <Glasses className={c} /> },
+  { id: 'extras', label: 'Extras', renderIcon: (c) => <Feather className={c} /> },
   { id: 'cena', label: 'Cena', renderIcon: (c) => <ImageIcon className={c} /> },
 ];
 
-type LayerTargetKey =
-  | 'cabelo_tras'
-  | 'cabelo_lados'
-  | 'cabelo_franja'
-  | 'cabelo_topo';
-
-type HairLayerPartId = 'hair_back' | 'hair_side' | 'hair_front' | 'hair_top';
-type HairEditorSubTab = HairLayerPartId;
-
-const HAIR_LAYER_TABS: Array<{
-  id: HairLayerPartId;
-  label: string;
-  layerKey: LayerTargetKey;
-}> = [
-  { id: 'hair_back', label: 'Traseiro', layerKey: 'cabelo_tras' },
-  { id: 'hair_side', label: 'Laterais', layerKey: 'cabelo_lados' },
-  { id: 'hair_front', label: 'Franja', layerKey: 'cabelo_franja' },
-  { id: 'hair_top', label: 'Topo', layerKey: 'cabelo_topo' },
+const SKIN_SWATCHES = SKIN_PALETTE.map((s) => s.skin);
+const DEFAULT_HAIR_LAYERS: ReadonlyArray<{ key: GachaColorLayerKey; label: string }> = [
+  { key: 'c1', label: 'Base' },
+  { key: 'c5', label: 'Ponta' },
+  { key: 'c3', label: 'Brilho' },
+  { key: 'c2', label: 'Contorno' },
+  { key: 'c4', label: 'Detalhe' },
+];
+const EYE_LAYERS: ReadonlyArray<{ key: GachaColorLayerKey; label: string }> = [
+  { key: 'c1', label: 'Íris' },
+  { key: 'c2', label: 'Contorno' },
+  { key: 'c3', label: 'Esclera' },
+  { key: 'c4', label: 'Sub-íris' },
+];
+const TWO_LAYERS: ReadonlyArray<{ key: GachaColorLayerKey; label: string }> = [
+  { key: 'c1', label: 'Cor' },
+  { key: 'c2', label: 'Contorno' },
+];
+const THREE_LAYERS: ReadonlyArray<{ key: GachaColorLayerKey; label: string }> = [
+  { key: 'c1', label: 'Base' },
+  { key: 'c2', label: 'Contorno' },
+  { key: 'c3', label: 'Detalhe' },
 ];
 
-const HAIR_PART_TO_LAYER_KEY: Record<HairLayerPartId, LayerTargetKey> = {
-  hair_back: 'cabelo_tras',
-  hair_side: 'cabelo_lados',
-  hair_front: 'cabelo_franja',
-  hair_top: 'cabelo_topo',
-};
+const BACKDROP_SWATCHES: ReadonlyArray<{ id: string; label: string; a: string; b: string }> = [
+  { id: 'estrelar', label: 'Estrelar', a: '#171D2E', b: '#0B0E16' },
+  { id: 'aurora', label: 'Aurora', a: '#1B2A4A', b: '#0F172A' },
+  { id: 'roxo', label: 'Nebula', a: '#2A1B4A', b: '#100A1F' },
+  { id: 'carmesim', label: 'Carmesim', a: '#3A1520', b: '#13070B' },
+  { id: 'esmeralda', label: 'Floresta', a: '#12332A', b: '#071411' },
+  { id: 'pergaminho', label: 'Claro', a: '#F1EAE0', b: '#DFD3C3' },
+  { id: 'transparente', label: 'Transparente', a: '#141925', b: '#0B0E16' },
+];
 
-const ExtraPartAdderContext = createContext<{
-  multiPartMode: boolean;
-  addExtraPart: (
-    kind: CharacterExtraPartKind,
-    styleId: string,
-    label: string,
-    color?: string
-  ) => void;
-} | null>(null);
-
-interface HarmonicPalette {
-  id: string;
-  label: string;
-  swatches: [string, string, string, string, string];
-  patch: Partial<CharacterAvatarConfig>;
+function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvatarConfig {
+  const normalized = normalizeAvatarConfig(raw ?? createDefaultAvatarConfig());
+  if (normalized.gachaNebula) {
+    return normalized;
+  }
+  const baseGacha = createDefaultGachaNebulaConfig();
+  // Carry over basic legacy palette when upgrading a pre-Nebula avatar
+  if (raw?.skinColor) {
+    baseGacha.skinColor = raw.skinColor;
+    baseGacha.skinOutline = deriveDarkOutline(raw.skinColor, 0.58);
+  }
+  if (raw?.hairColor) {
+    baseGacha.hairColors = {
+      ...baseGacha.hairColors,
+      c1: raw.hairColor,
+      c2: deriveDarkOutline(raw.hairColor, 0.36),
+      c5: raw.hairTipColor || baseGacha.hairColors.c5,
+    };
+  }
+  if (raw?.eyeColorLeft) {
+    baseGacha.eyeLeftColors = {
+      ...baseGacha.eyeLeftColors,
+      c1: raw.eyeColorLeft,
+      c2: deriveDarkOutline(raw.eyeColorLeft, 0.3),
+    };
+    baseGacha.eyeRightColors = { ...baseGacha.eyeLeftColors };
+  }
+  if (raw?.outfitColor) {
+    baseGacha.shirtColors = makeSlotColors(raw.outfitColor, undefined, raw.outfitAccent);
+  }
+  return {
+    ...normalized,
+    gachaNebula: baseGacha,
+  };
 }
 
-const HARMONIC_PALETTES: HarmonicPalette[] = [
-  {
-    id: 'crepusculo_arcano',
-    label: 'Crepúsculo Arcano',
-    swatches: ['#e8bc96', '#262b5c', '#469ad4', '#1d2432', '#d4ad55'],
-    patch: {
-      skinColor: '#e8bc96',
-      skinShadeColor: '#c48d65',
-      hairColor: '#262b5c',
-      hairTipColor: '#5ca9d6',
-      hairUseGradient: true,
-      eyebrowColor: '#1d2247',
-      eyeColorLeft: '#469ad4',
-      eyeColorRight: '#9c68d4',
-      rimLightColor: '#7dd3fc',
-      backdropColorA: '#0f1422',
-      backdropColorB: '#263459',
-    },
-  },
-  {
-    id: 'solar_dourado',
-    label: 'Solar Dourado',
-    swatches: ['#d19e73', '#7c4524', '#d9a441', '#4f3222', '#d4ad55'],
-    patch: {
-      skinColor: '#d19e73',
-      skinShadeColor: '#a66f46',
-      hairColor: '#7c4524',
-      hairTipColor: '#e8c78b',
-      hairUseGradient: true,
-      eyebrowColor: '#5e341e',
-      eyeColorLeft: '#d9a441',
-      eyeColorRight: '#b87d32',
-      rimLightColor: '#fde68a',
-      backdropColorA: '#22170e',
-      backdropColorB: '#6e4621',
-    },
-  },
-  {
-    id: 'bosque_esmeralda',
-    label: 'Bosque Esmeralda',
-    swatches: ['#f2cfa9', '#14403c', '#2d8a64', '#163024', '#b88332'],
-    patch: {
-      skinColor: '#f2cfa9',
-      skinShadeColor: '#d19b70',
-      hairColor: '#14403c',
-      hairTipColor: '#3d8f6d',
-      hairUseGradient: true,
-      eyebrowColor: '#14403c',
-      eyeColorLeft: '#2d8a64',
-      eyeColorRight: '#34d399',
-      rimLightColor: '#86efac',
-      backdropColorA: '#0c1d18',
-      backdropColorB: '#1f4d3a',
-    },
-  },
-  {
-    id: 'cyber_neon',
-    label: 'Cyber Neon',
-    swatches: ['#f7dfd0', '#14151a', '#22d3ee', '#0f172a', '#ec4899'],
-    patch: {
-      skinColor: '#f7dfd0',
-      skinShadeColor: '#d9b098',
-      hairColor: '#14151a',
-      hairTipColor: '#22d3ee',
-      hairUseGradient: true,
-      eyebrowColor: '#14151a',
-      eyeColorLeft: '#22d3ee',
-      eyeColorRight: '#f472b6',
-      rimLightColor: '#22d3ee',
-      backdropColorA: '#090b18',
-      backdropColorB: '#3b154c',
-    },
-  },
-  {
-    id: 'sakura_pastel',
-    label: 'Sakura Pastel',
-    swatches: ['#fcf0e8', '#d97b8a', '#9c68d4', '#f0ede6', '#be4b7a'],
-    patch: {
-      skinColor: '#fcf0e8',
-      skinShadeColor: '#e2c2b2',
-      hairColor: '#d97b8a',
-      hairTipColor: '#f472b6',
-      hairUseGradient: true,
-      eyebrowColor: '#be4b7a',
-      eyeColorLeft: '#9c68d4',
-      eyeColorRight: '#c75b91',
-      rimLightColor: '#fda4af',
-      backdropColorA: '#261425',
-      backdropColorB: '#6a3055',
-    },
-  },
-  {
-    id: 'obsidiana_rubi',
-    label: 'Obsidiana Rubi',
-    swatches: ['#8d5736', '#14151a', '#b5282e', '#12151e', '#8f242c'],
-    patch: {
-      skinColor: '#8d5736',
-      skinShadeColor: '#63381f',
-      hairColor: '#14151a',
-      hairTipColor: '#7f1d27',
-      hairUseGradient: true,
-      eyebrowColor: '#14151a',
-      eyeColorLeft: '#b5282e',
-      eyeColorRight: '#e11d48',
-      rimLightColor: '#fb7185',
-      backdropColorA: '#14090d',
-      backdropColorB: '#4a121b',
-    },
-  },
-  {
-    id: 'artico_prata',
-    label: 'Ártico Prata',
-    swatches: ['#d6e3f5', '#d5dbe3', '#3165b8', '#2f394a', '#7dd3fc'],
-    patch: {
-      skinColor: '#d6e3f5',
-      skinShadeColor: '#9db4d8',
-      hairColor: '#d5dbe3',
-      hairTipColor: '#93c5fd',
-      hairUseGradient: true,
-      eyebrowColor: '#8b95a5',
-      eyeColorLeft: '#3165b8',
-      eyeColorRight: '#38bdf8',
-      rimLightColor: '#93c5fd',
-      backdropColorA: '#0b1628',
-      backdropColorB: '#284a70',
-    },
-  },
-  {
-    id: 'terracota_real',
-    label: 'Terracota Real',
-    swatches: ['#57311d', '#2e1d14', '#facc15', '#361217', '#d4ad55'],
-    patch: {
-      skinColor: '#57311d',
-      skinShadeColor: '#371d10',
-      hairColor: '#2e1d14',
-      hairTipColor: '#9e5c2b',
-      hairUseGradient: true,
-      eyebrowColor: '#242329',
-      eyeColorLeft: '#facc15',
-      eyeColorRight: '#d9a441',
-      rimLightColor: '#fdba74',
-      backdropColorA: '#1c0f0c',
-      backdropColorB: '#5d2b18',
-    },
-  },
-];
-
-async function rasterizeSvgToPngDataUrl(svgEl: SVGSVGElement, size = 1024): Promise<string> {
-  const clone = svgEl.cloneNode(true) as SVGSVGElement;
-  clone.querySelectorAll('[data-sculpt-ui="true"]').forEach((node) => node.remove());
-  const vb = (svgEl.getAttribute('viewBox') || '72 24 176 176').split(/\s+/).map(Number);
-  const vbW = vb[2] || 176;
-  const vbH = vb[3] || 176;
-  const scale = size / Math.max(vbW, vbH);
-  const outW = Math.round(vbW * scale);
-  const outH = Math.round(vbH * scale);
-  clone.setAttribute('width', String(outW));
-  clone.setAttribute('height', String(outH));
-  const xml = new XMLSerializer().serializeToString(clone);
-  const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(svgBlob);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new window.Image();
-      const timer = window.setTimeout(() => reject(new Error('Tempo esgotado ao gerar PNG.')), 1500);
-      i.onload = () => {
-        window.clearTimeout(timer);
-        resolve(i);
-      };
-      i.onerror = () => {
-        window.clearTimeout(timer);
-        reject(new Error('Falha ao renderizar PNG.'));
-      };
-      i.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = outW;
-    canvas.height = outH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return '';
-    ctx.drawImage(img, 0, 0, outW, outH);
-    return canvas.toDataURL('image/png');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+function SubTabPills<T extends string>({
+  items,
+  active,
+  onSelect,
+}: {
+  items: ReadonlyArray<{ id: T; label: string; count?: number }>;
+  active: T;
+  onSelect: (id: T) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1" role="tablist">
+      {items.map((item) => {
+        const isActive = item.id === active;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onSelect(item.id)}
+            className="px-2 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer inline-flex items-center gap-1"
+            style={{
+              backgroundColor: isActive ? 'var(--cg-accent)' : 'var(--cg-surface-soft)',
+              borderColor: isActive ? 'var(--cg-accent)' : 'var(--cg-border)',
+              color: isActive ? '#ffffff' : 'var(--cg-ink)',
+            }}
+          >
+            <span>{item.label}</span>
+            {item.count !== undefined ? (
+              <span
+                className="text-[10px] opacity-75"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                {item.count}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function CharacterStudioView({
@@ -465,4260 +283,1833 @@ export function CharacterStudioView({
   onCloseStudio,
   onNotify,
 }: CharacterStudioViewProps) {
-  const initialAvatar =
-    avatars.find((a) => initialAvatarId && a.id === initialAvatarId) ||
-    avatars.find((a) => initialLinkedNoteId && a.linkedNoteId === initialLinkedNoteId) ||
-    (initialLinkedNoteId ? null : avatars[0] || null);
-  const initialCfg = useMemo(
-    () => (initialAvatar?.config ? normalizeAvatarConfig(initialAvatar.config) : createDefaultAvatarConfig()),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+  const { manifest, poses } = useGachaNebulaAssets(['headShape', 'frontHair', 'rearHair', 'eyeLeft', 'mouth', 'shirt', 'pantsThigh', 'shoes']);
+
+  const universeAvatars = useMemo(
+    () => avatars.filter((a) => a.universeId === universeId),
+    [avatars, universeId]
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(initialAvatar?.id || null);
-  const [name, setName] = useState(initialAvatar?.name || initialCharacterName || 'Novo Personagem');
-  const [linkedNoteId, setLinkedNoteId] = useState(
-    initialAvatar?.linkedNoteId || initialLinkedNoteId || ''
+  const initialRecord = useMemo(() => {
+    if (initialAvatarId) {
+      const found = universeAvatars.find((a) => a.id === initialAvatarId);
+      if (found) return found;
+    }
+    if (initialLinkedNoteId) {
+      const linked = universeAvatars.find((a) => a.linkedNoteId === initialLinkedNoteId);
+      if (linked) return linked;
+    }
+    return null;
+  }, [initialAvatarId, initialLinkedNoteId, universeAvatars]);
+
+  const [editingId, setEditingId] = useState<string | null>(() => initialRecord?.id ?? null);
+  const [name, setName] = useState<string>(
+    () => initialRecord?.name ?? initialCharacterName ?? 'Novo Personagem'
   );
-  const [config, setConfig] = useState<CharacterAvatarConfig>(initialCfg);
-  const [history, setHistory] = useState<CharacterAvatarConfig[]>([initialCfg]);
-  const [histIdx, setHistIdx] = useState(0);
-  const [tab, setTab] = useState<StudioTab>('corpo');
-  const [selectedAccessory, setSelectedAccessory] = useState<EditableAccessoryId | null>(null);
-  const [multiPartMode, setMultiPartMode] = useState(false);
-  const [selectedExtraPartId, setSelectedExtraPartId] = useState<string | null>(null);
-  const [canvasMode, setCanvasMode] = useState<CanvasInteractionMode>('esculpir');
-  const [selectedJoint, setSelectedJoint] = useState<RigJointId | null>('leftForearm');
-  const [corpoSubTab, setCorpoSubTab] = useState<'estrutura' | 'anatomia'>('estrutura');
-  const [accSubTab, setAccSubTab] = useState<'superior' | 'inferior' | 'acessorios'>('superior');
-  const [hairEditorSubTab, setHairEditorSubTab] = useState<HairEditorSubTab>('hair_front');
-  const [hairTypeFilter, setHairTypeFilter] = useState<HairTypeCategory | 'todos'>('todos');
-  const [hairLengthFilter, setHairLengthFilter] = useState<HairLengthCategory | 'todos'>('todos');
-  const [locks, setLocks] = useState<Partial<Record<AvatarCategoryKey, boolean>>>({});
+  const [linkedNoteId, setLinkedNoteId] = useState<string>(
+    () => initialRecord?.linkedNoteId ?? initialLinkedNoteId ?? ''
+  );
+  const [config, setConfig] = useState<CharacterAvatarConfig>(() =>
+    ensureGachaConfig(initialRecord?.config)
+  );
+
+  const [history, setHistory] = useState<CharacterAvatarConfig[]>([]);
+  const [future, setFuture] = useState<CharacterAvatarConfig[]>([]);
+  const [activeTab, setActiveTab] = useState<StudioTabId>('base');
   const [transparentExport, setTransparentExport] = useState(false);
+
+  // Sub-tabs per main tab
+  const [baseSub, setBaseSub] = useState<'poses' | 'cabeca' | 'maos'>('poses');
+  const [hairSub, setHairSub] = useState<'frontHair' | 'rearHair' | 'backHair' | 'ponytail' | 'ponytail2' | 'sideHairLeft' | 'sideHairRight' | 'ahoge'>('frontHair');
+  const [faceSub, setFaceSub] = useState<'eyes' | 'pupils' | 'eyeHighlight' | 'eyebrows' | 'mouth' | 'nose' | 'blush' | 'faceShadow' | 'ears'>('eyes');
+  const [clothSub, setClothSub] = useState<'shirt' | 'shirtExtra' | 'jacket' | 'shirtLogo' | 'sleeves' | 'shoulder' | 'wrist' | 'gloves' | 'pants' | 'socks' | 'thighAcc' | 'knee' | 'shoes'>('shirt');
+  const [accSub, setAccSub] = useState<'hat' | 'glasses' | 'headAcc1' | 'headAcc2' | 'faceAcc1' | 'faceAcc2' | 'scarf' | 'belt'>('hat');
+  const [extraSub, setExtraSub] = useState<'cape' | 'wings' | 'tail' | 'weaponRight' | 'weaponLeft' | 'shield' | 'fx' | 'emote' | 'pet'>('wings');
+
+  // Popovers & modals
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [randLocks, setRandLocks] = useState<Partial<Record<RandLockKey, boolean>>>({});
+  const [randOpen, setRandOpen] = useState(false);
   const [partsModalOpen, setPartsModalOpen] = useState(false);
-  const [partsFraming, setPartsFraming] = useState<PartExportFraming>('tight');
-  const [availableModularParts, setAvailableModularParts] = useState<ModularAvatarPartDef[]>([]);
+  const [availableParts, setAvailableParts] = useState<ModularAvatarPartDef[]>([]);
   const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
-  const [exportingAllParts, setExportingAllParts] = useState(false);
-  const [sculptTool, setSculptTool] = useState<SculptToolMode>('deform');
-  const [headerMenu, setHeaderMenu] = useState<'salvos' | 'export' | null>(null);
-  const [activeSculptPart, setActiveSculptPart] = useState<SculptPartId | null>(null);
-  const [hoveredSculptPart, setHoveredSculptPart] = useState<SculptPartId | null>(null);
-  const sculptDragRef = useRef<{
-    mode: SculptToolMode;
-    part: SculptPartId;
-    startClientX: number;
-    startClientY: number;
-    startSvgX: number;
-    startSvgY: number;
-    moved: boolean;
-    origConfig: CharacterAvatarConfig;
-  } | null>(null);
+  const [partFraming, setPartFraming] = useState<PartExportFraming>('tight');
+  const [saving, setSaving] = useState(false);
 
-  const svgRef = useRef<SVGSVGElement>(null);
-  const importRef = useRef<HTMLInputElement>(null);
-  const totalOptions = useMemo(() => countTotalAvatarOptions(), []);
-  const previewColors = useMemo(
-    () => ({
-      skin: config.skinColor || '#F0C6A0',
-      hair: config.hairColor || '#9E5631',
-      eye: config.eyeColorLeft || '#8A4E2D',
-      accent: config.headgearColor || '#EFE6D4',
-      ink: config.outlineColor || '#2D1C14',
-    }),
-    [
-      config.skinColor,
-      config.hairColor,
-      config.eyeColorLeft,
-      config.headgearColor,
-      config.outlineColor,
-    ]
-  );
-
-  const commitConfig = useCallback(
-    (next: CharacterAvatarConfig) => {
-      const normalized = normalizeAvatarConfig(next);
-      localEditVersionRef.current += 1;
-      const sliced = [...history.slice(0, histIdx + 1), normalized].slice(-40);
-      setConfig(normalized);
-      setHistory(sliced);
-      setHistIdx(sliced.length - 1);
-    },
-    [histIdx, history]
-  );
-
-  const resolvedConfig = config;
-
-  const [hairCreatorOpen, setHairCreatorOpen] = useState(false);
-  const [hairDrawSettings, setHairDrawSettings] = useState<HairDrawSettings>({
-    enabled: false,
-    layer: 'front',
-    mirror: false,
-    width: 18,
-    color: '',
-  });
-
-  const patch = (partial: Partial<CharacterAvatarConfig>) => {
-    commitConfig({ ...config, ...partial });
-  };
-
-  const handleCommitHairStroke = (headPoints: Array<{ x: number; y: number }>) => {
-    const prev = config.customHairStrands ?? [];
-    const nextStrand = {
-      id: `draw_${Date.now().toString(36)}`,
-      kind: 'freehand' as const,
-      layer: hairDrawSettings.layer,
-      points: headPoints,
-      x: 200,
-      y: 140,
-      scale: 1,
-      rotation: 0,
-      width: hairDrawSettings.width,
-      color: hairDrawSettings.color || undefined,
-      mirror: hairDrawSettings.mirror,
-    };
-    patch({ customHairStrands: [...prev, nextStrand] });
-  };
-
-  const handleSendToStudio = async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
-    const svgEl = svgRef.current;
-    if (!svgEl) {
-      onNotify('Renderize o personagem antes de enviar.');
-      return;
-    }
-    const svgText =
-      target === 'vector'
-        ? prepareStandaloneAvatarSvg(svgEl, {
-            stripBackdrop: transparentExport,
-            resolveGradients: true,
-          })
-        : serializeRig2dSvg(svgEl);
-    const manifest = buildAvatarRigManifest(name, resolvedConfig);
-    const rigJson = JSON.stringify(manifest, null, 2);
-
-    if (target === 'rig_json') {
-      const slug = sanitizePartSlug(name || 'personagem');
-      triggerFileDownload(`${slug}-rig2d.svg`, svgText, 'image/svg+xml;charset=utf-8');
-      triggerFileDownload(`${slug}-rig2d.json`, rigJson, 'application/json;charset=utf-8');
-      onNotify('Rig 2D (SVG com ossos/pivôs + manifesto JSON) baixado!');
-      return;
-    }
-
-    if (!onSendToStudio) {
-      onNotify('Estúdio de destino indisponível nesta tela.');
-      return;
-    }
-
-    let pngBlob: Blob | undefined;
-    if (target === 'pixel_anim' || target === 'video') {
-      try {
-        pngBlob = await renderAvatarSvgToPngBlob(svgEl);
-      } catch {
-        onNotify('Não foi possível rasterizar o personagem em PNG.');
-        return;
-      }
-    }
-
-    onSendToStudio({
-      target,
-      name: name || 'Personagem',
-      svgText,
-      pngBlob,
-      rigJson,
-    });
-  };
-
-  const isPartHidden = (partKey: string) => Boolean(config.hiddenParts?.[partKey]);
-
-  const toggleHidePart = (partKey: string) => {
-    const prev = { ...(config.hiddenParts || {}) };
-    if (prev[partKey]) {
-      delete prev[partKey];
-    } else {
-      prev[partKey] = true;
-    }
-    patch({ hiddenParts: prev });
-  };
-
-  const patchAndUnhide = (partKey: string, partial: Partial<CharacterAvatarConfig>) => {
-    if (config.hiddenParts?.[partKey]) {
-      const nextHidden = { ...(config.hiddenParts || {}) };
-      delete nextHidden[partKey];
-      patch({ ...partial, hiddenParts: nextHidden });
-    } else {
-      patch(partial);
-    }
-  };
-
-  const patchLayerTransform = (
-    layerKey: LayerTargetKey,
-    delta: Partial<{ dx: number; dy: number; scale: number; rotate: number; skewX: number; mirror: boolean }>
-  ) => {
-    const prevAll = config.layerTransforms || {};
-    const prevLayer = prevAll[layerKey] || {};
-    patch({
-      layerTransforms: {
-        ...prevAll,
-        [layerKey]: { ...prevLayer, ...delta },
-      },
-    });
-  };
-
-  const undo = useCallback(() => {
-    if (histIdx <= 0) return;
-    const ni = histIdx - 1;
-    setHistIdx(ni);
-    setConfig(history[ni]);
-  }, [histIdx, history]);
-
-  const redo = useCallback(() => {
-    if (histIdx >= history.length - 1) return;
-    const ni = histIdx + 1;
-    setHistIdx(ni);
-    setConfig(history[ni]);
-  }, [histIdx, history]);
-
-  const lastSyncedUpdatedAtRef = useRef<string | undefined>(initialAvatar?.updatedAt);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const savingSelfRef = useRef(false);
-  const localEditVersionRef = useRef(0);
-  const configRef = useRef(config);
-  configRef.current = config;
 
-  // Reset editor when switching universes
+  // Sync only when switching to a genuinely different avatar outside self-save
   useEffect(() => {
-    const first =
-      avatars.find((a) => initialAvatarId && a.id === initialAvatarId) ||
-      avatars.find((a) => initialLinkedNoteId && a.linkedNoteId === initialLinkedNoteId) ||
-      (initialLinkedNoteId ? null : avatars[0] || null);
-    const cfg = first?.config ? normalizeAvatarConfig(first.config) : createDefaultAvatarConfig();
-    setSelectedId(first?.id || null);
-    setName(first?.name || initialCharacterName || 'Novo Personagem');
-    setLinkedNoteId(first?.linkedNoteId || initialLinkedNoteId || '');
-    setConfig(cfg);
-    setHistory([cfg]);
-    setHistIdx(0);
-    lastSyncedUpdatedAtRef.current = first?.updatedAt;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [universeId]);
-
-  // Keep studio synchronized when the same avatar is edited externally in Literary <-> Visual modes
-  // without wiping local undo history or rolling back in-flight edits from our own async handleSave
-  useEffect(() => {
-    if (!selectedId) return;
-    const latest = avatars.find((a) => a.id === selectedId);
-    if (!latest) return;
     if (savingSelfRef.current) {
-      lastSyncedUpdatedAtRef.current = latest.updatedAt;
       savingSelfRef.current = false;
       return;
     }
-    if (latest.updatedAt && latest.updatedAt !== lastSyncedUpdatedAtRef.current) {
-      lastSyncedUpdatedAtRef.current = latest.updatedAt;
-      const cfg = normalizeAvatarConfig(latest.config);
-      setName(latest.name);
-      setLinkedNoteId(latest.linkedNoteId || '');
-      setConfig(cfg);
-      setHistory([cfg]);
-      setHistIdx(0);
+    if (!initialRecord) return;
+    if (initialRecord.id !== editingId) {
+      setEditingId(initialRecord.id);
+      setName(initialRecord.name);
+      setLinkedNoteId(initialRecord.linkedNoteId ?? '');
+      setConfig(ensureGachaConfig(initialRecord.config));
+      setHistory([]);
+      setFuture([]);
     }
-  }, [avatars, selectedId]);
+  }, [initialRecord, editingId]);
 
-  const loadAvatar = (av: CharacterAvatar) => {
-    const cfg = normalizeAvatarConfig(av.config);
-    setSelectedId(av.id);
-    setName(av.name);
-    setLinkedNoteId(av.linkedNoteId || '');
-    setConfig(cfg);
-    setHistory([cfg]);
-    setHistIdx(0);
-    lastSyncedUpdatedAtRef.current = av.updatedAt;
-  };
+  // Global Escape closes popovers/modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSavedOpen(false);
+        setExportOpen(false);
+        setRandOpen(false);
+        setPartsModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-  const handleNewAvatar = () => {
-    const fresh = createDefaultAvatarConfig();
-    setSelectedId(null);
-    setName('Novo Personagem');
-    setLinkedNoteId('');
-    setConfig(fresh);
-    setHistory([fresh]);
-    setHistIdx(0);
-    setActiveSculptPart(null);
-  };
+  const gacha = useMemo(
+    () => normalizeGachaNebulaConfig(config.gachaNebula),
+    [config.gachaNebula]
+  );
 
-  const handleSave = async () => {
-    let previewDataUrl: string | undefined;
-    if (svgRef.current) {
-      try {
-        previewDataUrl = await rasterizeSvgToPngDataUrl(svgRef.current, 320);
-      } catch {
-        // fallback no preview
+  const countOf = useCallback(
+    (cat: GachaPartCategoryKey, fallback: number) => manifest?.categories[cat]?.count ?? fallback,
+    [manifest]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = { poses: poses?.length ?? manifest?.poseCount ?? 631 };
+    if (manifest) {
+      for (const [k, meta] of Object.entries(manifest.categories)) {
+        map[k] = meta.count;
       }
     }
-    const now = new Date().toISOString();
-    const existing = selectedId ? avatars.find((a) => a.id === selectedId) : null;
-    const avatar: CharacterAvatar = {
-      id: existing?.id || generateId('avatar'),
-      universeId,
-      name: name.trim() || 'Personagem',
-      linkedNoteId: linkedNoteId || undefined,
-      config: normalizeAvatarConfig(configRef.current),
-      previewDataUrl: previewDataUrl || existing?.previewDataUrl,
-      createdAt: existing?.createdAt || now,
-      updatedAt: now,
-    };
-    savingSelfRef.current = true;
-    lastSyncedUpdatedAtRef.current = now;
-    onSaveAvatar(avatar, !existing);
-    setSelectedId(avatar.id);
-    if (linkedNoteId && previewDataUrl) {
-      onApplyToCharacterNote(linkedNoteId, previewDataUrl, avatar.id);
-      onNotify(`Avatar "${avatar.name}" salvo e aplicado à ficha.`);
-    } else {
-      onNotify(`Avatar "${avatar.name}" salvo.`);
+    return map;
+  }, [manifest, poses]);
+
+  const commitConfig = useCallback((updater: (prev: CharacterAvatarConfig) => CharacterAvatarConfig) => {
+    setConfig((prev) => {
+      const next = updater(prev);
+      setHistory((h) => [...h.slice(-39), prev]);
+      setFuture([]);
+      return next;
+    });
+  }, []);
+
+  const updateGacha = useCallback(
+    (patch: Partial<GachaNebulaConfig>) => {
+      commitConfig((prev) => ({
+        ...prev,
+        gachaNebula: {
+          ...normalizeGachaNebulaConfig(prev.gachaNebula),
+          ...patch,
+        },
+      }));
+    },
+    [commitConfig]
+  );
+
+  const updateAdjustment = useCallback(
+    (slotId: GachaAdjustableSlotId, adj: GachaPartAdjustment) => {
+      commitConfig((prev) => {
+        const cur = normalizeGachaNebulaConfig(prev.gachaNebula);
+        return {
+          ...prev,
+          gachaNebula: {
+            ...cur,
+            adjustments: {
+              ...cur.adjustments,
+              [slotId]: adj,
+            },
+          },
+        };
+      });
+    },
+    [commitConfig]
+  );
+
+  const resetAdjustment = useCallback(
+    (slotId: GachaAdjustableSlotId) => {
+      commitConfig((prev) => {
+        const cur = normalizeGachaNebulaConfig(prev.gachaNebula);
+        const nextAdj = { ...cur.adjustments };
+        delete nextAdj[slotId];
+        return {
+          ...prev,
+          gachaNebula: { ...cur, adjustments: nextAdj },
+        };
+      });
+    },
+    [commitConfig]
+  );
+
+  const toggleSlotHidden = useCallback(
+    (slotId: GachaAdjustableSlotId) => {
+      commitConfig((prev) => {
+        const cur = normalizeGachaNebulaConfig(prev.gachaNebula);
+        const curHidden = cur.hiddenSlots ?? {};
+        return {
+          ...prev,
+          gachaNebula: {
+            ...cur,
+            hiddenSlots: { ...curHidden, [slotId]: !curHidden[slotId] },
+          },
+        };
+      });
+    },
+    [commitConfig]
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistory((h) => {
+      if (h.length === 0) return h;
+      const prev = h[h.length - 1];
+      setConfig((cur) => {
+        setFuture((f) => [cur, ...f.slice(0, 39)]);
+        return prev;
+      });
+      return h.slice(0, -1);
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    setFuture((f) => {
+      if (f.length === 0) return f;
+      const next = f[0];
+      setConfig((cur) => {
+        setHistory((h) => [...h.slice(-39), cur]);
+        return next;
+      });
+      return f.slice(1);
+    });
+  }, []);
+
+  const renderPreviewDataUrl = useCallback(async (): Promise<string | undefined> => {
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+    try {
+      const inlined = await cloneSvgWithInlinedImages(svg);
+      const blob = await svgElementToWebpBlob(inlined, 320, 320);
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return undefined;
     }
-  };
+  }, []);
 
-  const handleSaveRef = useRef(handleSave);
-  handleSaveRef.current = handleSave;
+  const handleSave = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const isNew = !editingId;
+      const id = editingId ?? generateId('avatar');
+      const existing = universeAvatars.find((a) => a.id === id);
+      const previewDataUrl = await renderPreviewDataUrl();
 
+      const record: CharacterAvatar = {
+        id,
+        universeId,
+        name: name.trim() || 'Personagem',
+        linkedNoteId: linkedNoteId || undefined,
+        config,
+        previewDataUrl: previewDataUrl || existing?.previewDataUrl,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+
+      savingSelfRef.current = true;
+      onSaveAvatar(record, isNew);
+      setEditingId(id);
+
+      if (linkedNoteId && record.previewDataUrl) {
+        onApplyToCharacterNote(linkedNoteId, record.previewDataUrl, id);
+      }
+      onNotify(isNew ? 'Personagem criado e salvo.' : 'Personagem atualizado.');
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    saving,
+    editingId,
+    universeAvatars,
+    renderPreviewDataUrl,
+    universeId,
+    name,
+    linkedNoteId,
+    config,
+    onSaveAvatar,
+    onApplyToCharacterNote,
+    onNotify,
+  ]);
+
+  // Keyboard shortcuts Ctrl+Z / Ctrl+Y / Ctrl+S
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      const tag = el?.tagName;
-      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
-      if (mod && key === 's') {
-        e.preventDefault();
-        void handleSaveRef.current();
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          void handleSave();
+        }
         return;
       }
-      if (inInput) return;
-      if (mod && key === 'z' && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        undo();
-        return;
-      }
-      if (mod && ((key === 'z' && e.shiftKey) || key === 'y')) {
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        redo();
-        return;
-      }
-      if (
-        !mod &&
-        activeSculptPart &&
-        (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-      ) {
+        handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-        const dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-        patch(applyMoveArrowStep(activeSculptPart, dx, dy, 2.5, config, e.shiftKey));
+        void handleSave();
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [undo, redo, activeSculptPart, config]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo, handleRedo, handleSave]);
 
-  const [openInlinePicker, setOpenInlinePicker] = useState<string | null>(null);
-  const toggleInlinePicker = (key: string) =>
-    setOpenInlinePicker((prev) => (prev === key ? null : key));
+  const handleLoadSaved = useCallback((av: CharacterAvatar) => {
+    setEditingId(av.id);
+    setName(av.name);
+    setLinkedNoteId(av.linkedNoteId ?? '');
+    setConfig(ensureGachaConfig(av.config));
+    setHistory([]);
+    setFuture([]);
+    setSavedOpen(false);
+  }, []);
 
-  const handleExportPng = async () => {
-    if (!svgRef.current) return;
+  const handleNewCharacter = useCallback(() => {
+    setEditingId(null);
+    setName('Novo Personagem');
+    setLinkedNoteId('');
+    setConfig(ensureGachaConfig(createDefaultAvatarConfig()));
+    setHistory([]);
+    setFuture([]);
+    setSavedOpen(false);
+  }, []);
+
+  const handleRandomize = useCallback(() => {
+    updateGacha(randomizeGachaNebulaConfig(gacha, categoryCounts, randLocks));
+  }, [updateGacha, gacha, categoryCounts, randLocks]);
+
+  const handleExportWebp = useCallback(async () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    setExportOpen(false);
     try {
-      const webpBlob = await svgElementToWebpBlob(svgRef.current, 1024, 1024);
-      await downloadImageAsWebp(
-        (name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase(),
-        webpBlob
-      );
-      onNotify('WebP exportado (1024×1024).');
+      const inlined = await cloneSvgWithInlinedImages(svg);
+      const blob = await svgElementToWebpBlob(inlined, 1024, 1024);
+      await downloadImageAsWebp(`${sanitizePartSlug(name || 'personagem')}.webp`, blob);
+      onNotify('Imagem WebP 1024×1024 exportada.');
     } catch {
-      onNotify('Falha ao exportar WebP.');
+      onNotify('Falha ao exportar imagem WebP.');
     }
-  };
+  }, [name, onNotify]);
 
-  // Discover modular anatomical limbs & parts whenever Export Parts modal opens + Escape to close
-  useEffect(() => {
-    if (!partsModalOpen) return;
-    if (svgRef.current) {
-      const discovered = discoverAvailableAvatarParts(svgRef.current);
-      setAvailableModularParts(discovered);
-      setSelectedPartIds(
-        new Set(discovered.filter((p) => p.id !== 'backdrop').map((p) => p.id))
-      );
-    }
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPartsModalOpen(false);
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [partsModalOpen]);
-
-  const handleExportSvg = () => {
-    if (!svgRef.current) return;
-    const xml = prepareStandaloneAvatarSvg(svgRef.current, {
-      stripBackdrop: transparentExport,
-    });
+  const handleExportSvg = useCallback(async () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    setExportOpen(false);
+    const inlined = await cloneSvgWithInlinedImages(svg);
+    const standalone = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: transparentExport });
     triggerFileDownload(
-      `${sanitizePartSlug(name.trim() || 'personagem')}.svg`,
-      xml,
+      `${sanitizePartSlug(name || 'personagem')}.svg`,
+      standalone,
       'image/svg+xml;charset=utf-8'
     );
-    onNotify('SVG compatível com Vetor exportado.');
-  };
+    onNotify('SVG independente exportado.');
+  }, [name, transparentExport, onNotify]);
 
-  const rasterizeSvgStringToPngBlob = async (svgText: string, size = 1024): Promise<Blob | null> => {
-    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new window.Image();
-        const timer = window.setTimeout(() => reject(new Error('timeout')), 3000);
-        el.onload = () => {
-          window.clearTimeout(timer);
-          resolve(el);
-        };
-        el.onerror = () => {
-          window.clearTimeout(timer);
-          reject(new Error('load error'));
-        };
-        el.src = url;
-      });
-      const nw = img.naturalWidth || size;
-      const nh = img.naturalHeight || size;
-      const scale = size / Math.max(nw, nh);
-      const outW = Math.max(64, Math.round(nw * scale));
-      const outH = Math.max(64, Math.round(nh * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      ctx.clearRect(0, 0, outW, outH);
-      ctx.drawImage(img, 0, 0, outW, outH);
-      return await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  };
+  const handleOpenPartsModal = useCallback(async () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    setExportOpen(false);
+    const inlined = await cloneSvgWithInlinedImages(svg);
+    const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+    const parts = discoverAvailableAvatarParts(rawSvg);
+    setAvailableParts(parts);
+    setSelectedPartIds(new Set(parts.map((p) => p.id)));
+    setPartsModalOpen(true);
+  }, []);
 
-  const handleExportSinglePart = async (
-    partId: string,
-    partLabel: string,
-    format: 'png' | 'svg'
-  ) => {
-    if (!svgRef.current) return;
-    const extracted = extractAvatarPartsSvg(svgRef.current, [partId], {
-      framing: partsFraming,
-      size: 512,
+  const handleDownloadPartsZip = useCallback(async () => {
+    const svg = svgRef.current;
+    if (!svg || selectedPartIds.size === 0) return;
+    const inlined = await cloneSvgWithInlinedImages(svg);
+    const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+    const result = await buildAvatarPartsZip(rawSvg, name || 'personagem', Array.from(selectedPartIds), {
+      framing: partFraming,
     });
-    if (!extracted) {
-      onNotify(`A parte "${partLabel}" não possui elementos visíveis.`);
-      return;
-    }
-    const base = `${sanitizePartSlug(name.trim() || 'personagem')}-${sanitizePartSlug(partLabel)}`;
-    try {
-      if (format === 'svg') {
-        triggerFileDownload(`${base}.svg`, extracted.svg, 'image/svg+xml;charset=utf-8');
-        onNotify(`SVG de "${partLabel}" exportado.`);
-        return;
-      }
-      const pngBlob = await rasterizeSvgStringToPngBlob(extracted.svg, 1024);
-      if (pngBlob) {
-        triggerBlobDownload(`${base}.png`, pngBlob);
-        onNotify(`PNG transparente de "${partLabel}" exportado.`);
-      }
-    } catch {
-      onNotify(`Falha ao exportar "${partLabel}".`);
-    }
-  };
+    triggerBlobDownload(result.fileName, result.blob);
+    onNotify('Pacote ZIP com partes modulares baixado.');
+  }, [selectedPartIds, name, partFraming, onNotify]);
 
-  const handleExportSelectedCombinedSvg = () => {
-    if (!svgRef.current || selectedPartIds.size === 0) return;
-    const ids = Array.from(selectedPartIds);
-    const extracted = extractAvatarPartsSvg(svgRef.current, ids, {
-      framing: partsFraming,
-      size: 640,
+  const handleSendPartToVector = useCallback(async () => {
+    const svg = svgRef.current;
+    if (!svg || !onSendToStudio || selectedPartIds.size === 0) return;
+    const inlined = await cloneSvgWithInlinedImages(svg);
+    const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+    const extracted = extractAvatarPartsSvg(rawSvg, Array.from(selectedPartIds), {
+      framing: partFraming,
     });
-    if (!extracted) {
-      onNotify('Nenhuma forma visível nas partes selecionadas.');
-      return;
-    }
-    const base = sanitizePartSlug(name.trim() || 'personagem');
-    triggerFileDownload(
-      `${base}-selecao-${ids.length}p.svg`,
-      extracted.svg,
-      'image/svg+xml;charset=utf-8'
-    );
-    onNotify(`SVG com ${ids.length} parte(s) exportado.`);
-  };
-
-  const handleExportPartsZip = async () => {
-    if (!svgRef.current || exportingAllParts) return;
-    const targetIds =
-      selectedPartIds.size > 0
-        ? Array.from(selectedPartIds)
-        : availableModularParts.filter((p) => p.id !== 'backdrop').map((p) => p.id);
-    if (targetIds.length === 0) return;
-    setExportingAllParts(true);
-    try {
-      const { blob, fileName, manifest } = await buildAvatarPartsZip(
-        svgRef.current,
-        name.trim() || 'Personagem',
-        targetIds,
-        { framing: partsFraming, size: 512 }
-      );
-      triggerBlobDownload(fileName, blob);
-      onNotify(`ZIP com ${manifest.parts.length} parte(s) + rig-manifest.json baixado!`);
-    } catch {
-      onNotify('Falha ao gerar arquivo .ZIP das partes.');
-    } finally {
-      setExportingAllParts(false);
-    }
-  };
-
-  const handleSendPartsToVector = (partIds: string[], label: string) => {
-    if (!svgRef.current || partIds.length === 0) return;
-    if (!onSendToStudio) {
-      onNotify('Estúdio Vetorial indisponível nesta tela.');
-      return;
-    }
-    const extracted = extractAvatarPartsSvg(svgRef.current, partIds, {
-      framing: partsFraming,
-      size: 640,
-      resolveGradients: true,
-    });
-    if (!extracted) {
-      onNotify(`Nenhuma forma vetorial visível em "${label}".`);
-      return;
-    }
-    setPartsModalOpen(false);
+    if (!extracted) return;
+    const rigJson = JSON.stringify(buildAvatarRigManifest(name || 'personagem', config), null, 2);
     onSendToStudio({
       target: 'vector',
-      name: `${name.trim() || 'Personagem'} — ${label}`,
+      name: `${name || 'Personagem'} (Partes)`,
       svgText: extracted.svg,
-      rigJson: JSON.stringify(buildAvatarRigManifest(name, resolvedConfig), null, 2),
+      rigJson,
     });
-  };
+    setPartsModalOpen(false);
+  }, [selectedPartIds, partFraming, name, config, onSendToStudio]);
 
-  const handleExportJson = () => {
+  const handleSendToStudio = useCallback(
+    async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const inlined = await cloneSvgWithInlinedImages(svg);
+      const rigJson = JSON.stringify(buildAvatarRigManifest(name || 'personagem', config), null, 2);
+
+      if (target === 'rig_json') {
+        const rigSvg = serializeRig2dSvg(inlined);
+        triggerFileDownload(
+          `${sanitizePartSlug(name || 'personagem')}-rig.svg`,
+          rigSvg,
+          'image/svg+xml;charset=utf-8'
+        );
+        triggerFileDownload(
+          `${sanitizePartSlug(name || 'personagem')}-rig.json`,
+          rigJson,
+          'application/json;charset=utf-8'
+        );
+        onNotify('Rig 2D (SVG + Manifesto JSON) exportado.');
+        return;
+      }
+
+      if (!onSendToStudio) return;
+      const svgText = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+      const pngBlob =
+        target === 'pixel_anim' || target === 'video'
+          ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
+          : undefined;
+      onSendToStudio({
+        target,
+        name: name || 'Personagem',
+        svgText,
+        pngBlob,
+        rigJson,
+      });
+    },
+    [name, config, onSendToStudio, onNotify]
+  );
+
+  const handleExportJson = useCallback(() => {
+    setExportOpen(false);
+    const payload = JSON.stringify({ name, config }, null, 2);
     triggerFileDownload(
-      `${(name.trim() || 'personagem').replace(/\s+/g, '-').toLowerCase()}.avatar.json`,
-      JSON.stringify({ name, config }, null, 2),
+      `${sanitizePartSlug(name || 'personagem')}.json`,
+      payload,
       'application/json;charset=utf-8'
     );
-  };
+    onNotify('JSON do personagem baixado.');
+  }, [name, config, onNotify]);
 
-  const handleImportJson = async (file: File) => {
+  const handleCopyJson = useCallback(async () => {
+    setExportOpen(false);
     try {
-      const parsed = JSON.parse(await file.text()) as {
-        name?: string;
-        config?: Partial<CharacterAvatarConfig>;
+      await navigator.clipboard.writeText(JSON.stringify({ name, config }));
+      onNotify('JSON copiado para a área de transferência.');
+    } catch {
+      onNotify('Não foi possível copiar o JSON.');
+    }
+  }, [name, config, onNotify]);
+
+  const handleImportJsonFile = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}')) as {
+            name?: string;
+            config?: Partial<CharacterAvatarConfig>;
+          };
+          if (parsed.name) setName(parsed.name);
+          if (parsed.config) {
+            commitConfig(() => ensureGachaConfig(parsed.config));
+          }
+          onNotify('Personagem importado com sucesso.');
+        } catch {
+          onNotify('Arquivo JSON inválido.');
+        }
       };
-      if (parsed.config && typeof parsed.config === 'object') {
-        commitConfig(normalizeAvatarConfig(parsed.config));
-        if (parsed.name) setName(parsed.name);
-        onNotify('Personagem importado.');
-      }
-    } catch {
-      onNotify('Arquivo JSON inválido.');
-    }
-  };
+      reader.readAsText(file);
+      e.target.value = '';
+    },
+    [commitConfig, onNotify]
+  );
 
-  const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(config));
-      onNotify('Código copiado.');
-    } catch {
-      onNotify('Não foi possível copiar.');
-    }
-  };
+  // ==================== INSPECTOR TAB CONTENT ====================
 
-  const toggleLock = (cat: AvatarCategoryKey) => {
-    setLocks((prev) => ({ ...prev, [cat]: !prev[cat] }));
-  };
+  const renderBaseTab = () => (
+    <div className="space-y-3">
+      {/* Presets strip */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
+            Presets Gacha Nebula
+          </span>
+          <div className="flex items-center gap-1">
+            <AccessibleTooltip content="Travas do sorteio">
+              <button
+                type="button"
+                aria-label="Travas do sorteio"
+                onClick={() => setRandOpen((v) => !v)}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: randOpen ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                  borderColor: 'var(--cg-border)',
+                  color: randOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                }}
+              >
+                {Object.values(randLocks).some(Boolean) ? (
+                  <Lock className="w-[14px] h-[14px]" />
+                ) : (
+                  <Unlock className="w-[14px] h-[14px]" />
+                )}
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Sortear personagem aleatório">
+              <button
+                type="button"
+                aria-label="Sortear personagem aleatório"
+                onClick={handleRandomize}
+                className="w-7 h-7 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--cg-accent)',
+                  borderColor: 'var(--cg-accent)',
+                  color: '#ffffff',
+                }}
+              >
+                <Dices className="w-[15px] h-[15px]" />
+              </button>
+            </AccessibleTooltip>
+          </div>
+        </div>
 
-  const isCloseup = (config.zoom ?? 1) >= 1.2;
-  const toggleCloseup = () => {
-    if (isCloseup) {
-      patch({ zoom: 1, offsetY: 0 });
-    } else {
-      patch({ zoom: 1.28, offsetY: 8 });
-    }
-  };
+        {randOpen ? (
+          <div
+            className="flex flex-wrap gap-1 p-2 rounded-lg border"
+            style={{ backgroundColor: 'var(--cg-surface-soft)', borderColor: 'var(--cg-border)' }}
+          >
+            {(
+              [
+                ['hair', 'Cabelo'],
+                ['face', 'Rosto'],
+                ['clothes', 'Roupas'],
+                ['accessories', 'Acessórios'],
+                ['colors', 'Cores'],
+                ['pose', 'Pose'],
+              ] as ReadonlyArray<readonly [RandLockKey, string]>
+            ).map(([k, lbl]) => {
+              const locked = Boolean(randLocks[k]);
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setRandLocks((prev) => ({ ...prev, [k]: !prev[k] }))}
+                  className="px-2 py-0.5 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
+                  style={{
+                    backgroundColor: locked ? 'var(--cg-accent-soft)' : 'var(--cg-surface)',
+                    borderColor: locked ? 'var(--cg-accent)' : 'var(--cg-border)',
+                    color: locked ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                  }}
+                >
+                  {locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                  {lbl}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
 
-  const isTransparent = transparentExport || config.backdrop === 'transparente';
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+          {GACHA_NEBULA_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => updateGacha(preset.patch)}
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer truncate"
+              style={{
+                backgroundColor: 'var(--cg-surface-soft)',
+                borderColor: 'var(--cg-border)',
+                color: 'var(--cg-ink)',
+              }}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: preset.swatch }}
+              />
+              <span className="truncate">{preset.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
-  const clientToBustSvg = (clientX: number, clientY: number) => {
-    const el = svgRef.current;
-    if (!el) return { x: 160, y: 112 };
-    const rect = el.getBoundingClientRect();
-    const nx = (clientX - rect.left) / Math.max(1, rect.width);
-    const ny = (clientY - rect.top) / Math.max(1, rect.height);
-    // Bust portrait viewBox is '72 24 176 176' (respect flipX & zoom)
-    const rawX = 72 + nx * 176;
-    const rawY = 24 + ny * 176;
-    const zoom = config.zoom ?? 1;
-    const camY = (config.offsetY ?? 0) * 0.62;
-    const ux = 160 + ((rawX - 160) / zoom) * (config.flipX ? -1 : 1);
-    const uy = 112 + (rawY - 112 - camY) / zoom;
-    return { x: ux, y: uy };
-  };
+      {/* Skin color editor */}
+      <GachaColorEditor
+        label="Pele"
+        colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+        layers={TWO_LAYERS}
+        palette={SKIN_SWATCHES}
+        onChange={(next) =>
+          updateGacha({ skinColor: next.c1, skinOutline: next.c2 })
+        }
+        onAutoOutline={() =>
+          updateGacha({ skinOutline: deriveDarkOutline(gacha.skinColor, 0.58) })
+        }
+      />
 
-  const isHairLayerEquipped = (partId: HairLayerPartId, cfg: CharacterAvatarConfig = config) => {
-    if (partId === 'hair_back') return Boolean(cfg.hairBack && cfg.hairBack !== 'nenhum');
-    if (partId === 'hair_side') return Boolean(cfg.hairSide && cfg.hairSide !== 'nenhum');
-    if (partId === 'hair_front') return Boolean(cfg.hairFront && cfg.hairFront !== 'nenhum');
-    const topVal = cfg.hairTop || cfg.hairAhoge;
-    return Boolean(topVal && topVal !== 'nenhum');
-  };
+      <SubTabPills
+        active={baseSub}
+        onSelect={setBaseSub}
+        items={[
+          { id: 'poses', label: 'Poses', count: categoryCounts.poses },
+          { id: 'cabeca', label: 'Cabeça', count: countOf('headShape', 31) },
+          { id: 'maos', label: 'Mãos', count: countOf('hands', 64) },
+        ]}
+      />
 
-  const selectHairSubTab = (next: HairEditorSubTab) => {
-    setHairEditorSubTab(next);
-    setActiveSculptPart(isHairLayerEquipped(next) ? next : null);
-  };
+      {baseSub === 'poses' ? (
+        <GachaPoseBrowser
+          poseIndex={gacha.poseIndex}
+          totalPoses={categoryCounts.poses}
+          flipX={gacha.flipX}
+          bodyScale={gacha.bodyScale}
+          headScale={gacha.headScale}
+          shadow={gacha.shadow}
+          shadowOpacity={gacha.shadowOpacity}
+          onSelectPose={(poseIndex) => updateGacha({ poseIndex })}
+          onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
+          onChangeBodyScale={(bodyScale) => updateGacha({ bodyScale })}
+          onChangeHeadScale={(headScale) => updateGacha({ headScale })}
+          onChangeShadow={(shadow) => updateGacha({ shadow })}
+          onChangeShadowOpacity={(shadowOpacity) => updateGacha({ shadowOpacity })}
+        />
+      ) : null}
 
-  const resetSculptPart = (partId: SculptPartId, mirror = false) => {
-    const nextSculpt = { ...(config.sculptOffsets || {}) };
-    const modeKey = resolveModeTargetKey(partId, sculptTool);
-    delete nextSculpt[partId];
-    if (modeKey !== partId) {
-      delete nextSculpt[modeKey];
-    }
-    if (mirror) {
-      const mId = getMirrorPartId(partId);
-      if (mId) delete nextSculpt[mId];
-    }
-    const extra: Partial<CharacterAvatarConfig> = { sculptOffsets: nextSculpt };
-    if (partId === 'nose') {
-      extra.noseScale = 1;
-      extra.noseOffsetY = 0;
-    } else if (partId === 'mouth') {
-      extra.mouthScale = 1;
-      extra.mouthOffsetY = 0;
-    } else if (
-      partId === 'hair_back' ||
-      partId === 'hair_side' ||
-      partId === 'hair_front' ||
-      partId === 'hair_top'
-    ) {
-      const layerKey = HAIR_PART_TO_LAYER_KEY[partId];
-      if (config.layerTransforms?.[layerKey]) {
-        const nextLayers = { ...(config.layerTransforms || {}) };
-        delete nextLayers[layerKey];
-        extra.layerTransforms = nextLayers;
-      }
-    }
-    patch(extra);
-  };
+      {baseSub === 'cabeca' ? (
+        <>
+          <GachaAdjustPanel
+            slotId="head"
+            slotLabel="Cabeça"
+            adjustment={gacha.adjustments.head}
+            onChange={(adj) => updateAdjustment('head', adj)}
+            onReset={() => resetAdjustment('head')}
+          />
+          <GachaAssetGrid
+            category="headShape"
+            label="Formato da Cabeça"
+            totalCount={countOf('headShape', 31)}
+            value={gacha.headShape}
+            allowNone={false}
+            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            onChange={(headShape) => updateGacha({ headShape })}
+          />
+        </>
+      ) : null}
 
-  const handleLineartPointerDown = (partId: SculptPartId, e: ReactPointerEvent<SVGElement>) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    const pt = clientToBustSvg(e.clientX, e.clientY);
-    setActiveSculptPart(partId);
-    sculptDragRef.current = {
-      mode: sculptTool,
-      part: partId,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startSvgX: pt.x,
-      startSvgY: pt.y,
-      moved: false,
-      origConfig: {
-        ...config,
-        sculptOffsets: { ...(config.sculptOffsets || {}) },
-      },
+      {baseSub === 'maos' ? (
+        <div className="space-y-3">
+          <GachaAssetGrid
+            category="hands"
+            label="Mão Esquerda (Frente)"
+            totalCount={countOf('hands', 64)}
+            value={gacha.handLeft}
+            allowNone={false}
+            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            onChange={(handLeft) => updateGacha({ handLeft })}
+          />
+          <GachaAssetGrid
+            category="hands"
+            label="Mão Direita (Trás)"
+            totalCount={countOf('hands', 64)}
+            value={gacha.handRight}
+            allowNone={false}
+            colors={{ c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor }}
+            onChange={(handRight) => updateGacha({ handRight })}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const renderHairTab = () => {
+    const hairMap: Record<
+      typeof hairSub,
+      { cat: GachaPartCategoryKey; label: string; slot: GachaAdjustableSlotId; val: number; fallback: number; set: (v: number) => void }
+    > = {
+      frontHair: { cat: 'frontHair', label: 'Franja', slot: 'frontHair', val: gacha.frontHair, fallback: 425, set: (frontHair) => updateGacha({ frontHair }) },
+      rearHair: { cat: 'rearHair', label: 'Traseiro', slot: 'rearHair', val: gacha.rearHair, fallback: 360, set: (rearHair) => updateGacha({ rearHair }) },
+      backHair: { cat: 'backHair', label: 'Fundo', slot: 'backHair', val: gacha.backHair, fallback: 147, set: (backHair) => updateGacha({ backHair }) },
+      ponytail: { cat: 'ponytail', label: 'Rabo 1', slot: 'ponytail', val: gacha.ponytail, fallback: 138, set: (ponytail) => updateGacha({ ponytail }) },
+      ponytail2: { cat: 'ponytail', label: 'Rabo 2', slot: 'ponytail2', val: gacha.ponytail2, fallback: 138, set: (ponytail2) => updateGacha({ ponytail2 }) },
+      sideHairLeft: { cat: 'sideHair', label: 'Lateral E', slot: 'sideHairLeft', val: gacha.sideHairLeft, fallback: 73, set: (sideHairLeft) => updateGacha({ sideHairLeft }) },
+      sideHairRight: { cat: 'sideHair', label: 'Lateral D', slot: 'sideHairRight', val: gacha.sideHairRight, fallback: 73, set: (sideHairRight) => updateGacha({ sideHairRight }) },
+      ahoge: { cat: 'ahoge', label: 'Ahoge', slot: 'ahoge', val: gacha.ahoge, fallback: 70, set: (ahoge) => updateGacha({ ahoge }) },
     };
-  };
+    const cur = hairMap[hairSub];
 
-  const handleBustPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = sculptDragRef.current;
-    if (!drag) return;
-    const dxPx = e.clientX - drag.startClientX;
-    const dyPx = e.clientY - drag.startClientY;
-    if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
-    drag.moved = true;
+    return (
+      <div className="space-y-3">
+        <GachaColorEditor
+          label="Cores do Cabelo"
+          colors={gacha.hairColors}
+          layers={DEFAULT_HAIR_LAYERS}
+          palette={HAIR_PALETTE}
+          onChange={(hairColors) => updateGacha({ hairColors })}
+          extraControl={
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="text-[var(--cg-ink-muted)] shrink-0">Degradê</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={gacha.hairFadeOpacity}
+                aria-label="Opacidade do degradê do cabelo"
+                onChange={(e) => updateGacha({ hairFadeOpacity: Number(e.target.value) })}
+                className="flex-1 accent-[var(--cg-accent)]"
+              />
+              <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+                {Math.round(gacha.hairFadeOpacity * 100)}%
+              </span>
+            </div>
+          }
+        />
 
-    const pt = clientToBustSvg(e.clientX, e.clientY);
-    const dx = pt.x - drag.startSvgX;
-    const dy = pt.y - drag.startSvgY;
+        <SubTabPills
+          active={hairSub}
+          onSelect={setHairSub}
+          items={[
+            { id: 'frontHair', label: 'Franja', count: countOf('frontHair', 425) },
+            { id: 'rearHair', label: 'Traseiro', count: countOf('rearHair', 360) },
+            { id: 'backHair', label: 'Fundo', count: countOf('backHair', 147) },
+            { id: 'ponytail', label: 'Rabo 1', count: countOf('ponytail', 138) },
+            { id: 'ponytail2', label: 'Rabo 2' },
+            { id: 'sideHairLeft', label: 'Lateral E', count: countOf('sideHair', 73) },
+            { id: 'sideHairRight', label: 'Lateral D' },
+            { id: 'ahoge', label: 'Ahoge', count: countOf('ahoge', 70) },
+          ]}
+        />
 
-    if (drag.mode === 'move') {
-      patch(applyModeMoveDrag(drag.part, dx, dy, drag.origConfig, e.shiftKey));
-      return;
-    }
+        <GachaAdjustPanel
+          slotId={cur.slot}
+          slotLabel={cur.label}
+          adjustment={gacha.adjustments[cur.slot]}
+          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
+          onChange={(adj) => updateAdjustment(cur.slot, adj)}
+          onToggleHidden={() => toggleSlotHidden(cur.slot)}
+          onReset={() => resetAdjustment(cur.slot)}
+        />
 
-    if (drag.mode === 'rotate') {
-      patch(
-        applyModeRotateDrag(
-          drag.part,
-          drag.startSvgX,
-          drag.startSvgY,
-          pt.x,
-          pt.y,
-          drag.origConfig,
-          e.shiftKey
-        )
-      );
-      return;
-    }
-
-    patch(
-      applyLineartDragDeform(
-        drag.part,
-        dx,
-        dy,
-        drag.startSvgX,
-        drag.startSvgY,
-        drag.origConfig,
-        e.shiftKey
-      )
+        <GachaAssetGrid
+          category={cur.cat}
+          label={cur.label}
+          totalCount={countOf(cur.cat, cur.fallback)}
+          value={cur.val}
+          colors={gacha.hairColors}
+          onChange={cur.set}
+        />
+      </div>
     );
   };
 
-  const handleBustPointerUp = () => {
-    sculptDragRef.current = null;
-  };
+  const renderFaceTab = () => (
+    <div className="space-y-3">
+      <SubTabPills
+        active={faceSub}
+        onSelect={setFaceSub}
+        items={[
+          { id: 'eyes', label: 'Olhos', count: countOf('eyeLeft', 210) },
+          { id: 'pupils', label: 'Pupilas', count: countOf('pupils', 140) },
+          { id: 'eyeHighlight', label: 'Brilho', count: countOf('eyeHighlight', 34) },
+          { id: 'eyebrows', label: 'Sobrancelhas', count: countOf('eyebrows', 126) },
+          { id: 'mouth', label: 'Boca', count: countOf('mouth', 358) },
+          { id: 'nose', label: 'Nariz', count: countOf('nose', 57) },
+          { id: 'blush', label: 'Blush', count: countOf('blush', 58) },
+          { id: 'faceShadow', label: 'Sombra', count: countOf('faceShadow', 30) },
+          { id: 'ears', label: 'Orelhas', count: countOf('ears', 83) },
+        ]}
+      />
 
-  return (
-    <div className="h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-transparent pb-20 lg:pb-0">
-      {/* Left: Full Left-Half Live Bust Stage + Unified Header */}
-      <div className="lg:w-1/2 flex flex-col border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] bg-[var(--cg-surface)]/40 shrink-0 min-w-0 lg:h-full overflow-hidden">
-        {/* Top bar — name, history, saved characters, export/options (formerly footer), and save */}
-        <div
-          data-testid="char-studio-topbar"
-          className="relative z-30 px-2.5 sm:px-3.5 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 flex-nowrap shrink-0"
-        >
-          <input
-            ref={importRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void handleImportJson(file);
-              e.target.value = '';
+      {faceSub === 'eyes' ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia / Olhos independentes</span>
+            <button
+              type="button"
+              onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
+              className="px-2 py-1 text-[11px] rounded-md border cursor-pointer"
+              style={{
+                backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
+                color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+              }}
+            >
+              {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
+            </button>
+          </div>
+          <GachaColorEditor
+            label={gacha.linkEyes ? 'Cor dos Olhos' : 'Olho Esquerdo'}
+            colors={gacha.eyeLeftColors}
+            layers={EYE_LAYERS}
+            palette={EYE_PALETTE}
+            onChange={(eyeLeftColors) =>
+              updateGacha(
+                gacha.linkEyes
+                  ? { eyeLeftColors, eyeRightColors: eyeLeftColors }
+                  : { eyeLeftColors }
+              )
+            }
+          />
+          {!gacha.linkEyes ? (
+            <GachaColorEditor
+              label="Olho Direito"
+              colors={gacha.eyeRightColors}
+              layers={EYE_LAYERS}
+              palette={EYE_PALETTE}
+              onChange={(eyeRightColors) => updateGacha({ eyeRightColors })}
+            />
+          ) : null}
+          <GachaAdjustPanel
+            slotId="eyeLeft"
+            slotLabel="Olho Esquerdo"
+            adjustment={gacha.adjustments.eyeLeft}
+            hidden={Boolean(gacha.hiddenSlots?.eyeLeft)}
+            onChange={(adj) => updateAdjustment('eyeLeft', adj)}
+            onToggleHidden={() => toggleSlotHidden('eyeLeft')}
+            onReset={() => resetAdjustment('eyeLeft')}
+          />
+          <GachaAssetGrid
+            category="eyeLeft"
+            label={gacha.linkEyes ? 'Olhos' : 'Olho Esquerdo'}
+            totalCount={countOf('eyeLeft', 210)}
+            value={gacha.eyeLeft}
+            colors={gacha.eyeLeftColors}
+            onChange={(v) => updateGacha(gacha.linkEyes ? { eyeLeft: v, eyeRight: v } : { eyeLeft: v })}
+          />
+          {!gacha.linkEyes ? (
+            <GachaAssetGrid
+              category="eyeRight"
+              label="Olho Direito"
+              totalCount={countOf('eyeRight', 210)}
+              value={gacha.eyeRight}
+              colors={gacha.eyeRightColors}
+              onChange={(eyeRight) => updateGacha({ eyeRight })}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {faceSub === 'pupils' ? (
+        <>
+          <GachaColorEditor
+            label="Cor das Pupilas"
+            colors={gacha.pupilLeftColors}
+            layers={THREE_LAYERS}
+            palette={EYE_PALETTE}
+            onChange={(c) => updateGacha({ pupilLeftColors: c, pupilRightColors: c })}
+          />
+          <GachaAdjustPanel
+            slotId="pupilLeft"
+            slotLabel="Pupila"
+            adjustment={gacha.adjustments.pupilLeft}
+            hidden={Boolean(gacha.hiddenSlots?.pupilLeft)}
+            onChange={(adj) => {
+              updateAdjustment('pupilLeft', adj);
+              if (gacha.linkEyes) updateAdjustment('pupilRight', adj);
+            }}
+            onToggleHidden={() => toggleSlotHidden('pupilLeft')}
+            onReset={() => {
+              resetAdjustment('pupilLeft');
+              resetAdjustment('pupilRight');
             }}
           />
+          <GachaAssetGrid
+            category="pupils"
+            label="Pupilas"
+            totalCount={countOf('pupils', 140)}
+            value={gacha.pupilLeft}
+            colors={gacha.pupilLeftColors}
+            onChange={(v) => updateGacha({ pupilLeft: v, pupilRight: v })}
+          />
+        </>
+      ) : null}
 
-          {onCloseStudio && (
-            <AccessibleTooltip content="Voltar à ficha do personagem" side="bottom">
+      {faceSub === 'eyeHighlight' ? (
+        <>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="text-[var(--cg-ink-muted)]">Opacidade</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={gacha.eyeHighlightOpacity}
+              aria-label="Opacidade do brilho dos olhos"
+              onChange={(e) => updateGacha({ eyeHighlightOpacity: Number(e.target.value) })}
+              className="flex-1 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {Math.round(gacha.eyeHighlightOpacity * 100)}%
+            </span>
+          </div>
+          <GachaAssetGrid
+            category="eyeHighlight"
+            label="Brilho nos Olhos"
+            totalCount={countOf('eyeHighlight', 34)}
+            value={gacha.eyeHighlight}
+            colors={{ c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' }}
+            onChange={(eyeHighlight) => updateGacha({ eyeHighlight })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'eyebrows' ? (
+        <>
+          <GachaColorEditor
+            label="Sobrancelhas"
+            colors={gacha.eyebrowColors}
+            layers={TWO_LAYERS}
+            palette={HAIR_PALETTE}
+            onChange={(eyebrowColors) => updateGacha({ eyebrowColors })}
+          />
+          <GachaAdjustPanel
+            slotId="eyebrowLeft"
+            slotLabel="Sobrancelhas"
+            adjustment={gacha.adjustments.eyebrowLeft}
+            hidden={Boolean(gacha.hiddenSlots?.eyebrowLeft)}
+            onChange={(adj) => {
+              updateAdjustment('eyebrowLeft', adj);
+              updateAdjustment('eyebrowRight', adj);
+            }}
+            onToggleHidden={() => toggleSlotHidden('eyebrowLeft')}
+            onReset={() => {
+              resetAdjustment('eyebrowLeft');
+              resetAdjustment('eyebrowRight');
+            }}
+          />
+          <GachaAssetGrid
+            category="eyebrows"
+            label="Sobrancelhas"
+            totalCount={countOf('eyebrows', 126)}
+            value={gacha.eyebrowLeft}
+            colors={gacha.eyebrowColors}
+            onChange={(v) => updateGacha({ eyebrowLeft: v, eyebrowRight: v })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'mouth' ? (
+        <>
+          <GachaColorEditor
+            label="Boca"
+            colors={gacha.mouthColors}
+            layers={THREE_LAYERS}
+            palette={LIP_PALETTE}
+            onChange={(mouthColors) => updateGacha({ mouthColors })}
+          />
+          <GachaAdjustPanel
+            slotId="mouth"
+            slotLabel="Boca"
+            adjustment={gacha.adjustments.mouth}
+            hidden={Boolean(gacha.hiddenSlots?.mouth)}
+            onChange={(adj) => updateAdjustment('mouth', adj)}
+            onToggleHidden={() => toggleSlotHidden('mouth')}
+            onReset={() => resetAdjustment('mouth')}
+          />
+          <GachaAssetGrid
+            category="mouth"
+            label="Boca / Expressão"
+            totalCount={countOf('mouth', 358)}
+            value={gacha.mouth}
+            colors={gacha.mouthColors}
+            onChange={(mouth) => updateGacha({ mouth })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'nose' ? (
+        <>
+          <GachaColorEditor
+            label="Nariz"
+            colors={gacha.noseColors}
+            layers={TWO_LAYERS}
+            palette={SKIN_SWATCHES}
+            onChange={(noseColors) => updateGacha({ noseColors })}
+          />
+          <GachaAdjustPanel
+            slotId="nose"
+            slotLabel="Nariz"
+            adjustment={gacha.adjustments.nose}
+            hidden={Boolean(gacha.hiddenSlots?.nose)}
+            onChange={(adj) => updateAdjustment('nose', adj)}
+            onToggleHidden={() => toggleSlotHidden('nose')}
+            onReset={() => resetAdjustment('nose')}
+          />
+          <GachaAssetGrid
+            category="nose"
+            label="Nariz"
+            totalCount={countOf('nose', 57)}
+            value={gacha.nose}
+            colors={gacha.noseColors}
+            onChange={(nose) => updateGacha({ nose })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'blush' ? (
+        <>
+          <GachaColorEditor
+            label="Blush"
+            colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
+            layers={[{ key: 'c1', label: 'Cor' }]}
+            palette={LIP_PALETTE}
+            onChange={(c) => updateGacha({ blushColor: c.c1 })}
+            extraControl={
+              <div className="flex items-center gap-2 text-[11px]">
+                <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={gacha.blushOpacity}
+                  aria-label="Intensidade do blush"
+                  onChange={(e) => updateGacha({ blushOpacity: Number(e.target.value) })}
+                  className="flex-1 accent-[var(--cg-accent)]"
+                />
+                <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+                  {Math.round(gacha.blushOpacity * 100)}%
+                </span>
+              </div>
+            }
+          />
+          <GachaAssetGrid
+            category="blush"
+            label="Blush / Rubor"
+            totalCount={countOf('blush', 58)}
+            value={gacha.blush}
+            colors={{ c1: gacha.blushColor, c2: gacha.blushColor, c3: gacha.blushColor }}
+            onChange={(blush) => updateGacha({ blush })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'faceShadow' ? (
+        <>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="text-[var(--cg-ink-muted)]">Intensidade</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={gacha.faceShadowOpacity}
+              aria-label="Intensidade da sombra facial"
+              onChange={(e) => updateGacha({ faceShadowOpacity: Number(e.target.value) })}
+              className="flex-1 accent-[var(--cg-accent)]"
+            />
+            <span className="w-8 text-right tabular-nums text-[var(--cg-ink-muted)]">
+              {Math.round(gacha.faceShadowOpacity * 100)}%
+            </span>
+          </div>
+          <GachaAssetGrid
+            category="faceShadow"
+            label="Sombra Facial"
+            totalCount={countOf('faceShadow', 30)}
+            value={gacha.faceShadow}
+            colors={{ c1: '#1a1530', c2: '#1a1530', c3: '#1a1530' }}
+            onChange={(faceShadow) => updateGacha({ faceShadow })}
+          />
+        </>
+      ) : null}
+
+      {faceSub === 'ears' ? (
+        <>
+          <GachaColorEditor
+            label="Orelhas"
+            colors={gacha.earColors}
+            layers={THREE_LAYERS}
+            palette={SKIN_SWATCHES}
+            onChange={(earColors) => updateGacha({ earColors })}
+          />
+          <GachaAssetGrid
+            category="ears"
+            label="Orelhas"
+            totalCount={countOf('ears', 83)}
+            value={gacha.earLeft}
+            colors={gacha.earColors}
+            onChange={(v) => updateGacha({ earLeft: v, earRight: v })}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+
+  const renderClothesTab = () => {
+    const map: Record<
+      typeof clothSub,
+      { cat: GachaPartCategoryKey; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol: (c: GachaSlotColors) => void }
+    > = {
+      shirt: { cat: 'shirt', label: 'Camisa', val: gacha.shirt, fallback: 324, colors: gacha.shirtColors, setVal: (shirt) => updateGacha({ shirt }), setCol: (shirtColors) => updateGacha({ shirtColors }) },
+      shirtExtra: { cat: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
+      jacket: { cat: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
+      shirtLogo: { cat: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
+      sleeves: { cat: 'sleevesUpper', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
+      shoulder: { cat: 'shoulder', label: 'Ombreira', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
+      wrist: { cat: 'wrist', label: 'Pulso', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
+      gloves: { cat: 'gloves', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
+      pants: { cat: 'pantsThigh', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
+      socks: { cat: 'socksLeg', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
+      thighAcc: { cat: 'thighAcc', label: 'Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
+      knee: { cat: 'knee', label: 'Joelho', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
+      shoes: { cat: 'shoes', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
+    };
+    const cur = map[clothSub];
+
+    return (
+      <div className="space-y-3">
+        <SubTabPills
+          active={clothSub}
+          onSelect={setClothSub}
+          items={[
+            { id: 'shirt', label: 'Camisa', count: countOf('shirt', 324) },
+            { id: 'shirtExtra', label: 'Camisa 2', count: countOf('shirtExtra', 309) },
+            { id: 'jacket', label: 'Jaqueta', count: countOf('jacket', 151) },
+            { id: 'shirtLogo', label: 'Estampa', count: countOf('shirtLogo', 94) },
+            { id: 'sleeves', label: 'Mangas', count: countOf('sleevesUpper', 184) },
+            { id: 'shoulder', label: 'Ombreira', count: countOf('shoulder', 42) },
+            { id: 'wrist', label: 'Pulso', count: countOf('wrist', 57) },
+            { id: 'gloves', label: 'Luvas', count: 20 },
+            { id: 'pants', label: 'Calças', count: countOf('pantsThigh', 90) },
+            { id: 'socks', label: 'Meias', count: countOf('socksLeg', 170) },
+            { id: 'thighAcc', label: 'Coxa', count: countOf('thighAcc', 24) },
+            { id: 'knee', label: 'Joelho', count: countOf('knee', 39) },
+            { id: 'shoes', label: 'Sapatos', count: countOf('shoes', 152) },
+          ]}
+        />
+
+        <GachaColorEditor
+          label={`Cores: ${cur.label}`}
+          colors={cur.colors}
+          layers={THREE_LAYERS}
+          palette={OUTFIT_PALETTE}
+          onChange={cur.setCol}
+        />
+
+        <GachaAssetGrid
+          category={cur.cat}
+          label={cur.label}
+          totalCount={countOf(cur.cat, cur.fallback)}
+          value={cur.val}
+          colors={cur.colors}
+          onChange={cur.setVal}
+        />
+      </div>
+    );
+  };
+
+  const renderAccessoriesTab = () => {
+    const map: Record<
+      typeof accSub,
+      { cat: GachaPartCategoryKey; slot: GachaAdjustableSlotId; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol: (c: GachaSlotColors) => void }
+    > = {
+      hat: { cat: 'hat', slot: 'hat', label: 'Chapéu', val: gacha.hat, fallback: 191, colors: gacha.hatColors, setVal: (hat) => updateGacha({ hat }), setCol: (hatColors) => updateGacha({ hatColors }) },
+      glasses: { cat: 'glasses', slot: 'glasses', label: 'Óculos', val: gacha.glasses, fallback: 91, colors: gacha.glassesColors, setVal: (glasses) => updateGacha({ glasses }), setCol: (glassesColors) => updateGacha({ glassesColors }) },
+      headAcc1: { cat: 'headAcc', slot: 'headAcc1', label: 'Cabeça 1', val: gacha.headAcc1, fallback: 534, colors: gacha.headAcc1Colors, setVal: (headAcc1) => updateGacha({ headAcc1 }), setCol: (headAcc1Colors) => updateGacha({ headAcc1Colors }) },
+      headAcc2: { cat: 'headAcc', slot: 'headAcc2', label: 'Cabeça 2', val: gacha.headAcc2, fallback: 534, colors: gacha.headAcc2Colors, setVal: (headAcc2) => updateGacha({ headAcc2 }), setCol: (headAcc2Colors) => updateGacha({ headAcc2Colors }) },
+      faceAcc1: { cat: 'faceAcc', slot: 'faceAcc1', label: 'Rosto 1', val: gacha.faceAcc1, fallback: 266, colors: gacha.faceAcc1Colors, setVal: (faceAcc1) => updateGacha({ faceAcc1 }), setCol: (faceAcc1Colors) => updateGacha({ faceAcc1Colors }) },
+      faceAcc2: { cat: 'faceAcc', slot: 'faceAcc2', label: 'Rosto 2', val: gacha.faceAcc2, fallback: 266, colors: gacha.faceAcc2Colors, setVal: (faceAcc2) => updateGacha({ faceAcc2 }), setCol: (faceAcc2Colors) => updateGacha({ faceAcc2Colors }) },
+      scarf: { cat: 'scarf', slot: 'scarf', label: 'Cachecol', val: gacha.scarf, fallback: 255, colors: gacha.scarfColors, setVal: (scarf) => updateGacha({ scarf }), setCol: (scarfColors) => updateGacha({ scarfColors }) },
+      belt: { cat: 'belt', slot: 'belt', label: 'Cinto / Saia', val: gacha.belt, fallback: 241, colors: gacha.beltColors, setVal: (belt) => updateGacha({ belt }), setCol: (beltColors) => updateGacha({ beltColors }) },
+    };
+    const cur = map[accSub];
+
+    return (
+      <div className="space-y-3">
+        <SubTabPills
+          active={accSub}
+          onSelect={setAccSub}
+          items={[
+            { id: 'hat', label: 'Chapéu', count: countOf('hat', 191) },
+            { id: 'glasses', label: 'Óculos', count: countOf('glasses', 91) },
+            { id: 'headAcc1', label: 'Cabeça 1', count: countOf('headAcc', 534) },
+            { id: 'headAcc2', label: 'Cabeça 2' },
+            { id: 'faceAcc1', label: 'Rosto 1', count: countOf('faceAcc', 266) },
+            { id: 'faceAcc2', label: 'Rosto 2' },
+            { id: 'scarf', label: 'Cachecol', count: countOf('scarf', 255) },
+            { id: 'belt', label: 'Cinto/Saia', count: countOf('belt', 241) },
+          ]}
+        />
+
+        <GachaColorEditor
+          label={`Cores: ${cur.label}`}
+          colors={cur.colors}
+          layers={THREE_LAYERS}
+          palette={OUTFIT_PALETTE}
+          onChange={cur.setCol}
+        />
+
+        <GachaAdjustPanel
+          slotId={cur.slot}
+          slotLabel={cur.label}
+          adjustment={gacha.adjustments[cur.slot]}
+          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
+          onChange={(adj) => updateAdjustment(cur.slot, adj)}
+          onToggleHidden={() => toggleSlotHidden(cur.slot)}
+          onReset={() => resetAdjustment(cur.slot)}
+        />
+
+        <GachaAssetGrid
+          category={cur.cat}
+          label={cur.label}
+          totalCount={countOf(cur.cat, cur.fallback)}
+          value={cur.val}
+          colors={cur.colors}
+          onChange={cur.setVal}
+        />
+      </div>
+    );
+  };
+
+  const renderExtrasTab = () => {
+    const map: Record<
+      typeof extraSub,
+      { cat: GachaPartCategoryKey; slot: GachaAdjustableSlotId; label: string; val: number; fallback: number; colors: GachaSlotColors; setVal: (v: number) => void; setCol?: (c: GachaSlotColors) => void }
+    > = {
+      wings: { cat: 'wings', slot: 'wings', label: 'Asas', val: gacha.wings, fallback: 84, colors: gacha.wingsColors, setVal: (wings) => updateGacha({ wings }), setCol: (wingsColors) => updateGacha({ wingsColors }) },
+      cape: { cat: 'cape', slot: 'cape', label: 'Capa', val: gacha.cape, fallback: 97, colors: gacha.capeColors, setVal: (cape) => updateGacha({ cape }), setCol: (capeColors) => updateGacha({ capeColors }) },
+      tail: { cat: 'tail', slot: 'tail', label: 'Cauda', val: gacha.tail, fallback: 132, colors: gacha.tailColors, setVal: (tail) => updateGacha({ tail }), setCol: (tailColors) => updateGacha({ tailColors }) },
+      weaponRight: { cat: 'weapon', slot: 'weaponRight', label: 'Arma Dir.', val: gacha.weaponRight, fallback: 425, colors: gacha.weaponRightColors, setVal: (weaponRight) => updateGacha({ weaponRight }), setCol: (weaponRightColors) => updateGacha({ weaponRightColors }) },
+      weaponLeft: { cat: 'weapon', slot: 'weaponLeft', label: 'Arma Esq.', val: gacha.weaponLeft, fallback: 425, colors: gacha.weaponLeftColors, setVal: (weaponLeft) => updateGacha({ weaponLeft }), setCol: (weaponLeftColors) => updateGacha({ weaponLeftColors }) },
+      shield: { cat: 'shield', slot: 'shield', label: 'Escudo', val: gacha.shield, fallback: 61, colors: gacha.shieldColors, setVal: (shield) => updateGacha({ shield }), setCol: (shieldColors) => updateGacha({ shieldColors }) },
+      fx: { cat: 'fx', slot: 'fx', label: 'Efeito FX', val: gacha.fx, fallback: 27, colors: gacha.fxColors, setVal: (fx) => updateGacha({ fx }), setCol: (fxColors) => updateGacha({ fxColors }) },
+      emote: { cat: 'emote', slot: 'emote', label: 'Emote', val: gacha.emote, fallback: 32, colors: { c1: '#ffffff', c2: '#111111', c3: '#ffffff' }, setVal: (emote) => updateGacha({ emote }) },
+      pet: { cat: 'pet', slot: 'pet', label: 'Pet', val: gacha.pet, fallback: 246, colors: gacha.petColors, setVal: (pet) => updateGacha({ pet }), setCol: (petColors) => updateGacha({ petColors }) },
+    };
+    const cur = map[extraSub];
+
+    return (
+      <div className="space-y-3">
+        <SubTabPills
+          active={extraSub}
+          onSelect={setExtraSub}
+          items={[
+            { id: 'wings', label: 'Asas', count: countOf('wings', 84) },
+            { id: 'cape', label: 'Capa', count: countOf('cape', 97) },
+            { id: 'tail', label: 'Cauda', count: countOf('tail', 132) },
+            { id: 'weaponRight', label: 'Arma D', count: countOf('weapon', 425) },
+            { id: 'weaponLeft', label: 'Arma E' },
+            { id: 'shield', label: 'Escudo', count: countOf('shield', 61) },
+            { id: 'fx', label: 'FX', count: countOf('fx', 27) },
+            { id: 'emote', label: 'Emote', count: countOf('emote', 32) },
+            { id: 'pet', label: 'Pet', count: countOf('pet', 246) },
+          ]}
+        />
+
+        {cur.setCol ? (
+          <GachaColorEditor
+            label={`Cores: ${cur.label}`}
+            colors={cur.colors}
+            layers={extraSub === 'pet' ? [...THREE_LAYERS, { key: 'c4', label: 'Extra' }] : THREE_LAYERS}
+            palette={OUTFIT_PALETTE}
+            onChange={cur.setCol}
+          />
+        ) : null}
+
+        <GachaAdjustPanel
+          slotId={cur.slot}
+          slotLabel={cur.label}
+          adjustment={gacha.adjustments[cur.slot]}
+          hidden={Boolean(gacha.hiddenSlots?.[cur.slot])}
+          onChange={(adj) => updateAdjustment(cur.slot, adj)}
+          onToggleHidden={() => toggleSlotHidden(cur.slot)}
+          onReset={() => resetAdjustment(cur.slot)}
+        />
+
+        <GachaAssetGrid
+          category={cur.cat}
+          label={cur.label}
+          totalCount={countOf(cur.cat, cur.fallback)}
+          value={cur.val}
+          colors={cur.colors}
+          onChange={cur.setVal}
+        />
+      </div>
+    );
+  };
+
+  const renderSceneTab = () => (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
+          Fundo do Palco
+        </span>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {BACKDROP_SWATCHES.map((bg) => {
+            const active =
+              bg.id === 'transparente'
+                ? config.backdrop === 'transparente'
+                : config.backdrop !== 'transparente' &&
+                  config.backdropColorA === bg.a &&
+                  config.backdropColorB === bg.b;
+            return (
+              <button
+                key={bg.id}
+                type="button"
+                onClick={() =>
+                  commitConfig((prev) => ({
+                    ...prev,
+                    backdrop: bg.id,
+                    backdropColorA: bg.a,
+                    backdropColorB: bg.b,
+                  }))
+                }
+                className="flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--cg-surface-soft)',
+                  borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
+                  color: 'var(--cg-ink)',
+                }}
+              >
+                <span
+                  className="w-4 h-4 rounded-sm shrink-0 border border-white/15"
+                  style={{
+                    background:
+                      bg.id === 'transparente'
+                        ? 'repeating-conic-gradient(#64748b 0% 25%, #1e293b 0% 50%) 50%/8px 8px'
+                        : `linear-gradient(180deg, ${bg.a}, ${bg.b})`,
+                  }}
+                />
+                <span className="truncate">{bg.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <GachaColorEditor
+        label="Cores do Gradiente de Fundo"
+        colors={{
+          c1: config.backdropColorA || '#141925',
+          c2: config.backdropColorB || '#0B0E16',
+          c3: config.backdropColorA || '#141925',
+        }}
+        layers={[
+          { key: 'c1', label: 'Topo' },
+          { key: 'c2', label: 'Base' },
+        ]}
+        onChange={(next) =>
+          commitConfig((prev) => ({
+            ...prev,
+            backdrop: 'solido',
+            backdropColorA: next.c1,
+            backdropColorB: next.c2,
+          }))
+        }
+      />
+
+      {characterNotes.length > 0 ? (
+        <div
+          className="p-2.5 rounded-lg border space-y-1.5"
+          style={{ backgroundColor: 'var(--cg-surface-soft)', borderColor: 'var(--cg-border)' }}
+        >
+          <label
+            htmlFor="gacha-link-note"
+            className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--cg-ink-muted)]"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span>Vincular à Ficha de Personagem</span>
+          </label>
+          <select
+            id="gacha-link-note"
+            value={linkedNoteId}
+            onChange={(e) => setLinkedNoteId(e.target.value)}
+            className="w-full h-8 px-2 text-xs rounded-md border outline-none"
+            style={{
+              backgroundColor: 'var(--cg-surface)',
+              borderColor: 'var(--cg-border)',
+              color: 'var(--cg-ink)',
+            }}
+          >
+            <option value="">Sem vínculo</option>
+            {characterNotes.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.title || 'Sem título'}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  // ==================== RENDER ====================
+
+  return (
+    <div
+      className="w-full h-full flex flex-col overflow-hidden"
+      style={{ backgroundColor: 'var(--cg-bg)', color: 'var(--cg-ink)' }}
+    >
+      {/* Compact single-line header */}
+      <header
+        data-testid="char-studio-topbar"
+        className="h-11 shrink-0 px-2.5 border-b flex items-center justify-between gap-2 flex-nowrap"
+        style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          {onCloseStudio ? (
+            <AccessibleTooltip content="Voltar">
               <button
                 type="button"
+                aria-label="Voltar"
                 onClick={onCloseStudio}
-                aria-label="Voltar à ficha"
-                className="w-8 h-8 sm:w-auto sm:h-8 sm:px-2.5 inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-white shrink-0 cursor-pointer"
+                className="w-8 h-8 inline-flex items-center justify-center rounded-md border shrink-0 cursor-pointer"
+                style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">Voltar</span>
+                <ArrowLeft className="w-[16px] h-[16px]" />
               </button>
             </AccessibleTooltip>
-          )}
+          ) : null}
 
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Nome do personagem"
             aria-label="Nome do personagem"
-            className="flex-1 min-w-0 h-8 px-2.5 text-xs sm:text-sm font-medium rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+            placeholder="Nome do personagem"
+            className="h-8 px-2.5 text-xs font-medium rounded-md border outline-none min-w-0 w-full max-w-[220px]"
+            style={{
+              backgroundColor: 'var(--cg-surface-soft)',
+              borderColor: 'var(--cg-border)',
+              color: 'var(--cg-ink)',
+            }}
           />
+        </div>
 
-          <AccessibleTooltip content="Desfazer (Ctrl+Z)" side="bottom">
+        <div className="flex items-center gap-1 shrink-0">
+          <AccessibleTooltip content="Desfazer (Ctrl+Z)">
             <button
               type="button"
-              onClick={undo}
-              disabled={histIdx <= 0}
               aria-label="Desfazer"
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
+              disabled={history.length === 0}
+              onClick={handleUndo}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md border disabled:opacity-35 cursor-pointer"
+              style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
             >
-              <Undo2 className="w-4 h-4" />
-            </button>
-          </AccessibleTooltip>
-          <AccessibleTooltip content="Refazer (Ctrl+Y)" side="bottom">
-            <button
-              type="button"
-              onClick={redo}
-              disabled={histIdx >= history.length - 1}
-              aria-label="Refazer"
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] disabled:opacity-30 transition-colors shrink-0 cursor-pointer"
-            >
-              <Redo2 className="w-4 h-4" />
+              <Undo2 className="w-[15px] h-[15px]" />
             </button>
           </AccessibleTooltip>
 
-          {/* Salvos popover (transferred from footer) */}
-          <div className="relative shrink-0">
-            <AccessibleTooltip content="Personagens salvos e novo personagem" side="bottom">
+          <AccessibleTooltip content="Refazer (Ctrl+Y)">
+            <button
+              type="button"
+              aria-label="Refazer"
+              disabled={future.length === 0}
+              onClick={handleRedo}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md border disabled:opacity-35 cursor-pointer"
+              style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
+            >
+              <Redo2 className="w-[15px] h-[15px]" />
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Resetar personagem">
+            <button
+              type="button"
+              aria-label="Resetar personagem"
+              onClick={() => updateGacha(createDefaultGachaNebulaConfig())}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+              style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
+            >
+              <RotateCcw className="w-[15px] h-[15px]" />
+            </button>
+          </AccessibleTooltip>
+
+          {/* Saved avatars popover */}
+          <div className="relative">
+            <AccessibleTooltip content={`Personagens salvos (${universeAvatars.length})`}>
               <button
                 type="button"
-                onClick={() => setHeaderMenu((m) => (m === 'salvos' ? null : 'salvos'))}
-                aria-expanded={headerMenu === 'salvos'}
-                aria-label={`Personagens salvos (${avatars.length})`}
-                className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                  headerMenu === 'salvos'
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                }`}
+                aria-label="Personagens salvos"
+                aria-expanded={savedOpen}
+                onClick={() => {
+                  setSavedOpen((v) => !v);
+                  setExportOpen(false);
+                }}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+                style={{
+                  backgroundColor: savedOpen ? 'var(--cg-accent-soft)' : 'transparent',
+                  borderColor: 'var(--cg-border)',
+                  color: savedOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+                }}
               >
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Salvos</span>
-                <span className="font-mono text-[11px] tabular-nums opacity-75">{avatars.length}</span>
+                <Users className="w-[15px] h-[15px]" />
               </button>
             </AccessibleTooltip>
 
-            {headerMenu === 'salvos' && (
-              <div className="absolute right-0 top-full mt-1.5 z-50 w-72 sm:w-80 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--cg-ink)]">
-                    Personagens salvos ({avatars.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleNewAvatar();
-                      setHeaderMenu(null);
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--cg-accent-soft)] text-[11px] font-medium text-[var(--cg-accent-text)] hover:brightness-110 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Novo</span>
-                  </button>
+            {savedOpen ? (
+              <div
+                className="absolute right-0 top-10 z-30 w-72 max-h-80 overflow-y-auto rounded-xl border p-2 shadow-2xl space-y-1.5"
+                style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
+              >
+                <div className="flex items-center justify-between px-1 pb-1 border-b" style={{ borderColor: 'var(--cg-border)' }}>
+                  <span className="text-xs font-semibold">Salvos ({universeAvatars.length})</span>
+                  <AccessibleTooltip content="Novo personagem">
+                    <button
+                      type="button"
+                      aria-label="Novo personagem"
+                      onClick={handleNewCharacter}
+                      className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
+                      style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
                 </div>
-
-                {avatars.length === 0 ? (
-                  <p className="text-[11px] text-[var(--cg-ink-muted)] py-2">
-                    Personalize e salve personagens para montar o elenco do seu universo.
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-0.5">
-                    {avatars.map((av) => {
-                      const active = av.id === selectedId;
-                      return (
-                        <div
-                          key={av.id}
-                          className={`group relative rounded-lg border overflow-hidden transition-colors ${
-                            active
-                              ? 'border-[var(--cg-accent)] ring-1 ring-[var(--cg-accent)]/40'
-                              : 'border-[var(--cg-border)] hover:border-[var(--cg-ink-muted)]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              loadAvatar(av);
-                              setHeaderMenu(null);
-                            }}
-                            title={av.name}
-                            className="block w-full text-left bg-[var(--cg-surface-soft)] cursor-pointer"
-                          >
-                            <div className="aspect-square overflow-hidden">
-                              <AvatarSvg config={av.config} name={av.name} className="w-full h-full block" />
-                            </div>
-                            <div className="px-1 py-0.5 text-[10px] truncate text-[var(--cg-ink)]">
-                              {av.name}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteAvatar(av.id);
-                              if (selectedId === av.id) setSelectedId(null);
-                            }}
-                            title="Excluir avatar"
-                            aria-label={`Excluir ${av.name}`}
-                            className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/75 text-white/75 hover:text-rose-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity cursor-pointer"
-                          >
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                {universeAvatars.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-[var(--cg-ink-muted)]">
+                    Nenhum personagem salvo
                   </div>
+                ) : (
+                  universeAvatars.map((av) => (
+                    <div
+                      key={av.id}
+                      className="group flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer"
+                      style={{
+                        backgroundColor: av.id === editingId ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                        borderColor: av.id === editingId ? 'var(--cg-accent)' : 'var(--cg-border)',
+                      }}
+                      onClick={() => handleLoadSaved(av)}
+                    >
+                      <div className="w-9 h-9 rounded-md overflow-hidden shrink-0 bg-black/20">
+                        {av.previewDataUrl ? (
+                          <img src={av.previewDataUrl} alt={av.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <AvatarSvg config={av.config} name={av.name} className="w-full h-full" />
+                        )}
+                      </div>
+                      <span className="text-xs font-medium truncate flex-1">{av.name}</span>
+                      <AccessibleTooltip content="Excluir personagem">
+                        <button
+                          type="button"
+                          aria-label={`Excluir ${av.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteAvatar(av.id);
+                            if (editingId === av.id) setEditingId(null);
+                          }}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-md opacity-100 md:opacity-0 md:group-hover:opacity-100 text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
+                  ))
                 )}
               </div>
-            )}
+            ) : null}
           </div>
 
-          {/* Export, link note, transparent bg & reset popover (transferred from footer) */}
-          <div className="relative shrink-0">
-            <AccessibleTooltip content="Exportar, vincular ficha e opções" side="bottom">
+          {/* Export / Import popover */}
+          <div className="relative">
+            <AccessibleTooltip content="Exportar / Importar">
               <button
                 type="button"
-                onClick={() => setHeaderMenu((m) => (m === 'export' ? null : 'export'))}
-                aria-expanded={headerMenu === 'export'}
-                aria-label="Exportar e opções do personagem"
-                className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                  headerMenu === 'export'
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                }`}
+                aria-label="Exportar e importar"
+                aria-expanded={exportOpen}
+                onClick={() => {
+                  setExportOpen((v) => !v);
+                  setSavedOpen(false);
+                }}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+                style={{
+                  backgroundColor: exportOpen ? 'var(--cg-accent-soft)' : 'transparent',
+                  borderColor: 'var(--cg-border)',
+                  color: exportOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+                }}
               >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <ChevronDown className="w-3 h-3 opacity-70" />
+                <Download className="w-[15px] h-[15px]" />
               </button>
             </AccessibleTooltip>
 
-            {headerMenu === 'export' && (
-              <div className="absolute right-0 top-full mt-1.5 z-50 w-64 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-2 space-y-1 text-xs">
-                {characterNotes.length > 0 && (
-                  <div className="px-2 py-1.5 space-y-1 border-b border-[var(--cg-border)]/70 mb-1">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                      <Link2 className="w-3 h-3" />
-                      Vincular à ficha
-                    </span>
-                    <select
-                      value={linkedNoteId}
-                      onChange={(e) => setLinkedNoteId(e.target.value)}
-                      aria-label="Vincular à ficha de personagem"
-                      className="w-full px-2 py-1 text-xs rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-                    >
-                      <option value="">Sem ficha</option>
-                      {characterNotes.map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.title || 'Sem título'}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
+            {exportOpen ? (
+              <div
+                className="absolute right-0 top-10 z-30 w-52 rounded-xl border p-1.5 shadow-2xl flex flex-col gap-0.5"
+                style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
+              >
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    void handleExportPng();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  onClick={() => void handleExportWebp()}
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <ImageIcon className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                  <span>Baixar WebP (1024×1024)</span>
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>Baixar WebP (1024px)</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    handleExportSvg();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  onClick={() => void handleExportSvg()}
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <FileCode2 className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                  <span>Baixar vetor SVG</span>
+                  <FileCode2 className="w-3.5 h-3.5" />
+                  <span>Baixar SVG</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    setPartsModalOpen(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  onClick={() => void handleOpenPartsModal()}
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <Layers className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                  <span>Exportar partes separadas</span>
+                  <FolderArchive className="w-3.5 h-3.5" />
+                  <span>Exportar Partes (.zip)</span>
                 </button>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--cg-border)' }} />
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    handleExportJson();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  onClick={handleExportJson}
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
+                  <Download className="w-3.5 h-3.5" />
                   <span>Exportar JSON</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    importRef.current?.click();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  onClick={() => void handleCopyJson()}
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                  <span>Importar JSON</span>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar JSON</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setHeaderMenu(null);
-                    void handleCopyCode();
+                    setExportOpen(false);
+                    fileInputRef.current?.click();
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] text-left cursor-pointer"
+                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5 text-[var(--cg-ink-muted)]" />
-                  <span>Copiar código JSON</span>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Importar JSON</span>
                 </button>
-
-                <div className="border-t border-[var(--cg-border)]/70 my-1 pt-1 space-y-1">
-                  <label className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--cg-ink)] hover:bg-white/[0.06] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={transparentExport}
-                      onChange={(e) => setTransparentExport(e.target.checked)}
-                      className="accent-[var(--cg-accent)] rounded"
-                    />
-                    <span>Fundo transparente</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMenu(null);
-                      commitConfig(createDefaultAvatarConfig());
-                    }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 text-left cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restaurar padrão</span>
-                  </button>
-                </div>
               </div>
-            )}
+            ) : null}
           </div>
 
-          <AccessibleTooltip content="Salvar personagem (Ctrl+S)" side="bottom">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={handleImportJsonFile}
+          />
+
+          <AccessibleTooltip content="Salvar personagem (Ctrl+S)">
             <button
               type="button"
-              onClick={() => {
-                setHeaderMenu(null);
-                void handleSave();
-              }}
               aria-label="Salvar personagem"
-              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-medium transition-colors shrink-0 cursor-pointer"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
             >
-              <Save className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Salvar</span>
+              {saving ? <Sparkles className="w-[15px] h-[15px]" /> : <Save className="w-[15px] h-[15px]" />}
             </button>
           </AccessibleTooltip>
         </div>
+      </header>
 
-        {/* Full Left-Half Interactive Bust Preview Stage */}
-        <div
-          className="flex-1 flex flex-col min-h-[340px] lg:min-h-0 w-full overflow-hidden"
-          onPointerDown={() => {
-            if (headerMenu) setHeaderMenu(null);
-          }}
-        >
-          <div
-            data-testid="char-preview-box"
-            onPointerMove={handleBustPointerMove}
-            onPointerUp={handleBustPointerUp}
-            onPointerCancel={handleBustPointerUp}
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) setActiveSculptPart(null);
-            }}
-            className={`w-full h-full flex-1 overflow-hidden relative touch-none select-none flex items-center justify-center ${
-              isTransparent
-                ? 'bg-[repeating-conic-gradient(#1f2430_0%_25%,#141821_0%_50%)] bg-[length:16px_16px]'
-                : ''
-            }`}
-            style={
-              !isTransparent
-                ? {
-                    background: `linear-gradient(155deg, ${config.backdropColorA || '#f3ede0'} 0%, ${config.backdropColorB || '#e7dfd0'} 100%)`,
-                  }
-                : undefined
-            }
-          >
-            <AvatarCameraStage
-              svgRef={svgRef}
-              config={config}
-              name={name}
-              transparent={transparentExport}
-              canvasMode={canvasMode}
-              onChangeCanvasMode={(m) => {
-                setCanvasMode(m);
-                if (m === 'posar') setTab('poses');
-              }}
-              selectedJoint={selectedJoint}
-              onSelectJoint={setSelectedJoint}
-              onChangeRigPose={(nextPose) => patch({ rigPose: nextPose })}
-              selectedAccessory={selectedAccessory}
-              onSelectAccessory={setSelectedAccessory}
-              onChangeAccessoryTransform={(accId, nextXf, commitHistory) => {
-                const nextTransforms = {
-                  ...(config.accessoryTransforms || {}),
-                  [accId]: nextXf,
-                };
-                if (commitHistory) {
-                  patch({ accessoryTransforms: nextTransforms });
-                } else {
-                  setConfig((prev) => ({ ...prev, accessoryTransforms: nextTransforms }));
-                }
-              }}
-              onRemoveAccessory={(accId) => {
-                const field = EDITABLE_ACCESSORY_SPECS[accId].configField;
-                patch({ [field]: 'nenhum' } as Partial<CharacterAvatarConfig>);
-                setSelectedAccessory(null);
-              }}
-              selectedExtraPartId={selectedExtraPartId}
-              onSelectExtraPart={setSelectedExtraPartId}
-              onChangeExtraPart={(partId, partPatch, commitHistory) => {
-                const nextList = (config.extraParts ?? []).map((p) =>
-                  p.id === partId ? { ...p, ...partPatch } : p
-                );
-                if (commitHistory) {
-                  patch({ extraParts: nextList });
-                } else {
-                  setConfig((prev) => ({ ...prev, extraParts: nextList }));
-                }
-              }}
-              onSendToStudio={handleSendToStudio}
-              hairDrawConfig={{
-                enabled: tab === 'cabelo' && hairCreatorOpen && hairDrawSettings.enabled,
-                onCommitStroke: handleCommitHairStroke,
-              }}
-              sculptInteractive={{
-                enabled: canvasMode === 'esculpir',
-                toolMode: sculptTool,
-                activePart: activeSculptPart,
-                hoveredPart: hoveredSculptPart,
-                soloHairLayer: tab === 'cabelo' ? hairEditorSubTab : null,
-                onHoverPart: setHoveredSculptPart,
-                onLineartPointerDown: handleLineartPointerDown,
-              }}
-            />
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0">
+        {/* Left: Interactive Gacha Nebula Stage */}
+        <section className="w-full lg:w-[46%] xl:w-[48%] h-[320px] sm:h-[380px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r" style={{ borderColor: 'var(--cg-border)' }}>
+          <GachaNebulaStage
+            svgRef={svgRef}
+            config={config}
+            name={name}
+            transparent={transparentExport}
+            onToggleTransparent={() => setTransparentExport((v) => !v)}
+            onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
+            onSendToStudio={onSendToStudio ? (t) => void handleSendToStudio(t) : undefined}
+          />
+        </section>
 
-            {/* Mobile compact single sculpt-mode toggle (top-left, visible only in Esculpir mode) */}
-            {canvasMode === 'esculpir' && (
-            <div className="md:hidden absolute top-2 left-2">
-              <MobileCompactToggleButton
-                testId="mobile-char-sculpt-toggle"
-                ariaLabel={`Modo de escultura (atual: ${sculptTool}) — toque para alternar, segure para listar`}
-                title={
-                  sculptTool === 'deform'
-                    ? 'Deformar'
-                    : sculptTool === 'move'
-                    ? 'Mover'
-                    : 'Rotacionar'
-                }
-                active
-                widthClass="w-8"
-                inactiveClassName="bg-black/65 border-white/15 text-white hover:bg-black/80"
-                icon={sculptTool === 'move' ? Move : sculptTool === 'rotate' ? RotateCw : Hand}
-                iconClassName="w-3.5 h-3.5"
-                onTap={() =>
-                  setSculptTool((cur) =>
-                    cur === 'deform' ? 'move' : cur === 'move' ? 'rotate' : 'deform'
-                  )
-                }
-                options={[
-                  {
-                    id: 'deform',
-                    label: 'Deformar',
-                    icon: Hand,
-                    active: sculptTool === 'deform',
-                    onSelect: () => setSculptTool('deform'),
-                  },
-                  {
-                    id: 'move',
-                    label: 'Mover',
-                    icon: Move,
-                    active: sculptTool === 'move',
-                    onSelect: () => setSculptTool('move'),
-                  },
-                  {
-                    id: 'rotate',
-                    label: 'Rotacionar',
-                    icon: RotateCw,
-                    active: sculptTool === 'rotate',
-                    onSelect: () => setSculptTool('rotate'),
-                  },
-                ]}
-              />
-            </div>
-            )}
-
-            {/* Desktop top-left fixed 3-mode vertical tool strip: Deformar (Mão), Mover, Rotacionar */}
-            {canvasMode === 'esculpir' && (
-            <div
-              role="toolbar"
-              aria-label="Modos de edição direta no busto"
-              className="hidden md:flex absolute top-12 left-2.5 flex-col items-center gap-1"
-            >
-              <AccessibleTooltip
-                content="Modo deformar · Puxe cada linha para moldar (Shift espelha)"
-                side="right"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSculptTool('deform')}
-                  aria-label="Modo deformar"
-                  aria-pressed={sculptTool === 'deform'}
-                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                    sculptTool === 'deform'
-                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                  }`}
-                >
-                  <Hand className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-
-              <AccessibleTooltip
-                content="Modo mover · Arraste para mudar a posição (Shift espelha)"
-                side="right"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSculptTool('move')}
-                  aria-label="Modo mover"
-                  aria-pressed={sculptTool === 'move'}
-                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                    sculptTool === 'move'
-                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                  }`}
-                >
-                  <Move className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-
-              <AccessibleTooltip
-                content="Modo rotacionar · Arraste para girar a peça (Shift espelha)"
-                side="right"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSculptTool('rotate')}
-                  aria-label="Modo rotacionar"
-                  aria-pressed={sculptTool === 'rotate'}
-                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                    sculptTool === 'rotate'
-                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                  }`}
-                >
-                  <RotateCw className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-            </div>
-            )}
-
-            {/* Mobile compact view toggle (top-right) */}
-            <div className="md:hidden absolute top-2 right-2">
-              <MobileCompactToggleButton
-                testId="mobile-char-view-toggle"
-                ariaLabel="Visualização do retrato — toque para aproximar, segure para opções"
-                title={isCloseup ? 'Afastar' : 'Close-up'}
-                active={Boolean(config.flipX || isCloseup || transparentExport)}
-                activeStyle="soft"
-                widthClass="w-8"
-                inactiveClassName="bg-black/65 border-white/15 text-white hover:bg-black/80"
-                icon={isCloseup ? ZoomOut : ZoomIn}
-                iconClassName="w-3.5 h-3.5"
-                onTap={toggleCloseup}
-                options={[
-                  {
-                    id: 'closeup',
-                    label: isCloseup ? 'Voltar ao busto' : 'Close-up rosto',
-                    icon: isCloseup ? ZoomOut : ZoomIn,
-                    active: isCloseup,
-                    onSelect: toggleCloseup,
-                  },
-                  {
-                    id: 'flip',
-                    label: 'Espelhar retrato',
-                    icon: FlipHorizontal2,
-                    active: Boolean(config.flipX),
-                    onSelect: () => patch({ flipX: !config.flipX }),
-                  },
-                  {
-                    id: 'transp',
-                    label: 'Fundo transparente',
-                    icon: ImageIcon,
-                    active: transparentExport,
-                    onSelect: () => setTransparentExport((v) => !v),
-                  },
-                ]}
-              />
-            </div>
-
-            {/* Desktop floating quick-camera controls */}
-            <div className="hidden md:flex absolute top-20 right-2.5 items-center gap-1">
-              <AccessibleTooltip content={config.flipX ? 'Desespelhar retrato' : 'Espelhar retrato'} side="bottom">
-                <button
-                  type="button"
-                  onClick={() => patch({ flipX: !config.flipX })}
-                  aria-label="Espelhar retrato"
-                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                    config.flipX
-                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                  }`}
-                >
-                  <FlipHorizontal2 className="w-3.5 h-3.5" />
-                </button>
-              </AccessibleTooltip>
-              <AccessibleTooltip content={isCloseup ? 'Voltar ao busto' : 'Close-up no rosto'} side="bottom">
-                <button
-                  type="button"
-                  onClick={toggleCloseup}
-                  aria-label={isCloseup ? 'Afastar câmera' : 'Aproximar rosto'}
-                  className={`p-1.5 rounded-lg border backdrop-blur-sm transition-colors ${
-                    isCloseup
-                      ? 'bg-[var(--cg-accent)] border-[var(--cg-accent)] text-white'
-                      : 'bg-black/55 border-white/15 text-white/80 hover:text-white hover:bg-black/75'
-                  }`}
-                >
-                  {isCloseup ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-                </button>
-              </AccessibleTooltip>
-            </div>
-
-            {activeSculptPart && (
-              <div className="absolute bottom-2.5 right-2.5 pointer-events-auto">
-                <AccessibleTooltip content="Resetar esta parte (Shift reseta o par)" side="top">
-                  <button
-                    type="button"
-                    aria-label="Resetar parte"
-                    onClick={(e) => resetSculptPart(activeSculptPart, e.shiftKey)}
-                    className="p-1.5 rounded-lg border border-white/15 bg-black/60 hover:bg-black/80 text-white backdrop-blur-sm transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                </AccessibleTooltip>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Right: Studio Controls */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-[420px] lg:min-h-0 lg:overflow-hidden">
-        {/* Compact Single-Line Category Tab Bar (fits all 9 icons on 1 row on mobile) */}
-        <div className="px-2 sm:px-3.5 py-1.5 sm:py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2">
-          <div
-            data-testid="char-category-tablist"
-            className="flex flex-nowrap items-center justify-between sm:justify-start gap-0.5 sm:gap-1 min-w-0 w-full sm:w-auto overflow-x-auto no-scrollbar"
+        {/* Right: Category Tabs & Inspector */}
+        <section className="flex-1 min-h-0 flex flex-col" style={{ backgroundColor: 'var(--cg-surface)' }}>
+          {/* Primary Category Tab Bar */}
+          <nav
+            aria-label="Categorias do criador"
+            className="shrink-0 px-2 py-1.5 border-b flex items-center gap-1 overflow-x-auto"
+            style={{ borderColor: 'var(--cg-border)' }}
             role="tablist"
-            aria-label="Categorias do personagem"
           >
-            {TABS.map((t) => {
-              const active = tab === t.id;
-              const isLocked = t.id !== 'poses' && Boolean(locks[t.id]);
+            {MAIN_TABS.map((tab) => {
+              const active = activeTab === tab.id;
               return (
-                <AccessibleTooltip key={t.id} content={t.label} side="bottom">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={t.label}
-                    onClick={() => {
-                      setTab(t.id);
-                      if (t.id === 'poses') {
-                        setCanvasMode('posar');
-                      }
-                      if (t.id === 'cabelo') {
-                        setActiveSculptPart(isHairLayerEquipped(hairEditorSubTab) ? hairEditorSubTab : null);
-                      }
-                    }}
-                    className={`relative w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
-                    }`}
-                  >
-                    {t.renderIcon('w-4 h-4')}
-                    {isLocked && (
-                      <Lock className="w-2.5 h-2.5 absolute top-0.5 right-0.5 opacity-85" />
-                    )}
-                  </button>
-                </AccessibleTooltip>
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className="px-2.5 h-8 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium shrink-0 transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
+                    color: active ? '#ffffff' : 'var(--cg-ink-muted)',
+                  }}
+                >
+                  {tab.renderIcon('w-[15px] h-[15px]')}
+                  <span>{tab.label}</span>
+                </button>
               );
             })}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <AccessibleTooltip
-              content="Modo Multi-Peças: clique em qualquer peça para adicionar quantas quiser (ex: 4 olhos independentes)"
-              side="bottom"
-            >
-              <button
-                type="button"
-                onClick={() => setMultiPartMode((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                  multiPartMode
-                    ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                <Plus className="w-3 h-3" />
-                <span>Multi-Peças</span>
-                {(config.extraParts?.length ?? 0) > 0 && (
-                  <span className="px-1 rounded bg-sky-500/30 text-sky-100 text-[10px] font-mono">
-                    {config.extraParts?.length}
-                  </span>
-                )}
-              </button>
-            </AccessibleTooltip>
-            <span className="hidden xl:inline text-[11px] text-[var(--cg-ink-muted)] shrink-0 tabular-nums">
-              {totalOptions} peças
-            </span>
-          </div>
-        </div>
+          </nav>
 
-        {/* Scrollable options area */}
-        <ExtraPartAdderContext.Provider
-          value={{
-            multiPartMode,
-            addExtraPart: (kind, styleId, label, color) => {
-              const cur = config.extraParts ?? [];
-              const sameKindCount = cur.filter((p) => p.kind === kind).length;
-              const offsetStep = sameKindCount % 4;
-              const newPart: CharacterExtraPart = {
-                id: `ep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-                kind,
-                styleId,
-                label: `${label} #${sameKindCount + 1}`,
-                dx: Math.round((offsetStep - 1) * 14),
-                dy: Math.floor(sameKindCount / 4) * 14,
-                sx: 1,
-                sy: 1,
-                rot: 0,
-                flipX: false,
-                color,
-                opacity: 1,
-                layerOrder: kind === 'hairBack' || kind === 'backAccessory' ? 'back' : 'front',
-              };
-              patch({ extraParts: [...cur, newPart] });
-              setSelectedExtraPartId(newPart.id);
-              if (canvasMode !== 'esculpir') setCanvasMode('esculpir');
-              onNotify(`Peça "${newPart.label}" adicionada! Arraste no canvas para mover.`);
-            },
-          }}
+          {/* Scrollable Inspector Body */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-3">
+            {activeTab === 'base' ? renderBaseTab() : null}
+            {activeTab === 'cabelo' ? renderHairTab() : null}
+            {activeTab === 'rosto' ? renderFaceTab() : null}
+            {activeTab === 'roupas' ? renderClothesTab() : null}
+            {activeTab === 'acessorios' ? renderAccessoriesTab() : null}
+            {activeTab === 'extras' ? renderExtrasTab() : null}
+            {activeTab === 'cena' ? renderSceneTab() : null}
+          </div>
+        </section>
+      </div>
+
+      {/* Modular Parts Export Modal */}
+      {partsModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          onClick={() => setPartsModalOpen(false)}
         >
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
-          {(multiPartMode || (config.extraParts?.length ?? 0) > 0) && (() => {
-            const extraList = config.extraParts ?? [];
-            const selectedExtra = extraList.find((p) => p.id === selectedExtraPartId) ?? extraList[extraList.length - 1] ?? null;
-            const updateExtra = (id: string, p: Partial<CharacterExtraPart>) => {
-              patch({
-                extraParts: extraList.map((item) => (item.id === id ? { ...item, ...p } : item)),
-              });
-            };
-            return (
-              <section className="p-3 rounded-xl border border-sky-500/40 bg-sky-950/20 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-sky-200 flex items-center gap-1.5">
-                    <Layers className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Peças Extras ({extraList.length})</span>
-                  </div>
-                  <span className="text-[10px] text-sky-300/80">
-                    {multiPartMode ? 'Modo Multi-Peças ATIVO · clique em qualquer peça abaixo para adicionar' : 'Clique no + de qualquer peça para adicionar'}
-                  </span>
-                </div>
-
-                {extraList.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {extraList.map((ep) => {
-                      const sel = selectedExtra?.id === ep.id;
-                      return (
-                        <button
-                          key={ep.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedExtraPartId(ep.id);
-                            if (canvasMode !== 'esculpir') setCanvasMode('esculpir');
-                          }}
-                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
-                            sel
-                              ? 'border-sky-400 bg-sky-500/25 text-white'
-                              : 'border-white/15 bg-slate-900/70 text-slate-300 hover:border-sky-400/50'
-                          }`}
-                        >
-                          {ep.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedExtra && (
-                  <div className="pt-2 border-t border-sky-500/25 space-y-2">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <SliderField
-                        label="X"
-                        value={selectedExtra.dx}
-                        min={-140}
-                        max={140}
-                        step={1}
-                        format={(v) => `${v}px`}
-                        onChange={(v) => updateExtra(selectedExtra.id, { dx: v })}
-                      />
-                      <SliderField
-                        label="Y"
-                        value={selectedExtra.dy}
-                        min={-140}
-                        max={200}
-                        step={1}
-                        format={(v) => `${v}px`}
-                        onChange={(v) => updateExtra(selectedExtra.id, { dy: v })}
-                      />
-                      <SliderField
-                        label="Escala"
-                        value={selectedExtra.sx}
-                        min={0.3}
-                        max={2.5}
-                        step={0.05}
-                        format={(v) => `${Math.round(v * 100)}%`}
-                        onChange={(v) => updateExtra(selectedExtra.id, { sx: v, sy: v })}
-                      />
-                      <SliderField
-                        label="Rotação"
-                        value={selectedExtra.rot}
-                        min={-180}
-                        max={180}
-                        step={2}
-                        format={(v) => `${v}°`}
-                        onChange={(v) => updateExtra(selectedExtra.id, { rot: v })}
-                      />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => updateExtra(selectedExtra.id, { flipX: !selectedExtra.flipX })}
-                        className={`px-2 py-1 rounded-lg border text-[11px] cursor-pointer ${
-                          selectedExtra.flipX
-                            ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                            : 'border-white/15 bg-slate-900 text-slate-300'
-                        }`}
-                      >
-                        Espelhar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateExtra(selectedExtra.id, {
-                            layerOrder: selectedExtra.layerOrder === 'back' ? 'front' : 'back',
-                          })
-                        }
-                        className="px-2 py-1 rounded-lg border border-white/15 bg-slate-900 text-[11px] text-slate-300 cursor-pointer"
-                      >
-                        Camada: {selectedExtra.layerOrder === 'back' ? 'Trás' : 'Frente'}
-                      </button>
-                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-white/15 bg-slate-900 text-[11px] text-slate-300 cursor-pointer">
-                        <span>Cor</span>
-                        <input
-                          type="color"
-                          value={selectedExtra.color || '#ec4899'}
-                          onChange={(e) => updateExtra(selectedExtra.id, { color: e.target.value })}
-                          className="w-4 h-4 bg-transparent border-0 cursor-pointer"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const clone: CharacterExtraPart = {
-                            ...selectedExtra,
-                            id: `ep_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-                            label: `${selectedExtra.label.replace(/\s+#\d+$/, '')} #${extraList.length + 1}`,
-                            dx: selectedExtra.dx + 14,
-                            dy: selectedExtra.dy + 8,
-                          };
-                          patch({ extraParts: [...extraList, clone] });
-                          setSelectedExtraPartId(clone.id);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-[11px] text-emerald-200 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>Duplicar</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = extraList.filter((item) => item.id !== selectedExtra.id);
-                          patch({ extraParts: next });
-                          setSelectedExtraPartId(next[next.length - 1]?.id ?? null);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-rose-500/40 bg-rose-500/15 text-[11px] text-rose-200 cursor-pointer ml-auto"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>Remover</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-            );
-          })()}
-          {tab === 'corpo' && (
-            <>
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                {[
-                  { id: 'estrutura' as const, label: 'Estrutura & Pele' },
-                  { id: 'anatomia' as const, label: 'Torso, Pernas & Mãos' },
-                ].map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setCorpoSubTab(sub.id)}
-                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                      corpoSubTab === sub.id
-                        ? 'bg-[#EF4444] text-white'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
-              </div>
-              {corpoSubTab === 'anatomia' ? (
-                <div className="space-y-4">
-                  <OptionSection
-                    title="Formato do Torso"
-                    options={AVATAR_TORSO_SHAPES}
-                    value={resolvedConfig.torsoShape || 'padrao'}
-                    onChange={(v) => patch({ torsoShape: v })}
-                    columns={3}
-                  />
-                  <OptionSection
-                    title="Formato da Pélvis"
-                    options={AVATAR_PELVIS_SHAPES}
-                    value={resolvedConfig.pelvisShape || 'padrao'}
-                    onChange={(v) => patch({ pelvisShape: v })}
-                    columns={4}
-                  />
-                  <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <SliderField
-                      label="Largura do Torso"
-                      value={resolvedConfig.torsoWidth ?? 1}
-                      min={0.82}
-                      max={1.22}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ torsoWidth: v })}
-                    />
-                    <SliderField
-                      label="Largura do Quadril"
-                      value={resolvedConfig.hipWidth ?? 1}
-                      min={0.82}
-                      max={1.25}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ hipWidth: v })}
-                    />
-                    <SliderField
-                      label="Comprimento dos Braços"
-                      value={resolvedConfig.armLength ?? 1}
-                      min={0.85}
-                      max={1.16}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ armLength: v })}
-                    />
-                    <SliderField
-                      label="Tamanho das Mãos"
-                      value={resolvedConfig.handSize ?? 1}
-                      min={0.8}
-                      max={1.24}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ handSize: v })}
-                    />
-                    <SliderField
-                      label="Comprimento das Pernas"
-                      value={resolvedConfig.legLength ?? 1}
-                      min={0.85}
-                      max={1.16}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ legLength: v })}
-                    />
-                    <SliderField
-                      label="Espessura das Pernas"
-                      value={resolvedConfig.legThickness ?? 1}
-                      min={0.8}
-                      max={1.25}
-                      step={0.02}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ legThickness: v })}
-                    />
-                  </section>
-                  <OptionSection
-                    title="Estilo dos Pés"
-                    options={AVATAR_FOOT_STYLES}
-                    value={resolvedConfig.footwear || resolvedConfig.footStyle || 'tenis'}
-                    onChange={(v) => patch({ footStyle: v, footwear: v })}
-                    thumbKind="footwear"
-                    previewColors={previewColors}
-                    columns={3}
-                  />
-                  {/* Articulated Prosthetics (Inclusividade) */}
-                  <section className="space-y-2 p-2.5 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-medium text-[var(--cg-ink)]">Próteses Articuladas</h3>
-                      <input
-                        type="color"
-                        aria-label="Cor da prótese"
-                        value={config.prostheticColor || '#94a3b8'}
-                        onChange={(e) => patch({ prostheticColor: e.target.value })}
-                        className="w-6 h-5 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          ['prostheticLeftArm', 'Braço Esq.'],
-                          ['prostheticRightArm', 'Braço Dir.'],
-                          ['prostheticLeftLeg', 'Perna Esq.'],
-                          ['prostheticRightLeg', 'Perna Dir.'],
-                        ] as const
-                      ).map(([field, lbl]) => (
-                        <label key={field} className="space-y-1">
-                          <span className="text-[10px] text-[var(--cg-ink-muted)]">{lbl}</span>
-                          <select
-                            value={(config[field] as string) || 'nenhuma'}
-                            onChange={(e) =>
-                              patch({ [field]: e.target.value } as Partial<CharacterAvatarConfig>)
-                            }
-                            className="w-full text-[11px] px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-                          >
-                            {AVATAR_PROSTHETIC_STYLES.map((opt) => (
-                              <option key={opt.id} value={opt.id}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ))}
-                    </div>
-                  </section>
-                </div>
-              ) : (
-                <>
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <SliderField
-                  label="Espessura da linha"
-                  value={config.outlineWidth ?? 2.2}
-                  min={0}
-                  max={4.0}
-                  step={0.1}
-                  format={(v) => `${v.toFixed(1)}px`}
-                  onChange={(v) => patch({ outlineWidth: v })}
-                />
-                <SliderField
-                  label="Intensidade das sombras"
-                  value={config.shadowIntensity ?? 0.42}
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ shadowIntensity: v })}
-                />
-              </section>
-              <OptionSection
-                title="Porte físico"
-                options={AVATAR_BODY_TYPES}
-                value={config.bodyType || 'padrao'}
-                onChange={(v) =>
-                  patchAndUnhide('body', { bodyType: v as CharacterAvatarConfig['bodyType'] })
-                }
-                columns={4}
-                isHidden={isPartHidden('body')}
-                onToggleHidden={() => toggleHidePart('body')}
-              />
-              <OptionSection
-                title="Orelhas"
-                options={AVATAR_EARS}
-                value={config.ears}
-                onChange={(v) => patchAndUnhide('ears', { ears: v })}
-                thumbKind="ears"
-                previewColors={previewColors}
-                isHidden={isPartHidden('ears')}
-                onToggleHidden={() => toggleHidePart('ears')}
-              />
-              </>
-              )}
-
-              <section data-testid="char-section-skin" className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Tom de pele</h3>
-                  <ColorTriggerChip
-                    label="Personalizar"
-                    value={config.skinColor}
-                    open={openInlinePicker === 'skin'}
-                    onClick={() => toggleInlinePicker('skin')}
-                  />
-                </div>
-                {openInlinePicker === 'skin' && (
-                  <div
-                    data-testid="char-triangle-skin"
-                    className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80"
-                  >
-                    <ChromaticTrianglePicker
-                      color={config.skinColor}
-                      onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
-                      size={168}
-                      swatches={[]}
-                      compact
-                      hideNativePicker
-                    />
-                  </div>
-                )}
-                <div className="grid grid-cols-7 sm:grid-cols-10 gap-1.5">
-                  {SKIN_PALETTE.map((tone) => {
-                    const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
-                    return (
-                      <AccessibleTooltip key={tone.skin} content={tone.label} side="top">
-                        <button
-                          type="button"
-                          onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
-                          aria-label={`Tom de pele ${tone.label}`}
-                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-colors cursor-pointer bg-[#0B0D11] ${
-                            selected
-                              ? 'border-red-600 ring-1 ring-red-600'
-                              : 'border-[#1F242D] hover:border-[#3A4252]'
-                          }`}
-                        >
-                          <svg viewBox="0 0 24 24" className="w-full h-full block">
-                            <rect width="24" height="24" fill={tone.skin} />
-                            <polygon points="24,0 24,24 0,24" fill={tone.shade} opacity="0.55" />
-                          </svg>
-                          {selected && (
-                            <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />
-                          )}
-                        </button>
-                      </AccessibleTooltip>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <div className="flex justify-end">
+          <div
+            className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-xl border shadow-2xl overflow-hidden"
+            style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2"
+              style={{ borderColor: 'var(--cg-border)' }}
+            >
+              <span className="text-xs font-semibold">
+                Exportar Partes Modulares ({selectedPartIds.size}/{availableParts.length})
+              </span>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    patch({
-                      jawWidth: 0,
-                      faceLength: 0,
-                      headScale: 1,
-                      bodyScale: 1,
-                      eyeScale: 1,
-                      eyeSpacing: 0,
-                      noseScale: 1,
-                      mouthScale: 1,
-                      sculptOffsets: {},
-                    })
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)] hover:text-white transition-colors"
+                  onClick={() => setPartFraming((f) => (f === 'tight' ? 'full' : 'tight'))}
+                  className="px-2 py-1 text-[11px] rounded border cursor-pointer"
+                  style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Resetar proporções</span>
+                  {partFraming === 'tight' ? 'Recorte justo' : 'Canvas inteiro'}
                 </button>
-              </div>
-
-              <section className="grid grid-cols-1 gap-3.5">
-                <SliderField
-                  label="Rubor nas bochechas"
-                  value={config.blushIntensity}
-                  min={0}
-                  max={0.85}
-                  step={0.05}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ blushIntensity: v })}
-                />
-              </section>
-
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center gap-3">
-                  <ColorTriggerChip
-                    label="Cor do rubor"
-                    value={config.blushColor}
-                    open={openInlinePicker === 'blush'}
-                    onClick={() => toggleInlinePicker('blush')}
-                  />
-                  <ColorTriggerChip
-                    label="Cor do contorno"
-                    value={config.outlineColor}
-                    open={openInlinePicker === 'outline'}
-                    onClick={() => toggleInlinePicker('outline')}
-                  />
-                </div>
-                {openInlinePicker === 'blush' && (
-                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                    <ChromaticTrianglePicker
-                      color={config.blushColor}
-                      onChange={(v) => patch({ blushColor: v })}
-                      size={168}
-                      swatches={[]}
-                      compact
-                      hideNativePicker
-                    />
-                  </div>
-                )}
-                {openInlinePicker === 'outline' && (
-                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                    <ChromaticTrianglePicker
-                      color={config.outlineColor}
-                      onChange={(v) => patch({ outlineColor: v })}
-                      size={168}
-                      swatches={[]}
-                      compact
-                      hideNativePicker
-                    />
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-
-          {tab === 'cabelo' && (() => {
-            const activeHairLayer = hairEditorSubTab;
-            const activeHairLayerMeta =
-              HAIR_LAYER_TABS.find((l) => l.id === activeHairLayer) || HAIR_LAYER_TABS[0];
-            const activeHairLayerEquipped = isHairLayerEquipped(activeHairLayer);
-            const activeLayerTf = config.layerTransforms?.[activeHairLayerMeta.layerKey];
-            const activeHairSculpt = config.sculptOffsets?.[activeHairLayer];
-            const activeLayerHasEdits = Boolean(
-              (activeHairSculpt &&
-                ((activeHairSculpt.dx ?? 0) !== 0 ||
-                  (activeHairSculpt.dy ?? 0) !== 0 ||
-                  (activeHairSculpt.sx ?? 1) !== 1 ||
-                  (activeHairSculpt.sy ?? 1) !== 1 ||
-                  (activeHairSculpt.rot ?? 0) !== 0)) ||
-                (activeLayerTf &&
-                  ((activeLayerTf.dx ?? 0) !== 0 ||
-                    (activeLayerTf.dy ?? 0) !== 0 ||
-                    (activeLayerTf.scale ?? 1) !== 1 ||
-                    (activeLayerTf.rotate ?? 0) !== 0 ||
-                    (activeLayerTf.skewX ?? 0) !== 0 ||
-                    Boolean(activeLayerTf.mirror)))
-            );
-
-            const applyHairOption = (
-              partId: HairLayerPartId,
-              value: string,
-              patchObj: Partial<CharacterAvatarConfig>
-            ) => {
-              patchAndUnhide(partId, patchObj);
-              if (value && value !== 'nenhum') {
-                setActiveSculptPart(partId);
-              } else if (activeSculptPart === partId) {
-                setActiveSculptPart(null);
-              }
-            };
-
-            return (
-              <>
-                {/* Custom Hair Creator Toggle + Collapsible Fine-Tune Drawer */}
-                <div className="flex items-center justify-between gap-2">
+                <AccessibleTooltip content="Fechar">
                   <button
                     type="button"
-                    onClick={() => {
-                      setHairCreatorOpen((v) => {
-                        if (v) setHairDrawSettings((d) => ({ ...d, enabled: false }));
-                        return !v;
-                      });
-                    }}
-                    className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                      hairCreatorOpen
-                        ? 'bg-[#EF4444] border-[#EF4444] text-white shadow-xs'
-                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[#EF4444]/60'
-                    }`}
+                    aria-label="Fechar modal"
+                    onClick={() => setPartsModalOpen(false)}
+                    className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{hairCreatorOpen ? 'Fechar Criador de Cabelo' : 'Criar / Montar Cabelo'}</span>
+                    <X className="w-4 h-4" />
                   </button>
-                </div>
+                </AccessibleTooltip>
+              </div>
+            </div>
 
-                {hairCreatorOpen && (
-                  <AvatarHairCreatorPanel
-                    config={config}
-                    drawSettings={hairDrawSettings}
-                    onChangeDrawSettings={setHairDrawSettings}
-                    onPatchConfig={patch}
-                  />
-                )}
-
-                <AvatarFineTuneDrawer scope="cabelo" config={config} onPatchConfig={patch} />
-
-                {/* 4 Hair Layer Tabs (Cor tab removed & distributed across layers) */}
-                <div
-                  role="tablist"
-                  aria-label="Camadas do cabelo"
-                  data-testid="char-hair-layer-tabs"
-                  className="grid grid-cols-4 gap-1 p-1 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/70"
-                >
-                  {HAIR_LAYER_TABS.map((layer) => {
-                    const active = hairEditorSubTab === layer.id;
-                    const equipped = isHairLayerEquipped(layer.id);
-                    const layerHidden = isPartHidden(layer.id);
-                    return (
-                      <button
-                        key={layer.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => selectHairSubTab(layer.id)}
-                        className={`inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/45'
-                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] border border-transparent'
-                        }`}
-                      >
-                        <span className={`truncate ${layerHidden ? 'line-through opacity-60' : ''}`}>
-                          {layer.label}
-                        </span>
-                        {equipped && !layerHidden && (
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              active ? 'bg-[var(--cg-accent)]' : 'bg-[var(--cg-ink-muted)]/60'
-                            }`}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Focused layer quick bar */}
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/45">
-                  <span className="text-[11px] text-[var(--cg-ink-muted)] truncate">
-                    {activeHairLayerEquipped
-                      ? `Editando somente ${activeHairLayerMeta.label} no busto`
-                      : `Escolha um estilo de ${activeHairLayerMeta.label.toLowerCase()} abaixo`}
-                  </span>
-                  {activeHairLayerEquipped && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(activeLayerTf?.mirror)}
-                          onChange={(e) =>
-                            patchLayerTransform(activeHairLayerMeta.layerKey, {
-                              mirror: e.target.checked,
-                            })
-                          }
-                          className="accent-[var(--cg-accent)]"
-                        />
-                        <span>Espelhar</span>
-                      </label>
-                      {activeLayerHasEdits && (
-                        <button
-                          type="button"
-                          onClick={() => resetSculptPart(activeHairLayer, false)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)] hover:text-white"
-                        >
-                          <RotateCcw className="w-2.5 h-2.5" />
-                          <span>Zerar</span>
-                        </button>
-                      )}
+            <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              {MODULAR_PART_CATEGORY_ORDER.map((cat) => {
+                const items = availableParts.filter((p) => p.category === cat);
+                if (items.length === 0) return null;
+                return (
+                  <div key={cat} className="space-y-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
+                      {MODULAR_PART_CATEGORY_LABELS[cat]}
                     </div>
-                  )}
-                </div>
-
-                {hairEditorSubTab === 'hair_back' && (
-                  <>
-                    <ColorPaletteSection
-                      title="Cor Base do Cabelo"
-                      colors={HAIR_PALETTE}
-                      value={config.hairColor}
-                      onChange={(v) =>
-                        patch({
-                          hairColor: v,
-                          eyebrowColor:
-                            config.eyebrowColor === config.hairColor ? v : config.eyebrowColor,
-                          facialHairColor:
-                            config.facialHairColor === config.hairColor ? v : config.facialHairColor,
-                        })
-                      }
-                    />
-                    <SliderField
-                      label="Altura geral do cabelo"
-                      value={config.hairOffsetY}
-                      min={-12}
-                      max={12}
-                      step={1}
-                      onChange={(v) => patch({ hairOffsetY: v })}
-                    />
-                    <HairOrganizedPicker
-                      title="Traseiro (Volume & Comprimento)"
-                      options={AVATAR_HAIR_BACK}
-                      value={config.hairBack}
-                      onChange={(v) => applyHairOption('hair_back', v, { hairBack: v })}
-                      thumbKind="hairBack"
-                      previewColors={previewColors}
-                      typeFilter={hairTypeFilter}
-                      onTypeFilterChange={setHairTypeFilter}
-                      lengthFilter={hairLengthFilter}
-                      onLengthFilterChange={setHairLengthFilter}
-                      isHidden={isPartHidden('hair_back')}
-                      onToggleHidden={() => toggleHidePart('hair_back')}
-                    />
-                  </>
-                )}
-
-                {hairEditorSubTab === 'hair_side' && (
-                  <>
-                    <OptionSection
-                      title="Mecha extra / grisalho"
-                      thumbKind="hairStreak"
-                      previewColors={previewColors}
-                      options={AVATAR_HAIR_STREAKS}
-                      value={config.hairStreak || 'nenhum'}
-                      onChange={(v) => patchAndUnhide('hair_streak', { hairStreak: v })}
-                      isHidden={isPartHidden('hair_streak')}
-                      onToggleHidden={() => toggleHidePart('hair_streak')}
-                      colorPicker={
-                        config.hairStreak && config.hairStreak !== 'nenhum'
-                          ? {
-                              label: 'Cor da mecha',
-                              value:
-                                config.hairStreakColor ||
-                                config.hairSecondaryColor ||
-                                config.hairTipColor,
-                              onChange: (v) => patch({ hairStreakColor: v }),
-                            }
-                          : undefined
-                      }
-                    />
-                    <HairOrganizedPicker
-                      title="Mechas Laterais"
-                      options={AVATAR_HAIR_SIDE}
-                      value={config.hairSide}
-                      onChange={(v) => applyHairOption('hair_side', v, { hairSide: v })}
-                      thumbKind="hairSide"
-                      previewColors={previewColors}
-                      typeFilter={hairTypeFilter}
-                      onTypeFilterChange={setHairTypeFilter}
-                      lengthFilter={hairLengthFilter}
-                      onLengthFilterChange={setHairLengthFilter}
-                      isHidden={isPartHidden('hair_side')}
-                      onToggleHidden={() => toggleHidePart('hair_side')}
-                    />
-                  </>
-                )}
-
-                {hairEditorSubTab === 'hair_front' && (
-                  <>
-                    {/* Dual Hair Coloring & Painting distributed to Franja */}
-                    <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-[var(--cg-ink)]">
-                          Coloração Dupla &amp; Pintura
-                        </span>
-                        <ColorTriggerChip
-                          label="Cor Secundária"
-                          value={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
-                          open={openInlinePicker === 'hair_secondary'}
-                          onClick={() => toggleInlinePicker('hair_secondary')}
-                        />
-                      </div>
-                      {openInlinePicker === 'hair_secondary' && (
-                        <div className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                          <ChromaticTrianglePicker
-                            color={config.hairSecondaryColor || config.hairTipColor || '#5ca9d6'}
-                            onChange={(v) =>
-                              patch({
-                                hairSecondaryColor: v,
-                                hairTipColor: v,
-                                hairStreakColor: v,
-                                hairColorMode:
-                                  (config.hairColorMode || 'solido') === 'solido'
-                                    ? 'ombre'
-                                    : config.hairColorMode,
-                                hairUseGradient:
-                                  (config.hairColorMode || 'solido') === 'solido' ||
-                                  config.hairColorMode === 'ombre',
+                    <div className="flex flex-wrap gap-1.5">
+                      {items.map((part) => {
+                        const checked = selectedPartIds.has(part.id);
+                        return (
+                          <button
+                            key={part.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedPartIds((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(part.id)) next.delete(part.id);
+                                else next.add(part.id);
+                                return next;
                               })
                             }
-                            size={168}
-                            swatches={[]}
-                            compact
-                            hideNativePicker
-                          />
-                        </div>
-                      )}
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                        {AVATAR_HAIR_COLOR_MODES.map((m) => {
-                          const active =
-                            (config.hairColorMode ||
-                              (config.hairUseGradient ? 'ombre' : 'solido')) === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() =>
-                                patch({
-                                  hairColorMode: m.id as CharacterAvatarConfig['hairColorMode'],
-                                  hairUseGradient: m.id === 'ombre',
-                                })
-                              }
-                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium truncate transition-colors cursor-pointer ${
-                                active
-                                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-                    <HairOrganizedPicker
-                      title="Franja Frontal"
-                      options={AVATAR_HAIR_FRONT}
-                      value={config.hairFront}
-                      onChange={(v) => applyHairOption('hair_front', v, { hairFront: v })}
-                      thumbKind="hairFront"
-                      previewColors={previewColors}
-                      typeFilter={hairTypeFilter}
-                      onTypeFilterChange={setHairTypeFilter}
-                      lengthFilter={hairLengthFilter}
-                      onLengthFilterChange={setHairLengthFilter}
-                      isHidden={isPartHidden('hair_front')}
-                      onToggleHidden={() => toggleHidePart('hair_front')}
-                    />
-                  </>
-                )}
-
-                {hairEditorSubTab === 'hair_top' && (
-                  <>
-                    <SliderField
-                      label="Brilho do cabelo"
-                      value={config.hairShine ?? 0}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ hairShine: v })}
-                    />
-                    <HairOrganizedPicker
-                      title="Topo / Coques / Puffs / Ahoge"
-                      options={AVATAR_HAIR_AHOGE}
-                      value={config.hairTop || config.hairAhoge}
-                      onChange={(v) => applyHairOption('hair_top', v, { hairTop: v, hairAhoge: v })}
-                      thumbKind="hairAhoge"
-                      previewColors={previewColors}
-                      typeFilter={hairTypeFilter}
-                      onTypeFilterChange={setHairTypeFilter}
-                      lengthFilter={hairLengthFilter}
-                      onLengthFilterChange={setHairLengthFilter}
-                      isHidden={isPartHidden('hair_top')}
-                      onToggleHidden={() => toggleHidePart('hair_top')}
-                    />
-                  </>
-                )}
-              </>
-            );
-          })()}
-
-          {tab === 'hibrido' && (
-            <>
-              <OptionSection
-                title="Orelhas (Humanas, Elfo, Animais & Híbridas)"
-                options={AVATAR_EARS}
-                value={config.ears}
-                onChange={(v) => patchAndUnhide('ears', { ears: v })}
-                thumbKind="ears"
-                previewColors={previewColors}
-                isHidden={isPartHidden('ears')}
-                onToggleHidden={() => toggleHidePart('ears')}
-              />
-              <OptionSection
-                title="Chifres, Galhadas, Auréola & Coroas"
-                extraKind="hybridHorns"
-                thumbKind="hybridHorns"
-                previewColors={previewColors}
-                options={AVATAR_HYBRID_HORNS}
-                value={config.hybridHorns || 'nenhum'}
-                onChange={(v) => patchAndUnhide('hybrid_horns', { hybridHorns: v })}
-                isHidden={isPartHidden('hybrid_horns')}
-                onToggleHidden={() => toggleHidePart('hybrid_horns')}
-                colorPicker={
-                  config.hybridHorns && config.hybridHorns !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.hybridHornsColor || '#d4ad55',
-                        onChange: (v) => patch({ hybridHornsColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Asas & Plumas de Ombro (Busto)"
-                extraKind="hybridWings"
-                thumbKind="hybridWings"
-                previewColors={previewColors}
-                options={AVATAR_HYBRID_WINGS}
-                value={config.hybridWings || 'nenhum'}
-                onChange={(v) => patchAndUnhide('hybrid_wings', { hybridWings: v })}
-                isHidden={isPartHidden('hybrid_wings')}
-                onToggleHidden={() => toggleHidePart('hybrid_wings')}
-                colorPicker={
-                  config.hybridWings && config.hybridWings !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.hybridWingsColor || '#f0ede6',
-                        onChange: (v) => patch({ hybridWingsColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Marcas Místicas & Olhos Extras"
-                extraKind="hybridMark"
-                thumbKind="hybridMark"
-                previewColors={previewColors}
-                options={AVATAR_HYBRID_MARKS}
-                value={config.hybridMark || 'nenhum'}
-                onChange={(v) => patchAndUnhide('hybrid_marks', { hybridMark: v })}
-                isHidden={isPartHidden('hybrid_marks')}
-                onToggleHidden={() => toggleHidePart('hybrid_marks')}
-                colorPicker={
-                  config.hybridMark && config.hybridMark !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.hybridMarkColor || '#7dd3fc',
-                        onChange: (v) => patch({ hybridMarkColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Presas & Caninos"
-                thumbKind="hybridFangs"
-                previewColors={previewColors}
-                options={AVATAR_HYBRID_FANGS}
-                value={config.hybridFangs || 'nenhum'}
-                onChange={(v) =>
-                  patchAndUnhide('hybrid_fangs', {
-                    hybridFangs: v as CharacterAvatarConfig['hybridFangs'],
-                  })
-                }
-                columns={3}
-                isHidden={isPartHidden('hybrid_fangs')}
-                onToggleHidden={() => toggleHidePart('hybrid_fangs')}
-              />
-              <OptionSection
-                title="Caudas Híbridas"
-                thumbKind="hybridTail"
-                previewColors={previewColors}
-                options={AVATAR_HYBRID_TAILS}
-                value={resolvedConfig.hybridTail || 'nenhum'}
-                onChange={(v) => patch({ hybridTail: v })}
-                columns={4}
-                colorPicker={
-                  resolvedConfig.hybridTail && resolvedConfig.hybridTail !== 'nenhum'
-                    ? {
-                        label: 'Cor da cauda',
-                        value: resolvedConfig.hybridTailColor || resolvedConfig.hairColor || '#f59e0b',
-                        onChange: (v) => patch({ hybridTailColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">
-                    Tons de Pele Fantásticos
-                  </h3>
-                  <ColorTriggerChip
-                    label="Personalizar"
-                    value={config.skinColor}
-                    open={openInlinePicker === 'skin_fantasy'}
-                    onClick={() => toggleInlinePicker('skin_fantasy')}
-                  />
-                </div>
-                {openInlinePicker === 'skin_fantasy' && (
-                  <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                    <ChromaticTrianglePicker
-                      color={config.skinColor}
-                      onChange={(v) => patch({ skinColor: v, skinShadeColor: '' })}
-                      size={168}
-                      swatches={[]}
-                      compact
-                      hideNativePicker
-                    />
-                  </div>
-                )}
-                <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
-                  {SKIN_PALETTE.filter((t) => t.fantasy).map((tone) => {
-                    const selected = config.skinColor.toLowerCase() === tone.skin.toLowerCase();
-                    return (
-                      <AccessibleTooltip key={tone.skin} content={tone.label} side="top">
-                        <button
-                          type="button"
-                          onClick={() => patch({ skinColor: tone.skin, skinShadeColor: tone.shade })}
-                          aria-label={`Pele fantástica ${tone.label}`}
-                          className={`relative aspect-square w-full rounded-md border overflow-hidden transition-transform ${
-                            selected
-                              ? 'border-[var(--cg-accent)] scale-105 ring-2 ring-[var(--cg-accent)]/40'
-                              : 'border-[var(--cg-border)] hover:scale-105'
-                          }`}
-                        >
-                          <svg viewBox="0 0 24 24" className="w-full h-full block">
-                            <rect width="24" height="24" fill={tone.skin} />
-                            <polygon points="24,0 24,24 0,24" fill={tone.shade} opacity="0.55" />
-                          </svg>
-                          {selected && (
-                            <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />
-                          )}
-                        </button>
-                      </AccessibleTooltip>
-                    );
-                  })}
-                </div>
-              </section>
-            </>
-          )}
-
-          {tab === 'rosto' && (
-            <>
-              <AvatarFineTuneDrawer scope="rosto" config={config} onPatchConfig={patch} />
-
-              {/* 1-click Expression presets */}
-              <section className="space-y-2">
-                <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3 text-[var(--cg-accent-text)]" />
-                  <span>Expressões rápidas</span>
-                </h3>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {EXPRESSION_PRESETS.map((exp) => (
-                    <button
-                      key={exp.id}
-                      type="button"
-                      onClick={() => patch(exp.patch)}
-                      className="px-2 py-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] hover:bg-[var(--cg-accent-soft)] hover:text-[var(--cg-accent-text)] transition-colors"
-                    >
-                      {exp.label}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <OptionSection
-                title="Olhos"
-                options={AVATAR_EYES}
-                value={config.eyes}
-                onChange={(v) => patchAndUnhide('eyes', { eyes: v })}
-                thumbKind="eyes"
-                previewColors={previewColors}
-                isHidden={isPartHidden('eyes')}
-                onToggleHidden={() => toggleHidePart('eyes')}
-              />
-              <OptionSection
-                title="Direção do olhar"
-                options={AVATAR_EYE_GAZES}
-                value={config.eyeGaze || 'centro'}
-                onChange={(v) => patch({ eyeGaze: v as CharacterAvatarConfig['eyeGaze'] })}
-                columns={5}
-              />
-              <OptionSection
-                title="Pupila"
-                options={AVATAR_PUPILS}
-                value={config.pupil}
-                onChange={(v) => patch({ pupil: v })}
-                thumbKind="pupil"
-                previewColors={previewColors}
-              />
-
-              <ColorPaletteSection
-                title={config.heterochromia ? 'Cor do olho esquerdo' : 'Cor dos olhos'}
-                colors={EYE_PALETTE}
-                value={config.eyeColorLeft}
-                onChange={(v) => patch({ eyeColorLeft: v })}
-                rightSlot={
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.heterochromia}
-                      onChange={(e) => patch({ heterochromia: e.target.checked })}
-                      className="accent-[var(--cg-accent)]"
-                    />
-                    <span>Heterocromia</span>
-                  </label>
-                }
-              />
-              {config.heterochromia && (
-                <ColorPaletteSection
-                  title="Cor do olho direito"
-                  colors={EYE_PALETTE}
-                  value={config.eyeColorRight}
-                  onChange={(v) => patch({ eyeColorRight: v })}
-                />
-              )}
-
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <SliderField
-                  label="Tamanho dos olhos"
-                  value={config.eyeScale}
-                  min={0.78}
-                  max={1.26}
-                  step={0.02}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ eyeScale: v })}
-                />
-                <SliderField
-                  label="Distância dos olhos"
-                  value={config.eyeSpacing}
-                  min={-12}
-                  max={14}
-                  step={1}
-                  onChange={(v) => patch({ eyeSpacing: v })}
-                />
-                <SliderField
-                  label="Altura dos olhos"
-                  value={config.eyeOffsetY}
-                  min={-10}
-                  max={10}
-                  step={1}
-                  onChange={(v) => patch({ eyeOffsetY: v })}
-                />
-                <SliderField
-                  label="Inclinação dos olhos"
-                  value={config.eyeTilt}
-                  min={-12}
-                  max={12}
-                  step={1}
-                  format={(v) => `${v}°`}
-                  onChange={(v) => patch({ eyeTilt: v })}
-                />
-              </section>
-
-              <OptionSection
-                title="Sobrancelhas"
-                options={AVATAR_EYEBROWS}
-                value={config.eyebrows}
-                onChange={(v) => patchAndUnhide('eyebrows', { eyebrows: v })}
-                thumbKind="eyebrows"
-                previewColors={previewColors}
-                isHidden={isPartHidden('eyebrows')}
-                onToggleHidden={() => toggleHidePart('eyebrows')}
-                colorPicker={{
-                  label: 'Cor',
-                  value: config.eyebrowColor,
-                  onChange: (v) => patch({ eyebrowColor: v }),
-                }}
-              />
-              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <SliderField
-                  label="Posição Y sobrancelhas"
-                  value={config.eyebrowOffsetY}
-                  min={-10}
-                  max={10}
-                  step={1}
-                  onChange={(v) => patch({ eyebrowOffsetY: v })}
-                />
-                <SliderField
-                  label="Escala sobrancelhas"
-                  value={config.eyebrowScale ?? 1}
-                  min={0.75}
-                  max={1.28}
-                  step={0.02}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ eyebrowScale: v })}
-                />
-                <SliderField
-                  label="Inclinação sobrancelhas"
-                  value={config.eyebrowTilt ?? 0}
-                  min={-14}
-                  max={14}
-                  step={1}
-                  format={(v) => `${v}°`}
-                  onChange={(v) => patch({ eyebrowTilt: v })}
-                />
-              </section>
-
-              <OptionSection
-                title="Nariz"
-                options={AVATAR_NOSES}
-                value={config.nose}
-                onChange={(v) => patchAndUnhide('nose', { nose: v })}
-                thumbKind="nose"
-                previewColors={previewColors}
-                isHidden={isPartHidden('nose')}
-                onToggleHidden={() => toggleHidePart('nose')}
-              />
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <SliderField
-                  label="Tamanho do nariz"
-                  value={config.noseScale ?? 1}
-                  min={0.76}
-                  max={1.28}
-                  step={0.02}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ noseScale: v })}
-                />
-                <SliderField
-                  label="Altura do nariz"
-                  value={config.noseOffsetY ?? 0}
-                  min={-8}
-                  max={10}
-                  step={1}
-                  onChange={(v) => patch({ noseOffsetY: v })}
-                />
-              </section>
-
-              <OptionSection
-                title="Boca e lábios"
-                options={AVATAR_MOUTHS}
-                value={config.mouth}
-                onChange={(v) => patchAndUnhide('mouth', { mouth: v })}
-                thumbKind="mouth"
-                previewColors={previewColors}
-                isHidden={isPartHidden('mouth')}
-                onToggleHidden={() => toggleHidePart('mouth')}
-              />
-              <ColorPaletteSection
-                title="Cor dos lábios / batom"
-                colors={LIP_PALETTE}
-                value={config.mouthColor}
-                onChange={(v) => patch({ mouthColor: v })}
-              />
-              <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <SliderField
-                  label="Posição Y boca"
-                  value={config.mouthOffsetY}
-                  min={-8}
-                  max={10}
-                  step={1}
-                  onChange={(v) => patch({ mouthOffsetY: v })}
-                />
-                <SliderField
-                  label="Escala boca"
-                  value={config.mouthScale ?? 1}
-                  min={0.76}
-                  max={1.3}
-                  step={0.02}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ mouthScale: v })}
-                />
-                <SliderField
-                  label="Inclinação boca"
-                  value={config.mouthTilt ?? 0}
-                  min={-14}
-                  max={14}
-                  step={1}
-                  format={(v) => `${v}°`}
-                  onChange={(v) => patch({ mouthTilt: v })}
-                />
-                <SliderField
-                  label="Intensidade lábios"
-                  value={config.lipIntensity ?? 0.08}
-                  min={0}
-                  max={1}
-                  step={0.04}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ lipIntensity: v })}
-                />
-              </section>
-            </>
-          )}
-
-          {tab === 'detalhes' && (
-            <>
-              <OptionSection
-                title="Barba e bigode"
-                extraKind="facialHair"
-                thumbKind="facialHair"
-                previewColors={previewColors}
-                options={AVATAR_FACIAL_HAIR}
-                value={config.facialHair || 'nenhum'}
-                onChange={(v) => patchAndUnhide('facial_hair', { facialHair: v })}
-                isHidden={isPartHidden('facial_hair')}
-                onToggleHidden={() => toggleHidePart('facial_hair')}
-                colorPicker={
-                  config.facialHair && config.facialHair !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.facialHairColor || config.hairColor,
-                        onChange: (v) => patch({ facialHairColor: v }),
-                      }
-                    : undefined
-                }
-              />
-
-              <OptionSection
-                title="Maquiagem / pintura facial"
-                extraKind="makeup"
-                thumbKind="makeup"
-                previewColors={previewColors}
-                options={AVATAR_MAKEUP}
-                value={config.makeup || 'nenhum'}
-                onChange={(v) => patchAndUnhide('makeup', { makeup: v })}
-                isHidden={isPartHidden('makeup')}
-                onToggleHidden={() => toggleHidePart('makeup')}
-                colorPicker={
-                  config.makeup && config.makeup !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.makeupColor || '#241b24',
-                        onChange: (v) => patch({ makeupColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              {config.makeup && config.makeup !== 'nenhum' && (
-                <SliderField
-                  label="Intensidade da maquiagem"
-                  value={config.makeupIntensity ?? 0.5}
-                  min={0.15}
-                  max={1}
-                  step={0.05}
-                  format={(v) => `${Math.round(v * 100)}%`}
-                  onChange={(v) => patch({ makeupIntensity: v })}
-                />
-              )}
-
-              <OptionSection
-                title="Marca principal (cicatriz, runa, vitiligo)"
-                thumbKind="faceMark"
-                previewColors={previewColors}
-                options={AVATAR_FACE_MARKS}
-                value={config.faceMark}
-                onChange={(v) => patchAndUnhide('face_mark', { faceMark: v })}
-                isHidden={isPartHidden('face_mark')}
-                onToggleHidden={() => toggleHidePart('face_mark')}
-                colorPicker={
-                  config.faceMark !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.faceMarkColor,
-                        onChange: (v) => patch({ faceMarkColor: v }),
-                      }
-                    : undefined
-                }
-              />
-
-              <OptionSection
-                title="Detalhe extra (rubor, sardas, piercings)"
-                options={AVATAR_FACE_DETAILS}
-                value={config.faceDetail || 'nenhum'}
-                onChange={(v) => patchAndUnhide('face_detail', { faceDetail: v })}
-                thumbKind="faceDetail"
-                previewColors={previewColors}
-                isHidden={isPartHidden('face_detail')}
-                onToggleHidden={() => toggleHidePart('face_detail')}
-                colorPicker={
-                  config.faceDetail && config.faceDetail !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.faceDetailColor || '#EA8C6B',
-                        onChange: (v) => patch({ faceDetailColor: v }),
-                      }
-                    : undefined
-                }
-              />
-
-              <OptionSection
-                title="Linhas de expressão e idade"
-                thumbKind="ageDetail"
-                previewColors={previewColors}
-                options={AVATAR_AGE_DETAILS}
-                value={config.ageDetail || 'jovem'}
-                onChange={(v) => patchAndUnhide('age_detail', { ageDetail: v })}
-                columns={3}
-                isHidden={isPartHidden('age_detail')}
-                onToggleHidden={() => toggleHidePart('age_detail')}
-              />
-            </>
-          )}
-
-          {tab === 'acessorios' && (
-            <>
-              <AvatarFineTuneDrawer
-                scope={accSubTab === 'acessorios' ? 'acessorios' : 'roupa'}
-                config={config}
-                onPatchConfig={patch}
-                selectedAccessory={selectedAccessory}
-                onSelectAccessory={setSelectedAccessory}
-              />
-
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)]">
-                {[
-                  { id: 'superior' as const, label: 'Superior & Casacos' },
-                  { id: 'inferior' as const, label: 'Calças, Saias & Pés' },
-                  { id: 'acessorios' as const, label: 'Óculos & Cabeça' },
-                ].map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => setAccSubTab(sub.id)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                      accSubTab === sub.id
-                        ? 'bg-[#EF4444] text-white'
-                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
-              </div>
-              {accSubTab === 'inferior' && (
-                <div className="space-y-4">
-                  <OptionSection
-                    title="Calças, Shorts & Saias"
-                    thumbKind="bottomOutfit"
-                    previewColors={previewColors}
-                    options={AVATAR_BOTTOM_OUTFITS}
-                    value={resolvedConfig.bottomOutfit || 'calca_reta'}
-                    onChange={(v) => patch({ bottomOutfit: v })}
-                    columns={3}
-                    colorPicker={{
-                      label: 'Cor principal',
-                      value: resolvedConfig.bottomColor || '#1e293b',
-                      onChange: (v) => patch({ bottomColor: v }),
-                    }}
-                  />
-                  <OptionSection
-                    title="Botas & Calçados"
-                    thumbKind="footwear"
-                    previewColors={previewColors}
-                    options={AVATAR_FOOT_STYLES}
-                    value={resolvedConfig.footwear || 'tenis'}
-                    onChange={(v) => patch({ footwear: v, footStyle: v })}
-                    columns={3}
-                    colorPicker={{
-                      label: 'Cor principal',
-                      value: resolvedConfig.footwearColor || '#f8fafc',
-                      onChange: (v) => patch({ footwearColor: v }),
-                    }}
-                  />
-                  <ColorPaletteSection
-                    title="Cor secundária (Sola / Cadarço / Fivelas)"
-                    colors={OUTFIT_PALETTE.slice(0, 18)}
-                    value={resolvedConfig.footwearAccent || '#334155'}
-                    onChange={(v) => patch({ footwearAccent: v })}
-                  />
-                  <OptionSection
-                    title="Meias & Detalhes de Perna"
-                    thumbKind="legDetail"
-                    previewColors={previewColors}
-                    options={AVATAR_LEG_DETAILS}
-                    value={resolvedConfig.legDetail || 'nenhum'}
-                    onChange={(v) => patch({ legDetail: v })}
-                    columns={3}
-                    colorPicker={
-                      resolvedConfig.legDetail && resolvedConfig.legDetail !== 'nenhum'
-                        ? {
-                            label: 'Cor do detalhe',
-                            value: resolvedConfig.legDetailColor || '#e2e8f0',
-                            onChange: (v) => patch({ legDetailColor: v }),
-                          }
-                        : undefined
-                    }
-                  />
-                  <OptionSection
-                    title="Cintos & Arnês Peitoral"
-                    thumbKind="beltStyle"
-                    previewColors={previewColors}
-                    options={AVATAR_BELTS}
-                    value={resolvedConfig.beltStyle || 'nenhum'}
-                    onChange={(v) => patch({ beltStyle: v })}
-                    columns={3}
-                    colorPicker={
-                      resolvedConfig.beltStyle && resolvedConfig.beltStyle !== 'nenhum'
-                        ? {
-                            label: 'Cor do cinto',
-                            value: resolvedConfig.beltColor || '#3b241a',
-                            onChange: (v) => patch({ beltColor: v }),
-                          }
-                        : undefined
-                    }
-                  />
-                  <OptionSection
-                    title="Luvas"
-                    thumbKind="gloves"
-                    previewColors={previewColors}
-                    options={AVATAR_GLOVES_OPTIONS}
-                    value={resolvedConfig.gloves || 'nenhuma'}
-                    onChange={(v) => patch({ gloves: v })}
-                    columns={3}
-                    colorPicker={
-                      resolvedConfig.gloves && resolvedConfig.gloves !== 'nenhuma' && resolvedConfig.gloves !== 'nenhum'
-                        ? {
-                            label: 'Cor das luvas',
-                            value: resolvedConfig.glovesColor || '#1d2432',
-                            onChange: (v) => patch({ glovesColor: v }),
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              )}
-              {accSubTab === 'superior' && (
-                <div className="space-y-4">
-                  <OptionSection
-                    title="Sobretudos, Jaquetas & Capas"
-                    thumbKind="outerwear"
-                    previewColors={previewColors}
-                    options={AVATAR_OUTERWEAR}
-                    value={resolvedConfig.outerwear || 'nenhum'}
-                    onChange={(v) => patch({ outerwear: v })}
-                    columns={3}
-                    colorPicker={
-                      resolvedConfig.outerwear && resolvedConfig.outerwear !== 'nenhum'
-                        ? {
-                            label: 'Cor do casaco',
-                            value: resolvedConfig.outerwearColor || '#334155',
-                            onChange: (v) => patch({ outerwearColor: v }),
-                          }
-                        : undefined
-                    }
-                  />
-                  <OptionSection
-                    title="Vestidos & Peças Inteiras"
-                    thumbKind="outfit"
-                    previewColors={previewColors}
-                    options={AVATAR_FULL_PIECES}
-                    value={
-                      AVATAR_FULL_PIECES.some((p) => p.id === config.outfit)
-                        ? config.outfit
-                        : 'nenhum'
-                    }
-                    onChange={(v) => patchAndUnhide('outfit', { outfit: v })}
-                    columns={3}
-                  />
-                </div>
-              )}
-              {accSubTab !== 'inferior' && (
-                <>
-              <OptionSection
-                title="Roupas / Camisas"
-                options={AVATAR_OUTFITS}
-                value={config.outfit}
-                onChange={(v) => patchAndUnhide('outfit', { outfit: v })}
-                thumbKind="outfit"
-                previewColors={previewColors}
-                isHidden={isPartHidden('outfit')}
-                onToggleHidden={() => toggleHidePart('outfit')}
-                colorPicker={{
-                  label: 'Cor da roupa',
-                  value: config.outfitColor || '#EFE6D4',
-                  onChange: (v) => patch({ outfitColor: v }),
-                }}
-              />
-              <ColorPaletteSection
-                title="Paleta rápida da roupa"
-                colors={OUTFIT_PALETTE}
-                value={config.outfitColor || '#EFE6D4'}
-                onChange={(v) => patch({ outfitColor: v })}
-              />
-              <OptionSection
-                title="Sobretudos / Camadas (Cardigã, Blazers, Coletes)"
-                options={AVATAR_COLLARS}
-                value={config.collar}
-                onChange={(v) => patchAndUnhide('collar', { collar: v })}
-                thumbKind="collar"
-                previewColors={previewColors}
-                isHidden={isPartHidden('collar')}
-                onToggleHidden={() => toggleHidePart('collar')}
-                colorPicker={
-                  config.collar !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.collarColor || '#EFE6D4',
-                        onChange: (v) => patch({ collarColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Véus, Turbantes, Chapéus & Laços"
-                options={AVATAR_HEADGEAR}
-                value={config.headgear}
-                onChange={(v) => {
-                  patchAndUnhide('headgear', { headgear: v });
-                  if (v !== 'nenhum') setSelectedAccessory('headgear');
-                }}
-                thumbKind="headgear"
-                previewColors={previewColors}
-                isHidden={isPartHidden('headgear')}
-                onToggleHidden={() => toggleHidePart('headgear')}
-                rightSlot={
-                  config.headgear !== 'nenhum' ? (
-                    <div className="inline-flex items-center rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-0.5 text-[9.5px]">
-                      {(
-                        [
-                          ['auto', 'Auto'],
-                          ['mostrar', 'Mostrar Cabelo'],
-                          ['esconder', 'Ocultar Cabelo'],
-                        ] as const
-                      ).map(([mode, lbl]) => {
-                        const activeMode = (config.hideHairUnderHeadgear || 'auto') === mode;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => patch({ hideHairUnderHeadgear: mode })}
-                            className={`px-1.5 py-0.5 rounded transition cursor-pointer ${
-                              activeMode
-                                ? 'bg-[#EF4444] text-white font-semibold'
-                                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                            }`}
+                            className="px-2 py-1 text-xs rounded-md border inline-flex items-center gap-1 cursor-pointer"
+                            style={{
+                              backgroundColor: checked ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                              borderColor: checked ? 'var(--cg-accent)' : 'var(--cg-border)',
+                              color: checked ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+                            }}
                           >
-                            {lbl}
+                            {checked ? <Check className="w-3 h-3" /> : null}
+                            <span>{part.label}</span>
                           </button>
                         );
                       })}
                     </div>
-                  ) : undefined
-                }
-                colorPicker={
-                  config.headgear !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.headgearColor,
-                        onChange: (v) => patch({ headgearColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Óculos, visor ou máscara"
-                options={AVATAR_GLASSES}
-                value={config.glasses}
-                onChange={(v) => {
-                  patchAndUnhide('glasses', { glasses: v });
-                  if (v !== 'nenhum') setSelectedAccessory('glasses');
-                }}
-                thumbKind="glasses"
-                previewColors={previewColors}
-                isHidden={isPartHidden('glasses')}
-                onToggleHidden={() => toggleHidePart('glasses')}
-                colorPicker={
-                  config.glasses !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.glassesColor,
-                        onChange: (v) => patch({ glassesColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Colares, Gravatas & Lenços"
-                options={AVATAR_NECKLACES}
-                value={config.necklace}
-                onChange={(v) => patchAndUnhide('necklace', { necklace: v })}
-                thumbKind="necklace"
-                previewColors={previewColors}
-                isHidden={isPartHidden('necklace')}
-                onToggleHidden={() => toggleHidePart('necklace')}
-                colorPicker={
-                  config.necklace !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.necklaceColor || config.earringsColor,
-                        onChange: (v) => patch({ necklaceColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Brincos"
-                thumbKind="earrings"
-                previewColors={previewColors}
-                options={AVATAR_EARRINGS}
-                value={config.earrings}
-                onChange={(v) => patchAndUnhide('earrings', { earrings: v })}
-                isHidden={isPartHidden('earrings')}
-                onToggleHidden={() => toggleHidePart('earrings')}
-                colorPicker={
-                  config.earrings !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.earringsColor,
-                        onChange: (v) => patch({ earringsColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              <OptionSection
-                title="Asas, caudas e auras"
-                extraKind="backAccessory"
-                thumbKind="backAccessory"
-                previewColors={previewColors}
-                options={AVATAR_BACK_ACCESSORIES}
-                value={config.backAccessory}
-                onChange={(v) => patchAndUnhide('back_accessory', { backAccessory: v })}
-                isHidden={isPartHidden('back_accessory')}
-                onToggleHidden={() => toggleHidePart('back_accessory')}
-                colorPicker={
-                  config.backAccessory !== 'nenhum'
-                    ? {
-                        label: 'Cor',
-                        value: config.backAccessoryColor,
-                        onChange: (v) => patch({ backAccessoryColor: v }),
-                      }
-                    : undefined
-                }
-              />
-              </>
-              )}
-            </>
-          )}
-
-          {tab === 'poses' && (
-            <AvatarPosePanel
-              pose={normalizeRigPose(config.rigPose)}
-              selectedJoint={selectedJoint}
-              onSelectJoint={(j) => setSelectedJoint(j)}
-              onChangePose={(nextPose) => patch({ rigPose: nextPose })}
-              bangsOpacity={config.hairFrontOpacity ?? 1}
-              onChangeBangsOpacity={(v) => patch({ hairFrontOpacity: v })}
-            />
-          )}
-
-          {tab === 'cena' && (
-            <>
-              <OptionSection
-                title="Direção da luz principal"
-                options={AVATAR_LIGHT_DIRS}
-                value={config.lightDir || 'esquerda'}
-                onChange={(v) => patch({ lightDir: v as CharacterAvatarConfig['lightDir'] })}
-                columns={5}
-              />
-
-              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={config.rimLight !== false}
-                      onChange={(e) => patch({ rimLight: e.target.checked })}
-                      className="accent-[var(--cg-accent)]"
-                    />
-                    <span>Contraluz / Rim Light</span>
-                  </label>
-                  {config.rimLight !== false && (
-                    <ColorTriggerChip
-                      label="Cor"
-                      value={config.rimLightColor || '#7dd3fc'}
-                      open={openInlinePicker === 'rim_light'}
-                      onClick={() => toggleInlinePicker('rim_light')}
-                    />
-                  )}
-                </div>
-                {config.rimLight !== false && (
-                  <>
-                    {openInlinePicker === 'rim_light' && (
-                      <div className="p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                        <ChromaticTrianglePicker
-                          color={config.rimLightColor || '#7dd3fc'}
-                          onChange={(v) => patch({ rimLightColor: v })}
-                          size={168}
-                          swatches={[]}
-                          compact
-                          hideNativePicker
-                        />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {RIM_LIGHT_PALETTE.map((col) => {
-                        const sel = (config.rimLightColor || '').toLowerCase() === col.toLowerCase();
-                        return (
-                          <button
-                            key={col}
-                            type="button"
-                            onClick={() => patch({ rimLightColor: col })}
-                            aria-label={`Contraluz ${col}`}
-                            className={`w-6 h-6 rounded-md border overflow-hidden ${
-                              sel ? 'border-[var(--cg-accent)] ring-2 ring-[var(--cg-accent)]/40' : 'border-[var(--cg-border)]'
-                            }`}
-                          >
-                            <svg viewBox="0 0 24 24" className="w-full h-full block">
-                              <rect width="24" height="24" fill={col} />
-                            </svg>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <SliderField
-                      label="Intensidade da contraluz"
-                      value={config.rimLightIntensity ?? 0.58}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      format={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) => patch({ rimLightIntensity: v })}
-                    />
-                  </>
-                )}
-              </section>
-
-              <OptionSection
-                title="Cenário de fundo"
-                thumbKind="backdrop"
-                previewColors={previewColors}
-                options={AVATAR_BACKDROPS}
-                value={config.backdrop}
-                onChange={(v) => patchAndUnhide('backdrop', { backdrop: v })}
-                isHidden={isPartHidden('backdrop')}
-                onToggleHidden={() => toggleHidePart('backdrop')}
-              />
-              {config.backdrop !== 'transparente' && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <ColorTriggerChip
-                      label="Cor primária"
-                      value={config.backdropColorA}
-                      open={openInlinePicker === 'bg_a'}
-                      onClick={() => toggleInlinePicker('bg_a')}
-                    />
-                    <ColorTriggerChip
-                      label="Cor secundária"
-                      value={config.backdropColorB}
-                      open={openInlinePicker === 'bg_b'}
-                      onClick={() => toggleInlinePicker('bg_b')}
-                    />
                   </div>
-                  {openInlinePicker === 'bg_a' && (
-                    <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                      <ChromaticTrianglePicker
-                        color={config.backdropColorA}
-                        onChange={(v) => patch({ backdropColorA: v })}
-                        size={168}
-                        swatches={[]}
-                        compact
-                        hideNativePicker
-                      />
-                    </div>
-                  )}
-                  {openInlinePicker === 'bg_b' && (
-                    <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-                      <ChromaticTrianglePicker
-                        color={config.backdropColorB}
-                        onChange={(v) => patch({ backdropColorB: v })}
-                        size={168}
-                        swatches={[]}
-                        compact
-                        hideNativePicker
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <OptionSection
-                title="Efeito atmosférico"
-                thumbKind="effect"
-                previewColors={previewColors}
-                options={AVATAR_EFFECTS}
-                value={config.effect}
-                onChange={(v) => patchAndUnhide('effect', { effect: v })}
-                isHidden={isPartHidden('effect')}
-                onToggleHidden={() => toggleHidePart('effect')}
-              />
-              <OptionSection
-                title="Moldura"
-                thumbKind="frame"
-                previewColors={previewColors}
-                options={AVATAR_FRAMES}
-                value={config.frame}
-                onChange={(v) => patchAndUnhide('frame', { frame: v })}
-                isHidden={isPartHidden('frame')}
-                onToggleHidden={() => toggleHidePart('frame')}
-              />
-
-              <section className="rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-3 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Enquadramento</h3>
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(config.flipX)}
-                      onChange={(e) => patch({ flipX: e.target.checked })}
-                      className="accent-[var(--cg-accent)]"
-                    />
-                    <span>Espelhar horizontal</span>
-                  </label>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <SliderField
-                    label="Zoom"
-                    value={config.zoom ?? 1}
-                    min={0.85}
-                    max={1.45}
-                    step={0.02}
-                    format={(v) => `${Math.round(v * 100)}%`}
-                    onChange={(v) => patch({ zoom: v })}
-                  />
-                  <SliderField
-                    label="Posição vertical"
-                    value={config.offsetY ?? 0}
-                    min={-32}
-                    max={32}
-                    step={1}
-                    onChange={(v) => patch({ offsetY: v })}
-                  />
-                </div>
-              </section>
-
-              <section className="space-y-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-[var(--cg-ink-muted)] mb-1">
-                    Balão de fala (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={config.speechBubble}
-                    maxLength={40}
-                    onChange={(e) => patch({ speechBubble: e.target.value })}
-                    placeholder="Ex: Pela chama antiga..."
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
-                  />
-                </div>
-                <label className="inline-flex items-center gap-2 text-xs text-[var(--cg-ink)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={config.nameplate}
-                    onChange={(e) => patch({ nameplate: e.target.checked })}
-                    className="accent-[var(--cg-accent)]"
-                  />
-                  <span>Exibir placa com o nome no retrato</span>
-                </label>
-              </section>
-            </>
-          )}
-        </div>
-        </ExtraPartAdderContext.Provider>
-      </div>
-
-      {/* Modular Limb & Body Part Export Modal */}
-      {partsModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Exportar partes e membros separadamente"
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPartsModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl overflow-hidden">
-            {/* Compact Header */}
-            <div className="h-12 px-4 border-b border-[var(--cg-border)] flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <Layers className="w-4 h-4 text-[var(--cg-accent)] shrink-0" />
-                <h2 className="text-xs sm:text-sm font-semibold text-[var(--cg-ink)] truncate">
-                  Exportar Partes e Membros
-                </h2>
-                <span className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-                  {selectedPartIds.size}/{availableModularParts.length}
-                </span>
-              </div>
-              <AccessibleTooltip content="Fechar (Esc)" side="left">
-                <button
-                  type="button"
-                  onClick={() => setPartsModalOpen(false)}
-                  aria-label="Fechar janela de exportação de partes"
-                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </AccessibleTooltip>
-            </div>
-
-            {/* Framing Mode Toggle + Select All / Clear */}
-            <div className="px-4 py-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div
-                role="tablist"
-                aria-label="Enquadramento da exportação"
-                className="inline-flex items-center p-0.5 rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)]"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={partsFraming === 'tight'}
-                  onClick={() => setPartsFraming('tight')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    partsFraming === 'tight'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  Recortado na peça
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={partsFraming === 'full'}
-                  onClick={() => setPartsFraming('full')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    partsFraming === 'full'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  Alinhado ao corpo inteiro
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedPartIds(
-                      new Set(availableModularParts.filter((p) => p.id !== 'backdrop').map((p) => p.id))
-                    )
-                  }
-                  className="px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer"
-                >
-                  Selecionar tudo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPartIds(new Set())}
-                  className="px-2 py-1 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-                >
-                  Limpar
-                </button>
-              </div>
-            </div>
-
-            {/* Grouped Limbs & Body Parts Checklist */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {availableModularParts.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[var(--cg-ink-muted)]">
-                  Nenhuma parte visível detectada no personagem atual.
-                </div>
-              ) : (
-                MODULAR_PART_CATEGORY_ORDER.map((catId) => {
-                  const items = availableModularParts.filter((p) => p.category === catId);
-                  if (items.length === 0) return null;
-                  const allCatSelected = items.every((p) => selectedPartIds.has(p.id));
-                  return (
-                    <div key={catId} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                          {MODULAR_PART_CATEGORY_LABELS[catId]} ({items.length})
-                        </h3>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedPartIds((prev) => {
-                              const next = new Set(prev);
-                              for (const item of items) {
-                                if (allCatSelected) next.delete(item.id);
-                                else next.add(item.id);
-                              }
-                              return next;
-                            });
-                          }}
-                          className="text-[10px] font-medium text-[var(--cg-accent)] hover:underline cursor-pointer"
-                        >
-                          {allCatSelected ? 'Desmarcar grupo' : 'Marcar grupo'}
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {items.map((part) => {
-                          const checked = selectedPartIds.has(part.id);
-                          return (
-                            <div
-                              key={part.id}
-                              className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
-                                checked
-                                  ? 'border-[var(--cg-accent)]/55 bg-[var(--cg-accent-soft)]/35'
-                                  : 'border-[var(--cg-border)] bg-[var(--cg-bg)]/45'
-                              }`}
-                            >
-                              <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => {
-                                    setSelectedPartIds((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(part.id)) next.delete(part.id);
-                                      else next.add(part.id);
-                                      return next;
-                                    });
-                                  }}
-                                  className="accent-[var(--cg-accent)] rounded shrink-0"
-                                />
-                                <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                                  {part.label}
-                                </span>
-                              </label>
-
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                <AccessibleTooltip content={`Baixar ${part.label} em SVG`} side="top">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleExportSinglePart(part.id, part.label, 'svg')}
-                                    aria-label={`Baixar ${part.label} em SVG`}
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
-                                  >
-                                    <FileCode2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </AccessibleTooltip>
-                                <AccessibleTooltip content={`Baixar ${part.label} em PNG transparente`} side="top">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleExportSinglePart(part.id, part.label, 'png')}
-                                    aria-label={`Baixar ${part.label} em PNG transparente`}
-                                    className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition-colors cursor-pointer"
-                                  >
-                                    <ImageIcon className="w-3.5 h-3.5" />
-                                  </button>
-                                </AccessibleTooltip>
-                                {onSendToStudio && (
-                                  <AccessibleTooltip content={`Enviar ${part.label} direto para o Vetor`} side="top">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSendPartsToVector([part.id], part.label)}
-                                      aria-label={`Enviar ${part.label} para o Vetor`}
-                                      className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface)] text-sky-400 hover:bg-sky-500/15 hover:border-sky-400 transition-colors cursor-pointer"
-                                    >
-                                      <PenTool className="w-3.5 h-3.5" />
-                                    </button>
-                                  </AccessibleTooltip>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Footer Batch Export Actions */}
-            <div className="px-4 py-3 border-t border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={selectedPartIds.size === 0}
-                onClick={handleExportSelectedCombinedSvg}
-                aria-label="Baixar partes selecionadas como um SVG"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] text-xs font-medium text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40 transition-colors cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Selecionadas (SVG)</span>
-              </button>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {onSendToStudio && (
-                  <button
-                    type="button"
-                    disabled={selectedPartIds.size === 0}
-                    onClick={() =>
-                      handleSendPartsToVector(
-                        Array.from(selectedPartIds),
-                        selectedPartIds.size === 1
-                          ? availableModularParts.find((p) => selectedPartIds.has(p.id))?.label || 'Parte'
-                          : `${selectedPartIds.size} partes`
-                      )
-                    }
-                    aria-label="Enviar partes selecionadas para o Estúdio Vetorial"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-500/45 bg-sky-500/15 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    <PenTool className="w-3.5 h-3.5" />
-                    <span>Enviar p/ Vetor</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={exportingAllParts || availableModularParts.length === 0}
-                  onClick={() => void handleExportPartsZip()}
-                  aria-label="Baixar todas as partes selecionadas em arquivo ZIP"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-xs font-semibold disabled:opacity-45 transition-colors cursor-pointer"
-                >
-                  <FolderArchive className="w-3.5 h-3.5" />
-                  <span>
-                    {exportingAllParts
-                      ? 'Empacotando...'
-                      : selectedPartIds.size > 0
-                        ? `Baixar .ZIP (${selectedPartIds.size})`
-                        : 'Baixar Tudo (.ZIP)'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-function OptionSection({
-  title,
-  options,
-  value,
-  onChange,
-  columns,
-  rightSlot,
-  colorPicker,
-  thumbKind,
-  extraKind,
-  previewColors,
-  isHidden,
-  onToggleHidden,
-}: {
-  title: string;
-  options: AvatarOption[];
-  value: string;
-  onChange: (id: string) => void;
-  columns?: 3 | 4 | 5;
-  rightSlot?: React.ReactNode;
-  colorPicker?: {
-    label?: string;
-    value: string;
-    onChange: (hex: string) => void;
-  };
-  thumbKind?: ThumbKind;
-  extraKind?: CharacterExtraPartKind;
-  previewColors?: ThumbColors;
-  isHidden?: boolean;
-  onToggleHidden?: () => void;
-}) {
-  const [colorOpen, setColorOpen] = useState(false);
-  const [cultureFilter, setCultureFilter] = useState<CultureFilterTag>('todos');
-  const [searchQuery, setSearchQuery] = useState('');
-  const hasCultureTags = useMemo(() => options.some((o) => Boolean(o.culture)), [options]);
-  const showSearch = options.length >= 16;
-  const availableCultures = useMemo(() => {
-    if (!hasCultureTags) return [];
-    const present = new Set(options.map((o) => o.culture).filter(Boolean));
-    return CULTURE_FILTER_CHIPS.filter((ch) => ch.id === 'todos' || present.has(ch.id));
-  }, [hasCultureTags, options]);
-
-  const visibleOptions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return options.filter((opt) => {
-      if (opt.id === 'nenhum' || opt.id === 'nenhuma') return !q && cultureFilter === 'todos';
-      if (cultureFilter !== 'todos' && opt.culture !== cultureFilter) return false;
-      if (q && !opt.label.toLowerCase().includes(q) && !opt.id.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [cultureFilter, options, searchQuery]);
-
-  const adderCtx = useContext(ExtraPartAdderContext);
-  const NON_EXTRA_THUMBS = new Set<ThumbKind>([
-    'faceShape',
-    'collar',
-    'backdrop',
-    'frame',
-    'ageDetail',
-    'hybridFangs',
-    'hairStreak',
-    'legDetail',
-    'beltStyle',
-    'gloves',
-  ]);
-  const inferKind: CharacterExtraPartKind | null =
-    extraKind ??
-    (thumbKind && !NON_EXTRA_THUMBS.has(thumbKind)
-      ? (thumbKind as CharacterExtraPartKind)
-      : null);
-
-  const isVisualTileGrid = Boolean(thumbKind && previewColors);
-  const gridCls = isVisualTileGrid
-    ? 'grid-cols-4 sm:grid-cols-5'
-    : columns === 5
-      ? 'grid-cols-3 sm:grid-cols-5'
-      : columns === 4
-        ? 'grid-cols-2 sm:grid-cols-4'
-        : columns === 3
-          ? 'grid-cols-2 sm:grid-cols-3'
-          : 'grid-cols-3 sm:grid-cols-4';
-  return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">{title}</h3>
-          {onToggleHidden && (
-            <AccessibleTooltip
-              content={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={onToggleHidden}
-                aria-label={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
-                aria-pressed={Boolean(isHidden)}
-                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors shrink-0 ${
-                  isHidden
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                }`}
-              >
-                {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </AccessibleTooltip>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          {rightSlot}
-          {colorPicker && (
-            <ColorTriggerChip
-              label={colorPicker.label || 'Cor'}
-              value={colorPicker.value}
-              open={colorOpen}
-              onClick={() => setColorOpen((v) => !v)}
-            />
-          )}
-        </div>
-      </div>
-      {colorPicker && colorOpen && (
-        <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-          <ChromaticTrianglePicker
-            color={colorPicker.value}
-            onChange={colorPicker.onChange}
-            size={168}
-            swatches={[]}
-            compact
-            hideNativePicker
-          />
-        </div>
-      )}
-      {(availableCultures.length > 1 || showSearch) && (
-        <div className="space-y-1.5">
-          {showSearch && (
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Buscar em ${title.toLowerCase()}...`}
-              aria-label={`Buscar em ${title}`}
-              className="w-full px-2.5 py-1 rounded-lg text-[11px] bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]/70 focus:outline-none focus:border-[#EF4444]/60"
-            />
-          )}
-          {availableCultures.length > 1 && (
-            <div className="flex flex-wrap gap-1">
-              {availableCultures.map((ch) => {
-                const isSel = cultureFilter === ch.id;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setCultureFilter(ch.id)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition cursor-pointer ${
-                      isSel
-                        ? 'bg-[#EF4444]/15 border-[#EF4444] text-[var(--cg-ink)]'
-                        : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                    }`}
-                  >
-                    {ch.label}
-                  </button>
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
-      <div className={`grid ${gridCls} gap-1.5 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
-        {visibleOptions.map((opt) => {
-          const active = opt.id === value;
-          const canAddExtra = Boolean(adderCtx && inferKind && opt.id !== 'nenhum' && opt.id !== 'nenhuma');
-          const handleSelect = () => {
-            if (canAddExtra && adderCtx?.multiPartMode && inferKind) {
-              adderCtx.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
-            } else {
-              onChange(opt.id);
-            }
-          };
-          return isVisualTileGrid && thumbKind && previewColors ? (
-            <div key={opt.id} className="relative group">
-              <button
-                type="button"
-                onClick={handleSelect}
-                aria-label={opt.label}
-                aria-pressed={active}
-                title={opt.label}
-                className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
-                  active
-                    ? 'border-red-600 ring-1 ring-red-600'
-                    : 'border-[#1F242D] hover:border-[#3A4252]'
-                }`}
-              >
-                <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
-              </button>
-              {canAddExtra && inferKind && (
+
+            <div
+              className="px-3.5 py-2.5 border-t flex items-center justify-end gap-2"
+              style={{ borderColor: 'var(--cg-border)' }}
+            >
+              {onSendToStudio ? (
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
-                  }}
-                  title={`Adicionar outra peça: ${opt.label}`}
-                  aria-label={`Adicionar outra peça: ${opt.label}`}
-                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
+                  disabled={selectedPartIds.size === 0}
+                  onClick={() => void handleSendPartToVector()}
+                  className="px-3 h-8 text-xs font-medium rounded-md border disabled:opacity-40 cursor-pointer"
+                  style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
                 >
-                  <Plus className="w-2.5 h-2.5" />
+                  Enviar ao VectorCraft
                 </button>
-              )}
+              ) : null}
+              <button
+                type="button"
+                disabled={selectedPartIds.size === 0}
+                onClick={() => void handleDownloadPartsZip()}
+                className="px-3 h-8 text-xs font-medium rounded-md disabled:opacity-40 cursor-pointer"
+                style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
+              >
+                Baixar ZIP
+              </button>
             </div>
-          ) : (
-            <div key={opt.id} className="relative group">
-              <button
-                type="button"
-                onClick={handleSelect}
-                className={`w-full px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors cursor-pointer ${
-                  active
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
-                }`}
-                title={opt.label}
-              >
-                <span className="block truncate">{opt.label}</span>
-              </button>
-              {canAddExtra && inferKind && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    adderCtx?.addExtraPart(inferKind, opt.id, opt.label, colorPicker?.value);
-                  }}
-                  title={`Adicionar outra peça: ${opt.label}`}
-                  aria-label={`Adicionar outra peça: ${opt.label}`}
-                  className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute -top-1 -right-1 w-4 h-4 rounded-full bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
-                >
-                  <Plus className="w-2.5 h-2.5" />
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function HairOrganizedPicker({
-  title,
-  options,
-  value,
-  onChange,
-  thumbKind,
-  previewColors,
-  typeFilter,
-  onTypeFilterChange,
-  lengthFilter,
-  onLengthFilterChange,
-  isHidden,
-  onToggleHidden,
-}: {
-  title: string;
-  options: AvatarOption[];
-  value: string;
-  onChange: (id: string) => void;
-  thumbKind?: ThumbKind;
-  previewColors?: ThumbColors;
-  typeFilter: HairTypeCategory | 'todos';
-  onTypeFilterChange: (v: HairTypeCategory | 'todos') => void;
-  lengthFilter: HairLengthCategory | 'todos';
-  onLengthFilterChange: (v: HairLengthCategory | 'todos') => void;
-  isHidden?: boolean;
-  onToggleHidden?: () => void;
-}) {
-  const adderCtx = useContext(ExtraPartAdderContext);
-  const inferKind: CharacterExtraPartKind | null =
-    thumbKind && thumbKind !== 'faceShape' && thumbKind !== 'collar'
-      ? (thumbKind as CharacterExtraPartKind)
-      : null;
-
-  const noneOpt = options.find((o) => o.id === 'nenhum');
-
-  const isVisualTileGrid = Boolean(thumbKind && previewColors);
-  const presentTypes = useMemo(() => {
-    const set = new Set<HairTypeCategory>();
-    for (const o of options) {
-      if (o.hairType) set.add(o.hairType);
-    }
-    return HAIR_TYPE_FILTERS.filter(
-      (f): f is { id: HairTypeCategory; label: string } => f.id !== 'todos' && set.has(f.id)
-    );
-  }, [options]);
-
-  const presentLengths = useMemo(() => {
-    const set = new Set<HairLengthCategory>();
-    for (const o of options) {
-      if (o.hairLength) set.add(o.hairLength);
-    }
-    return HAIR_LENGTH_FILTERS.filter(
-      (f): f is { id: HairLengthCategory; label: string } => f.id !== 'todos' && set.has(f.id)
-    );
-  }, [options]);
-
-  const effectiveType =
-    typeFilter !== 'todos' && !presentTypes.some((t) => t.id === typeFilter)
-      ? 'todos'
-      : typeFilter;
-  const effectiveLength =
-    lengthFilter !== 'todos' && !presentLengths.some((l) => l.id === lengthFilter)
-      ? 'todos'
-      : lengthFilter;
-
-  const { groups } = useMemo(
-    () => filterAndGroupHairOptions(options, effectiveType, effectiveLength),
-    [options, effectiveType, effectiveLength]
-  );
-
-  return (
-    <section className="space-y-3">
-      {/* Header with Eye visibility toggle + quick None button */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <h3 className="text-xs font-medium text-[var(--cg-ink-muted)] truncate">{title}</h3>
-          {onToggleHidden && (
-            <AccessibleTooltip
-              content={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={onToggleHidden}
-                aria-label={isHidden ? `Mostrar ${title}` : `Esconder ${title}`}
-                aria-pressed={Boolean(isHidden)}
-                className={`inline-flex items-center justify-center w-5 h-5 rounded-md border transition-colors shrink-0 ${
-                  isHidden
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                    : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)]'
-                }`}
-              >
-                {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </AccessibleTooltip>
-          )}
-        </div>
-        {noneOpt && !isVisualTileGrid && (
-          <button
-            type="button"
-            onClick={() => onChange(noneOpt.id)}
-            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors shrink-0 ${
-              value === noneOpt.id
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            {noneOpt.label}
-          </button>
-        )}
-      </div>
-
-      {/* Type & Length Filters */}
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por tipo de cabelo">
-          <button
-            type="button"
-            onClick={() => onTypeFilterChange('todos')}
-            aria-pressed={effectiveType === 'todos'}
-            className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
-              effectiveType === 'todos'
-                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            Todos
-          </button>
-          {presentTypes.map((tf) => {
-            const active = effectiveType === tf.id;
-            return (
-              <button
-                key={tf.id}
-                type="button"
-                onClick={() => onTypeFilterChange(active ? 'todos' : tf.id)}
-                aria-pressed={active}
-                className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
-                  active
-                    ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                    : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                }`}
-              >
-                {tf.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {presentLengths.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtrar por comprimento">
-            <span className="text-[10px] text-[var(--cg-ink-muted)] mr-0.5">Comprimento:</span>
-            <button
-              type="button"
-              onClick={() => onLengthFilterChange('todos')}
-              aria-pressed={effectiveLength === 'todos'}
-              className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
-                effectiveLength === 'todos'
-                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
-            >
-              Todos
-            </button>
-            {presentLengths.map((lf) => {
-              const active = effectiveLength === lf.id;
-              return (
-                <button
-                  key={lf.id}
-                  type="button"
-                  onClick={() => onLengthFilterChange(active ? 'todos' : lf.id)}
-                  aria-pressed={active}
-                  className={`px-2 py-0.5 rounded-md border text-[10px] font-medium transition-colors ${
-                    active
-                      ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                      : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  {lf.label}
-                </button>
-              );
-            })}
           </div>
-        )}
-      </div>
-
-      {/* Grouped Hair Options (ordered Short -> Medium -> Long inside each type) */}
-      <div className={`space-y-3 transition-opacity ${isHidden ? 'opacity-50' : ''}`}>
-        {groups.length === 0 ? (
-          <div className="py-4 text-center text-[11px] text-[var(--cg-ink-muted)] border border-dashed border-[var(--cg-border)] rounded-lg">
-            Nenhum estilo com esse filtro.{' '}
-            <button
-              type="button"
-              onClick={() => {
-                onTypeFilterChange('todos');
-                onLengthFilterChange('todos');
-              }}
-              className="text-[var(--cg-accent-text)] hover:underline"
-            >
-              Limpar filtros
-            </button>
-          </div>
-        ) : (
-          groups.map((grp, grpIdx) => {
-            const tileOptions =
-              isVisualTileGrid && grpIdx === 0 && noneOpt
-                ? [noneOpt, ...grp.options]
-                : grp.options;
-            return (
-              <div key={grp.typeId} className="space-y-1.5">
-                <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  {grp.label}
-                </h4>
-                <div
-                  className={
-                    isVisualTileGrid
-                      ? 'grid grid-cols-4 sm:grid-cols-5 gap-1.5'
-                      : 'grid grid-cols-3 sm:grid-cols-4 gap-1.5'
-                  }
-                >
-                  {tileOptions.map((opt) => {
-                    const active = opt.id === value;
-                    const lenTag =
-                      opt.hairLength === 'curto'
-                        ? 'Curto'
-                        : opt.hairLength === 'medio'
-                          ? 'Médio'
-                          : opt.hairLength === 'longo'
-                            ? 'Longo'
-                            : '';
-                    const fullTitle = lenTag ? `${opt.label} (${lenTag})` : opt.label;
-                    const canAddExtra = Boolean(adderCtx && inferKind && opt.id !== 'nenhum' && opt.id !== 'nenhuma');
-                    const handleHairSelect = () => {
-                      if (canAddExtra && adderCtx?.multiPartMode && inferKind) {
-                        adderCtx.addExtraPart(inferKind, opt.id, opt.label);
-                      } else {
-                        onChange(opt.id);
-                      }
-                    };
-                    return isVisualTileGrid && thumbKind && previewColors ? (
-                      <div key={opt.id} className="relative group">
-                        <button
-                          type="button"
-                          onClick={handleHairSelect}
-                          aria-label={opt.label}
-                          aria-pressed={active}
-                          title={fullTitle}
-                          className={`aspect-square w-full p-1 rounded-md border bg-[#0B0D11] flex items-center justify-center transition-colors cursor-pointer ${
-                            active
-                              ? 'border-red-600 ring-1 ring-red-600'
-                              : 'border-[#1F242D] hover:border-[#3A4252]'
-                          }`}
-                        >
-                          <AvatarOptionThumb kind={thumbKind} id={opt.id} colors={previewColors} />
-                        </button>
-                        {canAddExtra && inferKind && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              adderCtx?.addExtraPart(inferKind, opt.id, opt.label);
-                            }}
-                            title={`Adicionar outra peça: ${opt.label}`}
-                            aria-label={`Adicionar outra peça: ${opt.label}`}
-                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 absolute top-0.5 right-0.5 w-4 h-4 rounded bg-sky-500 hover:bg-sky-400 text-white flex items-center justify-center shadow transition cursor-pointer"
-                          >
-                            <Plus className="w-2.5 h-2.5" />
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={handleHairSelect}
-                        className={`px-2 py-1.5 rounded-lg border text-[11px] truncate text-center transition-colors ${
-                          active
-                            ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-                            : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]'
-                        }`}
-                        title={fullTitle}
-                      >
-                        <span className="block truncate">{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ColorPaletteSection({
-  title,
-  colors,
-  value,
-  onChange,
-  rightSlot,
-}: {
-  title: string;
-  colors: string[];
-  value: string;
-  onChange: (hex: string) => void;
-  rightSlot?: React.ReactNode;
-}) {
-  const [triangleOpen, setTriangleOpen] = useState(false);
-
-  return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">{title}</h3>
-        <div className="flex items-center gap-2">
-          {rightSlot}
-          <ColorTriggerChip
-            label="Personalizar"
-            value={value}
-            open={triangleOpen}
-            onClick={() => setTriangleOpen((v) => !v)}
-          />
         </div>
-      </div>
-      {triangleOpen && (
-        <div className="p-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)]/80">
-          <ChromaticTrianglePicker
-            color={value}
-            onChange={onChange}
-            size={168}
-            swatches={[]}
-            compact
-            hideNativePicker
-          />
-        </div>
-      )}
-      <div className="flex flex-wrap gap-1.5">
-        {colors.map((hex) => {
-          const selected = value.toLowerCase() === hex.toLowerCase();
-          return (
-            <button
-              key={hex}
-              type="button"
-              onClick={() => onChange(hex)}
-              title={hex}
-              aria-label={`Cor ${hex}`}
-              className={`relative w-6 h-6 rounded-md border overflow-hidden transition-transform cursor-pointer ${
-                selected
-                  ? 'border-[var(--cg-accent)] scale-110 ring-2 ring-[var(--cg-accent)]/40'
-                  : 'border-[var(--cg-border)] hover:scale-105'
-              }`}
-            >
-              <svg viewBox="0 0 24 24" className="w-full h-full block">
-                <rect width="24" height="24" fill={hex} />
-              </svg>
-              {selected && <Check className="w-3 h-3 text-white drop-shadow absolute inset-0 m-auto" />}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function ColorTriggerChip({
-  label,
-  value,
-  open,
-  onClick,
-}: {
-  label: string;
-  value: string;
-  open: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={open}
-      aria-label={`${label} (${value.toUpperCase()})`}
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] transition-colors cursor-pointer select-none ${
-        open
-          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
-          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-      }`}
-    >
-      <span
-        aria-hidden="true"
-        className="w-3.5 h-3.5 rounded-sm border border-white/25 shrink-0"
-        style={{ backgroundColor: value }}
-      />
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function SliderField({
-  label,
-  value,
-  min,
-  max,
-  step,
-  format,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  format?: (v: number) => string;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <label className="block space-y-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-[var(--cg-ink-muted)]">{label}</span>
-        <span className="text-[var(--cg-ink)] tabular-nums font-mono text-[10px]">
-          {format ? format(value) : value}
-        </span>
-      </div>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className="w-full accent-[var(--cg-accent)] h-1.5 cursor-pointer"
-      />
-    </label>
+      ) : null}
+    </div>
   );
 }

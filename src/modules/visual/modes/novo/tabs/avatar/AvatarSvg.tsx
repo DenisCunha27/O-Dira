@@ -3,6 +3,7 @@ import type {
   CharacterAvatarConfig,
   CharacterExtraPart,
 } from '../../../../../../core/types/vault';
+import { GachaNebulaSvg } from './GachaNebulaSvg';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
 import {
   renderArticulatedArm,
@@ -787,6 +788,19 @@ export function AvatarSvg({
 }: AvatarSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const c = normalizeAvatarConfig(rawConfig);
+  if (c.gachaNebula) {
+    return (
+      <GachaNebulaSvg
+        config={c}
+        name={name}
+        transparent={transparent}
+        className={className}
+        svgRef={svgRef}
+        cropMode={cropMode}
+        viewBoxOverride={viewBoxOverride}
+      />
+    );
+  }
   const rigPose = normalizeRigPose(c.rigPose);
 
   const shadowScale = computeShadowScale(c.shadowIntensity);

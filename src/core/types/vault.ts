@@ -1757,6 +1757,8 @@ export interface CharacterAvatarConfig {
   accessoryTransforms?: Record<string, AccessoryDirectTransform>;
   /** Unlimited independent extra parts (eyes, hair, accessories, outfits, etc.) */
   extraParts?: CharacterExtraPart[];
+  /** Authentic Gacha Nebula asset-based character configuration (SWF rig + 5,500+ assets + 630 poses) */
+  gachaNebula?: import('../../shared/utils/gachaNebulaTypes').GachaNebulaConfig;
 }
 
 export type CharacterExtraPartKind =
