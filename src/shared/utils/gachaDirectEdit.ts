@@ -450,10 +450,19 @@ export function applySlotScaleDrag(
   deltaX: number,
   deltaY: number,
   uniform: boolean,
-  mirror: boolean
+  mirror: boolean,
+  axis: 'both' | 'x' | 'y' = 'both'
 ): Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>> {
-  const sx = round2(clamp(orig.sx + deltaX * 0.012, 0.25, 2.5));
-  const sy = uniform ? sx : round2(clamp(orig.sy + deltaY * 0.012, 0.25, 2.5));
+  const sx =
+    axis === 'y' ? orig.sx : round2(clamp(orig.sx + deltaX * 0.012, 0.25, 2.5));
+  const sy =
+    axis === 'x'
+      ? orig.sy
+      : axis === 'y'
+        ? round2(clamp(orig.sy + deltaY * 0.012, 0.25, 2.5))
+        : uniform
+          ? sx
+          : round2(clamp(orig.sy + deltaY * 0.012, 0.25, 2.5));
   const next: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>> = {
     ...adjustments,
     [slot]: { ...orig, sx, sy },
@@ -462,7 +471,11 @@ export function applySlotScaleDrag(
     const pair = getMirrorSlotId(slot);
     if (pair) {
       const pairBase = getSlotAdjustment(adjustments, pair);
-      next[pair] = { ...pairBase, sx, sy };
+      next[pair] = {
+        ...pairBase,
+        sx: axis === 'y' ? pairBase.sx : sx,
+        sy: axis === 'x' ? pairBase.sy : sy,
+      };
     }
   }
   return next;

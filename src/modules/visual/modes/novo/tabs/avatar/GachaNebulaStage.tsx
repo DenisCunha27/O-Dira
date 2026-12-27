@@ -118,7 +118,7 @@ type ActiveDragState =
   | {
       kind: 'slot';
       slot: GachaAdjustableSlotId;
-      action: 'move' | 'rotate' | 'scale';
+      action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY';
       startClientX: number;
       startClientY: number;
       startSvg: { x: number; y: number };
@@ -130,7 +130,7 @@ type ActiveDragState =
   | {
       kind: 'extra';
       id: string;
-      action: 'move' | 'rotate' | 'scale';
+      action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY';
       startClientX: number;
       startClientY: number;
       startSvg: { x: number; y: number };
@@ -308,7 +308,11 @@ export function GachaNebulaStage({
   ]);
 
   const handleSlotPointerDown = useCallback(
-    (slot: GachaAdjustableSlotId, handle: 'body' | 'scale' | 'rotate', e: ReactPointerEvent<SVGElement>) => {
+    (
+      slot: GachaAdjustableSlotId,
+      handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
+      e: ReactPointerEvent<SVGElement>
+    ) => {
       if (e.button !== 0) return;
       const svg = localSvgRef.current;
       const stage = stageRef.current;
@@ -320,16 +324,20 @@ export function GachaNebulaStage({
       onSelectSlot(slot);
       stage.setPointerCapture(e.pointerId);
 
-      const action: 'move' | 'rotate' | 'scale' =
+      const action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' =
         handle === 'rotate'
           ? 'rotate'
-          : handle === 'scale'
-            ? 'scale'
-            : editTool === 'rotacionar'
-              ? 'rotate'
-              : editTool === 'escalar'
+          : handle === 'scaleX'
+            ? 'scaleX'
+            : handle === 'scaleY'
+              ? 'scaleY'
+              : handle === 'scale'
                 ? 'scale'
-                : 'move';
+                : editTool === 'rotacionar'
+                  ? 'rotate'
+                  : editTool === 'escalar'
+                    ? 'scale'
+                    : 'move';
 
       const origAdj = getSlotAdjustment(gacha.adjustments, slot);
       dragRef.current = {
@@ -345,11 +353,15 @@ export function GachaNebulaStage({
         moved: false,
       };
     },
-    [editTool, gacha.adjustments, onSelectSlot]
+    [editTool, gacha.adjustments, onSelectExtra, onSelectSlot]
   );
 
   const handleExtraPointerDown = useCallback(
-    (id: string, handle: 'body' | 'scale' | 'rotate', e: ReactPointerEvent<SVGElement>) => {
+    (
+      id: string,
+      handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
+      e: ReactPointerEvent<SVGElement>
+    ) => {
       if (e.button !== 0) return;
       const svg = localSvgRef.current;
       const stage = stageRef.current;
@@ -364,16 +376,20 @@ export function GachaNebulaStage({
       onSelectExtra(id);
       stage.setPointerCapture(e.pointerId);
 
-      const action: 'move' | 'rotate' | 'scale' =
+      const action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' =
         handle === 'rotate'
           ? 'rotate'
-          : handle === 'scale'
-            ? 'scale'
-            : editTool === 'rotacionar'
-              ? 'rotate'
-              : editTool === 'escalar'
+          : handle === 'scaleX'
+            ? 'scaleX'
+            : handle === 'scaleY'
+              ? 'scaleY'
+              : handle === 'scale'
                 ? 'scale'
-                : 'move';
+                : editTool === 'rotacionar'
+                  ? 'rotate'
+                  : editTool === 'escalar'
+                    ? 'scale'
+                    : 'move';
 
       dragRef.current = {
         kind: 'extra',
@@ -487,6 +503,29 @@ export function GachaNebulaStage({
             deltaDeg,
             e.shiftKey
           );
+        } else if (drag.action === 'scaleX') {
+          const axisFlip = flipMul * (drag.origAdj.flipX ? -1 : 1);
+          nextAdj = applySlotScaleDrag(
+            drag.baseAdjustments,
+            drag.slot,
+            drag.origAdj,
+            screenDx * 0.65 * axisFlip,
+            0,
+            false,
+            e.shiftKey,
+            'x'
+          );
+        } else if (drag.action === 'scaleY') {
+          nextAdj = applySlotScaleDrag(
+            drag.baseAdjustments,
+            drag.slot,
+            drag.origAdj,
+            0,
+            screenDy * 0.65,
+            false,
+            e.shiftKey,
+            'y'
+          );
         } else {
           nextAdj = applySlotScaleDrag(
             drag.baseAdjustments,
@@ -495,7 +534,8 @@ export function GachaNebulaStage({
             screenDx * 0.65,
             screenDy * 0.65,
             !e.altKey,
-            e.shiftKey
+            e.shiftKey,
+            'both'
           );
         }
         drag.latestAdjustments = nextAdj;
@@ -516,6 +556,21 @@ export function GachaNebulaStage({
           if (drag.action === 'rotate') {
             const rot = Math.max(-180, Math.min(180, Math.round(drag.origItem.rot + screenDx * 0.9 * flipMul)));
             return { ...drag.origItem, rot };
+          }
+          if (drag.action === 'scaleX') {
+            const axisFlip = flipMul * (drag.origItem.flipX ? -1 : 1);
+            const sx = Math.max(
+              0.25,
+              Math.min(2.5, Math.round((drag.origItem.sx + screenDx * 0.008 * axisFlip) * 100) / 100)
+            );
+            return { ...drag.origItem, sx };
+          }
+          if (drag.action === 'scaleY') {
+            const sy = Math.max(
+              0.25,
+              Math.min(2.5, Math.round((drag.origItem.sy + screenDy * 0.008) * 100) / 100)
+            );
+            return { ...drag.origItem, sy };
           }
           const sx = Math.max(0.25, Math.min(2.5, Math.round((drag.origItem.sx + screenDx * 0.008) * 100) / 100));
           const sy = e.altKey

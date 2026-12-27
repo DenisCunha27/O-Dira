@@ -361,19 +361,19 @@ export interface GachaEditInteractive {
   onHoverExtra?: (id: string | null) => void;
   onSlotPointerDown: (
     slot: GachaAdjustableSlotId,
-    handle: 'body' | 'scale' | 'rotate',
+    handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
     e: ReactPointerEvent<SVGElement>
   ) => void;
   onExtraPointerDown?: (
     id: string,
-    handle: 'body' | 'scale' | 'rotate',
+    handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
     e: ReactPointerEvent<SVGElement>
   ) => void;
 }
 
 /**
  * Measures the exact tight SVG bounding box of a geometry <g> (via getBBox) so the
- * selection rectangle, rotate knob, and scale knob hug ONLY the actual asset bounds.
+ * selection rectangle, rotate knob, and scale knobs (proportional, X, Y) hug ONLY the actual asset bounds.
  */
 function TightAssetGizmo({
   geomRef,
@@ -384,7 +384,10 @@ function TightAssetGizmo({
   geomRef: React.RefObject<SVGGElement | null>;
   depKey: string;
   showScaleHandle?: boolean;
-  onHandleDown: (handle: 'rotate' | 'scale', e: ReactPointerEvent<SVGElement>) => void;
+  onHandleDown: (
+    handle: 'rotate' | 'scale' | 'scaleX' | 'scaleY',
+    e: ReactPointerEvent<SVGElement>
+  ) => void;
 }) {
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -408,6 +411,7 @@ function TightAssetGizmo({
 
   if (!box) return null;
   const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
   const pad = 2;
   const rx = box.x - pad;
   const ry = box.y - pad;
@@ -454,24 +458,58 @@ function TightAssetGizmo({
           onHandleDown('rotate', e);
         }}
       />
-      {/* Bottom-Right Scale Handle */}
+      {/* Axis Scale Handles (X width on right edge, Y height on bottom edge) + Proportional Corner */}
       {showScaleHandle ? (
-        <rect
-          x={rx + rw - 4.5}
-          y={ry + rh - 4.5}
-          width="9"
-          height="9"
-          rx="1.8"
-          fill="#F59E0B"
-          stroke="#ffffff"
-          strokeWidth="1.3"
-          data-gizmo-handle="scale"
-          style={{ cursor: 'nwse-resize' }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onHandleDown('scale', e);
-          }}
-        />
+        <>
+          <rect
+            x={rx + rw - 2.5}
+            y={cy - 5.5}
+            width="5"
+            height="11"
+            rx="2"
+            fill="#10B981"
+            stroke="#ffffff"
+            strokeWidth="1.2"
+            data-gizmo-handle="scaleX"
+            style={{ cursor: 'ew-resize' }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onHandleDown('scaleX', e);
+            }}
+          />
+          <rect
+            x={cx - 5.5}
+            y={ry + rh - 2.5}
+            width="11"
+            height="5"
+            rx="2"
+            fill="#10B981"
+            stroke="#ffffff"
+            strokeWidth="1.2"
+            data-gizmo-handle="scaleY"
+            style={{ cursor: 'ns-resize' }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onHandleDown('scaleY', e);
+            }}
+          />
+          <rect
+            x={rx + rw - 4.5}
+            y={ry + rh - 4.5}
+            width="9"
+            height="9"
+            rx="1.8"
+            fill="#F59E0B"
+            stroke="#ffffff"
+            strokeWidth="1.3"
+            data-gizmo-handle="scale"
+            style={{ cursor: 'nwse-resize' }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onHandleDown('scale', e);
+            }}
+          />
+        </>
       ) : null}
     </g>
   );
