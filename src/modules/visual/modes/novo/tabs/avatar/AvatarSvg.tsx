@@ -8,6 +8,7 @@ import {
   type GachaEditInteractive,
   type GachaPoseInteractive,
 } from './GachaNebulaSvg';
+import type { SampledGachaAnimFrame } from '../../../../../../shared/utils/gachaKeyframes';
 import { normalizeAvatarConfig } from '../../../../../../shared/utils/avatarCatalog';
 import {
   renderArticulatedArm,
@@ -134,6 +135,7 @@ interface AvatarSvgProps {
   viewBoxOverride?: string;
   gachaEditInteractive?: GachaEditInteractive;
   gachaPoseInteractive?: GachaPoseInteractive;
+  gachaAnimFrame?: SampledGachaAnimFrame | null;
 }
 
 /**
@@ -793,6 +795,7 @@ export function AvatarSvg({
   viewBoxOverride,
   gachaEditInteractive,
   gachaPoseInteractive,
+  gachaAnimFrame,
 }: AvatarSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const c = normalizeAvatarConfig(rawConfig);
@@ -808,6 +811,7 @@ export function AvatarSvg({
         viewBoxOverride={viewBoxOverride}
         editInteractive={gachaEditInteractive}
         poseInteractive={gachaPoseInteractive}
+        animFrame={gachaAnimFrame}
       />
     );
   }

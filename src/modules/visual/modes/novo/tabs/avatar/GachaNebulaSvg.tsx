@@ -18,6 +18,7 @@ import {
 } from 'react';
 import type { CharacterAvatarConfig } from '../../../../../../core/types/vault';
 import {
+  normalizeGachaInclusiveConfig,
   normalizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
@@ -25,10 +26,34 @@ import {
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
+  type GachaRigBoneOverride,
   type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
 import { computeHierarchicalPoseTransforms } from '../../../../../../shared/utils/gachaDirectEdit';
+import {
+  getBodyPartMorphTransform,
+  resolveCalibratedBlush,
+} from '../../../../../../shared/utils/gachaBodyRig';
+import type { SampledGachaAnimFrame } from '../../../../../../shared/utils/gachaKeyframes';
+import {
+  AfroHairBackLayer,
+  AfroHairFrontLayer,
+  BodyDiversityOverlay,
+  ContinuousJointBridge,
+  ExtraCapeVector,
+  ExtraTailVector,
+  ExtraWingsVector,
+  HandRingsOverlay,
+  HearingAidVector,
+  MobilityAidLayer,
+  MouthExtrasOverlay,
+  ProsthesisLimbVector,
+  VitiligoBodyOverlay,
+  VitiligoHeadOverlay,
+  WheelchairBackLayer,
+  WheelchairFrontLayer,
+} from './GachaInclusiveVectors';
 import {
   getCachedEyePart,
   getCachedGlovesPart,
@@ -627,6 +652,7 @@ export interface GachaNebulaSvgProps {
   viewBoxOverride?: string;
   editInteractive?: GachaEditInteractive;
   poseInteractive?: GachaPoseInteractive;
+  animFrame?: SampledGachaAnimFrame | null;
 }
 
 export const GachaNebulaSvg = memo(function GachaNebulaSvg({
@@ -640,9 +666,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   viewBoxOverride,
   editInteractive,
   poseInteractive,
+  animFrame,
 }: GachaNebulaSvgProps) {
   const uid = useId().replace(/:/g, '');
   const g = useMemo(() => normalizeGachaNebulaConfig(config.gachaNebula), [config.gachaNebula]);
+  const inc = useMemo(() => normalizeGachaInclusiveConfig(g.inclusive), [g.inclusive]);
   const requiredParts = useMemo(() => computeRequiredCategories(g), [g]);
   const { manifest, poses, version: assetVersion } = useGachaNebulaAssets(requiredParts);
   const selectedGeomRef = useRef<SVGGElement | null>(null);
@@ -735,8 +763,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     const eyeRColors = g.linkEyes ? g.eyeLeftColors : g.eyeRightColors;
     const pupilRIdx = g.linkEyes ? g.pupilLeft : g.pupilRight;
     const pupilRColors = g.linkEyes ? g.pupilLeftColors : g.pupilRightColors;
-    const gazeX = g.eyeGazeX ?? 0;
-    const gazeY = g.eyeGazeY ?? 0;
+    const gazeX = (g.eyeGazeX ?? 0) + (animFrame?.eyeGazeX ?? 0);
+    const gazeY = (g.eyeGazeY ?? 0) + (animFrame?.eyeGazeY ?? 0);
+    const blinkAmount = Math.max(0, Math.min(1, animFrame?.blink ?? 0));
+    const blinkScaleY = Math.max(0.07, 1 - blinkAmount * 0.93);
+    const blushResolved = resolveCalibratedBlush(g.blushColor, g.blushOpacity, inc.blushCalibration);
 
     const renderEyeContents = (
       eye: GachaEyeFrame,
@@ -746,6 +777,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       pupilSlot: 'pupilLeft' | 'pupilRight',
       gx: number,
       gy: number,
+      pupilScale: number,
       sideKey: 'L' | 'R'
     ): ReactNode => {
       const pupilNode =
@@ -770,8 +802,18 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           </g>
         ) : null;
 
-      if (gx === 0 && gy === 0) {
-        return (
+      const wrapBlink = (inner: ReactNode) =>
+        blinkAmount > 0.01 ? (
+          <g transform={`translate(0 1) scale(1 ${blinkScaleY.toFixed(3)}) translate(0 -1)`}>
+            {inner}
+          </g>
+        ) : (
+          inner
+        );
+
+      const needsSplit = gx !== 0 || gy !== 0 || Math.abs(pupilScale - 1) > 0.005;
+      if (!needsSplit) {
+        return wrapBlink(
           <g data-export-part="eyes">
             {renderPrimitives(eye.p, eyeColors, collector, `eye${sideKey}`)}
             {pupilNode}
@@ -805,13 +847,23 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         collector.clipPaths.push({ id: clipId, shapes: scleraShapes });
       }
 
-      return (
+      // Iris center for natural independent pupil dilation (anisocoria) inside sclera clip mask
+      const px = eye.pm ? eye.pm[4] : 0;
+      const py = eye.pm ? eye.pm[5] : 0;
+      const dilationTransform =
+        Math.abs(pupilScale - 1) > 0.005
+          ? `translate(${px} ${py}) scale(${pupilScale.toFixed(3)}) translate(${-px} ${-py})`
+          : undefined;
+
+      return wrapBlink(
         <g data-export-part="eyes">
           {renderPrimitives(bgPrims, eyeColors, collector, `eye${sideKey}bg`)}
           <g clipPath={clipId ? `url(#${clipId})` : undefined}>
-            <g transform={`translate(${gx} ${gy})`}>
-              {renderPrimitives(irisPrims, eyeColors, collector, `eye${sideKey}iris`)}
-              {pupilNode}
+            <g transform={gx !== 0 || gy !== 0 ? `translate(${gx} ${gy})` : undefined}>
+              <g transform={dilationTransform}>
+                {renderPrimitives(irisPrims, eyeColors, collector, `eye${sideKey}iris`)}
+                {pupilNode}
+              </g>
               {highlightNode}
             </g>
           </g>
@@ -832,6 +884,14 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           'matrix(-0.75 0 0 1 44.8 -21.1)',
           renderPrimitives(getFrame('ears', g.earRight), g.earColors, collector, 'earR')
         ),
+      },
+      {
+        key: 'hearingAidRight',
+        order: 12 + zOf('earRight'),
+        node:
+          inc.hearingAid === 'dir' || inc.hearingAid === 'ambos' ? (
+            <HearingAidVector side="right" color={inc.hearingAidColor} />
+          ) : null,
       },
       {
         key: 'sideHairRight',
@@ -857,6 +917,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           'matrix(0.785 0 0 0.808 -2.5 -47.2)',
           <g data-export-part="face">
             {renderPrimitives(getFrame('headShape', g.headShape), skinColors, collector, 'headSkin')}
+            <VitiligoHeadOverlay
+              pattern={inc.vitiligo}
+              color={inc.vitiligoColor}
+              opacity={inc.vitiligoOpacity}
+            />
           </g>
         ),
       },
@@ -866,13 +931,21 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'blush',
           'matrix(0.785 0 0 0.808 13 -21)',
-          renderPrimitives(
-            getFrame('blush', g.blush),
-            { c1: g.blushColor, c2: g.blushColor, c3: g.blushColor },
-            collector,
-            'blush',
-            g.blushOpacity
-          )
+          <g
+            style={
+              blushResolved.mixBlendMode && blushResolved.mixBlendMode !== 'normal'
+                ? { mixBlendMode: blushResolved.mixBlendMode }
+                : undefined
+            }
+          >
+            {renderPrimitives(
+              getFrame('blush', g.blush),
+              { c1: blushResolved.color, c2: blushResolved.color, c3: blushResolved.color },
+              collector,
+              'blush',
+              blushResolved.opacity
+            )}
+          </g>
         ),
       },
       {
@@ -881,7 +954,14 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'mouth',
           'matrix(1.124 0 0 1.157 13 -7)',
-          renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')
+          <>
+            {renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')}
+            <MouthExtrasOverlay
+              braces={inc.braces}
+              bracesColor={inc.bracesColor}
+              fangs={inc.fangs}
+            />
+          </>
         ),
       },
       {
@@ -899,6 +979,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 'pupilRight',
                 Math.round(gazeX * 0.72 * 10) / 10,
                 gazeY,
+                inc.pupilScaleRight,
                 'R'
               )
             : null
@@ -928,6 +1009,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 'pupilLeft',
                 gazeX,
                 gazeY,
+                inc.pupilScaleLeft,
                 'L'
               )
             : null
@@ -1006,6 +1088,14 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         ),
       },
       {
+        key: 'hearingAidLeft',
+        order: 142 + zOf('earLeft'),
+        node:
+          inc.hearingAid === 'esq' || inc.hearingAid === 'ambos' ? (
+            <HearingAidVector side="left" color={inc.hearingAidColor} />
+          ) : null,
+      },
+      {
         key: 'sideHairLeft',
         order: 150 + zOf('sideHairLeft'),
         node: renderSlot(
@@ -1038,6 +1128,20 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             )}
           </g>
         ),
+      },
+      {
+        key: 'afroHairFront',
+        order: 162 + zOf('frontHair'),
+        node:
+          inc.afroHairStyle !== 'nenhum' ? (
+            <g transform={adjOf('frontHair')}>
+              <AfroHairFrontLayer
+                style={inc.afroHairStyle}
+                colors={g.hairColors}
+                fadeOpacity={g.hairFadeOpacity}
+              />
+            </g>
+          ) : null,
       },
       {
         key: 'eyebrowLeft',
@@ -1108,6 +1212,12 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
     return (
       <g transform={headTransform}>
+        <ContinuousJointBridge
+          partName="head"
+          skinColor={g.skinColor}
+          skinOutline={g.skinOutline}
+          enabled={inc.continuousJoints}
+        />
         <g transform={adjOf('head')}>
           {headLayers.map((l) => (l.node ? <g key={l.key}>{l.node}</g> : null))}
         </g>
@@ -1137,12 +1247,30 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       }
     }
 
+    const armProsthesis = isBack ? inc.prosthesis.armRight : inc.prosthesis.armLeft;
+    const showRing =
+      inc.rings === 'ambos' || (isBack ? inc.rings === 'dir' : inc.rings === 'esq');
+
     const parts: Array<{ key: string; order: number; node: ReactNode }> = [
       {
         key: 'skin',
         order: 10 + zOf(handSlot),
         node: handFrame
-          ? renderSlot(handSlot, undefined, renderPrimitives(handFrame.p, skinColors, collector, `${prefix}-skin`))
+          ? renderSlot(
+              handSlot,
+              undefined,
+              <>
+                {renderPrimitives(
+                  handFrame.p,
+                  armProsthesis !== 'nenhum'
+                    ? { c1: inc.prosthesis.color, c2: '#0F172A', c3: inc.prosthesis.accent }
+                    : skinColors,
+                  collector,
+                  `${prefix}-skin`
+                )}
+                {showRing ? <HandRingsOverlay color={inc.ringsColor} /> : null}
+              </>
+            )
           : null,
       },
       {
@@ -1194,6 +1322,14 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
     return (
       <g transform={wrapperTransform}>
+        <ContinuousJointBridge
+          partName={isBack ? 'backhand' : 'handx'}
+          skinColor={armProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
+          skinOutline={armProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
+          coverColor={g.sleeves > 0 ? g.sleevesColors.c1 : undefined}
+          coverOutline={g.sleeves > 0 ? g.sleevesColors.c2 : undefined}
+          enabled={inc.continuousJoints}
+        />
         {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
       </g>
     );
@@ -1206,6 +1342,15 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       case 'backhair':
         return (
           <g transform="translate(0.3 -13.8)">
+            {inc.afroHairStyle !== 'nenhum' ? (
+              <g transform={adjOf('backHair')}>
+                <AfroHairBackLayer
+                  style={inc.afroHairStyle}
+                  colors={g.hairColors}
+                  fadeOpacity={g.hairFadeOpacity}
+                />
+              </g>
+            ) : null}
             <g transform="translate(-35.8 -43)">
               {renderSlot(
                 'ponytail2',
@@ -1249,21 +1394,34 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           </g>
         );
 
-      case 'cape':
-        return renderSlot(
-          'cape',
-          'translate(-0.4 -0.4)',
-          renderPrimitives(getFrame('cape', g.cape), g.capeColors, collector, 'cape')
-        );
+      case 'cape': {
+        const capeNode =
+          inc.extraCape !== 'nenhum' ? (
+            <ExtraCapeVector style={inc.extraCape} colors={g.capeColors} />
+          ) : (
+            renderPrimitives(getFrame('cape', g.cape), g.capeColors, collector, 'cape')
+          );
+        return renderSlot('cape', 'translate(-0.4 -0.4)', capeNode);
+      }
 
-      case 'tail':
-        return renderSlot(
-          'tail',
-          'translate(-0.7 -0.1)',
-          renderPrimitives(getFrame('tail', g.tail), g.tailColors, collector, 'tail')
-        );
+      case 'tail': {
+        const tailNode =
+          inc.extraTail !== 'nenhum' ? (
+            <ExtraTailVector style={inc.extraTail} colors={g.tailColors} />
+          ) : (
+            renderPrimitives(getFrame('tail', g.tail), g.tailColors, collector, 'tail')
+          );
+        return renderSlot('tail', 'translate(-0.7 -0.1)', tailNode);
+      }
 
       case 'wings': {
+        if (inc.extraWings !== 'nenhum') {
+          return renderSlot(
+            'wings',
+            undefined,
+            <ExtraWingsVector style={inc.extraWings} colors={g.wingsColors} />
+          );
+        }
         const wingPrims = getFrame('wings', g.wings);
         if (!wingPrims) return null;
         return renderSlot(
@@ -1287,12 +1445,34 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         const skinSlot: GachaAdjustableSlotId = isBack ? 'armRightSkin' : 'armLeftSkin';
         const slvSlot: GachaAdjustableSlotId = isBack ? 'sleevesRight' : 'sleevesLeft';
         const padSlot: GachaAdjustableSlotId = isBack ? 'shoulderRight' : 'shoulderLeft';
+        const armProsthesis = isBack ? inc.prosthesis.armRight : inc.prosthesis.armLeft;
         const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
         const parts = [
           {
             key: 'skin',
             order: 10 + zOf(skinSlot),
-            node: renderSlot(skinSlot, 'translate(0.1 0.2)', renderPrimitives(baseSkin?.shoulder, skinColors, collector, `${pfx}-skin`)),
+            node: renderSlot(
+              skinSlot,
+              'translate(0.1 0.2)',
+              armProsthesis !== 'nenhum' ? (
+                <ProsthesisLimbVector
+                  limb="arm"
+                  style={armProsthesis}
+                  color={inc.prosthesis.color}
+                  accent={inc.prosthesis.accent}
+                />
+              ) : (
+                <>
+                  {renderPrimitives(baseSkin?.shoulder, skinColors, collector, `${pfx}-skin`)}
+                  <VitiligoBodyOverlay
+                    pattern={inc.vitiligo}
+                    color={inc.vitiligoColor}
+                    opacity={inc.vitiligoOpacity}
+                    target="arm"
+                  />
+                </>
+              )
+            ),
           },
           {
             key: 'slv',
@@ -1311,7 +1491,19 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+        return (
+          <>
+            <ContinuousJointBridge
+              partName={partName}
+              skinColor={armProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
+              skinOutline={armProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
+              coverColor={g.sleeves > 0 ? g.sleevesColors.c1 : g.shirt > 0 ? g.shirtColors.c1 : undefined}
+              coverOutline={g.sleeves > 0 ? g.sleevesColors.c2 : g.shirt > 0 ? g.shirtColors.c2 : undefined}
+              enabled={inc.continuousJoints}
+            />
+            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
+          </>
+        );
       }
 
       case 'backhand':
@@ -1342,12 +1534,34 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         const sockSlot: GachaAdjustableSlotId = isBack ? 'socksThighRight' : 'socksThighLeft';
         const pantSlot: GachaAdjustableSlotId = isBack ? 'pantsThighRight' : 'pantsThighLeft';
         const accSlot: GachaAdjustableSlotId = isBack ? 'thighAccRight' : 'thighAccLeft';
+        const legProsthesis = isBack ? inc.prosthesis.legRight : inc.prosthesis.legLeft;
         const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
         const parts = [
           {
             key: 'skin',
             order: 10 + zOf(skinSlot),
-            node: renderSlot(skinSlot, 'translate(-1 1.6)', renderPrimitives(baseSkin?.thigh, skinColors, collector, `${pfx}-skin`)),
+            node: renderSlot(
+              skinSlot,
+              'translate(-1 1.6)',
+              legProsthesis !== 'nenhum' ? (
+                <ProsthesisLimbVector
+                  limb="leg"
+                  style={legProsthesis}
+                  color={inc.prosthesis.color}
+                  accent={inc.prosthesis.accent}
+                />
+              ) : (
+                <>
+                  {renderPrimitives(baseSkin?.thigh, skinColors, collector, `${pfx}-skin`)}
+                  <VitiligoBodyOverlay
+                    pattern={inc.vitiligo}
+                    color={inc.vitiligoColor}
+                    opacity={inc.vitiligoOpacity}
+                    target="thigh"
+                  />
+                </>
+              )
+            ),
           },
           {
             key: 'sock',
@@ -1374,7 +1588,19 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+        return (
+          <>
+            <ContinuousJointBridge
+              partName={partName}
+              skinColor={legProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
+              skinOutline={legProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
+              coverColor={g.pants > 0 ? g.pantsColors.c1 : undefined}
+              coverOutline={g.pants > 0 ? g.pantsColors.c2 : undefined}
+              enabled={inc.continuousJoints}
+            />
+            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
+          </>
+        );
       }
 
       case 'backfoot':
@@ -1386,18 +1612,40 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         const pantSlot: GachaAdjustableSlotId = isBack ? 'pantsLegRight' : 'pantsLegLeft';
         const shoeSlot: GachaAdjustableSlotId = isBack ? 'shoeRight' : 'shoeLeft';
         const kneeSlot: GachaAdjustableSlotId = isBack ? 'kneeRight' : 'kneeLeft';
+        const legProsthesis = isBack ? inc.prosthesis.legRight : inc.prosthesis.legLeft;
         const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
         const parts = [
           {
             key: 'skin',
             order: 10 + zOf(skinSlot),
-            node: renderSlot(skinSlot, 'translate(-0.4 1.6)', renderPrimitives(baseSkin?.foot, skinColors, collector, `${pfx}-skin`)),
+            node: renderSlot(
+              skinSlot,
+              'translate(-0.4 1.6)',
+              legProsthesis !== 'nenhum' ? (
+                <ProsthesisLimbVector
+                  limb="foot"
+                  style={legProsthesis}
+                  color={inc.prosthesis.color}
+                  accent={inc.prosthesis.accent}
+                />
+              ) : (
+                <>
+                  {renderPrimitives(baseSkin?.foot, skinColors, collector, `${pfx}-skin`)}
+                  <VitiligoBodyOverlay
+                    pattern={inc.vitiligo}
+                    color={inc.vitiligoColor}
+                    opacity={inc.vitiligoOpacity}
+                    target="foot"
+                  />
+                </>
+              )
+            ),
           },
           {
             key: 'sock',
             order: 20 + zOf(sockSlot),
             node:
-              g.socks > 0
+              g.socks > 0 && legProsthesis === 'nenhum'
                 ? renderSlot(sockSlot, 'translate(-0.9 -13.2)', renderPrimitives(getFrame('socksLeg', g.socks), g.socksColors, collector, `${pfx}-sock`))
                 : null,
           },
@@ -1405,7 +1653,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             key: 'pant',
             order: 30 + zOf(pantSlot),
             node:
-              g.pants > 0
+              g.pants > 0 && legProsthesis === 'nenhum'
                 ? renderSlot(pantSlot, 'translate(-0.9 -13.2)', renderPrimitives(getFrame('pantsLeg', g.pants), g.pantsColors, collector, `${pfx}-pant`))
                 : null,
           },
@@ -1413,7 +1661,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             key: 'shoe',
             order: 40 + zOf(shoeSlot),
             node:
-              g.shoes > 0
+              g.shoes > 0 && legProsthesis !== 'esportiva_lamina'
                 ? renderSlot(shoeSlot, 'translate(-1.8 17.8)', renderPrimitives(getFrame('shoes', g.shoes), g.shoesColors, collector, `${pfx}-shoe`))
                 : null,
           },
@@ -1426,7 +1674,31 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 : null,
           },
         ].sort((a, b) => a.order - b.order);
-        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+        return (
+          <>
+            <ContinuousJointBridge
+              partName={partName}
+              skinColor={legProsthesis !== 'nenhum' ? inc.prosthesis.color : g.skinColor}
+              skinOutline={legProsthesis !== 'nenhum' ? '#0F172A' : g.skinOutline}
+              coverColor={
+                legProsthesis === 'nenhum' && g.pants > 0
+                  ? g.pantsColors.c1
+                  : legProsthesis === 'nenhum' && g.socks > 0
+                    ? g.socksColors.c1
+                    : undefined
+              }
+              coverOutline={
+                legProsthesis === 'nenhum' && g.pants > 0
+                  ? g.pantsColors.c2
+                  : legProsthesis === 'nenhum' && g.socks > 0
+                    ? g.socksColors.c2
+                    : undefined
+              }
+              enabled={inc.continuousJoints}
+            />
+            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
+          </>
+        );
       }
 
       case 'body': {
@@ -1435,7 +1707,19 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           {
             key: 'skin',
             order: 10 + zOf('torsoSkin'),
-            node: renderSlot('torsoSkin', 'translate(0.6 0)', renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin')),
+            node: renderSlot(
+              'torsoSkin',
+              'translate(0.6 0)',
+              <>
+                {renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin')}
+                <VitiligoBodyOverlay
+                  pattern={inc.vitiligo}
+                  color={inc.vitiligoColor}
+                  opacity={inc.vitiligoOpacity}
+                  target="torso"
+                />
+              </>
+            ),
           },
           {
             key: 'pant',
@@ -1461,8 +1745,35 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 ? renderSlot('shirtExtra', 'translate(-0.1 -0.1)', renderPrimitives(getFrame('shirtExtra', g.shirtExtra), g.shirtExtraColors, collector, 'body-shirt2'))
                 : null,
           },
+          {
+            key: 'bustOverlay',
+            order: 45 + zOf('torsoSkin'),
+            node: (
+              <BodyDiversityOverlay
+                bodyType={inc.bodyType}
+                bustContour={inc.bustContour}
+                skinColor={g.skinColor}
+                skinOutline={g.skinOutline}
+                hasShirt={g.shirt > 0}
+                shirtColor={g.shirt > 0 ? g.shirtColors.c1 : undefined}
+                shirtOutline={g.shirt > 0 ? g.shirtColors.c2 : undefined}
+              />
+            ),
+          },
         ].sort((a, b) => a.order - b.order);
-        return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
+        return (
+          <>
+            <ContinuousJointBridge
+              partName="body"
+              skinColor={g.skinColor}
+              skinOutline={g.skinOutline}
+              coverColor={g.pants > 0 ? g.pantsColors.c1 : undefined}
+              coverOutline={g.pants > 0 ? g.pantsColors.c2 : undefined}
+              enabled={inc.continuousJoints}
+            />
+            {parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}
+          </>
+        );
       }
 
       case 'belt': {
@@ -1541,11 +1852,22 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const flipMul = g.flipX || config.flipX ? -1 : 1;
   const rootTransform = `translate(160 562) scale(${rootScale * flipMul} ${rootScale})`;
 
-  const rigOverrides = g.rigOverrides ?? {};
+  const effectiveRigOverrides = useMemo(() => {
+    const base = g.rigOverrides ?? {};
+    if (!animFrame || !animFrame.rigOverrides) return base;
+    const merged: Partial<Record<GachaRigPartName, GachaRigBoneOverride>> = { ...base };
+    for (const [k, v] of Object.entries(animFrame.rigOverrides)) {
+      if (v) merged[k as GachaRigPartName] = v;
+    }
+    return merged;
+  }, [g.rigOverrides, animFrame]);
 
   const solvedRig = useMemo(
-    () => (activePose ? computeHierarchicalPoseTransforms(activePose, rigOverrides) : null),
-    [activePose, rigOverrides]
+    () =>
+      activePose
+        ? computeHierarchicalPoseTransforms(activePose, effectiveRigOverrides, inc.continuousJoints)
+        : null,
+    [activePose, effectiveRigOverrides, inc.continuousJoints]
   );
 
   const POSE_PART_Z_SLOT: Partial<Record<string, GachaAdjustableSlotId>> = {
@@ -1561,7 +1883,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     head: 'head',
   };
 
-  const poseDepKey = `${poseInteractive?.selectedRigPart ?? ''}:${assetVersion}:${JSON.stringify(rigOverrides)}`;
+  const poseDepKey = `${poseInteractive?.selectedRigPart ?? ''}:${assetVersion}:${JSON.stringify(effectiveRigOverrides)}`;
 
   const renderedPoseParts =
     activePose && solvedRig
@@ -1578,6 +1900,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             const attrs = POSE_PART_RIG_ATTRS[partName];
             const rp = partName as GachaRigPartName;
             const finalMat = solvedRig.partMatrices.get(rp) ?? mat;
+            const bodyMorphXf = getBodyPartMorphTransform(partName, inc.bodyType);
             const poseOn = Boolean(poseInteractive?.enabled);
             const isRigSelected = poseOn && poseInteractive?.selectedRigPart === rp;
             const isRigHovered = poseOn && poseInteractive?.hoveredRigPart === rp && !isRigSelected;
@@ -1622,7 +1945,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                     : undefined
                 }
               >
-                <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
+                <g
+                  ref={isRigSelected ? selectedRigGeomRef : undefined}
+                  transform={bodyMorphXf}
+                  style={poseStyle}
+                >
                   {content}
                 </g>
                 {isRigSelected && poseInteractive ? (
@@ -1846,13 +2173,30 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       ) : null}
 
       <g transform={rootTransform}>
-        {shadowNode ? <g transform="translate(0 6)">{shadowNode}</g> : null}
-        {renderExtraItemsLayer('back')}
-        {petNode}
-        {renderedPoseParts}
-        {renderExtraItemsLayer('front')}
-        {fxNode}
-        {emoteNode}
+        {shadowNode ? (
+          <g
+            transform={`translate(0 6) scale(${Math.max(0.6, 1 + (animFrame?.rootDy ?? 0) * 0.008).toFixed(3)})`}
+          >
+            {shadowNode}
+          </g>
+        ) : null}
+        <g
+          transform={
+            animFrame && ((animFrame.rootDy ?? 0) !== 0 || Math.abs((animFrame.breatheScale ?? 1) - 1) > 0.001)
+              ? `translate(0 ${(animFrame.rootDy ?? 0).toFixed(2)}) scale(1 ${(animFrame.breatheScale ?? 1).toFixed(4)})`
+              : undefined
+          }
+        >
+          <WheelchairBackLayer style={inc.wheelchair} color={inc.wheelchairColor} />
+          {renderExtraItemsLayer('back')}
+          {petNode}
+          {renderedPoseParts}
+          <WheelchairFrontLayer style={inc.wheelchair} color={inc.wheelchairColor} />
+          <MobilityAidLayer style={inc.mobilityAid} color={inc.mobilityAidColor} />
+          {renderExtraItemsLayer('front')}
+          {fxNode}
+          {emoteNode}
+        </g>
       </g>
 
       {!activePose ? (

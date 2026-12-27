@@ -61,17 +61,31 @@ import {
   createDefaultGachaNebulaConfig,
   deriveDarkOutline,
   makeSlotColors,
+  normalizeGachaInclusiveConfig,
   normalizeGachaNebulaConfig,
   randomizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
+  type GachaExtraCapeId,
   type GachaExtraItem,
+  type GachaExtraTailId,
+  type GachaExtraWingsId,
+  type GachaInclusiveConfig,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaPartCategoryKey,
   type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
+import { SEATED_WHEELCHAIR_RIG_OVERRIDES } from '../../../../../../shared/utils/gachaBodyRig';
+import { GachaWardrobePanel } from './GachaWardrobePanel';
+import {
+  GachaAccessibilityControls,
+  GachaAfroHairSelector,
+  GachaBodyDiversityControls,
+  GachaExtraFantasySelector,
+  GachaFaceInclusiveDetails,
+} from './GachaInclusivePanel';
 import {
   getDefaultExtraAnchor,
   type GachaCanvasMode,
@@ -619,6 +633,7 @@ export function CharacterStudioView({
   const [extrasDrawerOpen, setExtrasDrawerOpen] = useState(true);
 
   const [savedOpen, setSavedOpen] = useState(false);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [randLocks, setRandLocks] = useState<Partial<Record<RandLockKey, boolean>>>({});
   const [randOpen, setRandOpen] = useState(false);
@@ -707,6 +722,11 @@ export function CharacterStudioView({
     [config.gachaNebula]
   );
 
+  const inclusive = useMemo(
+    () => normalizeGachaInclusiveConfig(gacha.inclusive),
+    [gacha.inclusive]
+  );
+
   const countOf = useCallback(
     (cat: GachaPartCategoryKey, fallback: number) => manifest?.categories[cat]?.count ?? fallback,
     [manifest]
@@ -774,6 +794,32 @@ export function CharacterStudioView({
     },
     [commitConfig]
   );
+
+  const updateInclusive = useCallback(
+    (patch: Partial<GachaInclusiveConfig>) => {
+      const cur = normalizeGachaInclusiveConfig(gacha.inclusive);
+      updateGacha({
+        inclusive: {
+          ...cur,
+          ...patch,
+          prosthesis: patch.prosthesis
+            ? { ...cur.prosthesis, ...patch.prosthesis }
+            : cur.prosthesis,
+        },
+      });
+    },
+    [gacha.inclusive, updateGacha]
+  );
+
+  const handleApplySeatedPose = useCallback(() => {
+    updateGacha({
+      rigOverrides: {
+        ...(gacha.rigOverrides ?? {}),
+        ...SEATED_WHEELCHAIR_RIG_OVERRIDES,
+      },
+    });
+    onNotify('Pose sentada aplicada para cadeira de rodas.');
+  }, [gacha.rigOverrides, updateGacha, onNotify]);
 
   const handleAddExtraItem = useCallback(
     (category: GachaPartCategoryKey, label: string, frameIndex: number, colors: GachaSlotColors) => {
@@ -1428,6 +1474,19 @@ export function CharacterStudioView({
           </label>
         </div>
 
+        {/* Body Diversity, Decoupled Bust Contour & Continuous Joint Articulation */}
+        <StudioSection
+          title="Tipo de Corpo, Busto & Articulação"
+          valueBadge={inclusive.bodyType !== 'medio' ? inclusive.bodyType.replace('_', ' ') : 'Médio'}
+          open={openSections['base:bodyDiversity'] ?? true}
+          onToggle={() => toggleSection('base:bodyDiversity')}
+        >
+          <GachaBodyDiversityControls
+            inclusive={inclusive}
+            onPatchInclusive={updateInclusive}
+          />
+        </StudioSection>
+
         {/* Head Shape directly in Base tab */}
         <StudioSection
           title="Formato da Cabeça"
@@ -1545,6 +1604,23 @@ export function CharacterStudioView({
           }
         />
 
+        <StudioSection
+          title="Crespos, Cacheados & Afro (3A–4C)"
+          valueBadge={inclusive.afroHairStyle !== 'nenhum' ? inclusive.afroHairStyle.replace(/_/g, ' ') : '—'}
+          open={openSections['hair:afro'] ?? true}
+          onToggle={() => toggleSection('hair:afro')}
+          onClear={
+            inclusive.afroHairStyle !== 'nenhum'
+              ? () => updateInclusive({ afroHairStyle: 'nenhum' })
+              : undefined
+          }
+        >
+          <GachaAfroHairSelector
+            value={inclusive.afroHairStyle}
+            onChange={(afroHairStyle) => updateInclusive({ afroHairStyle })}
+          />
+        </StudioSection>
+
         {sections.map((sec) => (
           <StudioSection
             key={sec.key}
@@ -1582,6 +1658,17 @@ export function CharacterStudioView({
 
   const renderFaceTab = () => (
     <div className="space-y-2">
+      <StudioSection
+        title="Detalhes Finos (Anisocoria, Vitiligo, Presas, Aparelho)"
+        open={Boolean(openSections['face:inclusive'])}
+        onToggle={() => toggleSection('face:inclusive')}
+      >
+        <GachaFaceInclusiveDetails
+          inclusive={inclusive}
+          onPatchInclusive={updateInclusive}
+        />
+      </StudioSection>
+
       <StudioSection
         title="Olhos"
         valueBadge={gacha.eyeLeft > 0 ? `#${gacha.eyeLeft}` : '—'}
@@ -2006,6 +2093,18 @@ export function CharacterStudioView({
 
     return (
       <div className="space-y-2">
+        <StudioSection
+          title="Acessibilidade & Anéis (Cadeira, Próteses, Muletas, Auditivo)"
+          open={openSections['acc:accessibility'] ?? true}
+          onToggle={() => toggleSection('acc:accessibility')}
+        >
+          <GachaAccessibilityControls
+            inclusive={inclusive}
+            onPatchInclusive={updateInclusive}
+            onApplySeatedPose={handleApplySeatedPose}
+          />
+        </StudioSection>
+
         {items.map((item) => (
           <StudioSection
             key={item.key}
@@ -2091,6 +2190,25 @@ export function CharacterStudioView({
                 layers={item.extraLayers ?? THREE_LAYERS}
                 palette={OUTFIT_PALETTE}
                 onChange={item.setCol}
+              />
+            ) : null}
+            {item.cat === 'wings' ? (
+              <GachaExtraFantasySelector
+                kind="wings"
+                value={inclusive.extraWings}
+                onChange={(v) => updateInclusive({ extraWings: v as GachaExtraWingsId })}
+              />
+            ) : item.cat === 'cape' ? (
+              <GachaExtraFantasySelector
+                kind="cape"
+                value={inclusive.extraCape}
+                onChange={(v) => updateInclusive({ extraCape: v as GachaExtraCapeId })}
+              />
+            ) : item.cat === 'tail' ? (
+              <GachaExtraFantasySelector
+                kind="tail"
+                value={inclusive.extraTail}
+                onChange={(v) => updateInclusive({ extraTail: v as GachaExtraTailId })}
               />
             ) : null}
             <GachaAdjustPanel
@@ -2302,6 +2420,28 @@ export function CharacterStudioView({
               style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
             >
               <RotateCcw className="w-[15px] h-[15px]" />
+            </button>
+          </AccessibleTooltip>
+
+          {/* Modular Wardrobe button */}
+          <AccessibleTooltip content="Guarda-Roupa Modular (Outfits, Penteados e Paletas)">
+            <button
+              type="button"
+              aria-label="Guarda-Roupa Modular"
+              aria-expanded={wardrobeOpen}
+              onClick={() => {
+                setWardrobeOpen((v) => !v);
+                setSavedOpen(false);
+                setExportOpen(false);
+              }}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+              style={{
+                backgroundColor: wardrobeOpen ? 'var(--cg-accent-soft)' : 'transparent',
+                borderColor: wardrobeOpen ? 'var(--cg-accent)' : 'var(--cg-border)',
+                color: wardrobeOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+              }}
+            >
+              <Shirt className="w-[15px] h-[15px]" />
             </button>
           </AccessibleTooltip>
 
@@ -2699,6 +2839,16 @@ export function CharacterStudioView({
             </div>
           </div>
         </div>
+      ) : null}
+      {wardrobeOpen ? (
+        <GachaWardrobePanel
+          gacha={gacha}
+          onApplyGacha={(nextGacha, label) => {
+            updateGacha(nextGacha, true);
+            onNotify(`Aplicado do Guarda-Roupa: ${label}`);
+          }}
+          onClose={() => setWardrobeOpen(false)}
+        />
       ) : null}
     </div>
   );

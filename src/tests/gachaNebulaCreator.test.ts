@@ -161,4 +161,72 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     const footRaised = raised.pinPositions.get('foot')!;
     expect(Math.hypot(footRaised.x - footNeutral.x, footRaised.y - footNeutral.y)).toBeGreaterThan(10);
   });
+
+  it('modular wardrobe applies outfits, hairstyles, and palettes without altering face or body proportions', async () => {
+    const { createWardrobeEntry, applyWardrobeEntry } = await import('../shared/utils/gachaWardrobe');
+    const source = {
+      ...createDefaultGachaNebulaConfig(),
+      shirt: 22,
+      pants: 14,
+      shoes: 9,
+      frontHair: 18,
+      eyeLeft: 99,
+      headShape: 12,
+      inclusive: {
+        ...createDefaultGachaNebulaConfig().inclusive!,
+        bodyType: 'curvilineo' as const,
+        afroHairStyle: 'box_braids' as const,
+        vitiligo: 'rosto' as const,
+      },
+    };
+    const target = {
+      ...createDefaultGachaNebulaConfig(),
+      eyeLeft: 5,
+      headShape: 4,
+      inclusive: {
+        ...createDefaultGachaNebulaConfig().inclusive!,
+        bodyType: 'plus_size' as const,
+        vitiligo: 'corpo' as const,
+      },
+    };
+
+    const outfitEntry = createWardrobeEntry('outfit', 'Cena 2', source);
+    const dressed = applyWardrobeEntry(target, outfitEntry);
+    expect(dressed.shirt).toBe(22);
+    expect(dressed.pants).toBe(14);
+    expect(dressed.eyeLeft).toBe(5);
+    expect(dressed.headShape).toBe(4);
+    expect(dressed.inclusive?.bodyType).toBe('plus_size');
+    expect(dressed.inclusive?.vitiligo).toBe('corpo');
+
+    const hairEntry = createWardrobeEntry('hair', 'Tranças', source);
+    const styled = applyWardrobeEntry(target, hairEntry);
+    expect(styled.frontHair).toBe(18);
+    expect(styled.inclusive?.afroHairStyle).toBe('box_braids');
+    expect(styled.shirt).toBe(0);
+    expect(styled.inclusive?.bodyType).toBe('plus_size');
+  });
+
+  it('body diversity profiles adapt clothing bones and keyframe loop engine interpolates smoothly', async () => {
+    const { getBodyPartMorphTransform, resolveCalibratedBlush } = await import('../shared/utils/gachaBodyRig');
+    const { GACHA_LOOP_PRESETS, sampleGachaAnimation } = await import('../shared/utils/gachaKeyframes');
+
+    expect(getBodyPartMorphTransform('body', 'medio')).toBeUndefined();
+    expect(getBodyPartMorphTransform('body', 'plus_size')).toContain('scale(');
+    expect(getBodyPartMorphTransform('thigh', 'curvilineo')).toContain('scale(');
+
+    const darkBlush = resolveCalibratedBlush('#F48CA0', 0.5, 'pele_escura_vinho');
+    expect(darkBlush.opacity).toBeGreaterThan(0.5);
+
+    const jumpPreset = GACHA_LOOP_PRESETS.find((p) => p.id === 'pular')!;
+    expect(jumpPreset).toBeTruthy();
+    const mid = sampleGachaAnimation(jumpPreset, 0.45);
+    expect(mid.rootDy).toBeLessThan(0);
+
+    const blinkPreset = GACHA_LOOP_PRESETS.find((p) => p.id === 'piscar')!;
+    const samples = Array.from({ length: 40 }, (_, i) =>
+      sampleGachaAnimation(blinkPreset, i / 40).blink
+    );
+    expect(Math.max(...samples)).toBeGreaterThan(0.5);
+  });
 });

@@ -17,7 +17,7 @@ import type { GachaPoseEntry, Matrix6 } from './gachaNebulaLoader';
 
 export type GachaEditToolMode = 'mover' | 'rotacionar' | 'escalar';
 export type GachaPoseToolMode = 'rotacionar' | 'mover';
-export type GachaCanvasMode = 'visualizar' | 'editar' | 'posar';
+export type GachaCanvasMode = 'visualizar' | 'editar' | 'posar' | 'animar';
 
 export const DEFAULT_RIG_OVERRIDE: GachaRigBoneOverride = {
   dx: 0,
@@ -227,13 +227,35 @@ export interface SolvedRigPose {
 }
 
 /**
+ * Anatomical joint socket offsets (in each bone's local Flash coordinates) so rotations
+ * happen around the true shoulder, elbow, hip, knee, and neck sockets instead of the sprite
+ * center — preventing limbs from detaching during posing or animation.
+ */
+export const GACHA_RIG_JOINT_LOCAL_PIVOT: Partial<
+  Record<GachaRigPartName, { x: number; y: number }>
+> = {
+  head: { x: 0, y: 12 },
+  shoulder: { x: 0, y: -14 },
+  backshoulder: { x: 0, y: -14 },
+  handx: { x: 0, y: -11 },
+  backhand: { x: 0, y: -11 },
+  thigh: { x: 0, y: -15 },
+  backthigh: { x: 0, y: -15 },
+  foot: { x: 0, y: -13 },
+  backfoot: { x: 0, y: -13 },
+};
+
+/**
  * Forward Kinematics (FK) solver for Gacha Nebula's 19-part skeleton.
  * Rotating/moving `belt` moves the whole body; `body` moves head/arms/wings/cape;
  * `head` moves backhair; `shoulder` swings handx+weapon; `thigh` swings foot.
+ * When `continuousJoints` is enabled (default), limb rotations anchor on true anatomical
+ * joint sockets so arms and legs never detach from the torso/hips.
  */
 export function computeHierarchicalPoseTransforms(
   pose: GachaPoseEntry,
-  overrides?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>
+  overrides?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>,
+  continuousJoints = true
 ): SolvedRigPose {
   const restMap = new Map<GachaRigPartName, Matrix6>();
   for (const [partName, mat] of pose) {
@@ -242,6 +264,13 @@ export function computeHierarchicalPoseTransforms(
 
   const chainMatrices = new Map<GachaRigPartName, Matrix6>();
   const visiting = new Set<GachaRigPartName>();
+
+  const getPivotWorld = (part: GachaRigPartName, rest: Matrix6): { x: number; y: number } => {
+    if (!continuousJoints) return { x: rest[4], y: rest[5] };
+    const lp = GACHA_RIG_JOINT_LOCAL_PIVOT[part];
+    if (!lp) return { x: rest[4], y: rest[5] };
+    return applyMat6(rest, lp.x, lp.y);
+  };
 
   const resolveChain = (part: GachaRigPartName): Matrix6 => {
     const cached = chainMatrices.get(part);
@@ -254,9 +283,10 @@ export function computeHierarchicalPoseTransforms(
 
     const rest = restMap.get(part) ?? IDENTITY_MAT;
     const ov = overrides?.[part];
+    const pivot = getPivotWorld(part, rest);
     const localDelta =
       ov && (ov.dx !== 0 || ov.dy !== 0 || ov.rot !== 0)
-        ? makePivotDeltaMat(rest[4], rest[5], ov.dx, ov.dy, ov.rot)
+        ? makePivotDeltaMat(pivot.x, pivot.y, ov.dx, ov.dy, ov.rot)
         : IDENTITY_MAT;
 
     const fullChain = matMul6(parentChain, localDelta);

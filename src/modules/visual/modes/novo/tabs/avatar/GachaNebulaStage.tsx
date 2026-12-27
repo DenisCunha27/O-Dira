@@ -25,6 +25,7 @@ import {
   Layers,
   Move,
   PenTool,
+  Play,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -37,11 +38,20 @@ import {
   normalizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaExtraItem,
+  type GachaKeyframe,
+  type GachaLoopAnimation,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
   type GachaRigBoneOverride,
   type GachaRigPartName,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
+import {
+  createDefaultLoopAnimation,
+  removeKeyframe,
+  sampleGachaAnimation,
+  upsertKeyframe,
+} from '../../../../../../shared/utils/gachaKeyframes';
+import { GachaKeyframeBar } from './GachaKeyframeBar';
 import {
   applyRigBoneMoveDrag,
   applyRigBoneRotateDrag,
@@ -192,6 +202,93 @@ export function GachaNebulaStage({
   const [hoveredSlot, setHoveredSlot] = useState<GachaAdjustableSlotId | null>(null);
   const [hoveredExtraId, setHoveredExtraId] = useState<string | null>(null);
   const [hoveredRigPart, setHoveredRigPart] = useState<GachaRigPartName | null>(null);
+
+  // Simple looping keyframe animation state for 'animar' mode
+  const [animPlaying, setAnimPlaying] = useState(true);
+  const [playhead, setPlayhead] = useState(0);
+  const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(null);
+
+  const activeAnimation: GachaLoopAnimation = useMemo(
+    () => gacha.loopAnimation ?? createDefaultLoopAnimation(),
+    [gacha.loopAnimation]
+  );
+
+  // Smooth 60fps requestAnimationFrame loop in 'animar' mode (respects prefers-reduced-motion)
+  useEffect(() => {
+    if (canvasMode !== 'animar' || !animPlaying) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    const duration = Math.max(400, activeAnimation.durationMs || 2000);
+
+    const tick = (now: number) => {
+      const dt = Math.min(80, Math.max(0, now - lastTs));
+      lastTs = now;
+      setPlayhead((p) => (p + dt / duration) % 1);
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [canvasMode, animPlaying, activeAnimation.durationMs]);
+
+  const sampledAnimFrame = useMemo(() => {
+    if (canvasMode !== 'animar') return null;
+    return sampleGachaAnimation(activeAnimation, playhead);
+  }, [canvasMode, activeAnimation, playhead]);
+
+  const commitAnimation = useCallback(
+    (nextAnim: GachaLoopAnimation) => {
+      onPatchGacha({ loopAnimation: nextAnim }, true);
+    },
+    [onPatchGacha]
+  );
+
+  const handleCaptureKeyframe = useCallback(() => {
+    const t = Math.round(playhead * 100) / 100;
+    const id = `kf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const baseSample = sampleGachaAnimation(activeAnimation, t);
+    const rigCopy: Partial<Record<GachaRigPartName, GachaRigBoneOverride>> = {};
+    const mergedSource = { ...baseSample.rigOverrides, ...(gacha.rigOverrides ?? {}) };
+    for (const [k, v] of Object.entries(mergedSource)) {
+      if (v) rigCopy[k as GachaRigPartName] = { ...v };
+    }
+    const newKf: GachaKeyframe = {
+      id,
+      time: t,
+      rigOverrides: rigCopy,
+      rootDy: baseSample.rootDy,
+      breatheScale: baseSample.breatheScale,
+      blink: baseSample.blink > 0.5 ? 1 : 0,
+      eyeGazeX: baseSample.eyeGazeX ?? 0,
+      eyeGazeY: baseSample.eyeGazeY ?? 0,
+    };
+    commitAnimation(upsertKeyframe(activeAnimation, newKf));
+    setSelectedKeyframeId(id);
+    setAnimPlaying(false);
+  }, [playhead, activeAnimation, gacha.rigOverrides, commitAnimation]);
+
+  const handleUpdateKeyframe = useCallback(
+    (id: string, patch: Partial<GachaKeyframe>) => {
+      const existing = activeAnimation.keyframes.find((k) => k.id === id);
+      if (!existing) return;
+      commitAnimation(upsertKeyframe(activeAnimation, { ...existing, ...patch }));
+    },
+    [activeAnimation, commitAnimation]
+  );
+
+  const handleDeleteKeyframe = useCallback(
+    (id: string) => {
+      if (activeAnimation.keyframes.length <= 1) return;
+      commitAnimation(removeKeyframe(activeAnimation, id));
+      if (selectedKeyframeId === id) setSelectedKeyframeId(null);
+    },
+    [activeAnimation, selectedKeyframeId, commitAnimation]
+  );
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const localSvgRef = useRef<SVGSVGElement | null>(null);
@@ -663,7 +760,7 @@ export function GachaNebulaStage({
   ]);
 
   const poseInteractive: GachaPoseInteractive | undefined = useMemo(() => {
-    if (canvasMode !== 'posar') return undefined;
+    if (canvasMode !== 'posar' && !(canvasMode === 'animar' && !animPlaying)) return undefined;
     return {
       enabled: true,
       selectedRigPart,
@@ -671,7 +768,7 @@ export function GachaNebulaStage({
       onHoverRigPart: setHoveredRigPart,
       onRigPartPointerDown: handleRigPartPointerDown,
     };
-  }, [canvasMode, selectedRigPart, hoveredRigPart, handleRigPartPointerDown]);
+  }, [canvasMode, animPlaying, selectedRigPart, hoveredRigPart, handleRigPartPointerDown]);
 
   const hasAnyRigOverrides = useMemo(
     () =>
@@ -692,10 +789,11 @@ export function GachaNebulaStage({
       className="relative flex flex-col w-full h-full min-h-[300px] lg:min-h-0 overflow-hidden select-none"
       style={{ backgroundColor: 'var(--cg-bg)' }}
     >
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Top floating stack: Mode + Camera + contextual selection pill (never overlaps on mobile) */}
       <div className="absolute top-2 left-2 right-2 z-10 flex flex-col gap-1.5 pointer-events-none">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          {/* 3-Mode Switcher: Visualizar | Arrastar | Posar */}
+          {/* 4-Mode Switcher: Ver | Arrastar | Posar | Animar */}
           <div
             className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border pointer-events-auto"
             style={{
@@ -710,6 +808,7 @@ export function GachaNebulaStage({
                 { id: 'visualizar', label: 'Ver', icon: <Eye className="w-3.5 h-3.5" /> },
                 { id: 'editar', label: 'Arrastar', icon: <PenTool className="w-3.5 h-3.5" /> },
                 { id: 'posar', label: 'Posar', icon: <Move className="w-3.5 h-3.5" /> },
+                { id: 'animar', label: 'Animar', icon: <Play className="w-3.5 h-3.5" /> },
               ] as const
             ).map((m) => {
               const active = canvasMode === m.id;
@@ -1198,7 +1297,7 @@ export function GachaNebulaStage({
         onPointerUp={handleStagePointerUp}
         onPointerCancel={handleStagePointerUp}
         data-testid="char-preview-box"
-        className="flex-1 w-full h-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
+        className="flex-1 min-h-0 w-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
         style={
           transparent || config.backdrop === 'transparente'
             ? {
@@ -1221,6 +1320,7 @@ export function GachaNebulaStage({
           viewBoxOverride={viewBoxStr}
           gachaEditInteractive={editInteractive}
           gachaPoseInteractive={poseInteractive}
+          gachaAnimFrame={sampledAnimFrame}
           className="w-full h-full"
         />
       </div>
@@ -1278,6 +1378,63 @@ export function GachaNebulaStage({
               </div>
             ) : null}
           </div>
+        </div>
+      ) : null}
+      </div>
+
+      {/* Simple Loop Keyframe Bar docked cleanly below viewport in 'animar' mode */}
+      {canvasMode === 'animar' ? (
+        <div
+          className="shrink-0 border-t p-2 z-20"
+          style={{
+            backgroundColor: 'var(--cg-surface)',
+            borderColor: 'var(--cg-border)',
+          }}
+        >
+          <GachaKeyframeBar
+            animation={activeAnimation}
+            playing={animPlaying}
+            playhead={playhead}
+            selectedKeyframeId={selectedKeyframeId}
+            onTogglePlay={() => setAnimPlaying((p) => !p)}
+            onSeek={(t) => {
+              setAnimPlaying(false);
+              setPlayhead(t);
+            }}
+            onSelectPreset={(preset) => {
+              const cloned: GachaLoopAnimation = {
+                ...preset,
+                keyframes: preset.keyframes.map((k) => ({
+                  ...k,
+                  rigOverrides: { ...k.rigOverrides },
+                })),
+              };
+              commitAnimation(cloned);
+              setSelectedKeyframeId(null);
+              setPlayhead(0);
+              setAnimPlaying(true);
+            }}
+            onSelectKeyframe={(id) => {
+              setSelectedKeyframeId(id);
+              if (id) {
+                const kf = activeAnimation.keyframes.find((k) => k.id === id);
+                if (kf) {
+                  setAnimPlaying(false);
+                  setPlayhead(kf.time);
+                }
+              }
+            }}
+            onCaptureKeyframe={handleCaptureKeyframe}
+            onUpdateKeyframe={handleUpdateKeyframe}
+            onDeleteKeyframe={handleDeleteKeyframe}
+            onChangeDuration={(durationMs) => commitAnimation({ ...activeAnimation, durationMs })}
+            onToggleEasing={() =>
+              commitAnimation({
+                ...activeAnimation,
+                easing: activeAnimation.easing === 'ease' ? 'linear' : 'ease',
+              })
+            }
+          />
         </div>
       ) : null}
     </div>

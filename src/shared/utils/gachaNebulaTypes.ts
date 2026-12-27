@@ -205,6 +205,137 @@ export type GachaAdjustableSlotId =
   | 'emote'
   | 'fx';
 
+export type GachaBodyType = 'medio' | 'esguio' | 'curvilineo' | 'plus_size' | 'atletico';
+
+export type GachaBustContour = 'nenhum' | 'suave' | 'medio' | 'acentuado';
+
+export type GachaAfroHairId =
+  | 'nenhum'
+  | 'cachos_3a'
+  | 'cachos_3c'
+  | 'afro_4c_volumoso'
+  | 'afro_puffs'
+  | 'locs_longos'
+  | 'box_braids'
+  | 'twists_medios';
+
+export type GachaWheelchairStyle = 'nenhum' | 'esportiva' | 'classica';
+
+export type GachaProsthesisStyle = 'nenhum' | 'bionica' | 'esportiva_lamina' | 'classica';
+
+export type GachaMobilityAidStyle =
+  | 'nenhum'
+  | 'muleta_esq'
+  | 'muleta_dir'
+  | 'muletas_par'
+  | 'bengala_esq'
+  | 'bengala_dir';
+
+export type GachaHearingAidSide = 'nenhum' | 'esq' | 'dir' | 'ambos';
+
+export type GachaVitiligoPattern = 'nenhum' | 'rosto' | 'corpo' | 'rosto_e_corpo' | 'assimetrico';
+
+export type GachaFangsStyle = 'nenhum' | 'pequenas' | 'vampiro';
+
+export type GachaBlushCalibration =
+  | 'padrao'
+  | 'pele_escura_quente'
+  | 'pele_escura_vinho'
+  | 'terracota';
+
+export type GachaExtraCapeId =
+  | 'nenhum'
+  | 'manto_real'
+  | 'capa_rasgada'
+  | 'poncho_viajante'
+  | 'capa_estrelar';
+
+export type GachaExtraTailId =
+  | 'nenhum'
+  | 'raposa_9_caudas'
+  | 'dragao_escamas'
+  | 'sereia_leque'
+  | 'demonio_seta'
+  | 'gato_felpudo';
+
+export type GachaExtraWingsId =
+  | 'nenhum'
+  | 'anjo_penas'
+  | 'borboleta_vitral'
+  | 'morcego_membrana'
+  | 'fada_cristal'
+  | 'mecanica_cyber';
+
+export interface GachaProsthesisConfig {
+  armLeft: GachaProsthesisStyle;
+  armRight: GachaProsthesisStyle;
+  legLeft: GachaProsthesisStyle;
+  legRight: GachaProsthesisStyle;
+  color: string;
+  accent: string;
+}
+
+export interface GachaInclusiveConfig {
+  /** Real body diversity & decoupled bust contour */
+  bodyType: GachaBodyType;
+  bustContour: GachaBustContour;
+  /** Continuous joint bridges & anatomical socket pivots */
+  continuousJoints: boolean;
+
+  /** Curly, coily & afro hair library (3A-4C, locs, box braids, twists) */
+  afroHairStyle: GachaAfroHairId;
+
+  /** Accessibility items */
+  wheelchair: GachaWheelchairStyle;
+  wheelchairColor: string;
+  prosthesis: GachaProsthesisConfig;
+  mobilityAid: GachaMobilityAidStyle;
+  mobilityAidColor: string;
+  hearingAid: GachaHearingAidSide;
+  hearingAidColor: string;
+
+  /** Fine details & inclusive extras */
+  pupilScaleLeft: number; // 0.45..1.6 (independent dilation / anisocoria)
+  pupilScaleRight: number; // 0.45..1.6
+  vitiligo: GachaVitiligoPattern;
+  vitiligoColor: string;
+  vitiligoOpacity: number;
+  braces: boolean;
+  bracesColor: string;
+  fangs: GachaFangsStyle;
+  rings: GachaHearingAidSide;
+  ringsColor: string;
+  blushCalibration: GachaBlushCalibration;
+
+  /** Expanded procedural vector capes, tails & wings */
+  extraCape: GachaExtraCapeId;
+  extraTail: GachaExtraTailId;
+  extraWings: GachaExtraWingsId;
+}
+
+export interface GachaKeyframe {
+  id: string;
+  /** Normalized loop position 0..1 */
+  time: number;
+  rigOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
+  /** Vertical body bounce/jump offset in Flash units (negative = up) */
+  rootDy?: number;
+  /** Subtle breathing chest/body scale multiplier (e.g. 1.0..1.035) */
+  breatheScale?: number;
+  /** Eye blink state (0 = open, 1 = closed) */
+  blink?: number;
+  eyeGazeX?: number;
+  eyeGazeY?: number;
+}
+
+export interface GachaLoopAnimation {
+  id: string;
+  name: string;
+  durationMs: number;
+  easing: 'ease' | 'linear';
+  keyframes: GachaKeyframe[];
+}
+
 export interface GachaNebulaConfig {
   /** Schema version for future-safe migrations */
   version: 1;
@@ -346,6 +477,70 @@ export interface GachaNebulaConfig {
   extraItems?: GachaExtraItem[];
   /** Optional hidden slots */
   hiddenSlots?: Partial<Record<GachaAdjustableSlotId, boolean>>;
+  /** Real body diversity, continuous joints, inclusive hair, accessibility & fine details */
+  inclusive?: GachaInclusiveConfig;
+  /** Optional saved looping keyframe animation */
+  loopAnimation?: GachaLoopAnimation | null;
+}
+
+export function createDefaultGachaInclusiveConfig(): GachaInclusiveConfig {
+  return {
+    bodyType: 'medio',
+    bustContour: 'nenhum',
+    continuousJoints: true,
+    afroHairStyle: 'nenhum',
+    wheelchair: 'nenhum',
+    wheelchairColor: '#334155',
+    prosthesis: {
+      armLeft: 'nenhum',
+      armRight: 'nenhum',
+      legLeft: 'nenhum',
+      legRight: 'nenhum',
+      color: '#475569',
+      accent: '#38BDF8',
+    },
+    mobilityAid: 'nenhum',
+    mobilityAidColor: '#64748B',
+    hearingAid: 'nenhum',
+    hearingAidColor: '#38BDF8',
+    pupilScaleLeft: 1,
+    pupilScaleRight: 1,
+    vitiligo: 'nenhum',
+    vitiligoColor: '#FFF3EB',
+    vitiligoOpacity: 0.85,
+    braces: false,
+    bracesColor: '#38BDF8',
+    fangs: 'nenhum',
+    rings: 'nenhum',
+    ringsColor: '#F59E0B',
+    blushCalibration: 'padrao',
+    extraCape: 'nenhum',
+    extraTail: 'nenhum',
+    extraWings: 'nenhum',
+  };
+}
+
+export function normalizeGachaInclusiveConfig(
+  raw?: Partial<GachaInclusiveConfig> | null
+): GachaInclusiveConfig {
+  const base = createDefaultGachaInclusiveConfig();
+  if (!raw) return base;
+  const clamp = (v: unknown, min: number, max: number, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v)
+      ? Math.max(min, Math.min(max, Math.round(v * 100) / 100))
+      : fallback;
+  return {
+    ...base,
+    ...raw,
+    continuousJoints: raw.continuousJoints ?? base.continuousJoints,
+    prosthesis: {
+      ...base.prosthesis,
+      ...(raw.prosthesis ?? {}),
+    },
+    pupilScaleLeft: clamp(raw.pupilScaleLeft, 0.45, 1.6, 1),
+    pupilScaleRight: clamp(raw.pupilScaleRight, 0.45, 1.6, 1),
+    vitiligoOpacity: clamp(raw.vitiligoOpacity, 0.15, 1, 0.85),
+  };
 }
 
 export const DEFAULT_PART_ADJUSTMENT: GachaPartAdjustment = {
@@ -554,6 +749,8 @@ export function createDefaultGachaNebulaConfig(): GachaNebulaConfig {
     },
     extraItems: [],
     hiddenSlots: {},
+    inclusive: createDefaultGachaInclusiveConfig(),
+    loopAnimation: null,
   };
 }
 
@@ -630,6 +827,8 @@ export function normalizeGachaNebulaConfig(
     rigOverrides: raw.rigOverrides ? { ...raw.rigOverrides } : { ...base.rigOverrides },
     extraItems: Array.isArray(raw.extraItems) ? raw.extraItems.map((it) => ({ ...it })) : [],
     hiddenSlots: raw.hiddenSlots ? { ...raw.hiddenSlots } : {},
+    inclusive: normalizeGachaInclusiveConfig(raw.inclusive),
+    loopAnimation: raw.loopAnimation ?? null,
   };
 }
 
