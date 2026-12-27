@@ -30,7 +30,10 @@ import {
   type GachaRigPartName,
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
-import { computeHierarchicalPoseTransforms } from '../../../../../../shared/utils/gachaDirectEdit';
+import {
+  computeHierarchicalPoseTransforms,
+  getSlotAdjustment,
+} from '../../../../../../shared/utils/gachaDirectEdit';
 import {
   getBodyPartMorphTransform,
   resolveCalibratedBlush,
@@ -682,7 +685,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const skinColors: GachaSlotColors = { c1: g.skinColor, c2: g.skinOutline, c3: g.skinColor };
   const hidden = g.hiddenSlots ?? {};
   const isHidden = (slot: GachaAdjustableSlotId) => Boolean(hidden[slot]);
-  const adjOf = (slot: GachaAdjustableSlotId) => adjTransform(g.adjustments[slot]);
+  const adjOf = (slot: GachaAdjustableSlotId) => adjTransform(getSlotAdjustment(g.adjustments, slot));
 
   // Build render collector for defs (deduplicated tint filters + gradients + eye clipPaths)
   const collector: RenderCollector = {
@@ -695,7 +698,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
   const editCursor = 'move';
 
-  const gizmoDepKey = `${editInteractive?.selectedSlot ?? ''}:${editInteractive?.selectedExtraId ?? ''}:${assetVersion}:${JSON.stringify(g.adjustments[editInteractive?.selectedSlot as GachaAdjustableSlotId] ?? null)}`;
+  const gizmoDepKey = `${editInteractive?.selectedSlot ?? ''}:${editInteractive?.selectedExtraId ?? ''}:${assetVersion}:${JSON.stringify(
+    editInteractive?.selectedSlot ? getSlotAdjustment(g.adjustments, editInteractive.selectedSlot) : null
+  )}`;
 
   const renderSlot = (
     slotId: GachaAdjustableSlotId,
@@ -703,7 +708,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     content: ReactNode
   ): ReactNode => {
     if (!content || isHidden(slotId)) return null;
-    const adj = adjOf(slotId);
+    const effAdj = getSlotAdjustment(g.adjustments, slotId);
+    const adj = adjTransform(effAdj);
     const interactive = Boolean(editInteractive?.enabled);
     const isSelected = interactive && editInteractive?.selectedSlot === slotId && !editInteractive?.selectedExtraId;
     const isHovered = interactive && editInteractive?.hoveredSlot === slotId && !isSelected;
@@ -746,8 +752,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           <TightAssetGizmo
             geomRef={selectedGeomRef}
             depKey={gizmoDepKey}
-            scaleX={g.adjustments[slotId]?.sx ?? 1}
-            scaleY={g.adjustments[slotId]?.sy ?? 1}
+            scaleX={effAdj.sx}
+            scaleY={effAdj.sy}
             onHandleDown={(h, e) => editInteractive.onSlotPointerDown(slotId, h, e)}
           />
         ) : null}

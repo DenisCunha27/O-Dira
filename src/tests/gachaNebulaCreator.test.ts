@@ -229,4 +229,32 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     );
     expect(Math.max(...samples)).toBeGreaterThan(0.5);
   });
+
+  it('clothing and accessories inherit parent body part adjustments until directly edited', async () => {
+    const { getSlotAdjustment, applySlotMoveDrag } = await import('../shared/utils/gachaDirectEdit');
+    const base = createDefaultGachaNebulaConfig().adjustments;
+
+    // Shirt inherits torsoSkin spatial transform (sy=1.23) without inheriting torsoSkin z=2
+    const shirtInherited = getSlotAdjustment(base, 'shirt');
+    expect(shirtInherited.sy).toBe(1.23);
+    expect(shirtInherited.dy).toBe(2.1);
+    expect(shirtInherited.z).toBe(0);
+
+    // Hat & glasses inherit headSkin spatial transform (sx=0.84, sy=0.9, rot=6) without z=-2
+    const hatInherited = getSlotAdjustment(base, 'hat');
+    expect(hatInherited.sx).toBe(0.84);
+    expect(hatInherited.rot).toBe(6);
+    expect(hatInherited.z).toBe(0);
+
+    // Shoes inherit footLeftSkin / footRightSkin; once moved directly, shirt decouples cleanly
+    expect(getSlotAdjustment(base, 'shoeLeft').dy).toBe(12.3);
+    expect(getSlotAdjustment(base, 'shoeRight').dy).toBe(14.4);
+    const moved = applySlotMoveDrag(base, 'shirt', shirtInherited, 10, -5, false);
+    const movedPlusTorso = {
+      ...moved,
+      torsoSkin: { ...base.torsoSkin!, dy: 50 },
+    };
+    expect(getSlotAdjustment(movedPlusTorso, 'shirt').dy).toBeCloseTo(2.1 - 5, 1);
+    expect(getSlotAdjustment(movedPlusTorso, 'jacket').dy).toBe(50);
+  });
 });

@@ -88,6 +88,7 @@ import {
 } from './GachaInclusivePanel';
 import {
   getDefaultExtraAnchor,
+  getSlotAdjustment,
   type GachaCanvasMode,
 } from '../../../../../../shared/utils/gachaDirectEdit';
 import { useGachaNebulaAssets } from '../../../../../../shared/utils/gachaNebulaLoader';
@@ -1634,7 +1635,7 @@ export function CharacterStudioView({
             <GachaAdjustPanel
               slotId={sec.slot}
               slotLabel={sec.label}
-              adjustment={gacha.adjustments[sec.slot]}
+              adjustment={getSlotAdjustment(gacha.adjustments, sec.slot)}
               hidden={Boolean(gacha.hiddenSlots?.[sec.slot])}
               onChange={(adj) => updateAdjustment(sec.slot, adj)}
               onToggleHidden={() => toggleSlotHidden(sec.slot)}
@@ -2047,7 +2048,7 @@ export function CharacterStudioView({
             <GachaAdjustPanel
               slotId={item.slot}
               slotLabel={item.label}
-              adjustment={gacha.adjustments[item.slot]}
+              adjustment={getSlotAdjustment(gacha.adjustments, item.slot)}
               hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
               onChange={(adj) => updateAdjustment(item.slot, adj)}
               onToggleHidden={() => toggleSlotHidden(item.slot)}
@@ -2125,7 +2126,7 @@ export function CharacterStudioView({
             <GachaAdjustPanel
               slotId={item.slot}
               slotLabel={item.label}
-              adjustment={gacha.adjustments[item.slot]}
+              adjustment={getSlotAdjustment(gacha.adjustments, item.slot)}
               hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
               onChange={(adj) => updateAdjustment(item.slot, adj)}
               onToggleHidden={() => toggleSlotHidden(item.slot)}
@@ -2214,7 +2215,7 @@ export function CharacterStudioView({
             <GachaAdjustPanel
               slotId={item.slot}
               slotLabel={item.label}
-              adjustment={gacha.adjustments[item.slot]}
+              adjustment={getSlotAdjustment(gacha.adjustments, item.slot)}
               hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
               onChange={(adj) => updateAdjustment(item.slot, adj)}
               onToggleHidden={() => toggleSlotHidden(item.slot)}

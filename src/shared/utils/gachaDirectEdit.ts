@@ -413,21 +413,98 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
+/**
+ * Maps each clothing/accessory slot to the anatomical body part it belongs to.
+ * Until a clothing or accessory slot is explicitly edited/moved directly, it automatically
+ * inherits the spatial transform (dx, dy, sx, sy, rot, flipX — never z) of its parent body part.
+ */
+export const GACHA_SLOT_PARENT_PART: Partial<
+  Record<GachaAdjustableSlotId, GachaAdjustableSlotId>
+> = {
+  // Torso
+  shirt: 'torsoSkin',
+  shirtLower: 'torsoSkin',
+  shirtExtra: 'torsoSkin',
+  jacket: 'torsoSkin',
+  shirtLogo: 'torsoSkin',
+  pantsPelvis: 'torsoSkin',
+  belt: 'torsoSkin',
+  scarf: 'torsoSkin',
+  // Arms (left / right)
+  sleevesLeft: 'armLeftSkin',
+  shoulderLeft: 'armLeftSkin',
+  sleevesRight: 'armRightSkin',
+  shoulderRight: 'armRightSkin',
+  // Hands (left / right)
+  glovesLeft: 'handLeft',
+  wristLeft: 'handLeft',
+  sleevesLowerLeft: 'handLeft',
+  glovesRight: 'handRight',
+  wristRight: 'handRight',
+  sleevesLowerRight: 'handRight',
+  // Thighs (left / right)
+  pantsThighLeft: 'thighLeftSkin',
+  socksThighLeft: 'thighLeftSkin',
+  thighAccLeft: 'thighLeftSkin',
+  pantsThighRight: 'thighRightSkin',
+  socksThighRight: 'thighRightSkin',
+  thighAccRight: 'thighRightSkin',
+  // Lower legs & feet (left / right)
+  pantsLegLeft: 'footLeftSkin',
+  socksLegLeft: 'footLeftSkin',
+  kneeLeft: 'footLeftSkin',
+  shoeLeft: 'footLeftSkin',
+  pantsLegRight: 'footRightSkin',
+  socksLegRight: 'footRightSkin',
+  kneeRight: 'footRightSkin',
+  shoeRight: 'footRightSkin',
+  // Head accessories & hair layers inside head space
+  hat: 'headSkin',
+  glasses: 'headSkin',
+  headAcc1: 'headSkin',
+  headAcc2: 'headSkin',
+  faceAcc1: 'headSkin',
+  faceAcc2: 'headSkin',
+  earLeft: 'headSkin',
+  earRight: 'headSkin',
+  frontHair: 'headSkin',
+  rearHair: 'headSkin',
+  sideHairLeft: 'headSkin',
+  sideHairRight: 'headSkin',
+  ahoge: 'headSkin',
+  blush: 'headSkin',
+};
+
 export function getSlotAdjustment(
   adjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>> | undefined,
   slot: GachaAdjustableSlotId
 ): GachaPartAdjustment {
   const cur = adjustments?.[slot];
-  if (!cur) return { ...DEFAULT_PART_ADJUSTMENT };
-  return {
-    dx: cur.dx ?? 0,
-    dy: cur.dy ?? 0,
-    sx: cur.sx ?? 1,
-    sy: cur.sy ?? 1,
-    rot: cur.rot ?? 0,
-    flipX: Boolean(cur.flipX),
-    z: cur.z ?? 0,
-  };
+  if (cur) {
+    return {
+      dx: cur.dx ?? 0,
+      dy: cur.dy ?? 0,
+      sx: cur.sx ?? 1,
+      sy: cur.sy ?? 1,
+      rot: cur.rot ?? 0,
+      flipX: Boolean(cur.flipX),
+      z: cur.z ?? 0,
+    };
+  }
+  const parentSlot = GACHA_SLOT_PARENT_PART[slot];
+  const parentAdj = parentSlot ? adjustments?.[parentSlot] : undefined;
+  if (parentAdj) {
+    return {
+      dx: parentAdj.dx ?? 0,
+      dy: parentAdj.dy ?? 0,
+      sx: parentAdj.sx ?? 1,
+      sy: parentAdj.sy ?? 1,
+      rot: parentAdj.rot ?? 0,
+      flipX: Boolean(parentAdj.flipX),
+      z: 0,
+    };
+  }
+  return { ...DEFAULT_PART_ADJUSTMENT };
 }
 
 export function getRigBoneOverride(
