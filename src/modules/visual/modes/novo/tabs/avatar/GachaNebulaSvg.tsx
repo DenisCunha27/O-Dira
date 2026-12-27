@@ -1453,8 +1453,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
       {showBackdrop ? (
         <g data-export-part="backdrop" data-export-backdrop="true">
-          <rect x="-120" y="-120" width="560" height="880" fill={`url(#${uid}-bg)`} />
-          <rect x="-120" y="-120" width="560" height="880" fill={`url(#${uid}-glow)`} />
+          <rect x="-2000" y="-2000" width="4320" height="4640" fill={`url(#${uid}-bg)`} />
+          <rect x="-2000" y="-2000" width="4320" height="4640" fill={`url(#${uid}-glow)`} />
         </g>
       ) : null}
 

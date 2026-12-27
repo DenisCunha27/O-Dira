@@ -335,6 +335,54 @@ const DEFAULT_OPEN_SECTIONS: Record<string, boolean> = {
   'extra:wings': true,
 };
 
+interface CharStudioDraft {
+  editingId: string | null;
+  name: string;
+  linkedNoteId: string;
+  config: CharacterAvatarConfig;
+  activeTab: StudioTabId;
+  canvasMode: GachaCanvasMode;
+  openSections?: Record<string, boolean>;
+}
+
+function getDraftStorageKey(
+  universeId: string,
+  initialAvatarId?: string,
+  initialLinkedNoteId?: string
+): string {
+  return `odira_char_studio_draft_v1:${universeId}:${initialAvatarId || initialLinkedNoteId || 'workspace'}`;
+}
+
+function readStudioDraft(key: string): CharStudioDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CharStudioDraft> | null;
+    if (!parsed || typeof parsed !== 'object' || !parsed.config) return null;
+    return {
+      editingId: typeof parsed.editingId === 'string' ? parsed.editingId : null,
+      name: typeof parsed.name === 'string' ? parsed.name : 'Novo Personagem',
+      linkedNoteId: typeof parsed.linkedNoteId === 'string' ? parsed.linkedNoteId : '',
+      config: ensureGachaConfig(parsed.config),
+      activeTab: parsed.activeTab ?? 'base',
+      canvasMode: parsed.canvasMode ?? 'editar',
+      openSections: parsed.openSections,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStudioDraft(key: string, draft: CharStudioDraft): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // ignore quota / private mode errors
+  }
+}
+
 export function CharacterStudioView({
   universeId,
   avatars,
@@ -378,27 +426,40 @@ export function CharacterStudioView({
     return null;
   }, [initialAvatarId, initialLinkedNoteId, universeAvatars]);
 
-  const [editingId, setEditingId] = useState<string | null>(() => initialRecord?.id ?? null);
+  const draftKey = useMemo(
+    () => getDraftStorageKey(universeId, initialAvatarId, initialLinkedNoteId),
+    [universeId, initialAvatarId, initialLinkedNoteId]
+  );
+
+  const initialDraft = useMemo(() => readStudioDraft(draftKey), [draftKey]);
+
+  const [editingId, setEditingId] = useState<string | null>(
+    () => initialDraft?.editingId ?? initialRecord?.id ?? null
+  );
   const [name, setName] = useState<string>(
-    () => initialRecord?.name ?? initialCharacterName ?? 'Novo Personagem'
+    () => initialDraft?.name ?? initialRecord?.name ?? initialCharacterName ?? 'Novo Personagem'
   );
   const [linkedNoteId, setLinkedNoteId] = useState<string>(
-    () => initialRecord?.linkedNoteId ?? initialLinkedNoteId ?? ''
+    () => initialDraft?.linkedNoteId ?? initialRecord?.linkedNoteId ?? initialLinkedNoteId ?? ''
   );
   const [config, setConfig] = useState<CharacterAvatarConfig>(() =>
-    ensureGachaConfig(initialRecord?.config)
+    initialDraft?.config ? ensureGachaConfig(initialDraft.config) : ensureGachaConfig(initialRecord?.config)
   );
 
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([]);
   const [future, setFuture] = useState<CharacterAvatarConfig[]>([]);
-  const [activeTab, setActiveTab] = useState<StudioTabId>('base');
+  const [activeTab, setActiveTab] = useState<StudioTabId>(() => initialDraft?.activeTab ?? 'base');
   const [transparentExport, setTransparentExport] = useState(false);
-  const [canvasMode, setCanvasMode] = useState<GachaCanvasMode>('editar');
+  const [canvasMode, setCanvasMode] = useState<GachaCanvasMode>(
+    () => initialDraft?.canvasMode ?? 'editar'
+  );
   const [selectedSlot, setSelectedSlot] = useState<GachaAdjustableSlotId | null>(null);
   const [selectedExtraId, setSelectedExtraId] = useState<string | null>(null);
   const [selectedRigPart, setSelectedRigPart] = useState<GachaRigPartName | null>(null);
 
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>(DEFAULT_OPEN_SECTIONS);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(
+    () => initialDraft?.openSections ?? DEFAULT_OPEN_SECTIONS
+  );
   const [extrasDrawerOpen, setExtrasDrawerOpen] = useState(true);
 
   const [savedOpen, setSavedOpen] = useState(false);
@@ -415,6 +476,42 @@ export function CharacterStudioView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const savingSelfRef = useRef(false);
   const preDragSnapshotRef = useRef<CharacterAvatarConfig | null>(null);
+  const latestDraftRef = useRef<CharStudioDraft>({
+    editingId,
+    name,
+    linkedNoteId,
+    config,
+    activeTab,
+    canvasMode,
+    openSections,
+  });
+
+  latestDraftRef.current = {
+    editingId,
+    name,
+    linkedNoteId,
+    config,
+    activeTab,
+    canvasMode,
+    openSections,
+  };
+
+  // Persist current draft continuously (debounced) + flush immediately on tab switch / unmount / page unload
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      writeStudioDraft(draftKey, latestDraftRef.current);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [draftKey, editingId, name, linkedNoteId, config, activeTab, canvasMode, openSections]);
+
+  useEffect(() => {
+    const flush = () => writeStudioDraft(draftKey, latestDraftRef.current);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      flush();
+    };
+  }, [draftKey]);
 
   const toggleSection = useCallback((key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));

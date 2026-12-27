@@ -1092,14 +1092,16 @@ export function GachaNebulaStage({
         data-testid="char-preview-box"
         className="flex-1 w-full h-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
         style={
-          transparent
+          transparent || config.backdrop === 'transparente'
             ? {
                 backgroundImage:
                   'linear-gradient(45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.12) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.12) 75%)',
                 backgroundSize: '18px 18px',
                 backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
               }
-            : undefined
+            : {
+                background: `linear-gradient(180deg, ${config.backdropColorA || '#141925'}, ${config.backdropColorB || '#0B0E16'})`,
+              }
         }
       >
         <AvatarSvg
@@ -1111,7 +1113,7 @@ export function GachaNebulaStage({
           viewBoxOverride={viewBoxStr}
           gachaEditInteractive={editInteractive}
           gachaPoseInteractive={poseInteractive}
-          className="w-full h-full max-h-[640px] object-contain"
+          className="w-full h-full"
         />
       </div>
 
