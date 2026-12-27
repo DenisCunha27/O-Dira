@@ -247,6 +247,8 @@ export interface GachaNebulaConfig {
   pupilRightColors: GachaSlotColors;
   eyeHighlight: number;
   eyeHighlightOpacity: number;
+  eyeGazeX?: number; // -10..10 (left/right iris look direction)
+  eyeGazeY?: number; // -8..8 (up/down iris look direction)
   eyebrowLeft: number;
   eyebrowRight: number;
   eyebrowColors: GachaSlotColors; // c1=fill, c2=outline
@@ -440,6 +442,8 @@ export function createDefaultGachaNebulaConfig(): GachaNebulaConfig {
     pupilRightColors: { c1: '#172554', c2: '#0F172A', c3: '#E0F2FE' },
     eyeHighlight: 0,
     eyeHighlightOpacity: 0.9,
+    eyeGazeX: 0,
+    eyeGazeY: 0,
     eyebrowLeft: 18,
     eyebrowRight: 18,
     eyebrowColors: { c1: '#2A2F54', c2: '#181A30', c3: '#2A2F54' },
@@ -576,6 +580,14 @@ export function normalizeGachaNebulaConfig(
     ...base,
     ...raw,
     version: 1,
+    eyeGazeX:
+      typeof raw.eyeGazeX === 'number' && Number.isFinite(raw.eyeGazeX)
+        ? Math.max(-10, Math.min(10, Math.round(raw.eyeGazeX * 10) / 10))
+        : base.eyeGazeX ?? 0,
+    eyeGazeY:
+      typeof raw.eyeGazeY === 'number' && Number.isFinite(raw.eyeGazeY)
+        ? Math.max(-8, Math.min(8, Math.round(raw.eyeGazeY * 10) / 10))
+        : base.eyeGazeY ?? 0,
     hairColors: normalizeSlotColors(raw.hairColors, base.hairColors),
     eyeLeftColors: normalizeSlotColors(raw.eyeLeftColors, base.eyeLeftColors),
     eyeRightColors: normalizeSlotColors(raw.eyeRightColors, base.eyeRightColors),

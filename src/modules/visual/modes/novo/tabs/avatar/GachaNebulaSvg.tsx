@@ -97,6 +97,10 @@ interface RenderCollector {
     spec: GachaGradientSpec;
     overrideColor?: string;
   }>;
+  clipPaths: Array<{
+    id: string;
+    shapes: Array<{ d: string; m?: Matrix6 }>;
+  }>;
   gradCounter: number;
 }
 
@@ -652,11 +656,12 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const isHidden = (slot: GachaAdjustableSlotId) => Boolean(hidden[slot]);
   const adjOf = (slot: GachaAdjustableSlotId) => adjTransform(g.adjustments[slot]);
 
-  // Build render collector for defs (deduplicated tint filters + gradients)
+  // Build render collector for defs (deduplicated tint filters + gradients + eye clipPaths)
   const collector: RenderCollector = {
     uid,
     tintHexes: new Set<string>(),
     gradients: [],
+    clipPaths: [],
     gradCounter: 0,
   };
 
@@ -730,6 +735,90 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     const eyeRColors = g.linkEyes ? g.eyeLeftColors : g.eyeRightColors;
     const pupilRIdx = g.linkEyes ? g.pupilLeft : g.pupilRight;
     const pupilRColors = g.linkEyes ? g.pupilLeftColors : g.pupilRightColors;
+    const gazeX = g.eyeGazeX ?? 0;
+    const gazeY = g.eyeGazeY ?? 0;
+
+    const renderEyeContents = (
+      eye: GachaEyeFrame,
+      eyeColors: GachaSlotColors,
+      pupilIdx: number,
+      pupilColors: GachaSlotColors,
+      pupilSlot: 'pupilLeft' | 'pupilRight',
+      gx: number,
+      gy: number,
+      sideKey: 'L' | 'R'
+    ): ReactNode => {
+      const pupilNode =
+        pupilIdx > 0 && !isHidden(pupilSlot) ? (
+          <g transform={eye.pm ? matAttr(eye.pm) : undefined}>
+            <g transform={adjOf(pupilSlot)}>
+              {renderPrimitives(getFrame('pupils', pupilIdx), pupilColors, collector, `pupil${sideKey}`)}
+            </g>
+          </g>
+        ) : null;
+
+      const highlightNode =
+        g.eyeHighlight > 0 ? (
+          <g transform={eye.hm ? matAttr(eye.hm) : undefined}>
+            {renderPrimitives(
+              getFrame('eyeHighlight', g.eyeHighlight),
+              { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+              collector,
+              `eyeHi${sideKey}`,
+              g.eyeHighlightOpacity
+            )}
+          </g>
+        ) : null;
+
+      if (gx === 0 && gy === 0) {
+        return (
+          <g data-export-part="eyes">
+            {renderPrimitives(eye.p, eyeColors, collector, `eye${sideKey}`)}
+            {pupilNode}
+            {highlightNode}
+          </g>
+        );
+      }
+
+      const firstIrisIdx = eye.p.findIndex((pr) => pr.l === 'c1' || pr.l === 'c2');
+      const bgPrims: GachaPrim[] = [];
+      const irisPrims: GachaPrim[] = [];
+      const fgPrims: GachaPrim[] = [];
+      const scleraShapes: Array<{ d: string; m?: Matrix6 }> = [];
+
+      eye.p.forEach((pr, idx) => {
+        if (pr.k === 'p' && pr.l === 'c4') {
+          scleraShapes.push({ d: pr.d, m: pr.m });
+        }
+        if (pr.l === 'c1' || pr.l === 'c2') {
+          irisPrims.push(pr);
+        } else if (firstIrisIdx === -1 || idx < firstIrisIdx) {
+          bgPrims.push(pr);
+        } else {
+          fgPrims.push(pr);
+        }
+      });
+
+      let clipId: string | undefined;
+      if (scleraShapes.length > 0) {
+        clipId = `${uid}-eyeclip-${sideKey}`;
+        collector.clipPaths.push({ id: clipId, shapes: scleraShapes });
+      }
+
+      return (
+        <g data-export-part="eyes">
+          {renderPrimitives(bgPrims, eyeColors, collector, `eye${sideKey}bg`)}
+          <g clipPath={clipId ? `url(#${clipId})` : undefined}>
+            <g transform={`translate(${gx} ${gy})`}>
+              {renderPrimitives(irisPrims, eyeColors, collector, `eye${sideKey}iris`)}
+              {pupilNode}
+              {highlightNode}
+            </g>
+          </g>
+          {renderPrimitives(fgPrims, eyeColors, collector, `eye${sideKey}fg`)}
+        </g>
+      );
+    };
 
     const headTransform = `translate(1.6 -2.8) scale(${g.headScale})`;
     const zOf = (slot?: GachaAdjustableSlotId) => (slot ? (g.adjustments[slot]?.z ?? 0) * 10 : 0);
@@ -801,34 +890,18 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'eyeRight',
           'translate(33.5 -32.5)',
-          eyeR ? (
-            <g data-export-part="eyes">
-              {renderPrimitives(eyeR.p, eyeRColors, collector, 'eyeR')}
-              {pupilRIdx > 0 && !isHidden('pupilRight') ? (
-                <g transform={eyeR.pm ? matAttr(eyeR.pm) : undefined}>
-                  <g transform={adjOf('pupilRight')}>
-                    {renderPrimitives(
-                      getFrame('pupils', pupilRIdx),
-                      pupilRColors,
-                      collector,
-                      'pupilR'
-                    )}
-                  </g>
-                </g>
-              ) : null}
-              {g.eyeHighlight > 0 ? (
-                <g transform={eyeR.hm ? matAttr(eyeR.hm) : undefined}>
-                  {renderPrimitives(
-                    getFrame('eyeHighlight', g.eyeHighlight),
-                    { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
-                    collector,
-                    'eyeHiR',
-                    g.eyeHighlightOpacity
-                  )}
-                </g>
-              ) : null}
-            </g>
-          ) : null
+          eyeR
+            ? renderEyeContents(
+                eyeR,
+                eyeRColors,
+                pupilRIdx,
+                pupilRColors,
+                'pupilRight',
+                Math.round(gazeX * 0.72 * 10) / 10,
+                gazeY,
+                'R'
+              )
+            : null
         ),
       },
       {
@@ -846,34 +919,18 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'eyeLeft',
           'translate(-7.5 -32.5)',
-          eyeL ? (
-            <g data-export-part="eyes">
-              {renderPrimitives(eyeL.p, g.eyeLeftColors, collector, 'eyeL')}
-              {g.pupilLeft > 0 && !isHidden('pupilLeft') ? (
-                <g transform={eyeL.pm ? matAttr(eyeL.pm) : undefined}>
-                  <g transform={adjOf('pupilLeft')}>
-                    {renderPrimitives(
-                      getFrame('pupils', g.pupilLeft),
-                      g.pupilLeftColors,
-                      collector,
-                      'pupilL'
-                    )}
-                  </g>
-                </g>
-              ) : null}
-              {g.eyeHighlight > 0 ? (
-                <g transform={eyeL.hm ? matAttr(eyeL.hm) : undefined}>
-                  {renderPrimitives(
-                    getFrame('eyeHighlight', g.eyeHighlight),
-                    { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
-                    collector,
-                    'eyeHiL',
-                    g.eyeHighlightOpacity
-                  )}
-                </g>
-              ) : null}
-            </g>
-          ) : null
+          eyeL
+            ? renderEyeContents(
+                eyeL,
+                g.eyeLeftColors,
+                g.pupilLeft,
+                g.pupilLeftColors,
+                'pupilLeft',
+                gazeX,
+                gazeY,
+                'L'
+              )
+            : null
         ),
       },
       {
@@ -1772,6 +1829,13 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           );
         })}
         {collector.gradients.map((entry) => renderGradientDef(entry))}
+        {collector.clipPaths.map((cp) => (
+          <clipPath key={cp.id} id={cp.id}>
+            {cp.shapes.map((sh, i) => (
+              <path key={i} d={sh.d} transform={sh.m ? matAttr(sh.m) : undefined} />
+            ))}
+          </clipPath>
+        ))}
       </defs>
 
       {showBackdrop ? (
@@ -1869,6 +1933,7 @@ export const GachaPartPreviewSvg = memo(function GachaPartPreviewSvg({
     uid,
     tintHexes: new Set<string>(),
     gradients: [],
+    clipPaths: [],
     gradCounter: 0,
   };
 
@@ -1918,6 +1983,13 @@ export const GachaPartPreviewSvg = memo(function GachaPartPreviewSvg({
           );
         })}
         {collector.gradients.map((entry) => renderGradientDef(entry))}
+        {collector.clipPaths.map((cp) => (
+          <clipPath key={cp.id} id={cp.id}>
+            {cp.shapes.map((sh, i) => (
+              <path key={i} d={sh.d} transform={sh.m ? matAttr(sh.m) : undefined} />
+            ))}
+          </clipPath>
+        ))}
       </defs>
       {mainNode}
       {subNode}

@@ -240,6 +240,153 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
   };
 }
 
+/** Compact 2D draggable gaze pad + X/Y sliders for controlling where both eyes look */
+function EyeGazeControl({
+  x,
+  y,
+  onChange,
+}: {
+  x: number;
+  y: number;
+  onChange: (nextX: number, nextY: number, commit: boolean) => void;
+}) {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const updateFromClient = (clientX: number, clientY: number, commit: boolean) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+    const gx = Math.round(nx * 10 * 10) / 10;
+    const gy = Math.round(ny * 8 * 10) / 10;
+    onChange(gx, gy, commit);
+  };
+
+  const pctX = ((x + 10) / 20) * 100;
+  const pctY = ((y + 8) / 16) * 100;
+  const isCentered = x === 0 && y === 0;
+
+  return (
+    <div
+      className="flex items-center gap-2.5 p-2 rounded-lg border"
+      style={{
+        backgroundColor: 'var(--cg-surface-soft)',
+        borderColor: 'var(--cg-border)',
+      }}
+    >
+      <div
+        ref={padRef}
+        role="slider"
+        aria-label="Direção do olhar dos olhos"
+        aria-valuetext={`X ${x}, Y ${y}`}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          draggingRef.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          updateFromClient(e.clientX, e.clientY, false);
+        }}
+        onPointerMove={(e) => {
+          if (!draggingRef.current) return;
+          updateFromClient(e.clientX, e.clientY, false);
+        }}
+        onPointerUp={(e) => {
+          if (!draggingRef.current) return;
+          draggingRef.current = false;
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+          updateFromClient(e.clientX, e.clientY, true);
+        }}
+        onPointerCancel={() => {
+          draggingRef.current = false;
+        }}
+        className="relative w-[76px] h-[54px] shrink-0 rounded-md border touch-none cursor-crosshair select-none overflow-hidden"
+        style={{
+          backgroundColor: 'var(--cg-bg)',
+          borderColor: 'var(--cg-border)',
+        }}
+      >
+        <div
+          className="absolute left-1/2 top-0 bottom-0 w-px pointer-events-none opacity-30"
+          style={{ backgroundColor: 'var(--cg-ink-muted)' }}
+        />
+        <div
+          className="absolute top-1/2 left-0 right-0 h-px pointer-events-none opacity-30"
+          style={{ backgroundColor: 'var(--cg-ink-muted)' }}
+        />
+        <div
+          className="absolute w-3.5 h-3.5 rounded-full border-2 pointer-events-none -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: `${pctX}%`,
+            top: `${pctY}%`,
+            backgroundColor: 'var(--cg-accent)',
+            borderColor: '#ffffff',
+          }}
+        />
+      </div>
+
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-medium text-[var(--cg-ink)]">Olhar</span>
+          <div className="flex items-center gap-1">
+            <span
+              className="text-[10px] text-[var(--cg-ink-muted)]"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
+              {x.toFixed(1)}, {y.toFixed(1)}
+            </span>
+            {!isCentered ? (
+              <AccessibleTooltip content="Centralizar olhar">
+                <button
+                  type="button"
+                  aria-label="Centralizar olhar"
+                  onClick={() => onChange(0, 0, true)}
+                  className="w-5 h-5 inline-flex items-center justify-center rounded cursor-pointer"
+                  style={{ color: 'var(--cg-ink-muted)' }}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              </AccessibleTooltip>
+            ) : null}
+          </div>
+        </div>
+        <label className="flex items-center gap-1.5 text-[10px]">
+          <span className="w-3 text-[var(--cg-ink-muted)]">X</span>
+          <input
+            type="range"
+            min={-10}
+            max={10}
+            step={0.5}
+            value={x}
+            aria-label="Direção horizontal do olhar"
+            onChange={(e) => onChange(Number(e.target.value), y, true)}
+            className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+          />
+        </label>
+        <label className="flex items-center gap-1.5 text-[10px]">
+          <span className="w-3 text-[var(--cg-ink-muted)]">Y</span>
+          <input
+            type="range"
+            min={-8}
+            max={8}
+            step={0.5}
+            value={y}
+            aria-label="Direção vertical do olhar"
+            onChange={(e) => onChange(x, Number(e.target.value), true)}
+            className="flex-1 min-w-0 accent-[var(--cg-accent)]"
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 /** Compact, scannable collapsible section shared across all creator tabs */
 function StudioSection({
   title,
@@ -1458,6 +1605,11 @@ export function CharacterStudioView({
             {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
           </button>
         </div>
+        <EyeGazeControl
+          x={gacha.eyeGazeX ?? 0}
+          y={gacha.eyeGazeY ?? 0}
+          onChange={(eyeGazeX, eyeGazeY, commit) => updateGacha({ eyeGazeX, eyeGazeY }, commit)}
+        />
         <GachaColorEditor
           label={gacha.linkEyes ? 'Cor dos Olhos' : 'Olho Esquerdo'}
           colors={gacha.eyeLeftColors}
