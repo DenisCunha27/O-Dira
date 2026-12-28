@@ -1872,121 +1872,131 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     cape: 'cape',
     tail: 'tail',
     wings: 'wings',
+    backshoulder: 'armRightSkin',
+    backhand: 'handRight',
     backweapon: 'weaponLeft',
+    backthigh: 'thighRightSkin',
+    backfoot: 'footRightSkin',
+    body: 'torsoSkin',
+    thigh: 'thighLeftSkin',
+    foot: 'footLeftSkin',
     belt: 'belt',
     shield: 'shield',
     weapon: 'weaponRight',
+    shoulder: 'armLeftSkin',
+    handx: 'handLeft',
     scarf: 'scarf',
     head: 'head',
   };
 
   const poseDepKey = `${poseInteractive?.selectedRigPart ?? ''}:${assetVersion}:${JSON.stringify(effectiveRigOverrides)}`;
 
-  const renderedPoseParts =
-    activePose && solvedRig
-      ? activePose
-          .map(([partName, mat], idx) => {
-            const zSlot = POSE_PART_Z_SLOT[partName];
-            const zOffset = zSlot ? (g.adjustments[zSlot]?.z ?? 0) * 15 : 0;
-            return { partName, mat, idx, order: idx * 10 + zOffset };
-          })
-          .sort((a, b) => a.order - b.order)
-          .map(({ partName, mat, idx }) => {
-            const content = renderPosePart(partName);
-            if (!content) return null;
-            const attrs = POSE_PART_RIG_ATTRS[partName];
-            const rp = partName as GachaRigPartName;
-            const finalMat = solvedRig.partMatrices.get(rp) ?? mat;
-            const poseOn = Boolean(poseInteractive?.enabled);
-            const isRigSelected = poseOn && poseInteractive?.selectedRigPart === rp;
-            const isRigHovered = poseOn && poseInteractive?.hoveredRigPart === rp && !isRigSelected;
+  const buildPosePartEntries = (): Array<{ key: string; order: number; node: ReactNode }> => {
+    if (!activePose || !solvedRig) return [];
+    const entries: Array<{ key: string; order: number; node: ReactNode }> = [];
+    activePose.forEach(([partName, mat], idx) => {
+      const content = renderPosePart(partName);
+      if (!content) return;
+      const zSlot = POSE_PART_Z_SLOT[partName];
+      const zOffset = zSlot ? (g.adjustments[zSlot]?.z ?? 0) * 15 : 0;
+      const order = idx * 10 + zOffset;
+      const attrs = POSE_PART_RIG_ATTRS[partName];
+      const rp = partName as GachaRigPartName;
+      const finalMat = solvedRig.partMatrices.get(rp) ?? mat;
+      const poseOn = Boolean(poseInteractive?.enabled);
+      const isRigSelected = poseOn && poseInteractive?.selectedRigPart === rp;
+      const isRigHovered = poseOn && poseInteractive?.hoveredRigPart === rp && !isRigSelected;
 
-            const poseStyle: CSSProperties | undefined = poseOn
-              ? {
-                  cursor: 'grab',
-                  touchAction: 'none',
-                  filter: isRigSelected
-                    ? SELECT_SILHOUETTE_FILTER
-                    : isRigHovered
-                      ? HOVER_SILHOUETTE_FILTER
-                      : undefined,
-                }
-              : undefined;
+      const poseStyle: CSSProperties | undefined = poseOn
+        ? {
+            cursor: 'grab',
+            touchAction: 'none',
+            filter: isRigSelected
+              ? SELECT_SILHOUETTE_FILTER
+              : isRigHovered
+                ? HOVER_SILHOUETTE_FILTER
+                : undefined,
+          }
+        : undefined;
 
-            return (
-              <g
-                key={`${partName}-${idx}`}
-                id={attrs?.id}
-                data-rig-bone={attrs?.bone}
-                data-export-part={attrs?.exportPart}
-                data-pose-handle={poseOn ? rp : undefined}
-                transform={matAttr(finalMat)}
-                onPointerEnter={
-                  poseOn
-                    ? (e) => {
-                        e.stopPropagation();
-                        poseInteractive?.onHoverRigPart?.(rp);
-                      }
-                    : undefined
-                }
-                onPointerLeave={
-                  poseOn ? () => poseInteractive?.onHoverRigPart?.(null) : undefined
-                }
-                onPointerDown={
-                  poseOn
-                    ? (e) => {
-                        e.stopPropagation();
-                        poseInteractive?.onRigPartPointerDown(rp, 'rotate', e);
-                      }
-                    : undefined
-                }
-              >
-                <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
-                  {content}
+      entries.push({
+        key: `pose-${partName}-${idx}`,
+        order,
+        node: (
+          <g
+            key={`pose-${partName}-${idx}`}
+            id={attrs?.id}
+            data-rig-bone={attrs?.bone}
+            data-export-part={attrs?.exportPart}
+            data-pose-handle={poseOn ? rp : undefined}
+            transform={matAttr(finalMat)}
+            onPointerEnter={
+              poseOn
+                ? (e) => {
+                    e.stopPropagation();
+                    poseInteractive?.onHoverRigPart?.(rp);
+                  }
+                : undefined
+            }
+            onPointerLeave={
+              poseOn ? () => poseInteractive?.onHoverRigPart?.(null) : undefined
+            }
+            onPointerDown={
+              poseOn
+                ? (e) => {
+                    e.stopPropagation();
+                    poseInteractive?.onRigPartPointerDown(rp, 'rotate', e);
+                  }
+                : undefined
+            }
+          >
+            <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
+              {content}
+            </g>
+            {isRigSelected && poseInteractive ? (
+              <>
+                <TightAssetGizmo
+                  geomRef={selectedRigGeomRef}
+                  depKey={poseDepKey}
+                  showScaleHandle={false}
+                  allowBodyMove={false}
+                  onHandleDown={(_, e) => poseInteractive.onRigPartPointerDown(rp, 'rotate', e)}
+                />
+                <g
+                  data-sculpt-ui="true"
+                  data-gizmo-handle="move"
+                  style={{ cursor: 'move', touchAction: 'none' }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    poseInteractive.onRigPartPointerDown(rp, 'move', e);
+                  }}
+                >
+                  <circle cx="0" cy="0" r="13" fill="transparent" />
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="4.5"
+                    fill="#10B981"
+                    stroke="#ffffff"
+                    strokeWidth="1.3"
+                  />
                 </g>
-                {isRigSelected && poseInteractive ? (
-                  <>
-                    <TightAssetGizmo
-                      geomRef={selectedRigGeomRef}
-                      depKey={poseDepKey}
-                      showScaleHandle={false}
-                      allowBodyMove={false}
-                      onHandleDown={(_, e) => poseInteractive.onRigPartPointerDown(rp, 'rotate', e)}
-                    />
-                    <g
-                      data-sculpt-ui="true"
-                      data-gizmo-handle="move"
-                      style={{ cursor: 'move', touchAction: 'none' }}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        poseInteractive.onRigPartPointerDown(rp, 'move', e);
-                      }}
-                    >
-                      <circle cx="0" cy="0" r="13" fill="transparent" />
-                      <circle
-                        cx="0"
-                        cy="0"
-                        r="4.5"
-                        fill="#10B981"
-                        stroke="#ffffff"
-                        strokeWidth="1.3"
-                      />
-                    </g>
-                  </>
-                ) : null}
-              </g>
-            );
-          })
-      : null;
+              </>
+            ) : null}
+          </g>
+        ),
+      });
+    });
+    return entries;
+  };
 
-  const renderExtraItemsLayer = (order: 'back' | 'front'): ReactNode => {
-    const items = (g.extraItems ?? [])
-      .filter((it) => it.layerOrder === order)
-      .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
-    if (items.length === 0) return null;
+  const buildExtraItemEntries = (): Array<{ key: string; order: number; node: ReactNode }> => {
+    const items = g.extraItems ?? [];
+    if (items.length === 0) return [];
     const interactive = Boolean(editInteractive?.enabled);
+    const entries: Array<{ key: string; order: number; node: ReactNode }> = [];
 
-    return items.map((item: GachaExtraItem) => {
+    items.forEach((item: GachaExtraItem, idx: number) => {
       const anchorBone: GachaRigPartName = item.anchor === 'head' ? 'head' : 'body';
       const anchorMat = solvedRig?.partMatrices.get(anchorBone);
       const localOffset = item.anchor === 'head' ? 'translate(0 -48)' : 'translate(0 0)';
@@ -2003,7 +2013,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       } else {
         prims = getFrame(item.category, item.frameIndex);
       }
-      if (!prims || prims.length === 0) return null;
+      if (!prims || prims.length === 0) return;
 
       const styleObj: CSSProperties | undefined = interactive
         ? {
@@ -2017,50 +2027,65 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           }
         : undefined;
 
-      return (
-        <g key={item.id} transform={anchorMat ? matAttr(anchorMat) : undefined}>
-          <g transform={localOffset}>
-            <g
-              data-gacha-extra={item.id}
-              transform={itemTransform}
-              onPointerEnter={
-                interactive
-                  ? (e) => {
-                      e.stopPropagation();
-                      editInteractive?.onHoverExtra?.(item.id);
-                    }
-                  : undefined
-              }
-              onPointerLeave={
-                interactive ? () => editInteractive?.onHoverExtra?.(null) : undefined
-              }
-              onPointerDown={
-                interactive
-                  ? (e) => {
-                      e.stopPropagation();
-                      editInteractive?.onExtraPointerDown?.(item.id, 'body', e);
-                    }
-                  : undefined
-              }
-            >
-              <g ref={isSelected ? selectedGeomRef : undefined} style={styleObj}>
-                {renderPrimitives(prims, item.colors, collector, `ex-${item.id}`, item.opacity ?? 1)}
+      // Unified depth order: back extras start behind all pose parts (-10), front extras start in front (190),
+      // and adjusting Z (-20..+20) weaves them seamlessly between any body part and any other extra item.
+      const baseOrder = item.layerOrder === 'back' ? -10 : 190;
+      const order = baseOrder + (item.z ?? 0) * 15 + idx * 0.01;
+
+      entries.push({
+        key: `extra-${item.id}`,
+        order,
+        node: (
+          <g key={`extra-${item.id}`} transform={anchorMat ? matAttr(anchorMat) : undefined}>
+            <g transform={localOffset}>
+              <g
+                data-gacha-extra={item.id}
+                transform={itemTransform}
+                onPointerEnter={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        editInteractive?.onHoverExtra?.(item.id);
+                      }
+                    : undefined
+                }
+                onPointerLeave={
+                  interactive ? () => editInteractive?.onHoverExtra?.(null) : undefined
+                }
+                onPointerDown={
+                  interactive
+                    ? (e) => {
+                        e.stopPropagation();
+                        editInteractive?.onExtraPointerDown?.(item.id, 'body', e);
+                      }
+                    : undefined
+                }
+              >
+                <g ref={isSelected ? selectedGeomRef : undefined} style={styleObj}>
+                  {renderPrimitives(prims, item.colors, collector, `ex-${item.id}`, item.opacity ?? 1)}
+                </g>
+                {isSelected && editInteractive?.onExtraPointerDown ? (
+                  <TightAssetGizmo
+                    geomRef={selectedGeomRef}
+                    depKey={`${item.id}:${item.dx}:${item.dy}:${item.sx}:${item.sy}:${item.rot}:${assetVersion}`}
+                    scaleX={item.sx}
+                    scaleY={item.sy}
+                    onHandleDown={(h, e) => editInteractive.onExtraPointerDown?.(item.id, h, e)}
+                  />
+                ) : null}
               </g>
-              {isSelected && editInteractive?.onExtraPointerDown ? (
-                <TightAssetGizmo
-                  geomRef={selectedGeomRef}
-                  depKey={`${item.id}:${item.dx}:${item.dy}:${item.sx}:${item.sy}:${item.rot}:${assetVersion}`}
-                  scaleX={item.sx}
-                  scaleY={item.sy}
-                  onHandleDown={(h, e) => editInteractive.onExtraPointerDown?.(item.id, h, e)}
-                />
-              ) : null}
             </g>
           </g>
-        </g>
-      );
+        ),
+      });
     });
+
+    return entries;
   };
+
+  const unifiedSceneLayers = [...buildPosePartEntries(), ...buildExtraItemEntries()].sort(
+    (a, b) => a.order - b.order
+  );
 
   const shadowNode =
     g.shadow > 0
@@ -2197,9 +2222,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
               <WheelchairBackLayer style={inc.wheelchair} color={inc.wheelchairColor} />
             </g>
           ) : null}
-          {renderExtraItemsLayer('back')}
           {petNode}
-          {renderedPoseParts}
+          {unifiedSceneLayers.map((layer) => layer.node)}
           {inc.wheelchair !== 'nenhum'
             ? renderSlot(
                 'wheelchair',
@@ -2214,7 +2238,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 <MobilityAidLayer style={inc.mobilityAid} color={inc.mobilityAidColor} />
               )
             : null}
-          {renderExtraItemsLayer('front')}
           {fxNode}
           {emoteNode}
         </g>

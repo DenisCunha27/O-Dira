@@ -171,6 +171,11 @@ type ActiveDragState =
       origOv: GachaRigBoneOverride;
       baseOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
       latestOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>;
+      animTarget?: {
+        animation: GachaLoopAnimation;
+        baseKeyframe: GachaKeyframe;
+        latestAnimation: GachaLoopAnimation;
+      };
       moved: boolean;
     };
 
@@ -550,6 +555,66 @@ export function GachaNebulaStage({
       onSelectRigPart(part);
       stage.setPointerCapture(e.pointerId);
 
+      if (canvasMode === 'animar') {
+        setAnimPlaying(false);
+        const selectedKf = selectedKeyframeId
+          ? activeAnimation.keyframes.find((k) => k.id === selectedKeyframeId) ?? null
+          : null;
+        const nearKf =
+          selectedKf ??
+          activeAnimation.keyframes.find((k) => Math.abs(k.time - playhead) <= 0.035) ??
+          null;
+
+        let targetKf: GachaKeyframe;
+        let workingAnim = activeAnimation;
+        if (nearKf) {
+          targetKf = nearKf;
+          setSelectedKeyframeId(nearKf.id);
+          setPlayhead(nearKf.time);
+        } else {
+          const t = Math.round(playhead * 100) / 100;
+          const sampled = sampleGachaAnimation(activeAnimation, t);
+          const id = `kf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+          targetKf = {
+            id,
+            time: t,
+            rigOverrides: { ...(gacha.rigOverrides ?? {}), ...sampled.rigOverrides },
+            rootDy: sampled.rootDy,
+            breatheScale: sampled.breatheScale,
+            blink: sampled.blink > 0.5 ? 1 : 0,
+            eyeGazeX: sampled.eyeGazeX,
+            eyeGazeY: sampled.eyeGazeY,
+          };
+          workingAnim = upsertKeyframe(activeAnimation, targetKf);
+          setSelectedKeyframeId(id);
+        }
+
+        const baseOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>> = {
+          ...(gacha.rigOverrides ?? {}),
+          ...targetKf.rigOverrides,
+        };
+        const origOv = getRigBoneOverride(baseOverrides, part);
+        dragRef.current = {
+          kind: 'rig',
+          pointerId: e.pointerId,
+          part,
+          action: e.altKey ? 'move' : mode,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startSvg: svgPt,
+          origOv,
+          baseOverrides,
+          latestOverrides: baseOverrides,
+          animTarget: {
+            animation: workingAnim,
+            baseKeyframe: targetKf,
+            latestAnimation: workingAnim,
+          },
+          moved: false,
+        };
+        return;
+      }
+
       const origOv = getRigBoneOverride(gacha.rigOverrides, part);
       const baseOverrides = gacha.rigOverrides ?? {};
       dragRef.current = {
@@ -566,7 +631,7 @@ export function GachaNebulaStage({
         moved: false,
       };
     },
-    [gacha.rigOverrides, onSelectRigPart]
+    [canvasMode, selectedKeyframeId, activeAnimation, playhead, gacha.rigOverrides, onSelectRigPart]
   );
 
   const handleStagePointerDown = useCallback(
@@ -737,7 +802,16 @@ export function GachaNebulaStage({
                 e.shiftKey
               );
         drag.latestOverrides = nextOv;
-        onPatchGacha({ rigOverrides: nextOv }, false);
+        if (drag.animTarget) {
+          const nextAnim = upsertKeyframe(drag.animTarget.animation, {
+            ...drag.animTarget.baseKeyframe,
+            rigOverrides: nextOv,
+          });
+          drag.animTarget.latestAnimation = nextAnim;
+          onPatchGacha({ loopAnimation: nextAnim }, false);
+        } else {
+          onPatchGacha({ rigOverrides: nextOv }, false);
+        }
       }
     },
     [viewW, viewH, gacha.bodyScale, gacha.flipX, config.flipX, onPatchGacha]
@@ -765,7 +839,11 @@ export function GachaNebulaStage({
       } else if (drag.kind === 'extra' && drag.moved) {
         onPatchGacha({ extraItems: drag.latestItems }, true);
       } else if (drag.kind === 'rig' && drag.moved) {
-        onPatchGacha({ rigOverrides: drag.latestOverrides }, true);
+        if (drag.animTarget) {
+          onPatchGacha({ loopAnimation: drag.animTarget.latestAnimation }, true);
+        } else {
+          onPatchGacha({ rigOverrides: drag.latestOverrides }, true);
+        }
       }
     },
     [canvasMode, onPatchGacha, onSelectExtra, onSelectSlot, onSelectRigPart]
@@ -795,7 +873,7 @@ export function GachaNebulaStage({
   ]);
 
   const poseInteractive: GachaPoseInteractive | undefined = useMemo(() => {
-    if (canvasMode !== 'posar' && !(canvasMode === 'animar' && !animPlaying)) return undefined;
+    if (canvasMode !== 'posar' && canvasMode !== 'animar') return undefined;
     return {
       enabled: true,
       selectedRigPart,
@@ -803,7 +881,7 @@ export function GachaNebulaStage({
       onHoverRigPart: setHoveredRigPart,
       onRigPartPointerDown: handleRigPartPointerDown,
     };
-  }, [canvasMode, animPlaying, selectedRigPart, hoveredRigPart, handleRigPartPointerDown]);
+  }, [canvasMode, selectedRigPart, hoveredRigPart, handleRigPartPointerDown]);
 
   const hasAnyRigOverrides = useMemo(
     () =>
