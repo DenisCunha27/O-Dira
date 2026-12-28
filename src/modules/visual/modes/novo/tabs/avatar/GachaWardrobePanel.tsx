@@ -47,8 +47,8 @@ const WARDROBE_TABS: ReadonlyArray<TabMeta> = [
     id: 'hair',
     label: 'Penteados',
     singular: 'Penteado',
-    placeholder: 'Ex: Coque Duplo, Box Braids...',
-    hint: 'Troca apenas cabelo, cor dos fios e estilo afro — rosto, roupas e proporções permanecem intactos.',
+    placeholder: 'Ex: Coque Duplo, Longo Ondulado...',
+    hint: 'Troca apenas cabelo e cor dos fios — rosto, roupas e proporções permanecem intactos.',
   },
   {
     id: 'palette',

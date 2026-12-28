@@ -536,3 +536,114 @@ export function createDefaultLoopAnimation(): GachaLoopAnimation {
     keyframes: base.keyframes.map(cloneKeyframe),
   };
 }
+
+export const GACHA_ANIMATIONS_STORAGE_KEY = 'odira_gacha_animations_v1';
+
+const PRESET_IDS = new Set(GACHA_LOOP_PRESETS.map((p) => p.id));
+
+export function createBlankLoopAnimation(
+  name = 'Nova Animação',
+  baseRig?: Partial<Record<GachaRigPartName, GachaRigBoneOverride>>
+): GachaLoopAnimation {
+  const id = `anim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const rigOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>> = {};
+  if (baseRig) {
+    for (const [k, v] of Object.entries(baseRig)) {
+      if (v) rigOverrides[k as GachaRigPartName] = { dx: v.dx, dy: v.dy, rot: v.rot };
+    }
+  }
+  return {
+    id,
+    name: name.trim().slice(0, 48) || 'Nova Animação',
+    durationMs: 1600,
+    easing: 'ease',
+    keyframes: [
+      {
+        id: `${id}-kf0`,
+        time: 0,
+        rigOverrides,
+        rootDy: 0,
+        breatheScale: 1,
+        blink: 0,
+      },
+    ],
+  };
+}
+
+function cloneLoopAnimation(anim: GachaLoopAnimation): GachaLoopAnimation {
+  return {
+    id: anim.id,
+    name: anim.name.trim().slice(0, 48) || 'Animação',
+    durationMs: Math.max(400, Math.min(8000, Math.round(anim.durationMs || 1600))),
+    easing: anim.easing === 'linear' ? 'linear' : 'ease',
+    keyframes: Array.isArray(anim.keyframes) ? anim.keyframes.map(cloneKeyframe) : [],
+  };
+}
+
+export function loadSavedAnimations(): GachaLoopAnimation[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(GACHA_ANIMATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: GachaLoopAnimation[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Partial<GachaLoopAnimation>;
+      if (typeof obj.id !== 'string' || !obj.id.trim() || seen.has(obj.id)) continue;
+      if (!Array.isArray(obj.keyframes) || obj.keyframes.length === 0) continue;
+      seen.add(obj.id);
+      out.push(
+        cloneLoopAnimation({
+          id: obj.id.trim(),
+          name: typeof obj.name === 'string' ? obj.name : 'Animação',
+          durationMs: typeof obj.durationMs === 'number' ? obj.durationMs : 1600,
+          easing: obj.easing === 'linear' ? 'linear' : 'ease',
+          keyframes: obj.keyframes,
+        })
+      );
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function saveSavedAnimations(list: ReadonlyArray<GachaLoopAnimation>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GACHA_ANIMATIONS_STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function upsertSavedAnimation(
+  list: ReadonlyArray<GachaLoopAnimation>,
+  anim: GachaLoopAnimation
+): { saved: GachaLoopAnimation; list: GachaLoopAnimation[] } {
+  const isPreset = PRESET_IDS.has(anim.id);
+  const nextId = isPreset
+    ? `anim-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    : anim.id;
+  const saved = cloneLoopAnimation({
+    ...anim,
+    id: nextId,
+    name: anim.name.trim() || 'Animação',
+  });
+  const existsIdx = list.findIndex((a) => a.id === saved.id);
+  const nextList =
+    existsIdx >= 0
+      ? list.map((a, idx) => (idx === existsIdx ? saved : cloneLoopAnimation(a)))
+      : [saved, ...list.map(cloneLoopAnimation)];
+  return { saved, list: nextList };
+}
+
+export function deleteSavedAnimation(
+  list: ReadonlyArray<GachaLoopAnimation>,
+  id: string
+): GachaLoopAnimation[] {
+  return list.filter((a) => a.id !== id).map(cloneLoopAnimation);
+}

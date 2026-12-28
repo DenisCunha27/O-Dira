@@ -7,21 +7,26 @@ import {
   useCallback,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
   ArrowUpDown,
+  Check,
   Eye,
   EyeOff,
+  FilePlus2,
   Pause,
   Play,
   Plus,
+  Save,
   Spline,
   Timer,
   Trash2,
   Wind,
+  X,
 } from 'lucide-react';
 import type {
   GachaKeyframe,
@@ -32,12 +37,18 @@ import { AccessibleTooltip } from '../../../../../../shared/ui';
 
 export interface GachaKeyframeBarProps {
   animation: GachaLoopAnimation;
+  savedAnimations: ReadonlyArray<GachaLoopAnimation>;
   playing: boolean;
   playhead: number; // 0..1
   selectedKeyframeId: string | null;
   onTogglePlay: () => void;
   onSeek: (t01: number) => void;
   onSelectPreset: (preset: GachaLoopAnimation) => void;
+  onSelectSavedAnimation: (anim: GachaLoopAnimation) => void;
+  onDeleteSavedAnimation: (id: string) => void;
+  onCreateNewAnimation: () => void;
+  onSaveAnimation: () => void;
+  onRenameAnimation: (name: string) => void;
   onSelectKeyframe: (id: string | null) => void;
   onCaptureKeyframe: () => void;
   onUpdateKeyframe: (id: string, patch: Partial<GachaKeyframe>) => void;
@@ -67,12 +78,18 @@ function sliderProgressStyle(value: number, min: number, max: number): CSSProper
 
 export function GachaKeyframeBar({
   animation,
+  savedAnimations,
   playing,
   playhead,
   selectedKeyframeId,
   onTogglePlay,
   onSeek,
   onSelectPreset,
+  onSelectSavedAnimation,
+  onDeleteSavedAnimation,
+  onCreateNewAnimation,
+  onSaveAnimation,
+  onRenameAnimation,
   onSelectKeyframe,
   onCaptureKeyframe,
   onUpdateKeyframe,
@@ -82,6 +99,13 @@ export function GachaKeyframeBar({
 }: GachaKeyframeBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const draggingPointerIdRef = useRef<number | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+
+  const handleSaveClick = () => {
+    onSaveAnimation();
+    setJustSaved(true);
+    window.setTimeout(() => setJustSaved(false), 1100);
+  };
 
   const clampedPlayhead = clamp01(playhead);
   const playheadPct = clampedPlayhead * 100;
@@ -172,6 +196,99 @@ export function GachaKeyframeBar({
         borderColor: 'var(--cg-border)',
       }}
     >
+      {/* Row 0: Animation Name + Create New + Save + Saved Library */}
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+        <input
+          type="text"
+          value={animation.name}
+          onChange={(e) => onRenameAnimation(e.target.value)}
+          aria-label="Nome da animação"
+          placeholder="Nome da animação..."
+          maxLength={48}
+          className="h-7 px-2 text-[11px] font-medium rounded-lg border outline-none min-w-0 w-36 sm:w-44"
+          style={{
+            backgroundColor: 'var(--cg-surface-soft)',
+            borderColor: 'var(--cg-border)',
+            color: 'var(--cg-ink)',
+          }}
+        />
+        <AccessibleTooltip content="Criar nova animação do zero" side="top">
+          <button
+            type="button"
+            onClick={onCreateNewAnimation}
+            aria-label="Criar nova animação"
+            className="px-2 h-7 shrink-0 inline-flex items-center gap-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors"
+            style={{
+              backgroundColor: 'var(--cg-surface-soft)',
+              borderColor: 'var(--cg-border)',
+              color: 'var(--cg-ink)',
+            }}
+          >
+            <FilePlus2 className="w-3.5 h-3.5" />
+            <span>Nova</span>
+          </button>
+        </AccessibleTooltip>
+        <AccessibleTooltip content="Salvar animação na biblioteca" side="top">
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            aria-label="Salvar animação"
+            className="px-2 h-7 shrink-0 inline-flex items-center gap-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors"
+            style={{
+              backgroundColor: justSaved ? 'var(--cg-accent-soft)' : 'var(--cg-accent)',
+              borderColor: 'var(--cg-accent)',
+              color: justSaved ? 'var(--cg-accent-text)' : '#ffffff',
+            }}
+          >
+            {justSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{justSaved ? 'Salva' : 'Salvar'}</span>
+          </button>
+        </AccessibleTooltip>
+
+        {savedAnimations.length > 0 ? (
+          <div
+            role="group"
+            aria-label="Animações salvas"
+            className="flex items-center gap-1 min-w-0 overflow-x-auto max-w-full py-0.5"
+          >
+            {savedAnimations.map((saved) => {
+              const active = animation.id === saved.id;
+              return (
+                <div
+                  key={saved.id}
+                  className="inline-flex items-center rounded-md border shrink-0 overflow-hidden"
+                  style={{
+                    backgroundColor: active ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                    borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectSavedAnimation(saved)}
+                    className="px-2 h-6 text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                    style={{
+                      color: active ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+                    }}
+                  >
+                    {saved.name}
+                  </button>
+                  <AccessibleTooltip content={`Excluir "${saved.name}"`} side="top">
+                    <button
+                      type="button"
+                      aria-label={`Excluir animação ${saved.name}`}
+                      onClick={() => onDeleteSavedAnimation(saved.id)}
+                      className="w-5 h-6 inline-flex items-center justify-center cursor-pointer text-[var(--cg-ink-muted)] hover:text-red-400"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+
       {/* Row 1: Play/Pause, Presets, Duration, Easing, + Frame */}
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         <AccessibleTooltip content={playing ? 'Pausar loop' : 'Reproduzir loop'} side="top">

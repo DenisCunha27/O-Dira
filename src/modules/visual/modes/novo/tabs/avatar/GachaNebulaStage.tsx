@@ -46,10 +46,15 @@ import {
   type GachaRigPartName,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
 import {
+  createBlankLoopAnimation,
   createDefaultLoopAnimation,
+  deleteSavedAnimation,
+  loadSavedAnimations,
   removeKeyframe,
   sampleGachaAnimation,
+  saveSavedAnimations,
   upsertKeyframe,
+  upsertSavedAnimation,
 } from '../../../../../../shared/utils/gachaKeyframes';
 import { GachaKeyframeBar } from './GachaKeyframeBar';
 import {
@@ -207,6 +212,9 @@ export function GachaNebulaStage({
   const [animPlaying, setAnimPlaying] = useState(true);
   const [playhead, setPlayhead] = useState(0);
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(null);
+  const [savedAnimations, setSavedAnimations] = useState<GachaLoopAnimation[]>(() =>
+    loadSavedAnimations()
+  );
 
   const activeAnimation: GachaLoopAnimation = useMemo(
     () => gacha.loopAnimation ?? createDefaultLoopAnimation(),
@@ -288,6 +296,33 @@ export function GachaNebulaStage({
       if (selectedKeyframeId === id) setSelectedKeyframeId(null);
     },
     [activeAnimation, selectedKeyframeId, commitAnimation]
+  );
+
+  const handleCreateNewAnimation = useCallback(() => {
+    const blank = createBlankLoopAnimation(
+      `Animação #${savedAnimations.length + 1}`,
+      gacha.rigOverrides
+    );
+    commitAnimation(blank);
+    setSelectedKeyframeId(blank.keyframes[0]?.id ?? null);
+    setPlayhead(0);
+    setAnimPlaying(false);
+  }, [savedAnimations.length, gacha.rigOverrides, commitAnimation]);
+
+  const handleSaveAnimation = useCallback(() => {
+    const { saved, list } = upsertSavedAnimation(savedAnimations, activeAnimation);
+    setSavedAnimations(list);
+    saveSavedAnimations(list);
+    commitAnimation(saved);
+  }, [savedAnimations, activeAnimation, commitAnimation]);
+
+  const handleDeleteSavedAnimation = useCallback(
+    (id: string) => {
+      const nextList = deleteSavedAnimation(savedAnimations, id);
+      setSavedAnimations(nextList);
+      saveSavedAnimations(nextList);
+    },
+    [savedAnimations]
   );
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1393,6 +1428,7 @@ export function GachaNebulaStage({
         >
           <GachaKeyframeBar
             animation={activeAnimation}
+            savedAnimations={savedAnimations}
             playing={animPlaying}
             playhead={playhead}
             selectedKeyframeId={selectedKeyframeId}
@@ -1414,6 +1450,22 @@ export function GachaNebulaStage({
               setPlayhead(0);
               setAnimPlaying(true);
             }}
+            onSelectSavedAnimation={(saved) => {
+              commitAnimation({
+                ...saved,
+                keyframes: saved.keyframes.map((k) => ({
+                  ...k,
+                  rigOverrides: { ...k.rigOverrides },
+                })),
+              });
+              setSelectedKeyframeId(null);
+              setPlayhead(0);
+              setAnimPlaying(true);
+            }}
+            onDeleteSavedAnimation={handleDeleteSavedAnimation}
+            onCreateNewAnimation={handleCreateNewAnimation}
+            onSaveAnimation={handleSaveAnimation}
+            onRenameAnimation={(nextName) => commitAnimation({ ...activeAnimation, name: nextName })}
             onSelectKeyframe={(id) => {
               setSelectedKeyframeId(id);
               if (id) {
