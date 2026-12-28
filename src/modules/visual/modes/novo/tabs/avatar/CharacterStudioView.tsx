@@ -1474,10 +1474,10 @@ export function CharacterStudioView({
           </label>
         </div>
 
-        {/* Body Diversity & Decoupled Bust Contour */}
+        {/* Decoupled Bust Contour & Split Torso */}
         <StudioSection
-          title="Tipo de Corpo & Busto"
-          valueBadge={inclusive.bodyType !== 'medio' ? inclusive.bodyType.replace('_', ' ') : 'Médio'}
+          title="Busto & Tronco"
+          valueBadge={inclusive.bustContour !== 'nenhum' ? inclusive.bustContour : '—'}
           open={openSections['base:bodyDiversity'] ?? true}
           onToggle={() => toggleSection('base:bodyDiversity')}
         >

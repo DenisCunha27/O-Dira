@@ -12,7 +12,6 @@ import type { ReactElement } from 'react';
 import {
   deriveDarkOutline,
   deriveLightTint,
-  type GachaBodyType,
   type GachaBustContour,
   type GachaExtraCapeId,
   type GachaExtraTailId,
@@ -30,7 +29,6 @@ import {
 // ============================================================================
 
 export interface BodyDiversityOverlayProps {
-  bodyType: GachaBodyType;
   bustContour: GachaBustContour;
   skinColor: string;
   skinOutline: string;
@@ -40,11 +38,11 @@ export interface BodyDiversityOverlayProps {
 }
 
 /**
- * Renders decoupled bust contours (`suave` | `medio` | `acentuado`) and subtle
- * anatomical shading/linework for body diversity profiles in `body` local Flash space.
+ * Renders decoupled bust contours (`suave` | `medio` | `acentuado`) in Gacha Nebula's
+ * 3/4 torso perspective (sternum axis shifted right around x ≈ +3, near side fuller on
+ * the left, far side foreshortened and projecting slightly past the right torso silhouette).
  */
 export function BodyDiversityOverlay({
-  bodyType,
   bustContour,
   skinColor,
   skinOutline,
@@ -52,7 +50,7 @@ export function BodyDiversityOverlay({
   shirtColor,
   shirtOutline,
 }: BodyDiversityOverlayProps): ReactElement | null {
-  if (bustContour === 'nenhum' && bodyType === 'medio') return null;
+  if (bustContour === 'nenhum') return null;
 
   const contourLine = hasShirt ? (shirtOutline ?? skinOutline) : skinOutline;
   const baseFill = hasShirt ? (shirtColor ?? skinColor) : skinColor;
@@ -61,118 +59,23 @@ export function BodyDiversityOverlay({
 
   return (
     <g data-inclusive-body-overlay="true">
-      {/* Subtle anatomical body-type contours */}
-      {bodyType === 'atletico' && (
-        <g opacity={hasShirt ? 0.34 : 0.52}>
-          {/* Clavicle & athletic chest line */}
-          {!hasShirt && (
-            <>
-              <path
-                d="M -11.5 -19.5 Q -5.8 -17.6 -2.2 -19.4 M 1.4 -19.4 Q 5.4 -17.6 9.8 -19.2"
-                fill="none"
-                stroke={skinOutline}
-                strokeWidth={1.15}
-                strokeLinecap="round"
-              />
-              {bustContour === 'nenhum' && (
-                <path
-                  d="M -11.2 -7.2 Q -5.8 -4.4 -1.4 -6.8 M 1.4 -6.8 Q 6.2 -4.2 10.6 -7.2"
-                  fill="none"
-                  stroke={skinOutline}
-                  strokeWidth={1.15}
-                  strokeLinecap="round"
-                />
-              )}
-              {/* Core / abdominal subtle definition */}
-              <path
-                d="M -1.2 1.2 L -1.0 13.8 M -6.8 3.2 Q -7.2 9.5 -5.4 15.2 M 5.2 3.2 Q 5.6 9.5 3.8 15.2"
-                fill="none"
-                stroke={skinOutline}
-                strokeWidth={1.0}
-                strokeLinecap="round"
-                opacity={0.72}
-              />
-            </>
-          )}
-          {hasShirt && (
-            <path
-              d="M -11.5 -14 Q -10.5 -3 -8.2 7.5 M 10.2 -13.5 Q 9.4 -2.5 7.2 7.5"
-              fill="none"
-              stroke={contourLine}
-              strokeWidth={1.1}
-              strokeLinecap="round"
-            />
-          )}
-        </g>
-      )}
-
-      {bodyType === 'curvilineo' && (
-        <g opacity={hasShirt ? 0.28 : 0.42}>
-          <path
-            d="M -14.2 4.5 Q -12.2 11.2 -15.4 19.5 M 13.4 4.8 Q 11.6 11.4 15.6 19.6"
-            fill="none"
-            stroke={contourLine}
-            strokeWidth={1.2}
-            strokeLinecap="round"
-          />
-          <ellipse cx={-12.5} cy={22.5} rx={3.6} ry={6.5} fill={softLight} opacity={0.28} />
-        </g>
-      )}
-
-      {bodyType === 'plus_size' && (
-        <g opacity={hasShirt ? 0.3 : 0.44}>
-          <path
-            d="M -12.6 14.5 Q 0 21.8 13.2 14.2"
-            fill="none"
-            stroke={contourLine}
-            strokeWidth={1.2}
-            strokeLinecap="round"
-          />
-          <path
-            d="M -11.4 15.4 Q 0 22.8 12.0 15.2 Q 0 25.4 -11.4 15.4 Z"
-            fill={softShade}
-            opacity={0.35}
-          />
-          {!hasShirt && (
-            <path
-              d="M -10.2 -19.2 Q -5.5 -17.6 -2.2 -19.2 M 2.0 -19.2 Q 5.4 -17.6 9.2 -19.0"
-              fill="none"
-              stroke={skinOutline}
-              strokeWidth={1.0}
-              strokeLinecap="round"
-              opacity={0.55}
-            />
-          )}
-        </g>
-      )}
-
-      {bodyType === 'esguio' && !hasShirt && (
-        <path
-          d="M -10.5 -19.4 Q -5.6 -17.9 -2.2 -19.5 M 1.4 -19.5 Q 5.2 -17.9 9.0 -19.3"
-          fill="none"
-          stroke={skinOutline}
-          strokeWidth={1.05}
-          strokeLinecap="round"
-          opacity={0.48}
-        />
-      )}
-
-      {/* Decoupled bust contour (independent of shirt style) */}
+      {/* 3/4-perspective decoupled bust contour (independent of shirt style) */}
       {bustContour === 'suave' && (
         <g>
-          {/* Soft under-bust crescent shading */}
+          {/* Soft 3/4 under-bust crescent shading (near side fuller, far side foreshortened) */}
           <path
-            d="M -13.0 -3.2 Q -7.2 1.8 -1.4 -1.6 Q -6.8 3.6 -13.0 -3.2 Z"
-            fill={softShade}
-            opacity={hasShirt ? 0.36 : 0.28}
-          />
-          <path
-            d="M 1.8 -2.0 Q 7.4 1.6 12.8 -3.0 Q 7.6 3.2 1.8 -2.0 Z"
+            d="M -9.8 -4.4 Q -4.0 1.4 2.4 -2.2 Q -3.6 3.0 -9.8 -4.4 Z"
             fill={softShade}
             opacity={hasShirt ? 0.34 : 0.26}
           />
           <path
-            d="M -12.8 -3.2 Q -7.2 1.4 -1.8 -1.8 M 2.0 -2.0 Q 7.4 1.4 12.5 -3.0"
+            d="M 4.6 -2.6 Q 9.4 0.8 13.4 -3.6 Q 9.6 2.2 4.6 -2.6 Z"
+            fill={softShade}
+            opacity={hasShirt ? 0.3 : 0.22}
+          />
+          {/* Subtle 3/4 contour lines */}
+          <path
+            d="M -9.6 -4.6 Q -4.2 1.0 2.0 -2.4 M 4.8 -2.8 Q 9.4 0.6 13.2 -3.8"
             fill="none"
             stroke={contourLine}
             strokeWidth={1.25}
@@ -184,90 +87,105 @@ export function BodyDiversityOverlay({
 
       {bustContour === 'medio' && (
         <g>
-          {/* Upper soft volume sheen */}
+          {/* 3/4 bust silhouette fill (extends far right profile slightly for true depth) */}
+          <path
+            d="M -10.6 -8.8 Q -11.4 2.6 -3.0 3.2 Q 1.6 3.0 3.2 -2.2 Q 5.2 2.4 10.2 2.0 Q 15.6 1.2 14.4 -7.8 Q 9.8 -12.6 3.2 -9.4 Q -4.2 -13.0 -10.6 -8.8 Z"
+            fill={baseFill}
+            opacity={hasShirt ? 0.9 : 0.85}
+          />
+          {/* Upper 3/4 volume sheen */}
           <ellipse
-            cx={-6.4}
-            cy={-6.8}
-            rx={4.6}
-            ry={2.2}
+            cx={-3.6}
+            cy={-7.8}
+            rx={4.4}
+            ry={2.0}
+            transform="rotate(-8 -3.6 -7.8)"
             fill={softLight}
             opacity={hasShirt ? 0.22 : 0.28}
           />
           <ellipse
-            cx={7.4}
-            cy={-6.8}
-            rx={4.0}
-            ry={2.0}
+            cx={9.0}
+            cy={-7.6}
+            rx={3.2}
+            ry={1.7}
+            transform="rotate(10 9.0 -7.6)"
             fill={softLight}
-            opacity={hasShirt ? 0.2 : 0.24}
+            opacity={hasShirt ? 0.18 : 0.22}
           />
-          {/* Balanced under-bust shadow & clean contour */}
+          {/* Under-bust shadow crescent following 3/4 ribcage tilt */}
           <path
-            d="M -14.2 -2.6 Q -7.2 4.2 -0.6 -0.8 Q -6.8 6.4 -14.2 -2.6 Z"
-            fill={softShade}
-            opacity={hasShirt ? 0.44 : 0.34}
-          />
-          <path
-            d="M 1.2 -1.2 Q 7.6 3.8 14.0 -2.6 Q 8.0 5.8 1.2 -1.2 Z"
+            d="M -10.4 -2.8 Q -3.4 4.4 2.8 -1.4 Q 5.8 3.4 10.2 2.2 Q 14.6 1.2 14.4 -3.6 Q 10.6 4.4 3.4 1.0 Q -3.4 6.6 -10.4 -2.8 Z"
             fill={softShade}
             opacity={hasShirt ? 0.42 : 0.32}
           />
+          {/* Clean 3/4 contour: fuller near curve + foreshortened far curve */}
           <path
-            d="M -14.0 -3.4 Q -13.6 3.6 -5.8 3.2 Q -1.2 2.6 -0.2 -1.6 M 0.8 -1.8 Q 2.4 2.4 7.4 2.8 Q 13.8 3.0 13.8 -3.4"
+            d="M -10.4 -5.4 Q -10.8 2.8 -3.0 3.2 Q 1.6 3.0 3.0 -2.2 M 4.0 -2.2 Q 5.8 2.2 10.2 2.0 Q 15.4 1.2 14.2 -7.2"
             fill="none"
             stroke={contourLine}
             strokeWidth={1.45}
             strokeLinecap="round"
             opacity={hasShirt ? 0.82 : 0.72}
           />
+          <path
+            d="M 3.0 -6.4 Q 3.4 -3.8 3.1 -1.8"
+            fill="none"
+            stroke={contourLine}
+            strokeWidth={1.05}
+            strokeLinecap="round"
+            opacity={hasShirt ? 0.48 : 0.56}
+          />
         </g>
       )}
 
       {bustContour === 'acentuado' && (
         <g>
-          {/* Full rounded bust volume with soft highlight */}
+          {/* Full 3/4 bust volume projecting naturally past far right torso edge */}
           <path
-            d="M -15.6 -5.2 Q -16.8 5.2 -6.2 5.4 Q -0.6 5.2 0.2 -1.2 Q 1.8 5.0 7.8 5.0 Q 16.4 4.6 15.2 -5.0 Q 8.4 -11.6 0.2 -7.4 Q -8.4 -11.8 -15.6 -5.2 Z"
+            d="M -11.4 -9.6 Q -13.0 4.6 -2.8 5.4 Q 2.4 5.2 3.8 -1.4 Q 6.2 4.4 11.4 3.8 Q 17.6 2.6 16.0 -8.2 Q 10.8 -13.8 3.6 -10.0 Q -4.6 -14.2 -11.4 -9.6 Z"
             fill={baseFill}
-            opacity={hasShirt ? 0.92 : 0.88}
+            opacity={hasShirt ? 0.94 : 0.9}
           />
+          {/* 3/4 upper highlights */}
           <ellipse
-            cx={-6.8}
-            cy={-6.6}
-            rx={5.2}
-            ry={2.5}
-            fill={softLight}
-            opacity={hasShirt ? 0.28 : 0.34}
-          />
-          <ellipse
-            cx={7.8}
-            cy={-6.6}
-            rx={4.5}
+            cx={-3.8}
+            cy={-7.8}
+            rx={5.0}
             ry={2.3}
+            transform="rotate(-8 -3.8 -7.8)"
             fill={softLight}
-            opacity={hasShirt ? 0.24 : 0.3}
+            opacity={hasShirt ? 0.26 : 0.34}
           />
-          {/* Deep under-bust shadow crescent */}
+          <ellipse
+            cx={10.0}
+            cy={-7.6}
+            rx={3.6}
+            ry={1.9}
+            transform="rotate(12 10.0 -7.6)"
+            fill={softLight}
+            opacity={hasShirt ? 0.22 : 0.28}
+          />
+          {/* Deep 3/4 under-bust shadow */}
           <path
-            d="M -15.4 -1.6 Q -7.2 7.2 0.0 0.6 Q 7.8 6.8 15.0 -1.6 Q 8.2 9.4 0.0 3.6 Q -7.8 9.8 -15.4 -1.6 Z"
+            d="M -11.4 -2.2 Q -3.4 7.4 3.6 0.2 Q 7.2 5.6 11.8 4.2 Q 16.4 2.8 16.0 -3.2 Q 12.2 6.6 4.0 2.6 Q -3.4 9.8 -11.4 -2.2 Z"
             fill={softShade}
             opacity={hasShirt ? 0.46 : 0.36}
           />
-          {/* Crisp anatomical contour + center sternum notch */}
+          {/* Crisp 3/4 anatomical contour (near curve overlaps slightly over far curve) */}
           <path
-            d="M -15.6 -5.0 Q -16.6 5.2 -6.2 5.4 Q -0.8 5.2 0.2 -1.4 M 0.4 -1.4 Q 1.6 4.8 7.8 5.0 Q 16.2 4.6 15.2 -4.8"
+            d="M -11.4 -5.8 Q -12.6 4.8 -2.8 5.4 Q 2.4 5.2 3.8 -1.6 M 4.4 -1.8 Q 6.6 4.2 11.4 3.8 Q 17.4 2.6 15.8 -7.8"
             fill="none"
             stroke={contourLine}
-            strokeWidth={1.65}
+            strokeWidth={1.6}
             strokeLinecap="round"
           />
           <path
-            d="M 0.2 -5.8 L 0.2 -0.6"
+            d="M 3.4 -7.4 Q 4.0 -4.2 3.7 -1.2"
             fill="none"
             stroke={contourLine}
             strokeWidth={1.15}
             strokeLinecap="round"
-            opacity={hasShirt ? 0.62 : 0.72}
+            opacity={hasShirt ? 0.6 : 0.7}
           />
         </g>
       )}

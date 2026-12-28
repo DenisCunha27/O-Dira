@@ -34,10 +34,7 @@ import {
   computeHierarchicalPoseTransforms,
   getSlotAdjustment,
 } from '../../../../../../shared/utils/gachaDirectEdit';
-import {
-  getBodyPartMorphTransform,
-  resolveCalibratedBlush,
-} from '../../../../../../shared/utils/gachaBodyRig';
+import { resolveCalibratedBlush } from '../../../../../../shared/utils/gachaBodyRig';
 import type { SampledGachaAnimFrame } from '../../../../../../shared/utils/gachaKeyframes';
 import {
   BodyDiversityOverlay,
@@ -1691,7 +1688,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           inc.vitiligo === 'corpo' ||
           inc.vitiligo === 'rosto_e_corpo' ||
           inc.vitiligo === 'assimetrico';
-        const hasBustOverlay = inc.bustContour !== 'nenhum' || inc.bodyType !== 'medio';
+        const hasBustOverlay = inc.bustContour !== 'nenhum';
         const parts = [
           {
             key: 'skinLower',
@@ -1765,7 +1762,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                   'bustContour',
                   undefined,
                   <BodyDiversityOverlay
-                    bodyType={inc.bodyType}
                     bustContour={inc.bustContour}
                     skinColor={g.skinColor}
                     skinOutline={g.skinOutline}
@@ -1901,7 +1897,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             const attrs = POSE_PART_RIG_ATTRS[partName];
             const rp = partName as GachaRigPartName;
             const finalMat = solvedRig.partMatrices.get(rp) ?? mat;
-            const bodyMorphXf = getBodyPartMorphTransform(partName, inc.bodyType);
             const poseOn = Boolean(poseInteractive?.enabled);
             const isRigSelected = poseOn && poseInteractive?.selectedRigPart === rp;
             const isRigHovered = poseOn && poseInteractive?.hoveredRigPart === rp && !isRigSelected;
@@ -1946,11 +1941,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                     : undefined
                 }
               >
-                <g
-                  ref={isRigSelected ? selectedRigGeomRef : undefined}
-                  transform={bodyMorphXf}
-                  style={poseStyle}
-                >
+                <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
                   {content}
                 </g>
                 {isRigSelected && poseInteractive ? (

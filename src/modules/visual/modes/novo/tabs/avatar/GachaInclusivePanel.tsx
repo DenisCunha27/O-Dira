@@ -17,7 +17,6 @@ import {
 import type {
   GachaAdjustableSlotId,
   GachaBlushCalibration,
-  GachaBodyType,
   GachaBustContour,
   GachaExtraCapeId,
   GachaExtraTailId,
@@ -209,15 +208,7 @@ function SectionLabel({ text }: { text: string }) {
   );
 }
 
-/* ── 1. Body Diversity & Continuous Joints ─────────────────────────────────── */
-
-const BODY_TYPE_OPTIONS: ReadonlyArray<PillOption<GachaBodyType>> = [
-  { id: 'esguio', label: 'Esguio' },
-  { id: 'medio', label: 'Médio' },
-  { id: 'curvilineo', label: 'Curvilíneo' },
-  { id: 'plus_size', label: 'Plus Size' },
-  { id: 'atletico', label: 'Atlético' },
-];
+/* ── 1. Bust Contour & Split Torso ─────────────────────────────────────────── */
 
 const BUST_CONTOUR_OPTIONS: ReadonlyArray<PillOption<GachaBustContour>> = [
   { id: 'nenhum', label: 'Nenhum' },
@@ -240,17 +231,6 @@ export function GachaBodyDiversityControls({
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        <SectionLabel text="Tipo Corporal Anatômico" />
-        <PillGroup
-          ariaLabel="Tipo corporal anatômico"
-          options={BODY_TYPE_OPTIONS}
-          value={inclusive.bodyType}
-          onChange={(bodyType) => onPatchInclusive({ bodyType })}
-          columns="wrap"
-        />
-      </div>
-
-      <div className="space-y-1.5">
         <SectionLabel text="Contorno do Busto" />
         <PillGroup
           ariaLabel="Contorno do busto desacoplado"
@@ -259,7 +239,7 @@ export function GachaBodyDiversityControls({
           onChange={(bustContour) => onPatchInclusive({ bustContour })}
           columns={4}
         />
-        {inclusive.bustContour !== 'nenhum' || inclusive.bodyType !== 'medio'
+        {inclusive.bustContour !== 'nenhum'
           ? renderSlotAdjust(slotAdjust, 'bustContour', 'Contorno de Busto')
           : null}
       </div>
