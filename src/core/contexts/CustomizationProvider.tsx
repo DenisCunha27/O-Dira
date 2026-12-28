@@ -33,6 +33,7 @@ interface CustomizationContextValue {
   };
   orderItems: <T>(groupKey: string, items: T[], getId: (item: T) => string) => T[];
   reorderGroup: (groupKey: string, defaultIds: string[], srcId: string, targetId: string) => void;
+  setGachaAssetTags: (assetKey: string, tags: string[]) => void;
 }
 
 const CustomizationContext = createContext<CustomizationContextValue | null>(null);
@@ -134,6 +135,40 @@ export function CustomizationProvider({
     [onUpdateSettings]
   );
 
+  const setGachaAssetTags = useCallback(
+    (assetKey: string, tags: string[]) => {
+      const cleaned = Array.from(
+        new Set(
+          tags
+            .map((t) => t.trim().slice(0, 32))
+            .filter((t) => t.length > 0)
+        )
+      ).slice(0, 12);
+      onUpdateSettings((prev) => {
+        const curVisual = prev.visual ?? {
+          threeDQuality: 'equilibrado' as const,
+          threeDShadows: true,
+          moodboardZoomSensitivity: 1,
+          avatarZoomSensitivity: 1,
+        };
+        const nextTags: Record<string, string[]> = { ...(curVisual.gachaAssetTags ?? {}) };
+        if (cleaned.length > 0) {
+          nextTags[assetKey] = cleaned;
+        } else {
+          delete nextTags[assetKey];
+        }
+        return {
+          ...prev,
+          visual: {
+            ...curVisual,
+            gachaAssetTags: nextTags,
+          },
+        };
+      });
+    },
+    [onUpdateSettings]
+  );
+
   const value = useMemo<CustomizationContextValue>(
     () => ({
       settings,
@@ -141,6 +176,7 @@ export function CustomizationProvider({
       getElementMeta,
       orderItems,
       reorderGroup,
+      setGachaAssetTags,
     }),
     [
       settings,
@@ -148,6 +184,7 @@ export function CustomizationProvider({
       getElementMeta,
       orderItems,
       reorderGroup,
+      setGachaAssetTags,
     ]
   );
 

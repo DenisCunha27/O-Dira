@@ -2258,6 +2258,8 @@ export interface AppSettings {
     threeDShadows: boolean;
     moodboardZoomSensitivity: number;
     avatarZoomSensitivity: number;
+    /** Cross-platform synced custom tags for Gacha Nebula catalog items, keyed by `${category}:${frameIndex}` */
+    gachaAssetTags?: Record<string, string[]>;
   };
   music?: {
     continuePlaybackAcrossTabs: boolean;
