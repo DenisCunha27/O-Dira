@@ -423,6 +423,9 @@ export function DawStudioView({
     return Math.max(32, Math.ceil(maxClipEnd / beatsPerBar) * beatsPerBar);
   }, [tracks, beatsPerBar]);
 
+  const transportLoopRef = useRef({ loopEnabled, loopStartBeat, loopEndBeat, totalBeats, metronomeOn, bpm, beatsPerBar });
+  transportLoopRef.current = { loopEnabled, loopStartBeat, loopEndBeat, totalBeats, metronomeOn, bpm, beatsPerBar };
+
   // Hydrate missing blobs from IndexedDB and decode clip AudioBuffers whenever tracks change
   useEffect(() => {
     let alive = true;
@@ -707,29 +710,40 @@ export function DawStudioView({
     lastMetroBeatRef.current = -1;
 
     const tick = (now: number) => {
+      const {
+        loopEnabled: curLoop,
+        loopStartBeat: curLoopStart,
+        loopEndBeat: curLoopEnd,
+        totalBeats: curTotal,
+        metronomeOn: curMetro,
+        bpm: curBpm,
+        beatsPerBar: curBpb,
+      } = transportLoopRef.current;
+
       const dtSec = (now - lastFrameRef.current) / 1000;
       lastFrameRef.current = now;
-      const deltaBeats = (dtSec * bpm) / 60;
+      const deltaBeats = (dtSec * curBpm) / 60;
 
+      let next = playheadBeatRef.current + deltaBeats;
       let wrappedToBeat: number | null = null;
-      setPlayheadBeat((prev) => {
-        let next = prev + deltaBeats;
-        if (loopEnabled && next >= loopEndBeat) {
-          next = loopStartBeat;
-          wrappedToBeat = loopStartBeat;
-        } else if (next >= totalBeats) {
-          next = 0;
-          wrappedToBeat = 0;
-        }
-        const wholeBeat = Math.floor(next);
-        if (metronomeOn && wholeBeat !== lastMetroBeatRef.current) {
-          lastMetroBeatRef.current = wholeBeat;
-          triggerMetronomeClick(wholeBeat % beatsPerBar === 0);
-        }
-        const livePeak = MusicAudioHub.getPeakLevel();
-        setMeterLevel(livePeak > 0.01 ? livePeak : 0.12 + Math.abs(Math.sin(next * 2.4)) * 0.18);
-        return next;
-      });
+      if (curLoop && next >= curLoopEnd) {
+        next = curLoopStart;
+        wrappedToBeat = curLoopStart;
+      } else if (next >= curTotal) {
+        next = 0;
+        wrappedToBeat = 0;
+      }
+
+      playheadBeatRef.current = next;
+      setPlayheadBeat(next);
+
+      const wholeBeat = Math.floor(next);
+      if (curMetro && wholeBeat !== lastMetroBeatRef.current) {
+        lastMetroBeatRef.current = wholeBeat;
+        triggerMetronomeClick(wholeBeat % curBpb === 0);
+      }
+      const livePeak = MusicAudioHub.getPeakLevel();
+      setMeterLevel(livePeak > 0.01 ? livePeak : 0.12 + Math.abs(Math.sin(next * 2.4)) * 0.18);
 
       if (wrappedToBeat !== null) {
         scheduleAudioFromBeat(wrappedToBeat);
