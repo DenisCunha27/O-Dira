@@ -1484,6 +1484,13 @@ export function CharacterStudioView({
           <GachaBodyDiversityControls
             inclusive={inclusive}
             onPatchInclusive={updateInclusive}
+            slotAdjust={{
+              adjustments: gacha.adjustments,
+              hiddenSlots: gacha.hiddenSlots,
+              onChange: updateAdjustment,
+              onToggleHidden: toggleSlotHidden,
+              onReset: resetAdjustment,
+            }}
           />
         </StudioSection>
 
@@ -1514,14 +1521,32 @@ export function CharacterStudioView({
           />
         </StudioSection>
 
-        {/* Left & Right Hands directly in Base tab */}
+        {/* Left & Right Hands (split Forearm + Palm/Hand) directly in Base tab */}
         <StudioSection
-          title="Mão Esquerda (Frente)"
+          title="Mão & Antebraço Esq. (Frente)"
           valueBadge={`#${gacha.handLeft}`}
           totalCount={countOf('hands', 64)}
           open={Boolean(openSections['base:handLeft'])}
           onToggle={() => toggleSection('base:handLeft')}
         >
+          <GachaAdjustPanel
+            slotId="forearmLeft"
+            slotLabel="Antebraço Esq."
+            adjustment={getSlotAdjustment(gacha.adjustments, 'forearmLeft')}
+            hidden={Boolean(gacha.hiddenSlots?.forearmLeft)}
+            onChange={(adj) => updateAdjustment('forearmLeft', adj)}
+            onToggleHidden={() => toggleSlotHidden('forearmLeft')}
+            onReset={() => resetAdjustment('forearmLeft')}
+          />
+          <GachaAdjustPanel
+            slotId="handLeft"
+            slotLabel="Mão Esq."
+            adjustment={getSlotAdjustment(gacha.adjustments, 'handLeft')}
+            hidden={Boolean(gacha.hiddenSlots?.handLeft)}
+            onChange={(adj) => updateAdjustment('handLeft', adj)}
+            onToggleHidden={() => toggleSlotHidden('handLeft')}
+            onReset={() => resetAdjustment('handLeft')}
+          />
           <GachaAssetGrid
             category="hands"
             label="Mão Esq."
@@ -1535,12 +1560,30 @@ export function CharacterStudioView({
         </StudioSection>
 
         <StudioSection
-          title="Mão Direita (Trás)"
+          title="Mão & Antebraço Dir. (Trás)"
           valueBadge={`#${gacha.handRight}`}
           totalCount={countOf('hands', 64)}
           open={Boolean(openSections['base:handRight'])}
           onToggle={() => toggleSection('base:handRight')}
         >
+          <GachaAdjustPanel
+            slotId="forearmRight"
+            slotLabel="Antebraço Dir."
+            adjustment={getSlotAdjustment(gacha.adjustments, 'forearmRight')}
+            hidden={Boolean(gacha.hiddenSlots?.forearmRight)}
+            onChange={(adj) => updateAdjustment('forearmRight', adj)}
+            onToggleHidden={() => toggleSlotHidden('forearmRight')}
+            onReset={() => resetAdjustment('forearmRight')}
+          />
+          <GachaAdjustPanel
+            slotId="handRight"
+            slotLabel="Mão Dir."
+            adjustment={getSlotAdjustment(gacha.adjustments, 'handRight')}
+            hidden={Boolean(gacha.hiddenSlots?.handRight)}
+            onChange={(adj) => updateAdjustment('handRight', adj)}
+            onToggleHidden={() => toggleSlotHidden('handRight')}
+            onReset={() => resetAdjustment('handRight')}
+          />
           <GachaAssetGrid
             category="hands"
             label="Mão Dir."
@@ -1649,6 +1692,13 @@ export function CharacterStudioView({
         <GachaFaceInclusiveDetails
           inclusive={inclusive}
           onPatchInclusive={updateInclusive}
+          slotAdjust={{
+            adjustments: gacha.adjustments,
+            hiddenSlots: gacha.hiddenSlots,
+            onChange: updateAdjustment,
+            onToggleHidden: toggleSlotHidden,
+            onReset: resetAdjustment,
+          }}
         />
       </StudioSection>
 
@@ -2085,6 +2135,13 @@ export function CharacterStudioView({
             inclusive={inclusive}
             onPatchInclusive={updateInclusive}
             onApplySeatedPose={handleApplySeatedPose}
+            slotAdjust={{
+              adjustments: gacha.adjustments,
+              hiddenSlots: gacha.hiddenSlots,
+              onChange: updateAdjustment,
+              onToggleHidden: toggleSlotHidden,
+              onReset: resetAdjustment,
+            }}
           />
         </StudioSection>
 

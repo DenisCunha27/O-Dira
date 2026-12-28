@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type {
+  GachaAdjustableSlotId,
   GachaBlushCalibration,
   GachaBodyType,
   GachaBustContour,
@@ -25,12 +26,42 @@ import type {
   GachaHearingAidSide,
   GachaInclusiveConfig,
   GachaMobilityAidStyle,
+  GachaPartAdjustment,
   GachaProsthesisConfig,
   GachaProsthesisStyle,
   GachaVitiligoPattern,
   GachaWheelchairStyle,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
+import { getSlotAdjustment } from '../../../../../../shared/utils/gachaDirectEdit';
 import { AccessibleTooltip } from '../../../../../../shared/ui';
+import { GachaAdjustPanel } from './GachaAdjustPanel';
+
+export interface GachaInclusiveSlotAdjustBridge {
+  adjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
+  hiddenSlots?: Partial<Record<GachaAdjustableSlotId, boolean>>;
+  onChange: (slot: GachaAdjustableSlotId, next: GachaPartAdjustment) => void;
+  onToggleHidden: (slot: GachaAdjustableSlotId) => void;
+  onReset: (slot: GachaAdjustableSlotId) => void;
+}
+
+function renderSlotAdjust(
+  bridge: GachaInclusiveSlotAdjustBridge | undefined,
+  slotId: GachaAdjustableSlotId,
+  slotLabel: string
+) {
+  if (!bridge) return null;
+  return (
+    <GachaAdjustPanel
+      slotId={slotId}
+      slotLabel={slotLabel}
+      adjustment={getSlotAdjustment(bridge.adjustments, slotId)}
+      hidden={Boolean(bridge.hiddenSlots?.[slotId])}
+      onChange={(adj) => bridge.onChange(slotId, adj)}
+      onToggleHidden={() => bridge.onToggleHidden(slotId)}
+      onReset={() => bridge.onReset(slotId)}
+    />
+  );
+}
 
 /* ── Shared compact helpers ─────────────────────────────────────────────────── */
 
@@ -198,11 +229,13 @@ const BUST_CONTOUR_OPTIONS: ReadonlyArray<PillOption<GachaBustContour>> = [
 export interface GachaBodyDiversityControlsProps {
   inclusive: GachaInclusiveConfig;
   onPatchInclusive: (patch: Partial<GachaInclusiveConfig>) => void;
+  slotAdjust?: GachaInclusiveSlotAdjustBridge;
 }
 
 export function GachaBodyDiversityControls({
   inclusive,
   onPatchInclusive,
+  slotAdjust,
 }: GachaBodyDiversityControlsProps) {
   return (
     <div className="space-y-3">
@@ -226,7 +259,18 @@ export function GachaBodyDiversityControls({
           onChange={(bustContour) => onPatchInclusive({ bustContour })}
           columns={4}
         />
+        {inclusive.bustContour !== 'nenhum' || inclusive.bodyType !== 'medio'
+          ? renderSlotAdjust(slotAdjust, 'bustContour', 'Contorno de Busto')
+          : null}
       </div>
+
+      {slotAdjust ? (
+        <div className="space-y-1.5">
+          <SectionLabel text="Tronco Dividido (Ajuste Fino)" />
+          {renderSlotAdjust(slotAdjust, 'torsoSkin', 'Torso Superior')}
+          {renderSlotAdjust(slotAdjust, 'torsoLowerSkin', 'Torso Inferior / Cintura')}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -273,11 +317,13 @@ const VITILIGO_SWATCHES: ReadonlyArray<{ hex: string; name: string }> = [
 export interface GachaFaceInclusiveDetailsProps {
   inclusive: GachaInclusiveConfig;
   onPatchInclusive: (patch: Partial<GachaInclusiveConfig>) => void;
+  slotAdjust?: GachaInclusiveSlotAdjustBridge;
 }
 
 export function GachaFaceInclusiveDetails({
   inclusive,
   onPatchInclusive,
+  slotAdjust,
 }: GachaFaceInclusiveDetailsProps) {
   const hasCustomPupil =
     Math.abs(inclusive.pupilScaleLeft - 1) > 0.001 ||
@@ -475,6 +521,18 @@ export function GachaFaceInclusiveDetails({
             </div>
           </div>
         ) : null}
+        {inclusive.fangs !== 'nenhum' ? renderSlotAdjust(slotAdjust, 'fangs', 'Presas') : null}
+        {inclusive.braces ? renderSlotAdjust(slotAdjust, 'braces', 'Aparelho Dentário') : null}
+        {inclusive.vitiligo === 'rosto' ||
+        inclusive.vitiligo === 'rosto_e_corpo' ||
+        inclusive.vitiligo === 'assimetrico'
+          ? renderSlotAdjust(slotAdjust, 'vitiligoHead', 'Vitiligo (Rosto)')
+          : null}
+        {inclusive.vitiligo === 'corpo' ||
+        inclusive.vitiligo === 'rosto_e_corpo' ||
+        inclusive.vitiligo === 'assimetrico'
+          ? renderSlotAdjust(slotAdjust, 'vitiligoBody', 'Vitiligo (Corpo)')
+          : null}
       </div>
     </div>
   );
@@ -553,12 +611,14 @@ export interface GachaAccessibilityControlsProps {
   inclusive: GachaInclusiveConfig;
   onPatchInclusive: (patch: Partial<GachaInclusiveConfig>) => void;
   onApplySeatedPose?: () => void;
+  slotAdjust?: GachaInclusiveSlotAdjustBridge;
 }
 
 export function GachaAccessibilityControls({
   inclusive,
   onPatchInclusive,
   onApplySeatedPose,
+  slotAdjust,
 }: GachaAccessibilityControlsProps) {
   const hasAnyProsthesis =
     inclusive.prosthesis.armLeft !== 'nenhum' ||
@@ -624,6 +684,7 @@ export function GachaAccessibilityControls({
                 </button>
               </AccessibleTooltip>
             ) : null}
+            {renderSlotAdjust(slotAdjust, 'wheelchair', 'Cadeira de Rodas')}
           </div>
         ) : null}
       </div>
@@ -678,6 +739,18 @@ export function GachaAccessibilityControls({
               value={inclusive.prosthesis.accent}
               onChange={(accent) => patchProsthesis({ accent })}
             />
+            {inclusive.prosthesis.armLeft !== 'nenhum'
+              ? renderSlotAdjust(slotAdjust, 'armLeftSkin', 'Prótese Braço Esq.')
+              : null}
+            {inclusive.prosthesis.armRight !== 'nenhum'
+              ? renderSlotAdjust(slotAdjust, 'armRightSkin', 'Prótese Braço Dir.')
+              : null}
+            {inclusive.prosthesis.legLeft !== 'nenhum'
+              ? renderSlotAdjust(slotAdjust, 'footLeftSkin', 'Prótese Perna Esq.')
+              : null}
+            {inclusive.prosthesis.legRight !== 'nenhum'
+              ? renderSlotAdjust(slotAdjust, 'footRightSkin', 'Prótese Perna Dir.')
+              : null}
           </div>
         ) : null}
       </div>
@@ -693,12 +766,15 @@ export function GachaAccessibilityControls({
           columns={2}
         />
         {inclusive.mobilityAid !== 'nenhum' ? (
-          <ColorSwatchRow
-            label="Cor"
-            swatches={GEAR_COLOR_SWATCHES}
-            value={inclusive.mobilityAidColor}
-            onChange={(mobilityAidColor) => onPatchInclusive({ mobilityAidColor })}
-          />
+          <>
+            <ColorSwatchRow
+              label="Cor"
+              swatches={GEAR_COLOR_SWATCHES}
+              value={inclusive.mobilityAidColor}
+              onChange={(mobilityAidColor) => onPatchInclusive({ mobilityAidColor })}
+            />
+            {renderSlotAdjust(slotAdjust, 'mobilityAid', 'Muleta / Bengala')}
+          </>
         ) : null}
       </div>
 
@@ -716,12 +792,20 @@ export function GachaAccessibilityControls({
           columns={4}
         />
         {inclusive.hearingAid !== 'nenhum' ? (
-          <ColorSwatchRow
-            label="Cor"
-            swatches={GEAR_COLOR_SWATCHES}
-            value={inclusive.hearingAidColor}
-            onChange={(hearingAidColor) => onPatchInclusive({ hearingAidColor })}
-          />
+          <>
+            <ColorSwatchRow
+              label="Cor"
+              swatches={GEAR_COLOR_SWATCHES}
+              value={inclusive.hearingAidColor}
+              onChange={(hearingAidColor) => onPatchInclusive({ hearingAidColor })}
+            />
+            {inclusive.hearingAid === 'esq' || inclusive.hearingAid === 'ambos'
+              ? renderSlotAdjust(slotAdjust, 'hearingAidLeft', 'Aparelho Auditivo Esq.')
+              : null}
+            {inclusive.hearingAid === 'dir' || inclusive.hearingAid === 'ambos'
+              ? renderSlotAdjust(slotAdjust, 'hearingAidRight', 'Aparelho Auditivo Dir.')
+              : null}
+          </>
         ) : null}
       </div>
 
@@ -739,13 +823,21 @@ export function GachaAccessibilityControls({
           columns={4}
         />
         {inclusive.rings !== 'nenhum' ? (
-          <ColorSwatchRow
-            label="Metal"
-            swatches={RING_SWATCHES}
-            value={inclusive.ringsColor}
-            onChange={(ringsColor) => onPatchInclusive({ ringsColor })}
-            allowCustom={false}
-          />
+          <>
+            <ColorSwatchRow
+              label="Metal"
+              swatches={RING_SWATCHES}
+              value={inclusive.ringsColor}
+              onChange={(ringsColor) => onPatchInclusive({ ringsColor })}
+              allowCustom={false}
+            />
+            {inclusive.rings === 'esq' || inclusive.rings === 'ambos'
+              ? renderSlotAdjust(slotAdjust, 'ringsLeft', 'Anéis Esq.')
+              : null}
+            {inclusive.rings === 'dir' || inclusive.rings === 'ambos'
+              ? renderSlotAdjust(slotAdjust, 'ringsRight', 'Anéis Dir.')
+              : null}
+          </>
         ) : null}
       </div>
     </div>

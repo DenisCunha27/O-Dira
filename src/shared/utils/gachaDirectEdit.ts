@@ -55,7 +55,9 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   faceAcc2: 'Acess. Rosto 2',
   scarf: 'Cachecol',
   belt: 'Cinto / Saia',
-  torsoSkin: 'Tronco (Pele)',
+  torsoSkin: 'Torso Superior',
+  torsoLowerSkin: 'Torso Inferior / Cintura',
+  bustContour: 'Contorno de Busto',
   shirt: 'Camisa',
   shirtLower: 'Barra Camisa',
   shirtExtra: 'Camisa 2',
@@ -63,6 +65,8 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   shirtLogo: 'Estampa',
   armLeftSkin: 'Braço Esq.',
   armRightSkin: 'Braço Dir.',
+  forearmLeft: 'Antebraço Esq.',
+  forearmRight: 'Antebraço Dir.',
   sleevesLeft: 'Manga Esq.',
   sleevesRight: 'Manga Dir.',
   sleevesLowerLeft: 'Punho Esq.',
@@ -75,6 +79,8 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   glovesRight: 'Luva Dir.',
   wristLeft: 'Pulso Esq.',
   wristRight: 'Pulso Dir.',
+  ringsLeft: 'Anéis Esq.',
+  ringsRight: 'Anéis Dir.',
   pantsPelvis: 'Calça (Pelve)',
   thighLeftSkin: 'Coxa Esq.',
   thighRightSkin: 'Coxa Dir.',
@@ -100,6 +106,14 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   weaponRight: 'Arma Dir.',
   weaponLeft: 'Arma Esq.',
   shield: 'Escudo',
+  wheelchair: 'Cadeira de Rodas',
+  mobilityAid: 'Muleta / Bengala',
+  hearingAidLeft: 'Aparelho Auditivo Esq.',
+  hearingAidRight: 'Aparelho Auditivo Dir.',
+  vitiligoHead: 'Vitiligo (Rosto)',
+  vitiligoBody: 'Vitiligo (Corpo)',
+  braces: 'Aparelho Dentário',
+  fangs: 'Presas',
   pet: 'Pet',
   emote: 'Emote',
   fx: 'Efeito FX',
@@ -318,6 +332,8 @@ const MIRROR_SLOT_MAP: Partial<Record<GachaAdjustableSlotId, GachaAdjustableSlot
   weaponLeft: 'weaponRight',
   armLeftSkin: 'armRightSkin',
   armRightSkin: 'armLeftSkin',
+  forearmLeft: 'forearmRight',
+  forearmRight: 'forearmLeft',
   sleevesLeft: 'sleevesRight',
   sleevesRight: 'sleevesLeft',
   sleevesLowerLeft: 'sleevesLowerRight',
@@ -330,6 +346,10 @@ const MIRROR_SLOT_MAP: Partial<Record<GachaAdjustableSlotId, GachaAdjustableSlot
   glovesRight: 'glovesLeft',
   wristLeft: 'wristRight',
   wristRight: 'wristLeft',
+  ringsLeft: 'ringsRight',
+  ringsRight: 'ringsLeft',
+  hearingAidLeft: 'hearingAidRight',
+  hearingAidRight: 'hearingAidLeft',
   thighLeftSkin: 'thighRightSkin',
   thighRightSkin: 'thighLeftSkin',
   pantsThighLeft: 'pantsThighRight',
@@ -391,27 +411,34 @@ function round2(v: number): number {
 export const GACHA_SLOT_PARENT_PART: Partial<
   Record<GachaAdjustableSlotId, GachaAdjustableSlotId>
 > = {
-  // Torso
+  // Torso (split into upper torsoSkin + lower torsoLowerSkin)
+  torsoLowerSkin: 'torsoSkin',
+  bustContour: 'torsoSkin',
+  vitiligoBody: 'torsoSkin',
   shirt: 'torsoSkin',
-  shirtLower: 'torsoSkin',
   shirtExtra: 'torsoSkin',
   jacket: 'torsoSkin',
   shirtLogo: 'torsoSkin',
-  pantsPelvis: 'torsoSkin',
-  belt: 'torsoSkin',
   scarf: 'torsoSkin',
+  shirtLower: 'torsoLowerSkin',
+  pantsPelvis: 'torsoLowerSkin',
+  belt: 'torsoLowerSkin',
   // Arms (left / right)
   sleevesLeft: 'armLeftSkin',
   shoulderLeft: 'armLeftSkin',
   sleevesRight: 'armRightSkin',
   shoulderRight: 'armRightSkin',
-  // Hands (left / right)
+  // Forearms & Hands (split into forearmLeft/Right + handLeft/Right)
+  forearmLeft: 'handLeft',
+  forearmRight: 'handRight',
+  sleevesLowerLeft: 'forearmLeft',
+  sleevesLowerRight: 'forearmRight',
   glovesLeft: 'handLeft',
   wristLeft: 'handLeft',
-  sleevesLowerLeft: 'handLeft',
+  ringsLeft: 'handLeft',
   glovesRight: 'handRight',
   wristRight: 'handRight',
-  sleevesLowerRight: 'handRight',
+  ringsRight: 'handRight',
   // Thighs (left / right)
   pantsThighLeft: 'thighLeftSkin',
   socksThighLeft: 'thighLeftSkin',
@@ -428,7 +455,7 @@ export const GACHA_SLOT_PARENT_PART: Partial<
   socksLegRight: 'footRightSkin',
   kneeRight: 'footRightSkin',
   shoeRight: 'footRightSkin',
-  // Head accessories & hair layers inside head space
+  // Head accessories, inclusive face details & hair layers inside head space
   hat: 'headSkin',
   glasses: 'headSkin',
   headAcc1: 'headSkin',
@@ -437,12 +464,18 @@ export const GACHA_SLOT_PARENT_PART: Partial<
   faceAcc2: 'headSkin',
   earLeft: 'headSkin',
   earRight: 'headSkin',
+  hearingAidLeft: 'headSkin',
+  hearingAidRight: 'headSkin',
+  vitiligoHead: 'headSkin',
   frontHair: 'headSkin',
   rearHair: 'headSkin',
   sideHairLeft: 'headSkin',
   sideHairRight: 'headSkin',
   ahoge: 'headSkin',
   blush: 'headSkin',
+  // Mouth extras follow mouth until directly edited
+  braces: 'mouth',
+  fangs: 'mouth',
 };
 
 export function getSlotAdjustment(
@@ -461,18 +494,23 @@ export function getSlotAdjustment(
       z: cur.z ?? 0,
     };
   }
-  const parentSlot = GACHA_SLOT_PARENT_PART[slot];
-  const parentAdj = parentSlot ? adjustments?.[parentSlot] : undefined;
-  if (parentAdj) {
-    return {
-      dx: parentAdj.dx ?? 0,
-      dy: parentAdj.dy ?? 0,
-      sx: parentAdj.sx ?? 1,
-      sy: parentAdj.sy ?? 1,
-      rot: parentAdj.rot ?? 0,
-      flipX: Boolean(parentAdj.flipX),
-      z: 0,
-    };
+  let cursor = GACHA_SLOT_PARENT_PART[slot];
+  const visited = new Set<GachaAdjustableSlotId>([slot]);
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const parentAdj = adjustments?.[cursor];
+    if (parentAdj) {
+      return {
+        dx: parentAdj.dx ?? 0,
+        dy: parentAdj.dy ?? 0,
+        sx: parentAdj.sx ?? 1,
+        sy: parentAdj.sy ?? 1,
+        rot: parentAdj.rot ?? 0,
+        flipX: Boolean(parentAdj.flipX),
+        z: 0,
+      };
+    }
+    cursor = GACHA_SLOT_PARENT_PART[cursor];
   }
   return { ...DEFAULT_PART_ADJUSTMENT };
 }

@@ -60,7 +60,7 @@ export function BodyDiversityOverlay({
   const softLight = deriveLightTint(baseFill, 0.42);
 
   return (
-    <g data-inclusive-body-overlay="true" pointerEvents="none">
+    <g data-inclusive-body-overlay="true">
       {/* Subtle anatomical body-type contours */}
       {bodyType === 'atletico' && (
         <g opacity={hasShirt ? 0.34 : 0.52}>
@@ -474,7 +474,7 @@ export function WheelchairFrontLayer({
   const highlight = deriveLightTint(color, 0.35);
 
   return (
-    <g data-inclusive-wheelchair="front" pointerEvents="none">
+    <g data-inclusive-wheelchair="front">
       {/* Near side frame tube down to front caster & footrest */}
       <path
         d="M -24 -36 L 23 -36 Q 31 -36 33 -27 L 36 -9"
@@ -985,7 +985,7 @@ export function MobilityAidLayer({
   if (style === 'nenhum') return null;
 
   return (
-    <g data-inclusive-mobility-aid={style} pointerEvents="none">
+    <g data-inclusive-mobility-aid={style}>
       {(style === 'muleta_esq' || style === 'muletas_par') && renderForearmCrutch(-39, 4, color)}
       {(style === 'muleta_dir' || style === 'muletas_par') && renderForearmCrutch(29, -4, color)}
       {style === 'bengala_esq' && renderWalkingCane(-38, 3.5, color)}
@@ -1018,7 +1018,6 @@ export function HearingAidVector({ side, color }: HearingAidVectorProps): ReactE
     <g
       data-inclusive-hearing-aid={side}
       transform={`translate(${tx} -21) scale(${sx} 1)`}
-      pointerEvents="none"
     >
       {/* Curved behind-the-ear BTE processor shell */}
       <path
@@ -1095,7 +1094,7 @@ export function VitiligoHeadOverlay({
 
   if (pattern === 'assimetrico') {
     return (
-      <g data-inclusive-vitiligo="head-assimetrico" opacity={op} pointerEvents="none">
+      <g data-inclusive-vitiligo="head-assimetrico" opacity={op}>
         {/* Expressive organic patch sweeping around left eye, cheek & bridge */}
         <path
           d="M -29 -48 C -36 -38 -36 -20 -24 -14 C -12 -8 2 -14 8 -24 C 14 -34 10 -46 -2 -50 C -12 -54 -22 -56 -29 -48 Z"
@@ -1118,7 +1117,7 @@ export function VitiligoHeadOverlay({
   }
 
   return (
-    <g data-inclusive-vitiligo="head" opacity={op} pointerEvents="none">
+    <g data-inclusive-vitiligo="head" opacity={op}>
       {/* Left orbital / upper cheek organic patch */}
       <path
         d="M -26 -46 C -33 -37 -32 -22 -21 -17 C -10 -12 0 -20 2 -30 C 4 -40 -4 -50 -14 -51 C -20 -51 -24 -49 -26 -46 Z"
@@ -1166,7 +1165,7 @@ export function VitiligoBodyOverlay({
   switch (target) {
     case 'torso':
       return (
-        <g data-inclusive-vitiligo="body-torso" opacity={op} pointerEvents="none">
+        <g data-inclusive-vitiligo="body-torso" opacity={op}>
           {/* Collarbone / upper chest patch */}
           <path
             d="M -12 -20 C -6 -24 4 -22 8 -14 C 10 -8 4 -2 -4 -4 C -11 -6 -16 -14 -12 -20 Z"
@@ -1266,7 +1265,7 @@ export function MouthExtrasOverlay({
   const fangX = fangs === 'vampiro' ? 3.8 : 3.4;
 
   return (
-    <g data-inclusive-mouth-extras="true" pointerEvents="none">
+    <g data-inclusive-mouth-extras="true">
       {/* Fangs */}
       {fangs !== 'nenhum' && (
         <g>
@@ -1345,7 +1344,7 @@ export function HandRingsOverlay({ color }: HandRingsOverlayProps): ReactElement
   const shine = deriveLightTint(color, 0.6);
 
   return (
-    <g data-inclusive-hand-rings="true" pointerEvents="none">
+    <g data-inclusive-hand-rings="true">
       {/* Primary gem ring on index/middle finger */}
       <g transform="translate(-5.8 13.8) rotate(-18)">
         <rect

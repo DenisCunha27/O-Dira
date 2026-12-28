@@ -407,6 +407,7 @@ function TightAssetGizmo({
   scaleY = 1,
   showScaleHandle = true,
   allowBodyMove = true,
+  clipBounds,
   onHandleDown,
 }: {
   geomRef: React.RefObject<SVGGElement | null>;
@@ -415,6 +416,7 @@ function TightAssetGizmo({
   scaleY?: number;
   showScaleHandle?: boolean;
   allowBodyMove?: boolean;
+  clipBounds?: { minY?: number; maxY?: number };
   onHandleDown: (
     handle: 'body' | 'rotate' | 'scale' | 'scaleX' | 'scaleY',
     e: ReactPointerEvent<SVGElement>
@@ -430,15 +432,20 @@ function TightAssetGizmo({
     }
     try {
       const b = el.getBBox();
-      if (b.width > 0.5 && b.height > 0.5) {
-        setBox({ x: b.x, y: b.y, w: b.width, h: b.height });
+      let y0 = b.y;
+      let y1 = b.y + b.height;
+      if (clipBounds?.minY !== undefined) y0 = Math.max(y0, clipBounds.minY);
+      if (clipBounds?.maxY !== undefined) y1 = Math.min(y1, clipBounds.maxY);
+      const clippedH = y1 - y0;
+      if (b.width > 0.5 && clippedH > 0.5) {
+        setBox({ x: b.x, y: y0, w: b.width, h: clippedH });
       } else {
         setBox(null);
       }
     } catch {
       setBox(null);
     }
-  }, [geomRef, depKey]);
+  }, [geomRef, depKey, clipBounds?.minY, clipBounds?.maxY]);
 
   if (!box) return null;
 
@@ -702,7 +709,8 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const renderSlot = (
     slotId: GachaAdjustableSlotId,
     baseTransform: string | undefined,
-    content: ReactNode
+    content: ReactNode,
+    clipBounds?: { minY?: number; maxY?: number }
   ): ReactNode => {
     if (!content || isHidden(slotId)) return null;
     const effAdj = getSlotAdjustment(g.adjustments, slotId);
@@ -751,6 +759,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             depKey={gizmoDepKey}
             scaleX={effAdj.sx}
             scaleY={effAdj.sy}
+            clipBounds={clipBounds}
             onHandleDown={(h, e) => editInteractive.onSlotPointerDown(slotId, h, e)}
           />
         ) : null}
@@ -890,11 +899,15 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       },
       {
         key: 'hearingAidRight',
-        order: 12 + zOf('earRight'),
+        order: 12 + zOf('hearingAidRight'),
         node:
-          inc.hearingAid === 'dir' || inc.hearingAid === 'ambos' ? (
-            <HearingAidVector side="right" color={inc.hearingAidColor} />
-          ) : null,
+          inc.hearingAid === 'dir' || inc.hearingAid === 'ambos'
+            ? renderSlot(
+                'hearingAidRight',
+                undefined,
+                <HearingAidVector side="right" color={inc.hearingAidColor} />
+              )
+            : null,
       },
       {
         key: 'sideHairRight',
@@ -920,13 +933,26 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           'matrix(0.785 0 0 0.808 -2.5 -47.2)',
           <g data-export-part="face">
             {renderPrimitives(getFrame('headShape', g.headShape), skinColors, collector, 'headSkin')}
-            <VitiligoHeadOverlay
-              pattern={inc.vitiligo}
-              color={inc.vitiligoColor}
-              opacity={inc.vitiligoOpacity}
-            />
           </g>
         ),
+      },
+      {
+        key: 'vitiligoHead',
+        order: 32 + zOf('vitiligoHead'),
+        node:
+          inc.vitiligo === 'rosto' ||
+          inc.vitiligo === 'rosto_e_corpo' ||
+          inc.vitiligo === 'assimetrico'
+            ? renderSlot(
+                'vitiligoHead',
+                'matrix(0.785 0 0 0.808 -2.5 -47.2)',
+                <VitiligoHeadOverlay
+                  pattern={inc.vitiligo}
+                  color={inc.vitiligoColor}
+                  opacity={inc.vitiligoOpacity}
+                />
+              )
+            : null,
       },
       {
         key: 'blush',
@@ -957,15 +983,31 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'mouth',
           'matrix(1.124 0 0 1.157 13 -7)',
-          <>
-            {renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')}
-            <MouthExtrasOverlay
-              braces={inc.braces}
-              bracesColor={inc.bracesColor}
-              fangs={inc.fangs}
-            />
-          </>
+          renderPrimitives(getFrame('mouth', g.mouth), g.mouthColors, collector, 'mouth')
         ),
+      },
+      {
+        key: 'braces',
+        order: 52 + zOf('braces'),
+        node: inc.braces
+          ? renderSlot(
+              'braces',
+              'matrix(1.124 0 0 1.157 13 -7)',
+              <MouthExtrasOverlay braces={true} bracesColor={inc.bracesColor} fangs="nenhum" />
+            )
+          : null,
+      },
+      {
+        key: 'fangs',
+        order: 54 + zOf('fangs'),
+        node:
+          inc.fangs !== 'nenhum'
+            ? renderSlot(
+                'fangs',
+                'matrix(1.124 0 0 1.157 13 -7)',
+                <MouthExtrasOverlay braces={false} bracesColor={inc.bracesColor} fangs={inc.fangs} />
+              )
+            : null,
       },
       {
         key: 'eyeRight',
@@ -1092,11 +1134,15 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       },
       {
         key: 'hearingAidLeft',
-        order: 142 + zOf('earLeft'),
+        order: 142 + zOf('hearingAidLeft'),
         node:
-          inc.hearingAid === 'esq' || inc.hearingAid === 'ambos' ? (
-            <HearingAidVector side="left" color={inc.hearingAidColor} />
-          ) : null,
+          inc.hearingAid === 'esq' || inc.hearingAid === 'ambos'
+            ? renderSlot(
+                'hearingAidLeft',
+                undefined,
+                <HearingAidVector side="left" color={inc.hearingAidColor} />
+              )
+            : null,
       },
       {
         key: 'sideHairLeft',
@@ -1216,7 +1262,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     const prefix = isBack ? 'handR' : 'handL';
     const wrapperTransform = isBack ? 'matrix(-1 0 0 1 -0.8 1)' : 'translate(0.3 0)';
 
+    const forearmSlot: GachaAdjustableSlotId = isBack ? 'forearmRight' : 'forearmLeft';
     const handSlot: GachaAdjustableSlotId = isBack ? 'handRight' : 'handLeft';
+    const ringSlot: GachaAdjustableSlotId = isBack ? 'ringsRight' : 'ringsLeft';
     const gloveSlot: GachaAdjustableSlotId = isBack ? 'glovesRight' : 'glovesLeft';
     const wristSlot: GachaAdjustableSlotId = isBack ? 'wristRight' : 'wristLeft';
     const slvSlot: GachaAdjustableSlotId = isBack ? 'sleevesLowerRight' : 'sleevesLowerLeft';
@@ -1231,10 +1279,28 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
     }
 
     const armProsthesis = isBack ? inc.prosthesis.armRight : inc.prosthesis.armLeft;
+    const handSkinColors =
+      armProsthesis !== 'nenhum'
+        ? { c1: inc.prosthesis.color, c2: '#0F172A', c3: inc.prosthesis.accent }
+        : skinColors;
     const showRing =
       inc.rings === 'ambos' || (isBack ? inc.rings === 'dir' : inc.rings === 'esq');
 
     const parts: Array<{ key: string; order: number; node: ReactNode }> = [
+      {
+        key: 'forearm',
+        order: 8 + zOf(forearmSlot),
+        node: handFrame
+          ? renderSlot(
+              forearmSlot,
+              undefined,
+              <g clipPath={`url(#${uid}-clip-forearm)`}>
+                {renderPrimitives(handFrame.p, handSkinColors, collector, `${prefix}-forearm`)}
+              </g>,
+              { maxY: 2.4 }
+            )
+          : null,
+      },
       {
         key: 'skin',
         order: 10 + zOf(handSlot),
@@ -1242,18 +1308,18 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           ? renderSlot(
               handSlot,
               undefined,
-              <>
-                {renderPrimitives(
-                  handFrame.p,
-                  armProsthesis !== 'nenhum'
-                    ? { c1: inc.prosthesis.color, c2: '#0F172A', c3: inc.prosthesis.accent }
-                    : skinColors,
-                  collector,
-                  `${prefix}-skin`
-                )}
-                {showRing ? <HandRingsOverlay color={inc.ringsColor} /> : null}
-              </>
+              <g clipPath={`url(#${uid}-clip-hand-palm)`}>
+                {renderPrimitives(handFrame.p, handSkinColors, collector, `${prefix}-skin`)}
+              </g>,
+              { minY: 1.8 }
             )
+          : null,
+      },
+      {
+        key: 'rings',
+        order: 15 + zOf(ringSlot),
+        node: showRing
+          ? renderSlot(ringSlot, undefined, <HandRingsOverlay color={inc.ringsColor} />)
           : null,
       },
       {
@@ -1621,23 +1687,51 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
       case 'body': {
         const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 10;
+        const hasTorsoVitiligo =
+          inc.vitiligo === 'corpo' ||
+          inc.vitiligo === 'rosto_e_corpo' ||
+          inc.vitiligo === 'assimetrico';
+        const hasBustOverlay = inc.bustContour !== 'nenhum' || inc.bodyType !== 'medio';
         const parts = [
+          {
+            key: 'skinLower',
+            order: 9 + zOf('torsoLowerSkin'),
+            node: renderSlot(
+              'torsoLowerSkin',
+              'translate(0.6 0)',
+              <g clipPath={`url(#${uid}-clip-torso-lo)`}>
+                {renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin-lo')}
+              </g>,
+              { minY: 3.8 }
+            ),
+          },
           {
             key: 'skin',
             order: 10 + zOf('torsoSkin'),
             node: renderSlot(
               'torsoSkin',
               'translate(0.6 0)',
-              <>
-                {renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin')}
-                <VitiligoBodyOverlay
-                  pattern={inc.vitiligo}
-                  color={inc.vitiligoColor}
-                  opacity={inc.vitiligoOpacity}
-                  target="torso"
-                />
-              </>
+              <g clipPath={`url(#${uid}-clip-torso-up)`}>
+                {renderPrimitives(baseSkin?.body, skinColors, collector, 'body-skin-up')}
+              </g>,
+              { maxY: 4.4 }
             ),
+          },
+          {
+            key: 'vitiligoBody',
+            order: 15 + zOf('vitiligoBody'),
+            node: hasTorsoVitiligo
+              ? renderSlot(
+                  'vitiligoBody',
+                  'translate(0.6 0)',
+                  <VitiligoBodyOverlay
+                    pattern={inc.vitiligo}
+                    color={inc.vitiligoColor}
+                    opacity={inc.vitiligoOpacity}
+                    target="torso"
+                  />
+                )
+              : null,
           },
           {
             key: 'pant',
@@ -1665,18 +1759,22 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           },
           {
             key: 'bustOverlay',
-            order: 45 + zOf('torsoSkin'),
-            node: (
-              <BodyDiversityOverlay
-                bodyType={inc.bodyType}
-                bustContour={inc.bustContour}
-                skinColor={g.skinColor}
-                skinOutline={g.skinOutline}
-                hasShirt={g.shirt > 0}
-                shirtColor={g.shirt > 0 ? g.shirtColors.c1 : undefined}
-                shirtOutline={g.shirt > 0 ? g.shirtColors.c2 : undefined}
-              />
-            ),
+            order: 45 + zOf('bustContour'),
+            node: hasBustOverlay
+              ? renderSlot(
+                  'bustContour',
+                  undefined,
+                  <BodyDiversityOverlay
+                    bodyType={inc.bodyType}
+                    bustContour={inc.bustContour}
+                    skinColor={g.skinColor}
+                    skinOutline={g.skinOutline}
+                    hasShirt={g.shirt > 0}
+                    shirtColor={g.shirt > 0 ? g.shirtColors.c1 : undefined}
+                    shirtOutline={g.shirt > 0 ? g.shirtColors.c2 : undefined}
+                  />
+                )
+              : null,
           },
         ].sort((a, b) => a.order - b.order);
         return <>{parts.map((p) => (p.node ? <g key={p.key}>{p.node}</g> : null))}</>;
@@ -2066,6 +2164,19 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             ))}
           </clipPath>
         ))}
+        {/* Split-body & split-hand clip regions for independent upper/lower torso & forearm/palm editing */}
+        <clipPath id={`${uid}-clip-torso-up`}>
+          <rect x="-60" y="-80" width="120" height="84.4" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-torso-lo`}>
+          <rect x="-60" y="3.8" width="120" height="80" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-forearm`}>
+          <rect x="-40" y="-45" width="80" height="47.4" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-hand-palm`}>
+          <rect x="-40" y="1.8" width="80" height="45" />
+        </clipPath>
       </defs>
 
       {showBackdrop ? (
@@ -2090,12 +2201,28 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
               : undefined
           }
         >
-          <WheelchairBackLayer style={inc.wheelchair} color={inc.wheelchairColor} />
+          {inc.wheelchair !== 'nenhum' && !isHidden('wheelchair') ? (
+            <g transform={adjOf('wheelchair')}>
+              <WheelchairBackLayer style={inc.wheelchair} color={inc.wheelchairColor} />
+            </g>
+          ) : null}
           {renderExtraItemsLayer('back')}
           {petNode}
           {renderedPoseParts}
-          <WheelchairFrontLayer style={inc.wheelchair} color={inc.wheelchairColor} />
-          <MobilityAidLayer style={inc.mobilityAid} color={inc.mobilityAidColor} />
+          {inc.wheelchair !== 'nenhum'
+            ? renderSlot(
+                'wheelchair',
+                undefined,
+                <WheelchairFrontLayer style={inc.wheelchair} color={inc.wheelchairColor} />
+              )
+            : null}
+          {inc.mobilityAid !== 'nenhum'
+            ? renderSlot(
+                'mobilityAid',
+                undefined,
+                <MobilityAidLayer style={inc.mobilityAid} color={inc.mobilityAidColor} />
+              )
+            : null}
           {renderExtraItemsLayer('front')}
           {fxNode}
           {emoteNode}
@@ -2237,6 +2364,19 @@ export const GachaPartPreviewSvg = memo(function GachaPartPreviewSvg({
             ))}
           </clipPath>
         ))}
+        {/* Split-body & split-hand clip regions for independent upper/lower torso & forearm/palm editing */}
+        <clipPath id={`${uid}-clip-torso-up`}>
+          <rect x="-60" y="-80" width="120" height="84.4" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-torso-lo`}>
+          <rect x="-60" y="3.8" width="120" height="80" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-forearm`}>
+          <rect x="-40" y="-45" width="80" height="47.4" />
+        </clipPath>
+        <clipPath id={`${uid}-clip-hand-palm`}>
+          <rect x="-40" y="1.8" width="80" height="45" />
+        </clipPath>
       </defs>
       {mainNode}
       {subNode}

@@ -254,5 +254,16 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     };
     expect(getSlotAdjustment(movedPlusTorso, 'shirt').dy).toBeCloseTo(2.1 - 5, 1);
     expect(getSlotAdjustment(movedPlusTorso, 'jacket').dy).toBe(50);
+
+    // Split torso (torsoSkin -> torsoLowerSkin -> pantsPelvis) & split hands (handLeft -> forearmLeft)
+    expect(getSlotAdjustment(base, 'torsoLowerSkin').sy).toBe(1.23);
+    expect(getSlotAdjustment(base, 'pantsPelvis').sy).toBe(1.23);
+    expect(getSlotAdjustment(base, 'forearmLeft').rot).toBe(7);
+    expect(getSlotAdjustment(base, 'forearmRight').rot).toBe(59);
+    // Inclusive items inherit mouth / headSkin / handLeft until edited directly
+    expect(getSlotAdjustment(base, 'braces').sx).toBe(1.3);
+    expect(getSlotAdjustment(base, 'fangs').dy).toBe(1.3);
+    expect(getSlotAdjustment(base, 'hearingAidLeft').sx).toBe(0.84);
+    expect(getSlotAdjustment(base, 'ringsLeft').rot).toBe(7);
   });
 });
