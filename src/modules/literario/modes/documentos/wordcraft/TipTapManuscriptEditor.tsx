@@ -26,6 +26,7 @@ import {
   Target,
 } from 'lucide-react';
 import type {
+  ConlangDictionary,
   NoteBlock,
   UniverseCustomCategory,
   WorldEntity,
@@ -51,6 +52,7 @@ export interface TipTapManuscriptEditorProps {
   richHtml?: string;
   blocks: NoteBlock[];
   entities: WorldEntity[];
+  conlangDictionaries?: ConlangDictionary[];
   customCategories?: UniverseCustomCategory[];
   dailyWordGoal?: number;
   wordGoal?: number;
@@ -83,6 +85,7 @@ export function TipTapManuscriptEditor({
   richHtml,
   blocks,
   entities,
+  conlangDictionaries = [],
   customCategories,
   dailyWordGoal = 1000,
   wordGoal,
@@ -117,6 +120,23 @@ export function TipTapManuscriptEditor({
   const [goalPopoverOpen, setGoalPopoverOpen] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [wordCount, setWordCount] = useState(0);
+  const [activeConlangFont, setActiveConlangFont] = useState<string>('');
+
+  const availableConlangFonts = useMemo(
+    () =>
+      conlangDictionaries
+        .filter(
+          (d) =>
+            d.alphabetFont &&
+            Object.values(d.alphabetFont.glyphs || {}).some((g) => g.strokes.length > 0)
+        )
+        .map((d) => ({
+          id: d.id,
+          fontFamily: d.alphabetFont!.fontFamily,
+          label: d.alphabetFont!.displayName || d.name,
+        })),
+    [conlangDictionaries]
+  );
 
   const commitTimerRef = useRef<number | null>(null);
   const lastNoteIdRef = useRef<string>(noteId);
@@ -461,6 +481,21 @@ export function TipTapManuscriptEditor({
         </div>
 
         <div className="flex items-center gap-1">
+          {availableConlangFonts.length > 0 && (
+            <select
+              aria-label="Fonte do manuscrito (Conlang)"
+              value={activeConlangFont}
+              onChange={(e) => setActiveConlangFont(e.target.value)}
+              className="px-2 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[11px] font-medium text-[var(--text-primary)] max-w-[140px] truncate"
+            >
+              <option value="">Fonte Padrão</option>
+              {availableConlangFonts.map((f) => (
+                <option key={f.id} value={f.fontFamily}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          )}
           <IconButton
             label={`Snapshots (${snapshotCount})`}
             size="xs"
@@ -511,7 +546,14 @@ export function TipTapManuscriptEditor({
             className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-bold text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none"
           />
 
-          <div className="odira-tiptap-editor">
+          <div
+            className="odira-tiptap-editor"
+            style={{
+              fontFamily: activeConlangFont
+                ? `"${activeConlangFont}", sans-serif`
+                : undefined,
+            }}
+          >
             <EditorContent editor={editor} />
           </div>
         </div>

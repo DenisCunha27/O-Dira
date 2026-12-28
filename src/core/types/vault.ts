@@ -1531,6 +1531,35 @@ export interface ConlangEntry {
   createdAt: string;
 }
 
+export interface ConlangPhonotacticsConfig {
+  consonants: string[];
+  vowels: string[];
+  clusters?: string[];
+  syllablePatterns: string[];
+  minSyllables: number;
+  maxSyllables: number;
+  forbiddenSequences?: string[];
+}
+
+export interface ConlangGlyphStroke {
+  points: Array<{ x: number; y: number }>;
+  width?: number;
+}
+
+export interface ConlangGlyph {
+  char: string;
+  advanceWidth?: number;
+  strokes: ConlangGlyphStroke[];
+}
+
+export interface ConlangAlphabetFont {
+  fontFamily: string;
+  displayName: string;
+  strokeWidth: number;
+  glyphs: Record<string, ConlangGlyph>;
+  updatedAt: string;
+}
+
 export interface ConlangDictionary {
   id: string;
   universeId: string;
@@ -1541,6 +1570,8 @@ export interface ConlangDictionary {
   hiddenColumns?: string[];
   affixes: ConlangAffix[];
   entries: ConlangEntry[];
+  phonotactics?: ConlangPhonotacticsConfig;
+  alphabetFont?: ConlangAlphabetFont;
   createdAt: string;
   updatedAt: string;
 }

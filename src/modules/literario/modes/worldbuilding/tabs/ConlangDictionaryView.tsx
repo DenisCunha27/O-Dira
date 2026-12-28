@@ -22,6 +22,7 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Type,
   Upload,
   Wand2,
   X,
@@ -53,6 +54,9 @@ import {
   IPA_DIACRITICS_BAR,
   insertIpaCharAtSelection,
 } from '../../../literaryStudioHelpers';
+import { syncUniverseConlangFonts } from '../../../../../shared/utils/ttfFontBuilder';
+import { ConlangPhonotacticsDrawer } from './ConlangPhonotacticsDrawer';
+import { ConlangAlphabetStudioDrawer } from './ConlangAlphabetStudioDrawer';
 
 interface ConlangDictionaryViewProps {
   universeId: string;
@@ -114,11 +118,17 @@ export function ConlangDictionaryView({
   const [dictPage, setDictPage] = useState(1);
   const [affixDrawerOpen, setAffixDrawerOpen] = useState(false);
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+  const [phonotacticsDrawerOpen, setPhonotacticsDrawerOpen] = useState(false);
+  const [alphabetDrawerOpen, setAlphabetDrawerOpen] = useState(false);
   const [ipaBarOpen, setIpaBarOpen] = useState(false);
   const [renamingDict, setRenamingDict] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
   const lastFocusedInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    syncUniverseConlangFonts(dictionaries);
+  }, [dictionaries]);
 
   const handleInsertIpaSymbol = (char: string) => {
     const el = lastFocusedInputRef.current;
@@ -1000,6 +1010,30 @@ export function ConlangDictionaryView({
             </WbToolbarIconBtn>
 
             <WbToolbarIconBtn
+              label="Gerador Fonotático de Palavras"
+              active={phonotacticsDrawerOpen}
+              variant="secondary"
+              onClick={() => {
+                setPhonotacticsDrawerOpen((v) => !v);
+                setAlphabetDrawerOpen(false);
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
+
+            <WbToolbarIconBtn
+              label="Alfabeto & Fonte (.TTF)"
+              active={alphabetDrawerOpen}
+              variant="secondary"
+              onClick={() => {
+                setAlphabetDrawerOpen((v) => !v);
+                setPhonotacticsDrawerOpen(false);
+              }}
+            >
+              <Type className="w-3.5 h-3.5" />
+            </WbToolbarIconBtn>
+
+            <WbToolbarIconBtn
               label="Raízes e Afixos"
               active={affixDrawerOpen}
               variant="secondary"
@@ -1714,6 +1748,25 @@ export function ConlangDictionaryView({
             </WbBottomSheet>
           </div>
         </div>
+      )}
+
+      {active && (
+        <>
+          <ConlangPhonotacticsDrawer
+            open={phonotacticsDrawerOpen}
+            onClose={() => setPhonotacticsDrawerOpen(false)}
+            dictionary={active}
+            onUpdateDictionary={updateActive}
+            onNotify={onNotify}
+          />
+          <ConlangAlphabetStudioDrawer
+            open={alphabetDrawerOpen}
+            onClose={() => setAlphabetDrawerOpen(false)}
+            dictionary={active}
+            onUpdateDictionary={updateActive}
+            onNotify={onNotify}
+          />
+        </>
       )}
     </div>
   );

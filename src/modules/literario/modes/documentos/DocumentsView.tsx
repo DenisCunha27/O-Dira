@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  ConlangDictionary,
   CrossModuleLink,
   EditorialStatus,
   GalleryMediaItem,
@@ -70,6 +71,7 @@ interface DocumentsViewProps {
   galleryItems?: GalleryMediaItem[];
   books?: LibraryBook[];
   crossLinks?: CrossModuleLink[];
+  conlangDictionaries?: ConlangDictionary[];
   onNavigateTarget?: (kind: WorldBuildingTargetKind, id: string) => void;
 }
 
@@ -106,6 +108,7 @@ export function DocumentsView({
   onDeleteNote,
   onNotify,
   events = [],
+  conlangDictionaries = [],
 }: DocumentsViewProps) {
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<'editor' | 'corkboard'>('editor');
@@ -480,6 +483,7 @@ export function DocumentsView({
             richHtml={activeDoc.richHtml}
             blocks={activeDoc.blocks}
             entities={entities}
+            conlangDictionaries={conlangDictionaries}
             customCategories={universe?.customCategories}
             dailyWordGoal={dailyWordGoal}
             wordGoal={activeDoc.wordGoal}

@@ -33,6 +33,7 @@ import {
   buildUnifiedEntities,
   type UnifiedBacklink,
 } from '../../core/entities/entityRegistry';
+import { syncUniverseConlangFonts } from '../../shared/utils/ttfFontBuilder';
 import {
   isSafeBackgroundUrl,
   universeThemeToCssVars,
@@ -252,6 +253,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
     () => externalEntities || buildUnifiedEntities([], notes, bibleEntries),
     [externalEntities, notes, bibleEntries]
   );
+
+  useEffect(() => {
+    syncUniverseConlangFonts(conlangDictionaries);
+  }, [conlangDictionaries]);
 
   const manuscriptChapters = useMemo(
     () =>
@@ -493,6 +498,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               galleryItems={galleryItems}
               books={libraryData.books}
               crossLinks={crossLinks}
+              conlangDictionaries={conlangDictionaries}
               onNavigateTarget={handleNavigateTarget}
             />
           )}
