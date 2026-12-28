@@ -1,30 +1,58 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
 import { MidiAndVoiceRack } from './MidiAndVoiceRack';
 import {
+  AudioLines,
   Circle,
   Copy,
   Disc3,
   Download,
+  FolderInput,
   Mic,
+  Music2,
   Pause,
   Play,
   Plus,
   Repeat,
   Scissors,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
+  Upload,
   Volume2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
-import type { DawTrackData, MusicDawState } from '../../../../../core/types/vault';
+import type {
+  DawTrackData,
+  MusicDawState,
+  MusicPianoRollState,
+  MusicSequencerState,
+  MusicTrack,
+  SfxAudioItem,
+  StudioProject,
+} from '../../../../../core/types/vault';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
-import { encodeWav16Bit } from '../../../engine/synthEngine';
+import {
+  createDefaultSynthParams,
+  encodeWav16Bit,
+  renderNotesToWav,
+  type SynthPresetId,
+} from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
+import { renderStudioTrackToWav } from '../../audio/tabs/SoundCraftTab';
+import { renderSequencerStateToWav } from './SequencerView';
 
 export type DawTrackKind = 'synth' | 'drum' | 'audio' | 'mic';
 export type SnapDivision = '1/4' | '1/8' | '1/16' | 'tercina';
@@ -69,11 +97,20 @@ export interface DawIncomingClip {
   bpm: number;
 }
 
+export interface DawImportSources {
+  audioProjects?: StudioProject[];
+  pianoRoll?: MusicPianoRollState;
+  sequencer?: MusicSequencerState;
+  vinylTracks?: MusicTrack[];
+  sfxItems?: SfxAudioItem[];
+}
+
 export interface DawStudioViewProps {
   initialState?: MusicDawState;
   onChangeState?: (next: MusicDawState) => void;
   incomingClip?: DawIncomingClip | null;
   onConsumeIncomingClip?: () => void;
+  importSources?: DawImportSources;
   onPublishToVinyl?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onPublishToSfx?: (payload: { title: string; blob: Blob; duration: number }) => void;
   onNotify?: (msg: string) => void;
@@ -136,6 +173,7 @@ export function DawStudioView({
   onChangeState,
   incomingClip,
   onConsumeIncomingClip,
+  importSources,
   onPublishToVinyl,
   onPublishToSfx,
   onNotify,
@@ -368,9 +406,93 @@ export function DawStudioView({
   const recordedChunksRef = useRef<Blob[]>([]);
   const tracksRef = useRef(tracks);
   tracksRef.current = tracks;
+  const decodedClipsRef = useRef<Map<string, AudioBuffer>>(new Map());
+  const hydratingBlobIdsRef = useRef<Set<string>>(new Set());
+  const decodingClipKeysRef = useRef<Set<string>>(new Set());
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const trackNodesRef = useRef<Map<string, { gain: GainNode; panner: StereoPannerNode }>>(new Map());
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
-  const totalBeats = 32;
   const beatsPerBar = getBeatsPerBar(timeSig);
+  const totalBeats = useMemo(() => {
+    const maxClipEnd = tracks.reduce(
+      (max, t) => t.clips.reduce((m, c) => Math.max(m, c.startBeat + c.lengthBeats), max),
+      32
+    );
+    return Math.max(32, Math.ceil(maxClipEnd / beatsPerBar) * beatsPerBar);
+  }, [tracks, beatsPerBar]);
+
+  // Hydrate missing blobs from IndexedDB and decode clip AudioBuffers whenever tracks change
+  useEffect(() => {
+    let alive = true;
+    const missingBlobIds = new Set<string>();
+    const toDecode: Array<{ key: string; blob: Blob }> = [];
+
+    for (const trk of tracks) {
+      for (const clp of trk.clips) {
+        if (clp.blobId && !clp.blob && !hydratingBlobIdsRef.current.has(clp.blobId)) {
+          missingBlobIds.add(clp.blobId);
+        }
+        if (clp.blob) {
+          const key = clp.blobId || clp.id;
+          if (!decodedClipsRef.current.has(key) && !decodingClipKeysRef.current.has(key)) {
+            toDecode.push({ key, blob: clp.blob });
+          }
+        }
+      }
+    }
+
+    if (missingBlobIds.size > 0) {
+      for (const id of missingBlobIds) hydratingBlobIdsRef.current.add(id);
+      void Promise.all(
+        Array.from(missingBlobIds).map(async (blobId) => ({
+          blobId,
+          blob: await getBlob(blobId),
+        }))
+      ).then((loaded) => {
+        if (!alive) return;
+        const blobMap = new Map<string, Blob>();
+        for (const entry of loaded) {
+          if (entry.blob) blobMap.set(entry.blobId, entry.blob);
+        }
+        if (blobMap.size === 0) return;
+        setTracks((prev) =>
+          prev.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) =>
+              c.blobId && !c.blob && blobMap.has(c.blobId)
+                ? { ...c, blob: blobMap.get(c.blobId) }
+                : c
+            ),
+          }))
+        );
+      });
+    }
+
+    if (toDecode.length > 0) {
+      const ctx = MusicAudioHub.getContext();
+      for (const item of toDecode) {
+        decodingClipKeysRef.current.add(item.key);
+        void item.blob
+          .arrayBuffer()
+          .then((buf) => ctx.decodeAudioData(buf.slice(0)))
+          .then((decoded) => {
+            if (alive) decodedClipsRef.current.set(item.key, decoded);
+          })
+          .catch(() => {
+            // ignore unsupported/unplayable blob
+          })
+          .finally(() => {
+            decodingClipKeysRef.current.delete(item.key);
+          });
+      }
+    }
+
+    return () => {
+      alive = false;
+    };
+  }, [tracks]);
 
   // Consume incoming clip from PianoRoll or Sequencer (persist blob to IndexedDB)
   useEffect(() => {
@@ -441,12 +563,121 @@ export function DawStudioView({
     [ensureCtx]
   );
 
+  const stopScheduledAudio = useCallback(() => {
+    for (const src of activeSourcesRef.current) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {
+        // ignore already stopped sources
+      }
+    }
+    activeSourcesRef.current.clear();
+    for (const nodes of trackNodesRef.current.values()) {
+      try {
+        nodes.gain.disconnect();
+        nodes.panner.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    trackNodesRef.current.clear();
+  }, []);
+
+  const scheduleAudioFromBeat = useCallback(
+    (startBeat: number) => {
+      const ctx = ensureCtx();
+      const masterIn = MusicAudioHub.getMasterInput();
+      stopScheduledAudio();
+
+      const currentTracks = tracksRef.current;
+      const hasSolo = currentTracks.some((t) => t.solo);
+      const beatSec = 60 / Math.max(40, Math.min(240, bpm));
+      const now = ctx.currentTime;
+
+      for (const track of currentTracks) {
+        const gainNode = ctx.createGain();
+        const isAudible = !track.muted && (!hasSolo || track.solo);
+        gainNode.gain.setValueAtTime(isAudible ? dbToGain(track.volumeDb) : 0, now);
+
+        const panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(Math.max(-1, Math.min(1, track.pan)), now);
+
+        gainNode.connect(panner);
+        panner.connect(masterIn);
+        trackNodesRef.current.set(track.id, { gain: gainNode, panner });
+
+        for (const clip of track.clips) {
+          const clipStart = clip.startBeat;
+          const clipEnd = clip.startBeat + clip.lengthBeats;
+          if (clipEnd <= startBeat) continue;
+
+          const key = clip.blobId || clip.id;
+          const audioBuf = decodedClipsRef.current.get(key);
+          if (!audioBuf) continue;
+
+          let when = now;
+          let offsetSec = 0;
+          let durSec = 0;
+
+          if (startBeat <= clipStart) {
+            when = now + (clipStart - startBeat) * beatSec;
+            offsetSec = 0;
+            durSec = Math.min(clip.lengthBeats * beatSec, audioBuf.duration);
+          } else {
+            when = now;
+            offsetSec = (startBeat - clipStart) * beatSec;
+            durSec = Math.min(
+              (clipEnd - startBeat) * beatSec,
+              Math.max(0, audioBuf.duration - offsetSec)
+            );
+          }
+
+          if (durSec <= 0.01 || offsetSec >= audioBuf.duration) continue;
+
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(gainNode);
+          src.onended = () => {
+            activeSourcesRef.current.delete(src);
+            try {
+              src.disconnect();
+            } catch {
+              // ignore
+            }
+          };
+          activeSourcesRef.current.add(src);
+          src.start(when, offsetSec, durSec);
+        }
+      }
+    },
+    [bpm, ensureCtx, stopScheduledAudio]
+  );
+
+  // Update mute / solo / volume / pan in real time during playback
+  useEffect(() => {
+    if (!isPlaying || trackNodesRef.current.size === 0) return;
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const hasSolo = tracks.some((t) => t.solo);
+    for (const track of tracks) {
+      const nodes = trackNodesRef.current.get(track.id);
+      if (!nodes) continue;
+      const isAudible = !track.muted && (!hasSolo || track.solo);
+      nodes.gain.gain.setTargetAtTime(isAudible ? dbToGain(track.volumeDb) : 0, now, 0.015);
+      nodes.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, track.pan)), now, 0.015);
+    }
+  }, [tracks, isPlaying]);
+
   const stopTransport = useCallback(() => {
     recordSessionTokenRef.current += 1;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    stopScheduledAudio();
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
     }
@@ -461,7 +692,7 @@ export function DawStudioView({
     if (MusicAudioHub.getActiveOwner() === 'daw') {
       MusicAudioHub.stopOwner('daw');
     }
-  }, []);
+  }, [stopScheduledAudio]);
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {
@@ -471,6 +702,7 @@ export function DawStudioView({
     ensureCtx();
     MusicAudioHub.claimPlayback('daw', stopTransport);
     setIsPlaying(true);
+    scheduleAudioFromBeat(playheadBeatRef.current);
     lastFrameRef.current = performance.now();
     lastMetroBeatRef.current = -1;
 
@@ -479,27 +711,48 @@ export function DawStudioView({
       lastFrameRef.current = now;
       const deltaBeats = (dtSec * bpm) / 60;
 
+      let wrappedToBeat: number | null = null;
       setPlayheadBeat((prev) => {
         let next = prev + deltaBeats;
         if (loopEnabled && next >= loopEndBeat) {
           next = loopStartBeat;
+          wrappedToBeat = loopStartBeat;
         } else if (next >= totalBeats) {
           next = 0;
+          wrappedToBeat = 0;
         }
         const wholeBeat = Math.floor(next);
         if (metronomeOn && wholeBeat !== lastMetroBeatRef.current) {
           lastMetroBeatRef.current = wholeBeat;
           triggerMetronomeClick(wholeBeat % beatsPerBar === 0);
         }
-        setMeterLevel(0.25 + Math.abs(Math.sin(next * 2.4)) * 0.6);
+        const livePeak = MusicAudioHub.getPeakLevel();
+        setMeterLevel(livePeak > 0.01 ? livePeak : 0.12 + Math.abs(Math.sin(next * 2.4)) * 0.18);
         return next;
       });
+
+      if (wrappedToBeat !== null) {
+        scheduleAudioFromBeat(wrappedToBeat);
+      }
 
       rafRef.current = requestAnimationFrame(tick);
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [isPlaying, bpm, loopEnabled, loopStartBeat, loopEndBeat, metronomeOn, beatsPerBar, ensureCtx, triggerMetronomeClick, stopTransport]);
+  }, [
+    isPlaying,
+    bpm,
+    loopEnabled,
+    loopStartBeat,
+    loopEndBeat,
+    totalBeats,
+    metronomeOn,
+    beatsPerBar,
+    ensureCtx,
+    triggerMetronomeClick,
+    stopTransport,
+    scheduleAudioFromBeat,
+  ]);
 
   // Keyboard shortcuts: Space (Play/Pause), S (Blade), Ctrl+D (Duplicate clip)
   useEffect(() => {
@@ -760,12 +1013,221 @@ export function DawStudioView({
     }
   };
 
-  const timelineWidthPx = useMemo(() => totalBeats * zoomX, [zoomX]);
+  const timelineWidthPx = useMemo(() => totalBeats * zoomX, [totalBeats, zoomX]);
   const [midiPopoverOpen, setMidiPopoverOpen] = useState(false);
+  const [importMenuOpen, setImportMenuOpen] = useState(false);
+  const [importingAudio, setImportingAudio] = useState(false);
+  const [dragOverTrackId, setDragOverTrackId] = useState<string | null>(null);
   const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
   const hasArmedMic = useMemo(
     () => tracks.some((t) => t.kind === 'mic' && t.armed),
     [tracks]
+  );
+
+  const importAudioBlobToDaw = useCallback(
+    async (
+      blob: Blob,
+      rawTitle: string,
+      opts?: { targetTrackId?: string; startBeat?: number; durationHint?: number }
+    ) => {
+      const ctx = ensureCtx();
+      const title = rawTitle.replace(/\.[^.]+$/, '').trim() || 'Áudio Importado';
+      let duration = opts?.durationHint ?? 0;
+      let decoded: AudioBuffer | null = null;
+      try {
+        const arr = await blob.arrayBuffer();
+        decoded = await ctx.decodeAudioData(arr.slice(0));
+        duration = decoded.duration;
+      } catch {
+        if (!duration || duration <= 0) {
+          onNotify?.(`Não foi possível decodificar "${title}". Use .mp3, .wav ou .ogg válido.`);
+          return;
+        }
+      }
+
+      const blobId = generateId('daw_clip');
+      if (decoded) {
+        decodedClipsRef.current.set(blobId, decoded);
+      }
+      await saveBlob(blobId, blob, {
+        name: `${title}.wav`,
+        type: blob.type || 'audio/wav',
+      });
+
+      const clipBeats = Math.max(
+        0.5,
+        Math.round((duration / (60 / Math.max(40, Math.min(240, bpm)))) * 4) / 4
+      );
+      const startBeat = Math.max(0, Math.round((opts?.startBeat ?? 0) * 4) / 4);
+
+      setTracks((prev) => {
+        if (opts?.targetTrackId && prev.some((t) => t.id === opts.targetTrackId)) {
+          return prev.map((t) => {
+            if (t.id !== opts.targetTrackId) return t;
+            const newClip: DawClip = {
+              id: generateId('clp'),
+              name: title,
+              startBeat,
+              lengthBeats: clipBeats,
+              blobId,
+              blob,
+              color: t.color,
+            };
+            return { ...t, clips: [...t.clips, newClip] };
+          });
+        }
+        const color = TRACK_COLORS[prev.length % TRACK_COLORS.length];
+        const newTrack: DawTrack = {
+          id: generateId('trk'),
+          name: title,
+          kind: 'audio',
+          color,
+          muted: false,
+          solo: false,
+          armed: false,
+          volumeDb: -2,
+          pan: 0,
+          clips: [
+            {
+              id: generateId('clp'),
+              name: title,
+              startBeat,
+              lengthBeats: clipBeats,
+              blobId,
+              blob,
+              color,
+            },
+          ],
+          showAutomation: false,
+          automationLane: 'volume',
+          volumeAutomation: [
+            { beat: 0, value: 0.85 },
+            { beat: Math.max(16, startBeat + clipBeats), value: 0.85 },
+          ],
+          panAutomation: [
+            { beat: 0, value: 0.5 },
+            { beat: Math.max(16, startBeat + clipBeats), value: 0.5 },
+          ],
+        };
+        return [...prev, newTrack];
+      });
+      onNotify?.(`"${title}" importado na DAW!`);
+    },
+    [bpm, ensureCtx, onNotify]
+  );
+
+  const handleImportLocalFiles = useCallback(
+    async (files: FileList | File[], targetTrackId?: string, startBeat = 0) => {
+      const audioFiles = Array.from(files).filter(
+        (f) => /\.(mp3|wav|ogg|m4a|flac|webm)$/i.test(f.name) || f.type.startsWith('audio/')
+      );
+      if (audioFiles.length === 0) {
+        onNotify?.('Selecione arquivos de áudio (.mp3, .wav, .ogg, .m4a, .flac).');
+        return;
+      }
+      setImportingAudio(true);
+      try {
+        for (const file of audioFiles) {
+          await importAudioBlobToDaw(file, file.name, { targetTrackId, startBeat });
+        }
+      } finally {
+        setImportingAudio(false);
+        setImportMenuOpen(false);
+      }
+    },
+    [importAudioBlobToDaw, onNotify]
+  );
+
+  const handleImportFromAudioStudio = useCallback(
+    async (proj: StudioProject) => {
+      if (!proj.audioTrack?.blobId) return;
+      setImportingAudio(true);
+      try {
+        const rendered = await renderStudioTrackToWav(proj.audioTrack.blobId, proj.audioTrack);
+        const blob = rendered?.blob ?? (await getBlob(proj.audioTrack.blobId));
+        if (!blob) {
+          onNotify?.('Áudio do projeto não encontrado no cofre local.');
+          return;
+        }
+        const title = proj.audioTrack.name || proj.name || 'Áudio & EQ';
+        await importAudioBlobToDaw(blob, title, {
+          durationHint: rendered?.duration ?? proj.audioTrack.duration,
+        });
+        setImportMenuOpen(false);
+      } finally {
+        setImportingAudio(false);
+      }
+    },
+    [importAudioBlobToDaw, onNotify]
+  );
+
+  const handleImportFromPianoRoll = useCallback(async () => {
+    const pr = importSources?.pianoRoll;
+    if (!pr || pr.notes.length === 0) {
+      onNotify?.('Adicione notas no Piano-Roll antes de importar.');
+      return;
+    }
+    setImportingAudio(true);
+    try {
+      const synthParams = {
+        ...createDefaultSynthParams(pr.synthParams.presetId as SynthPresetId),
+        ...pr.synthParams,
+      };
+      const { blob, duration } = await renderNotesToWav(pr.notes, synthParams, pr.bpm || bpm, 32);
+      await importAudioBlobToDaw(blob, `PianoRoll · ${pr.synthParams.presetId}`, {
+        durationHint: duration,
+      });
+      setImportMenuOpen(false);
+    } finally {
+      setImportingAudio(false);
+    }
+  }, [bpm, importAudioBlobToDaw, importSources?.pianoRoll, onNotify]);
+
+  const handleImportFromSequencer = useCallback(async () => {
+    const seq = importSources?.sequencer;
+    if (!seq) return;
+    setImportingAudio(true);
+    try {
+      const { blob, duration } = await renderSequencerStateToWav(seq);
+      await importAudioBlobToDaw(blob, `Beat Pattern ${seq.activeSlot} (${seq.kit})`, {
+        durationHint: duration,
+      });
+      setImportMenuOpen(false);
+    } finally {
+      setImportingAudio(false);
+    }
+  }, [importAudioBlobToDaw, importSources?.sequencer]);
+
+  const handleImportFromBlobId = useCallback(
+    async (blobId: string | undefined, title: string, durationHint?: number) => {
+      if (!blobId) return;
+      setImportingAudio(true);
+      try {
+        const blob = await getBlob(blobId);
+        if (!blob) {
+          onNotify?.(`Arquivo "${title}" não encontrado no armazenamento local.`);
+          return;
+        }
+        await importAudioBlobToDaw(blob, title, { durationHint });
+        setImportMenuOpen(false);
+      } finally {
+        setImportingAudio(false);
+      }
+    },
+    [importAudioBlobToDaw, onNotify]
+  );
+
+  const availableAudioProjects = useMemo(
+    () => (importSources?.audioProjects || []).filter((p) => Boolean(p.audioTrack?.blobId)),
+    [importSources?.audioProjects]
+  );
+  const availableVinylTracks = useMemo(
+    () => (importSources?.vinylTracks || []).filter((t) => Boolean(t.blobId)),
+    [importSources?.vinylTracks]
+  );
+  const availableSfxItems = useMemo(
+    () => (importSources?.sfxItems || []).filter((s) => Boolean(s.blobId)),
+    [importSources?.sfxItems]
   );
 
   return (
@@ -836,6 +1298,164 @@ export function DawStudioView({
           {midiPopoverOpen && (
             <div className="absolute left-0 top-full z-40 mt-2 w-full max-w-2xl rounded-xl border border-zinc-700 bg-zinc-950 p-2 shadow-2xl">
               <MidiAndVoiceRack mode="daw" onNotify={onNotify} />
+            </div>
+          )}
+
+          <AccessibleTooltip content="Importar áudios do computador ou de outras abas do Estúdio (Áudio & EQ, Piano-Roll, Sequenciador, Vinis, SFX)" side="bottom">
+            <button
+              type="button"
+              onClick={() => setImportMenuOpen((v) => !v)}
+              aria-expanded={importMenuOpen}
+              aria-label="Importar áudios"
+              disabled={importingAudio}
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                importMenuOpen
+                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+              } disabled:opacity-50`}
+            >
+              <FolderInput className="h-3.5 w-3.5" />
+              {importingAudio ? 'Importando...' : 'Importar'}
+            </button>
+          </AccessibleTooltip>
+
+          {importMenuOpen && (
+            <div className="odira-popover-enter absolute left-0 top-full z-40 mt-2 w-80 sm:w-96 max-h-[70vh] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] p-3 shadow-[var(--shadow-elevated)] backdrop-blur-md space-y-3 text-xs text-[var(--cg-ink)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+                <span className="font-semibold text-[var(--cg-ink)]">Importar Áudio para a DAW</span>
+                <label className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:brightness-105">
+                  <Upload className="h-3 w-3" />
+                  Do Computador
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac"
+                    multiple
+                    aria-label="Importar arquivos de áudio do computador para a DAW"
+                    className="hidden"
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      if (e.target.files?.length) {
+                        void handleImportLocalFiles(e.target.files);
+                      }
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* Abas do Estúdio Musical */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                  Outras Abas do Estúdio
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={importingAudio || !importSources?.pianoRoll?.notes?.length}
+                    onClick={() => void handleImportFromPianoRoll()}
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#34D399]/50 disabled:opacity-45 cursor-pointer"
+                  >
+                    <Music2 className="h-3.5 w-3.5 text-[#34D399] shrink-0" />
+                    <span className="truncate">Piano-Roll</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingAudio || !importSources?.sequencer}
+                    onClick={() => void handleImportFromSequencer()}
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#34D399]/50 disabled:opacity-45 cursor-pointer"
+                  >
+                    <AudioLines className="h-3.5 w-3.5 text-[#34D399] shrink-0" />
+                    <span className="truncate">Sequenciador</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Áudio & Equalização */}
+              {availableAudioProjects.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Áudio &amp; Equalização ({availableAudioProjects.length})
+                  </div>
+                  <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                    {availableAudioProjects.map((proj) => (
+                      <button
+                        key={proj.id}
+                        type="button"
+                        disabled={importingAudio}
+                        onClick={() => void handleImportFromAudioStudio(proj)}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <SlidersHorizontal className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <span className="truncate">{proj.audioTrack?.name || proj.name}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                          {proj.audioTrack?.duration ? `${proj.audioTrack.duration.toFixed(1)}s` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Vitrola & Vinis */}
+              {availableVinylTracks.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Vitrola &amp; Vinis ({availableVinylTracks.length})
+                  </div>
+                  <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                    {availableVinylTracks.map((trk) => (
+                      <button
+                        key={trk.id}
+                        type="button"
+                        disabled={importingAudio}
+                        onClick={() => void handleImportFromBlobId(trk.blobId, trk.title, trk.duration)}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <Disc3 className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <span className="truncate">{trk.title}</span>
+                        </span>
+                        <span className="text-[10px] text-[var(--cg-ink-muted)] truncate max-w-[90px]">
+                          {trk.artist}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Banco de SFX */}
+              {availableSfxItems.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Banco de SFX ({availableSfxItems.length})
+                  </div>
+                  <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                    {availableSfxItems.map((sfx) => (
+                      <button
+                        key={sfx.id}
+                        type="button"
+                        disabled={importingAudio}
+                        onClick={() => void handleImportFromBlobId(sfx.blobId, sfx.name, sfx.duration)}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <Sparkles className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <span className="truncate">{sfx.name}</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
+                          {sfx.duration.toFixed(1)}s
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="text-[10px] text-[var(--cg-ink-muted)] pt-1 border-t border-[var(--border-subtle)]">
+                Dica: também é possível arrastar arquivos .mp3/.wav/.ogg direto sobre qualquer faixa da timeline.
+              </div>
             </div>
           )}
 
@@ -1096,6 +1716,9 @@ export function DawStudioView({
                   const rect = e.currentTarget.getBoundingClientRect();
                   const beat = Math.max(0, Math.min(totalBeats, (e.clientX - rect.left) / zoomX));
                   setPlayheadBeat(beat);
+                  if (isPlayingRef.current) {
+                    scheduleAudioFromBeat(beat);
+                  }
                 }}
               >
               {/* Loop Region */}
@@ -1173,6 +1796,23 @@ export function DawStudioView({
                         aria-label={`Nome da faixa ${track.name}`}
                         className="min-w-0 flex-1 rounded bg-transparent px-1 text-xs font-medium text-zinc-100 focus:bg-zinc-950"
                       />
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content={`Importar arquivo de áudio nesta faixa (${track.name})`} side="top">
+                      <label className="cursor-pointer text-zinc-500 hover:text-emerald-400">
+                        <Upload className="h-3 w-3" />
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac"
+                          aria-label={`Importar áudio na faixa ${track.name}`}
+                          className="hidden"
+                          onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                            if (e.target.files?.length) {
+                              void handleImportLocalFiles(e.target.files, track.id, 0);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </AccessibleTooltip>
                     <AccessibleTooltip content={`Excluir faixa ${track.name}`} side="top">
                       <button
@@ -1326,10 +1966,34 @@ export function DawStudioView({
 
                 {/* Track Clips Lane */}
                 <div
-                  className={`relative flex-1 ${
-                    trackIdx % 2 === 1 ? 'bg-[#0F131B]' : 'bg-[#0B0E14]'
+                  className={`relative flex-1 transition-colors ${
+                    dragOverTrackId === track.id
+                      ? 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/60'
+                      : trackIdx % 2 === 1
+                        ? 'bg-[#0F131B]'
+                        : 'bg-[#0B0E14]'
                   }`}
                   style={{ width: `${timelineWidthPx}px` }}
+                  onDragOver={(e: DragEvent<HTMLDivElement>) => {
+                    if (e.dataTransfer.types.includes('Files')) {
+                      e.preventDefault();
+                      setDragOverTrackId(track.id);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    setDragOverTrackId((cur) => (cur === track.id ? null : cur));
+                  }}
+                  onDrop={(e: DragEvent<HTMLDivElement>) => {
+                    e.preventDefault();
+                    setDragOverTrackId(null);
+                    if (e.dataTransfer.files?.length) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const snapStep = getSnapStepBeats(snap);
+                      const rawBeat = Math.max(0, (e.clientX - rect.left) / zoomX);
+                      const startBeat = Math.floor(rawBeat / snapStep) * snapStep;
+                      void handleImportLocalFiles(e.dataTransfer.files, track.id, startBeat);
+                    }
+                  }}
                   onDoubleClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const snapStep = getSnapStepBeats(snap);

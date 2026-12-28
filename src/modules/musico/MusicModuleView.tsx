@@ -303,8 +303,9 @@ export function MusicModuleView({
         };
       });
       onMajorChange?.();
+      onChangeTool('estudio');
     },
-    [onUpdateData, onMajorChange]
+    [onUpdateData, onMajorChange, onChangeTool]
   );
 
   // Persistent Global Audio Engine (lives at App.tsx root)
@@ -758,6 +759,7 @@ export function MusicModuleView({
           <AudioModeView
             studioData={studioData}
             onUpdateStudio={onUpdateStudio}
+            onSendToDaw={(clip) => void handleExportClipToDaw(clip)}
             onNotify={onNotify}
           />
         </div>
@@ -825,6 +827,13 @@ export function MusicModuleView({
               key={`daw_${studioSpaceKey}`}
               initialState={studioState.daw}
               onChangeState={handleUpdateDawState}
+              importSources={{
+                audioProjects: studioData.projects,
+                pianoRoll: studioState.pianoRoll,
+                sequencer: studioState.sequencer,
+                vinylTracks: data.tracks,
+                sfxItems: data.sfxItems,
+              }}
               onPublishToVinyl={(p) => void handlePublishToVinyl(p)}
               onPublishToSfx={(p) =>
                 void handleSaveSfxToLibrary({

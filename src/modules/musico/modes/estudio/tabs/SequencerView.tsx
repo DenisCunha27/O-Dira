@@ -144,6 +144,62 @@ export interface SequencerViewProps {
   onNotify?: (msg: string) => void;
 }
 
+export async function renderSequencerStateToWav(
+  seq: MusicSequencerState
+): Promise<{ blob: Blob; duration: number }> {
+  const bpm = Math.max(40, Math.min(240, seq.bpm || 115));
+  const swing = seq.swing ?? 12;
+  const kit = (seq.kit as DrumKitId) || 'lofi_trap';
+  const activeSlot = (seq.activeSlot as PatternSlot) || 'A';
+  const pieces = seq.pieces?.length ? seq.pieces : INITIAL_PIECES;
+  const grid = seq.patterns?.[activeSlot] || createStarterPatternA();
+
+  const stepSec = 60 / bpm / 4;
+  const loops = 2;
+  const duration = stepSec * 16 * loops + 0.5;
+  const sampleRate = 44100;
+  const offline = new OfflineAudioContext(2, Math.ceil(duration * sampleRate), sampleRate);
+
+  const customBuffers: Record<string, AudioBuffer> = {};
+  for (const pc of pieces) {
+    if (!pc.customSampleBlobId) continue;
+    try {
+      const blob = await getBlob(pc.customSampleBlobId);
+      if (blob) {
+        customBuffers[pc.id] = await offline.decodeAudioData(await blob.arrayBuffer());
+      }
+    } catch {
+      // ignore broken custom sample
+    }
+  }
+
+  for (let loop = 0; loop < loops; loop += 1) {
+    for (let step = 0; step < 16; step += 1) {
+      const swingSec = step % 2 === 1 ? (swing / 100) * stepSec * 0.45 : 0;
+      const time = (loop * 16 + step) * stepSec + swingSec;
+      for (let r = 0; r < pieces.length; r += 1) {
+        const piece = pieces[r];
+        if (!piece || piece.muted) continue;
+        const val = grid[r]?.[step] ?? 0;
+        if (val === 0) continue;
+        triggerSynthDrum(
+          offline,
+          offline.destination,
+          piece.id,
+          kit,
+          piece.pitchSemitones,
+          Math.min(1, piece.volume * (val === 2 ? 1.25 : 0.85)),
+          time,
+          customBuffers[piece.id]
+        );
+      }
+    }
+  }
+
+  const rendered = await offline.startRendering();
+  return { blob: encodeWav16Bit(rendered), duration };
+}
+
 export function SequencerView({
   bpm: initialBpm,
   initialState,

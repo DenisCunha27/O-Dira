@@ -13,6 +13,7 @@ const SoundCraftTab = lazy(() =>
 export interface AudioModeViewProps {
   studioData: StudioWorkspaceData;
   onUpdateStudio: (updater: (prev: StudioWorkspaceData) => StudioWorkspaceData) => void;
+  onSendToDaw?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -22,6 +23,7 @@ export interface AudioModeViewProps {
 export function AudioModeView({
   studioData,
   onUpdateStudio,
+  onSendToDaw,
   onNotify,
 }: AudioModeViewProps) {
   const activeProject = useMemo(() => getActiveStudioProject(studioData), [studioData]);
@@ -62,6 +64,7 @@ export function AudioModeView({
           key={activeProject.id}
           project={activeProject}
           onUpdate={updateActive}
+          onSendToDaw={onSendToDaw}
           onNotify={onNotify}
         />
       </Suspense>

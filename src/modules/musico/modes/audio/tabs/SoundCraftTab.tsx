@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import {
   Activity,
+  AudioLines,
   Download,
   Mic,
   Pause,
@@ -26,6 +27,7 @@ import { MusicAudioHub } from '../../../engine/audioHub';
 interface SoundCraftTabProps {
   project: StudioProject;
   onUpdate: (patch: Partial<StudioProject>) => void;
+  onSendToDaw?: (payload: { title: string; blob: Blob; duration: number; bpm: number }) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -105,7 +107,7 @@ export async function renderStudioTrackToWav(
   };
 }
 
-export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProps) {
+export function SoundCraftTab({ project, onUpdate, onSendToDaw, onNotify }: SoundCraftTabProps) {
   const { openMenu } = useContextMenu();
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -735,6 +737,42 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
     onNotify('WAV exportado.');
   };
 
+  const handleSendToDaw = async () => {
+    if (!audioBuffer || !track || !onSendToDaw) return;
+    const title = track.name.replace(/\.[^.]+$/, '') || project.name || 'Áudio Editado';
+    if (track.blobId) {
+      const rendered = await renderStudioTrackToWav(track.blobId, track);
+      if (rendered) {
+        onSendToDaw({ title, blob: rendered.blob, duration: rendered.duration, bpm: 120 });
+        onNotify(`"${title}" enviado para a DAW!`);
+        return;
+      }
+    }
+    const sr = audioBuffer.sampleRate;
+    const rawSpan = Math.max(0.05, track.trimEnd - track.trimStart);
+    const outDuration = Math.max(0.05, rawSpan / track.speed);
+    const frameCount = Math.max(1, Math.round(outDuration * sr));
+    const offline = new OfflineAudioContext(audioBuffer.numberOfChannels, frameCount, sr);
+    const src = offline.createBufferSource();
+    src.buffer = audioBuffer;
+    src.playbackRate.value = track.speed;
+    src.connect(offline.destination);
+    src.start(0, track.trimStart, rawSpan);
+    const rendered = await offline.startRendering();
+    const channels: Float32Array[] = [];
+    for (let c = 0; c < rendered.numberOfChannels; c++) {
+      channels.push(rendered.getChannelData(c));
+    }
+    const wav = encodePcmToWav(channels, rendered.sampleRate);
+    onSendToDaw({
+      title,
+      blob: new Blob([wav], { type: 'audio/wav' }),
+      duration: Number(outDuration.toFixed(2)),
+      bpm: 120,
+    });
+    onNotify(`"${title}" enviado para a DAW!`);
+  };
+
   // Keyboard shortcuts (stable listener via ref — zero per-frame listener churn)
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandlerRef.current = (e: KeyboardEvent) => {
@@ -1179,6 +1217,18 @@ export function SoundCraftTab({ project, onUpdate, onNotify }: SoundCraftTabProp
                 <Download className="w-4 h-4" />
                 <span>WAV</span>
               </Button>
+              {onSendToDaw && (
+                <Button
+                  size="md"
+                  variant="primary"
+                  onClick={() => void handleSendToDaw()}
+                  title="Enviar áudio editado como clipe na DAW multipista"
+                  aria-label="Enviar para DAW"
+                >
+                  <AudioLines className="w-4 h-4" />
+                  <span>Enviar p/ DAW</span>
+                </Button>
+              )}
             </div>
 
             {/* Grouped Sliders Grid */}
