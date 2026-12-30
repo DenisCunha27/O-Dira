@@ -957,7 +957,7 @@ export function VisualModuleView({
                   categories: ['Personagem'],
                 })
               }
-              onSendToStudio={async ({ target, name, svgText, pngBlob, exportMode, layeredParts }) => {
+              onSendToStudio={async ({ target, name, config: avatarConfig, svgText, pngBlob, exportMode }) => {
                 if (target === 'video') {
                   if (pngBlob) {
                     await handleSendCharacterToVideo({ name, pngBlob });
@@ -966,13 +966,55 @@ export function VisualModuleView({
                   }
                   return;
                 }
+                const openProj =
+                  visualData.paintProjects.find((p) => p.id === visualData.activePaintProjectId) ??
+                  visualData.paintProjects[0];
+                if (!openProj) {
+                  onNotify('Abra ou crie um projeto em Desenho primeiro.');
+                  return;
+                }
+                const targetId = openProj.id;
+                const charName = name.trim() || 'Personagem';
+
+                if (exportMode === 'layered_group' && avatarConfig) {
+                  const riggedLayer: VisualPaintLayer = {
+                    id: generateId('lyr'),
+                    name: `${charName} (Rig)`,
+                    visible: true,
+                    locked: false,
+                    opacity: 1,
+                    blendMode: 'source-over' as const,
+                    riggedCharacter: {
+                      name: charName,
+                      config: structuredClone(avatarConfig),
+                      x: 0,
+                      y: 0,
+                      scale: 0.85,
+                      flipX: Boolean(avatarConfig.flipX),
+                    },
+                    strokes: [],
+                  };
+                  onUpdateVisual((prev) => ({
+                    ...prev,
+                    activeTool: 'novo',
+                    activePaintProjectId: targetId,
+                    paintProjects: prev.paintProjects.map((p) =>
+                      p.id === targetId
+                        ? {
+                            ...p,
+                            layers: [...p.layers, riggedLayer],
+                            updatedAt: new Date().toISOString(),
+                          }
+                        : p
+                    ),
+                  }));
+                  onNotify(`"${charName}" adicionado com rig animável (ossos + pupilas) em "${openProj.name}"!`);
+                  return;
+                }
+
                 if (target === 'vector') {
-                  const openProj =
-                    visualData.paintProjects.find((p) => p.id === visualData.activePaintProjectId) ??
-                    visualData.paintProjects.find((p) => p.mode === 'vector') ??
-                    visualData.paintProjects[0];
-                  const targetW = openProj?.width ?? 640;
-                  const targetH = openProj?.height ?? 1280;
+                  const targetW = openProj.width ?? 640;
+                  const targetH = openProj.height ?? 1280;
                   const parsed = parseSvgToVectorShapes(svgText, {
                     width: targetW,
                     height: targetH,
@@ -982,11 +1024,6 @@ export function VisualModuleView({
                     onNotify('Nenhuma forma vetorial encontrada para enviar.');
                     return;
                   }
-                  if (!openProj) {
-                    onNotify('Abra ou crie um projeto em Desenho primeiro.');
-                    return;
-                  }
-                  const targetId = openProj.id;
                   onUpdateVisual((prev) => ({
                     ...prev,
                     activeTool: 'novo',
@@ -1001,75 +1038,27 @@ export function VisualModuleView({
                         : p
                     ),
                   }));
-                  onNotify(`"${name}" adicionado ao projeto "${openProj.name}" (${parsed.shapes.length} forma(s))!`);
+                  onNotify(`"${charName}" adicionado ao projeto "${openProj.name}" (${parsed.shapes.length} forma(s))!`);
                   return;
                 }
-                if (target === 'pixel_anim') {
-                  const openProj =
-                    visualData.paintProjects.find((p) => p.id === visualData.activePaintProjectId) ??
-                    visualData.paintProjects.find((p) => p.mode === 'pixel') ??
-                    visualData.paintProjects[0];
-                  if (!openProj) {
-                    onNotify('Abra ou crie um projeto em Desenho primeiro.');
-                    return;
-                  }
-                  const targetId = openProj.id;
-                  const groupName = name.trim() || 'Personagem';
+
+                if (target === 'pixel_anim' && pngBlob) {
                   try {
-                    const layersToAdd: VisualPaintLayer[] = [];
-                    if (exportMode === 'layered_group' && layeredParts && layeredParts.length > 0) {
-                      const groupId = generateId('grp');
-                      layersToAdd.push({
-                        id: groupId,
-                        name: groupName,
-                        visible: true,
-                        locked: false,
-                        opacity: 1,
-                        isGroup: true,
-                        collapsed: false,
-                        strokes: [],
-                      });
-                      for (let i = 0; i < layeredParts.length; i++) {
-                        const part = layeredParts[i];
-                        if (!part.pngBlob) continue;
-                        const partBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}_${i}`;
-                        await saveBlob(partBlobId, part.pngBlob, {
-                          name: `${groupName}-${part.id}.png`,
-                          type: 'image/png',
-                        });
-                        layersToAdd.push({
-                          id: generateId('lyr'),
-                          name: part.label,
-                          visible: true,
-                          locked: false,
-                          opacity: 1,
-                          blendMode: 'source-over' as const,
-                          groupId,
-                          rasterBlobId: partBlobId,
-                          strokes: [],
-                        });
-                      }
-                    } else if (pngBlob) {
-                      const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
-                      await saveBlob(rasterBlobId, pngBlob, {
-                        name: `${groupName}.png`,
-                        type: 'image/png',
-                      });
-                      layersToAdd.push({
-                        id: generateId('lyr'),
-                        name: groupName,
-                        visible: true,
-                        locked: false,
-                        opacity: 1,
-                        blendMode: 'source-over' as const,
-                        rasterBlobId,
-                        strokes: [],
-                      });
-                    }
-                    if (layersToAdd.length === 0) {
-                      onNotify('Nenhuma camada gerada para o Desenho Pixel.');
-                      return;
-                    }
+                    const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
+                    await saveBlob(rasterBlobId, pngBlob, {
+                      name: `${charName}.png`,
+                      type: 'image/png',
+                    });
+                    const charLayer: VisualPaintLayer = {
+                      id: generateId('lyr'),
+                      name: charName,
+                      visible: true,
+                      locked: false,
+                      opacity: 1,
+                      blendMode: 'source-over' as const,
+                      rasterBlobId,
+                      strokes: [],
+                    };
                     onUpdateVisual((prev) => ({
                       ...prev,
                       activeTool: 'novo',
@@ -1078,19 +1067,15 @@ export function VisualModuleView({
                         p.id === targetId
                           ? {
                               ...p,
-                              layers: [...p.layers, ...layersToAdd],
+                              layers: [...p.layers, charLayer],
                               updatedAt: new Date().toISOString(),
                             }
                           : p
                       ),
                     }));
-                    onNotify(
-                      exportMode === 'layered_group'
-                        ? `Grupo "${groupName}" (${layersToAdd.length - 1} peças) adicionado em "${openProj.name}"!`
-                        : `"${groupName}" adicionado como nova camada em "${openProj.name}"!`
-                    );
+                    onNotify(`"${charName}" adicionado como nova camada em "${openProj.name}"!`);
                   } catch {
-                    onNotify('Não foi possível enviar o personagem para o Desenho Pixel.');
+                    onNotify('Não foi possível enviar o personagem para o Desenho.');
                   }
                 }
               }}

@@ -730,6 +730,15 @@ export type KritaBrushPresetId =
   | 'glow_fx'
   | 'smudge';
 
+export interface VisualRiggedCharacterLayer {
+  name: string;
+  config: CharacterAvatarConfig;
+  x: number;
+  y: number;
+  scale: number;
+  flipX?: boolean;
+}
+
 export interface VisualPaintLayer {
   id: string;
   name: string;
@@ -743,6 +752,7 @@ export interface VisualPaintLayer {
   collapsed?: boolean;
   rasterDataUrl?: string;
   rasterBlobId?: string;
+  riggedCharacter?: VisualRiggedCharacterLayer;
   strokes: Array<{
     id: string;
     tool: 'brush' | 'eraser' | 'line' | 'rect' | 'circle' | 'smudge';

@@ -158,6 +158,7 @@ export interface CharacterStudioViewProps {
   onSendToStudio?: (payload: {
     target: 'pixel_anim' | 'vector' | 'video';
     name: string;
+    config?: CharacterAvatarConfig;
     svgText: string;
     pngBlob?: Blob;
     rigJson: string;
@@ -1405,50 +1406,13 @@ export function CharacterStudioView({
       const charName = name.trim() || 'Personagem';
 
       if (exportMode === 'layered_group' && (target === 'vector' || target === 'pixel_anim')) {
-        const discovered =
-          availableParts.length > 0 ? availableParts : discoverAvailableAvatarParts(rawSvg);
-        const idsToExport =
-          selectedPartIds.size > 0
-            ? Array.from(selectedPartIds)
-            : discovered.map((p) => p.id);
-        const bundle = buildLayeredCharacterExport(rawSvg, charName, idsToExport);
-        const layeredParts: Array<{ id: string; label: string; svgText: string; pngBlob?: Blob }> = [];
-
-        if (target === 'pixel_anim') {
-          for (const part of bundle.parts) {
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(part.svg, 'image/svg+xml');
-            const partSvgEl = doc.documentElement as unknown as SVGSVGElement;
-            const partBlob = await renderAvatarSvgToPngBlob(partSvgEl, 640, 1280).catch(() => undefined);
-            layeredParts.push({
-              id: part.id,
-              label: part.label,
-              svgText: part.svg,
-              pngBlob: partBlob,
-            });
-          }
-        } else {
-          for (const part of bundle.parts) {
-            layeredParts.push({
-              id: part.id,
-              label: part.label,
-              svgText: part.svg,
-            });
-          }
-        }
-
-        const pngBlob =
-          target === 'pixel_anim'
-            ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
-            : undefined;
         onSendToStudio({
           target,
           name: charName,
-          svgText: bundle.groupedSvg,
-          pngBlob,
+          config: structuredClone(config),
+          svgText: rawSvg,
           rigJson,
           exportMode: 'layered_group',
-          layeredParts,
         });
         return;
       }
@@ -1461,7 +1425,15 @@ export function CharacterStudioView({
         target === 'pixel_anim' || target === 'video'
           ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
           : undefined;
-      onSendToStudio({ target, name: charName, svgText, pngBlob, rigJson, exportMode: 'image' });
+      onSendToStudio({
+        target,
+        name: charName,
+        config: structuredClone(config),
+        svgText,
+        pngBlob,
+        rigJson,
+        exportMode: 'image',
+      });
     },
     [name, config, onSendToStudio, onNotify, availableParts, selectedPartIds, partFraming]
   );

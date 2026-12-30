@@ -297,7 +297,7 @@ export function CharacterExportTab({
                   <span>Enviar para o Módulo Visual</span>
                 </h3>
                 <p className="text-[11px] text-[var(--cg-ink-muted)]">
-                  Exporte como imagem única ou como grupo de camadas &ldquo;{name || 'Personagem'}&rdquo; com cada parte na posição exata
+                  Exporte com rig pronto e animável (ossos + pupilas) direto no projeto aberto em Desenho, ou como imagem única
                 </p>
               </div>
               <div className="inline-flex rounded-lg border border-[var(--cg-border)] p-0.5 bg-[var(--cg-surface)]">
@@ -310,7 +310,7 @@ export function CharacterExportTab({
                     color: studioExportMode === 'layered_group' ? '#ffffff' : 'var(--cg-ink-muted)',
                   }}
                 >
-                  Grupo de Camadas
+                  Rig Animável
                 </button>
                 <button
                   type="button"
@@ -338,8 +338,8 @@ export function CharacterExportTab({
                 </div>
                 <div className="text-[10px] text-[var(--cg-ink-muted)]">
                   {studioExportMode === 'layered_group'
-                    ? `Grupo "${name || 'Personagem'}" com camadas separadas`
-                    : 'Camada única raster pronta'}
+                    ? `Personagem "${name || 'Personagem'}" riggado (ossos + pupilas) no projeto aberto`
+                    : 'Camada única raster no projeto aberto'}
                 </div>
               </button>
 
@@ -354,8 +354,8 @@ export function CharacterExportTab({
                 </div>
                 <div className="text-[10px] text-[var(--cg-ink-muted)]">
                   {studioExportMode === 'layered_group'
-                    ? `Grupo vetorial "${name || 'Personagem'}" por peça`
-                    : 'Vetor completo unificado'}
+                    ? `Personagem "${name || 'Personagem'}" riggado no projeto aberto`
+                    : 'Vetor completo unificado no projeto aberto'}
                 </div>
               </button>
 

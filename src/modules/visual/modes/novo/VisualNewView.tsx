@@ -141,6 +141,14 @@ import {
   type RigInteractionMode,
 } from '../../shared/SimpleArtRigOverlay';
 import {
+  RiggedCharacterCanvasLayers,
+  RiggedCharacterMiniToolbar,
+} from '../../shared/RiggedCharacterLayerOverlay';
+import {
+  normalizeGachaNebulaConfig,
+  type GachaRigPartName,
+} from '../../../../shared/utils/gachaNebulaTypes';
+import {
   InspectorSiblingTabsHeader,
   StudioAdjustmentsPanel,
   type StudioInspectorTab,
@@ -475,6 +483,7 @@ export function VisualNewView({
   const [rigOpen, setRigOpen] = useState(false);
   const [rigMode, setRigMode] = useState<RigInteractionMode>('pose');
   const [selectedBoneId, setSelectedBoneId] = useState<string | null>(null);
+  const [selectedCharRigPart, setSelectedCharRigPart] = useState<GachaRigPartName | null>(null);
   const [confirmDeleteProj, setConfirmDeleteProj] = useState(false);
 
   useEffect(() => {
@@ -4327,6 +4336,55 @@ export function VisualNewView({
                 </div>
               )}
 
+              {/* Rigged Character Floating Toolbar (Bone Pose + Pupil Gaze only) */}
+              {(() => {
+                const activeRigLayer = activeProj.layers.find(
+                  (l) => l.id === activeLayerId && Boolean(l.riggedCharacter)
+                );
+                if (!activeRigLayer) return null;
+                return (
+                  <RiggedCharacterMiniToolbar
+                    layer={activeRigLayer}
+                    selectedRigPart={selectedCharRigPart}
+                    onUpdateRiggedLayer={(updater) =>
+                      onUpdatePaintProject(activeProj.id, (p) => ({
+                        ...p,
+                        layers: p.layers.map((l) =>
+                          l.id === activeRigLayer.id && l.riggedCharacter
+                            ? { ...l, riggedCharacter: updater(l.riggedCharacter) }
+                            : l
+                        ),
+                      }))
+                    }
+                    onResetPose={() => {
+                      setSelectedCharRigPart(null);
+                      onUpdatePaintProject(activeProj.id, (p) => ({
+                        ...p,
+                        layers: p.layers.map((l) => {
+                          if (l.id !== activeRigLayer.id || !l.riggedCharacter) return l;
+                          const g = normalizeGachaNebulaConfig(l.riggedCharacter.config.gachaNebula);
+                          return {
+                            ...l,
+                            riggedCharacter: {
+                              ...l.riggedCharacter,
+                              config: {
+                                ...l.riggedCharacter.config,
+                                gachaNebula: {
+                                  ...g,
+                                  rigOverrides: {},
+                                  eyeGazeX: 0,
+                                  eyeGazeY: 0,
+                                },
+                              },
+                            },
+                          };
+                        }),
+                      }));
+                    }}
+                  />
+                );
+              })()}
+
               {/* Simple Bone Rig Floating Toolbar */}
               {rigOpen && (
                 <SimpleArtRigToolbar
@@ -4564,6 +4622,26 @@ export function VisualNewView({
                     </svg>
                   );
                 })()}
+
+                <RiggedCharacterCanvasLayers
+                  layers={activeProj.layers}
+                  activeLayerId={activeLayerId}
+                  canvasWidth={activeProj.width}
+                  canvasHeight={activeProj.height}
+                  selectedRigPart={selectedCharRigPart}
+                  onSelectRigPart={setSelectedCharRigPart}
+                  onSelectLayer={setActiveLayerId}
+                  onUpdateRiggedLayer={(layerId, updater) =>
+                    onUpdatePaintProject(activeProj.id, (p) => ({
+                      ...p,
+                      layers: p.layers.map((l) =>
+                        l.id === layerId && l.riggedCharacter
+                          ? { ...l, riggedCharacter: updater(l.riggedCharacter) }
+                          : l
+                      ),
+                    }))
+                  }
+                />
 
                 {rigOpen && (
                   <SimpleArtRigCanvasSvg
