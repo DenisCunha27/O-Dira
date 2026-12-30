@@ -1263,7 +1263,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
 
     if (animSmoothMode) {
       let rafId = 0;
-      const startTime = performance.now();
+      let startTime: number | null = null;
       let lastKeyIdx = -1;
 
       const tick = (now: number) => {
@@ -1271,7 +1271,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
         const frames = animFramesRef.current;
         if (frames.length <= 1 || seq.length === 0) return;
 
-        const elapsedSec = (now - startTime) / 1000;
+        if (startTime === null) startTime = now;
+        const elapsedSec = Math.max(0, (now - startTime) / 1000);
         const totalSteps = seq.length;
         const floatStep = (elapsedSec * animFps) % totalSteps;
         const stepA = Math.floor(floatStep) % totalSteps;
@@ -2853,19 +2854,22 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       recorder.start();
 
       await new Promise<void>((resolvePlayback) => {
-        const t0 = performance.now();
+        let t0: number | null = null;
         let lastIdx = 0;
         const step = (now: number) => {
-          const elapsedSec = (now - t0) / 1000;
-          const idx = Math.floor(elapsedSec * captureFps);
+          if (t0 === null) t0 = now;
+          const elapsedSec = Math.max(0, (now - t0) / 1000);
+          const idx = Math.max(0, Math.floor(elapsedSec * captureFps));
           if (idx >= renderedFrames.length) {
-            rctx.drawImage(renderedFrames[renderedFrames.length - 1], 0, 0);
+            const finalFrame = renderedFrames[renderedFrames.length - 1];
+            if (finalFrame) rctx.drawImage(finalFrame, 0, 0);
             resolvePlayback();
             return;
           }
           if (idx !== lastIdx) {
             lastIdx = idx;
-            rctx.drawImage(renderedFrames[idx], 0, 0);
+            const frame = renderedFrames[idx];
+            if (frame) rctx.drawImage(frame, 0, 0);
           }
           window.requestAnimationFrame(step);
         };
