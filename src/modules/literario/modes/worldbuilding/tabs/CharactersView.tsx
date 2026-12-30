@@ -1323,49 +1323,77 @@ export function CharactersView({
                   </div>
 
                   <div className="flex-1 w-full min-w-0 space-y-2.5">
-                    <input
-                      type="text"
-                      value={active.title}
-                      onChange={(e) => patchActiveChar({ title: e.target.value })}
-                      onBlur={flushActiveChar}
-                      placeholder="Nome do personagem..."
-                      className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
-                    />
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <input
+                        type="text"
+                        value={active.title}
+                        onChange={(e) => patchActiveChar({ title: e.target.value })}
+                        onBlur={flushActiveChar}
+                        placeholder="Nome do personagem..."
+                        className="flex-1 min-w-[160px] bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={profile.age || ''}
+                        onChange={(e) => patchProfile({ age: e.target.value })}
+                        placeholder="Idade"
+                        aria-label="Idade"
+                        className="wb-input-tonal w-24 sm:w-28 px-2.5 py-1 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
+                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={profile.fullName || ''}
+                        onChange={(e) => patchProfile({ fullName: e.target.value })}
+                        placeholder="Nome completo"
+                        aria-label="Nome Completo"
+                        className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
+                      <input
+                        type="text"
+                        value={profile.aliases || ''}
+                        onChange={(e) => patchProfile({ aliases: e.target.value })}
+                        placeholder="Apelidos / Epítetos"
+                        aria-label="Apelidos ou Epítetos"
+                        className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
                       <input
                         type="text"
                         value={profile.species || ''}
                         onChange={(e) => patchProfile({ species: e.target.value })}
                         placeholder="Espécie (ex.: Humana, Elfo)"
                         aria-label="Espécie"
-                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                        className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
                       />
                       <input
                         type="text"
-                        value={active.properties.papel || ''}
-                        onChange={(e) =>
+                        value={profile.occupation || active.properties.papel || ''}
+                        onChange={(e) => {
+                          patchProfile({ occupation: e.target.value });
                           patchActiveChar({
                             properties: { ...active.properties, papel: e.target.value },
-                          })
-                        }
+                          });
+                        }}
                         onBlur={flushActiveChar}
-                        placeholder="Papel / Título"
-                        aria-label="Papel ou Título"
-                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                        placeholder="Ocupação / Papel"
+                        aria-label="Ocupação ou Papel"
+                        className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
                       />
                       <input
                         type="text"
-                        value={active.properties.linhagem || ''}
-                        onChange={(e) =>
+                        value={profile.origin || active.properties.linhagem || ''}
+                        onChange={(e) => {
+                          patchProfile({ origin: e.target.value });
                           patchActiveChar({
                             properties: { ...active.properties, linhagem: e.target.value },
-                          })
-                        }
+                          });
+                        }}
                         onBlur={flushActiveChar}
-                        placeholder="Origem / Linhagem"
-                        aria-label="Origem ou Linhagem"
-                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                        placeholder="Origem / Lar"
+                        aria-label="Origem ou Lar"
+                        className="wb-input-tonal sm:col-span-2 px-2.5 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
                       />
                     </div>
 
@@ -1375,9 +1403,22 @@ export function CharactersView({
                       onChange={(e) => patchActiveChar({ summary: e.target.value })}
                       onBlur={flushActiveChar}
                       placeholder="Resumo rápido ou frase marcante..."
-                      className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
+                      className="wb-input-tonal w-full px-3 py-1.5 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
                     />
                   </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-[var(--wb-border-hairline)]">
+                  <StatusImportanceVisualControls
+                    status={profile.status}
+                    importance={active.properties.importancia ?? 3}
+                    onChangeStatus={(val) => patchProfile({ status: val })}
+                    onChangeImportance={(val) =>
+                      onUpdateNote(active.id, {
+                        properties: { ...active.properties, importancia: val },
+                      })
+                    }
+                  />
                 </div>
               </div>
 
@@ -1412,84 +1453,8 @@ export function CharactersView({
               {/* TAB 1: IDENTIDADE & ANATOMIA CLICÁVEL */}
               {activeTab === 'identidade' && (
                 <div className="space-y-4">
-                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          Nome Completo
-                        </span>
-                        <input
-                          type="text"
-                          value={profile.fullName || ''}
-                          onChange={(e) => patchProfile({ fullName: e.target.value })}
-                          placeholder="Nome civil / completo"
-                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          Apelidos / Epítetos
-                        </span>
-                        <input
-                          type="text"
-                          value={profile.aliases || ''}
-                          onChange={(e) => patchProfile({ aliases: e.target.value })}
-                          placeholder="Ex.: A Sombra do Norte"
-                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          Idade
-                        </span>
-                        <input
-                          type="text"
-                          value={profile.age || ''}
-                          onChange={(e) => patchProfile({ age: e.target.value })}
-                          placeholder="Ex.: 26 anos"
-                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          Origem / Lar
-                        </span>
-                        <input
-                          type="text"
-                          value={profile.origin || ''}
-                          onChange={(e) => patchProfile({ origin: e.target.value })}
-                          placeholder="Cidade, reino ou planeta"
-                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                        />
-                      </label>
-                      <label className="space-y-1 sm:col-span-2">
-                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          Ocupação
-                        </span>
-                        <input
-                          type="text"
-                          value={profile.occupation || ''}
-                          onChange={(e) => patchProfile({ occupation: e.target.value })}
-                          placeholder="Ex.: Cartógrafa, Capitã..."
-                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                        />
-                      </label>
-                    </div>
-
-                    <StatusImportanceVisualControls
-                      status={profile.status}
-                      importance={active.properties.importancia ?? 3}
-                      onChangeStatus={(val) => patchProfile({ status: val })}
-                      onChangeImportance={(val) =>
-                        onUpdateNote(active.id, {
-                          properties: { ...active.properties, importancia: val },
-                        })
-                      }
-                    />
-                  </div>
-
-                  {/* Interactive Linked / Blank Mannequin + Region Details */}
-                  <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,300px)_1fr] gap-4 items-start">
+                  {/* Interactive Fixed Mannequin + Region Details */}
+                  <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,370px)_1fr] gap-4 items-start">
                     <CharacterBodyMap
                       linkedAvatar={linkedAvatar}
                       characterName={active.title}
@@ -1500,15 +1465,9 @@ export function CharactersView({
 
                     <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--wb-border-hairline)]">
-                        <div>
-                          <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                            Detalhes da Região:{' '}
-                            {BODY_REGIONS.find((r) => r.id === selectedBodyRegion)?.label}
-                          </h3>
-                          <p className="text-[11px] text-[var(--text-secondary)]">
-                            {BODY_REGIONS.find((r) => r.id === selectedBodyRegion)?.description}
-                          </p>
-                        </div>
+                        <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                          {BODY_REGIONS.find((r) => r.id === selectedBodyRegion)?.label}
+                        </h3>
                       </div>
 
                       {selectedBodyRegion === 'general' && (() => {
@@ -2339,24 +2298,26 @@ export function CharactersView({
                     </label>
                   </WbSectionCard>
 
-                  {/* Relações (moved inside Psicologia) */}
-                  <div className="pt-2 space-y-2.5">
-                    <WbSectionHeader
-                      icon={<Link2 className="w-3.5 h-3.5" />}
-                      title="Relações & Vínculos Psicológicos"
-                      count={(profile.relations || []).length}
-                    />
-                    <CharacterRelationsBoard
-                      active={active}
-                      characters={characters}
-                      avatars={avatars}
-                      onAddRelation={addRelation}
-                      onUpdateRelation={updateRelation}
-                      onRemoveRelation={removeRelation}
-                      onSyncReciprocal={syncReciprocalRelation}
-                      onSelectCharacter={(charId) => setSelectedId(charId)}
-                    />
-                  </div>
+                  {/* Relações: exibida somente quando o Hipocampo está selecionado */}
+                  {selectedBrainRegion === 'hippocampus' && (
+                    <div className="pt-2 space-y-2.5">
+                      <WbSectionHeader
+                        icon={<Link2 className="w-3.5 h-3.5" />}
+                        title="Relações & Vínculos (Hipocampo)"
+                        count={(profile.relations || []).length}
+                      />
+                      <CharacterRelationsBoard
+                        active={active}
+                        characters={characters}
+                        avatars={avatars}
+                        onAddRelation={addRelation}
+                        onUpdateRelation={updateRelation}
+                        onRemoveRelation={removeRelation}
+                        onSyncReciprocal={syncReciprocalRelation}
+                        onSelectCharacter={(charId) => setSelectedId(charId)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 

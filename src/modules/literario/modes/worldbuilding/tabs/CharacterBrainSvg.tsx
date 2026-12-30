@@ -176,9 +176,9 @@ export function CharacterBrainSvg({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,280px)_1fr] gap-4 items-center">
+      <div className="grid grid-cols-1 md:grid-cols-[1fr_minmax(0,210px)] gap-4 items-center">
         <div
-          className="relative mx-auto w-full max-w-[280px]"
+          className="relative mx-auto w-full max-w-[440px]"
           onMouseEnter={() => setBrainHovered(true)}
           onMouseLeave={() => {
             setBrainHovered(false);
@@ -275,8 +275,8 @@ export function CharacterBrainSvg({
           </svg>
         </div>
 
-        {/* Quick Region Legend Chips */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {/* Quick Region Legend Chips (compact relative to large brain) */}
+        <div className="grid grid-cols-2 md:grid-cols-1 gap-1">
           {BRAIN_REGIONS.map((region) => {
             const isSelected = selectedRegion === region.id;
             const hasContent = Boolean(
@@ -292,17 +292,17 @@ export function CharacterBrainSvg({
                 onMouseEnter={() => setHovered(region.id)}
                 onMouseLeave={() => setHovered((prev) => (prev === region.id ? null : prev))}
                 onClick={() => onSelectRegion(region.id)}
-                className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-left transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--text-primary)]'
                     : 'bg-[var(--bg-app)]/50 border-[var(--wb-border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)]/60'
                 }`}
               >
                 <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: region.color }}
                 />
-                <span className="text-[11px] font-medium truncate flex-1">{region.label}</span>
+                <span className="text-[10px] font-medium truncate flex-1">{region.label}</span>
                 {hasContent && (
                   <span
                     className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
