@@ -1060,9 +1060,26 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
   const lastProjIdRef = useRef<string>(activeProj?.id || '');
   const animFramesRef = useRef<AnimFrameItem[]>(animFrames);
   animFramesRef.current = animFrames;
+  const activeFrameIdxRef = useRef<number>(activeFrameIdx);
+  activeFrameIdxRef.current = activeFrameIdx;
+  const skipNextLayerSyncRef = useRef<boolean>(true);
   const animPlayingRef = useRef(animPlaying);
   animPlayingRef.current = animPlaying;
   const hydratedRasterKeyRef = useRef<Record<string, string>>({});
+
+  // On initial mount, align activeProj.layers with the restored activeFrameIdx (never overwrite the restored frame!)
+  useEffect(() => {
+    if (!activeProj) return;
+    const restoredFrame = animFramesRef.current[activeFrameIdxRef.current];
+    if (restoredFrame?.layers) {
+      skipNextLayerSyncRef.current = true;
+      onUpdatePaintProjectRef.current(activeProj.id, (p) => ({
+        ...p,
+        layers: structuredClone(restoredFrame.layers),
+      }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Reset per-project ephemeral state (undo/redo, animation frames, raster cache, selection) when switching projects
   useEffect(() => {
@@ -1079,6 +1096,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     setFillLayers({});
     hydratedRasterKeyRef.current = {};
     const restored = loadPersistedPixelAnim(activeProj);
+    skipNextLayerSyncRef.current = true;
     setActiveFrameIdx(restored.activeFrameIdx);
     setAnimFrames(restored.animFrames);
     setAnimFps(restored.animFps);
@@ -1089,7 +1107,14 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     } else if (restored.animFrames.length > 1) {
       setTimelineOpen(true);
     }
-    const firstDrawable = activeProj?.layers.find((l) => !l.isGroup);
+    const restoredLayers = restored.animFrames[restored.activeFrameIdx]?.layers;
+    if (activeProj && restoredLayers) {
+      onUpdatePaintProjectRef.current(activeProj.id, (p) => ({
+        ...p,
+        layers: structuredClone(restoredLayers),
+      }));
+    }
+    const firstDrawable = (restoredLayers ?? activeProj?.layers)?.find((l) => !l.isGroup);
     if (firstDrawable) setActiveLayerId(firstDrawable.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProj?.id]);
@@ -1174,21 +1199,25 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     };
   }, [activeProj, rasterSig]);
 
-  // Keep active frame synced with project layers (skipped during playback & project switch to avoid clobbering)
+  // Keep active frame synced with project layers ONLY on actual user edits (never on mount or frame switch!)
   useEffect(() => {
     if (!activeProj || animPlayingRef.current || activeProj.id !== lastProjIdRef.current) return;
+    if (skipNextLayerSyncRef.current) {
+      skipNextLayerSyncRef.current = false;
+      return;
+    }
+    const clonedLayers = structuredClone(activeProj.layers);
     setAnimFrames((prev) => {
       if (prev.length === 0) {
-        return [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }];
+        return [{ id: generateId('fr'), layers: clonedLayers, hold: 1 }];
       }
-      const idx = Math.min(activeFrameIdx, prev.length - 1);
-      if (prev[idx]?.layers === activeProj.layers) return prev;
+      const idx = Math.min(activeFrameIdxRef.current, prev.length - 1);
       const next = [...prev];
-      next[idx] = { ...next[idx], layers: activeProj.layers };
+      next[idx] = { ...next[idx], layers: clonedLayers };
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProj?.layers, activeFrameIdx]);
+  }, [activeProj?.layers]);
 
   // Persist animation frames & timeline settings synchronously (localStorage) and into the vault project
   const onUpdatePaintProjectRef = useRef(onUpdatePaintProject);
@@ -1325,6 +1354,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
 
   const switchToFrame = (idx: number) => {
     if (!activeProj || idx < 0 || idx >= animFrames.length) return;
+    skipNextLayerSyncRef.current = true;
+    activeFrameIdxRef.current = idx;
     setActiveFrameIdx(idx);
     const targetLayers = animFrames[idx]?.layers;
     if (targetLayers) {
@@ -1348,11 +1379,13 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
         ];
     const nextFrames: AnimFrameItem[] = [
       ...animFrames.slice(0, activeFrameIdx + 1),
-      { id: generateId('fr'), layers: newFrameLayers, hold: 1 },
+      { id: generateId('fr'), layers: structuredClone(newFrameLayers), hold: 1 },
       ...animFrames.slice(activeFrameIdx + 1),
     ];
-    setAnimFrames(nextFrames);
     const nextIdx = activeFrameIdx + 1;
+    skipNextLayerSyncRef.current = true;
+    activeFrameIdxRef.current = nextIdx;
+    setAnimFrames(nextFrames);
     setActiveFrameIdx(nextIdx);
     onUpdatePaintProject(activeProj.id, (p) => ({ ...p, layers: structuredClone(newFrameLayers) }));
     setActiveLayerId(newFrameLayers[0]?.id || 'layer_1');
@@ -1373,6 +1406,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     if (!activeProj || animFrames.length <= 1) return;
     const nextFrames = animFrames.filter((_, i) => i !== activeFrameIdx);
     const nextIdx = Math.max(0, Math.min(activeFrameIdx, nextFrames.length - 1));
+    skipNextLayerSyncRef.current = true;
+    activeFrameIdxRef.current = nextIdx;
     setAnimFrames(nextFrames);
     setActiveFrameIdx(nextIdx);
     onUpdatePaintProject(activeProj.id, (p) => ({
