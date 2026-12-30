@@ -35,15 +35,11 @@ import {
   type PartExportFraming,
 } from './avatarPartExporter';
 import { AvatarSvg } from './AvatarSvg';
-import { GachaColorEditor } from './GachaColorEditor';
 
 export interface CharacterExportTabProps {
   svgRef?: React.Ref<SVGSVGElement>;
   name: string;
   config: CharacterAvatarConfig;
-  transparentExport: boolean;
-  onToggleTransparent: () => void;
-  onPatchConfig: (updater: (prev: CharacterAvatarConfig) => CharacterAvatarConfig) => void;
   availableParts: ModularAvatarPartDef[];
   selectedPartIds: Set<string>;
   onTogglePartId: (id: string) => void;
@@ -67,23 +63,10 @@ export interface CharacterExportTabProps {
   onNotify: (msg: string) => void;
 }
 
-const BACKDROP_SWATCHES: ReadonlyArray<{ id: string; label: string; a: string; b: string }> = [
-  { id: 'estrelar', label: 'Estrelar', a: '#171D2E', b: '#0B0E16' },
-  { id: 'aurora', label: 'Aurora', a: '#1B2A4A', b: '#0F172A' },
-  { id: 'roxo', label: 'Nebula', a: '#2A1B4A', b: '#100A1F' },
-  { id: 'carmesim', label: 'Carmesim', a: '#3A1520', b: '#13070B' },
-  { id: 'esmeralda', label: 'Floresta', a: '#12332A', b: '#071411' },
-  { id: 'pergaminho', label: 'Claro', a: '#F1EAE0', b: '#DFD3C3' },
-  { id: 'transparente', label: 'Transparente', a: '#141925', b: '#0B0E16' },
-];
-
 export function CharacterExportTab({
   svgRef,
   name,
   config,
-  transparentExport,
-  onToggleTransparent,
-  onPatchConfig,
   availableParts,
   selectedPartIds,
   onTogglePartId,
@@ -177,14 +160,22 @@ export function CharacterExportTab({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-      {/* Left: Live Export Preview & Backdrop */}
+      {/* Left: Live Transparent Export Preview */}
       <section className="w-full lg:w-[340px] xl:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--cg-border)] p-3 flex flex-col gap-3 lg:overflow-y-auto bg-[var(--cg-bg)]">
-        <div className="relative aspect-[3/4] max-h-[360px] w-full mx-auto rounded-2xl border border-[var(--cg-border)] overflow-hidden shadow-lg">
+        <div
+          className="relative aspect-[3/4] max-h-[420px] w-full mx-auto rounded-2xl border border-[var(--cg-border)] overflow-hidden shadow-lg p-2 flex items-center justify-center"
+          style={{
+            backgroundImage:
+              'linear-gradient(45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.12) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.12) 75%)',
+            backgroundSize: '18px 18px',
+            backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
+          }}
+        >
           <AvatarSvg
             svgRef={svgRef}
             config={config}
             name={name}
-            transparent={transparentExport}
+            transparent
             className="w-full h-full"
           />
           <div
@@ -197,89 +188,11 @@ export function CharacterExportTab({
             <span className="font-semibold text-[var(--cg-ink)] truncate">
               {name || 'Personagem'}
             </span>
-            <button
-              type="button"
-              onClick={onToggleTransparent}
-              className="px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer shrink-0"
-              style={{
-                backgroundColor: transparentExport ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
-                borderColor: transparentExport ? 'var(--cg-accent)' : 'var(--cg-border)',
-                color: transparentExport ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
-              }}
-            >
-              {transparentExport ? 'Fundo Transp.' : 'Com Fundo'}
-            </button>
+            <span className="text-[10px] font-medium text-[var(--cg-ink-muted)] shrink-0">
+              Sem fundo
+            </span>
           </div>
         </div>
-
-        {/* Backdrop Swatches */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-            Fundo da Exportação
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {BACKDROP_SWATCHES.map((bg) => {
-              const active =
-                bg.id === 'transparente'
-                  ? config.backdrop === 'transparente'
-                  : config.backdrop !== 'transparente' &&
-                    config.backdropColorA === bg.a &&
-                    config.backdropColorB === bg.b;
-              return (
-                <button
-                  key={bg.id}
-                  type="button"
-                  onClick={() =>
-                    onPatchConfig((prev) => ({
-                      ...prev,
-                      backdrop: bg.id,
-                      backdropColorA: bg.a,
-                      backdropColorB: bg.b,
-                    }))
-                  }
-                  className="flex items-center gap-2 px-2 py-1.5 rounded-lg border text-xs cursor-pointer"
-                  style={{
-                    backgroundColor: 'var(--cg-surface-soft)',
-                    borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
-                    color: 'var(--cg-ink)',
-                  }}
-                >
-                  <span
-                    className="w-4 h-4 rounded-sm shrink-0 border border-white/15"
-                    style={{
-                      background:
-                        bg.id === 'transparente'
-                          ? 'repeating-conic-gradient(#64748b 0% 25%, #1e293b 0% 50%) 50%/8px 8px'
-                          : `linear-gradient(180deg, ${bg.a}, ${bg.b})`,
-                    }}
-                  />
-                  <span className="truncate">{bg.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <GachaColorEditor
-          label="Gradiente Personalizado"
-          colors={{
-            c1: config.backdropColorA || '#141925',
-            c2: config.backdropColorB || '#0B0E16',
-            c3: config.backdropColorA || '#141925',
-          }}
-          layers={[
-            { key: 'c1', label: 'Topo' },
-            { key: 'c2', label: 'Base' },
-          ]}
-          onChange={(next) =>
-            onPatchConfig((prev) => ({
-              ...prev,
-              backdrop: 'solido',
-              backdropColorA: next.c1,
-              backdropColorB: next.c2,
-            }))
-          }
-        />
       </section>
 
       {/* Right: Rich Export Cards, Piece Selector, Studio Bridge & Code Converter */}

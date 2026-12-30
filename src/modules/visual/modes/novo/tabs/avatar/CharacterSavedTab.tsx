@@ -251,15 +251,15 @@ export function CharacterSavedTab({
                     borderColor: selected ? 'var(--cg-accent)' : 'var(--cg-border)',
                   }}
                 >
-                  <div className="aspect-square w-full bg-[var(--cg-bg)]/60 overflow-hidden relative">
+                  <div className="aspect-[3/4] w-full bg-[var(--cg-bg)]/40 overflow-hidden relative p-1.5 flex items-center justify-center">
                     {av.previewDataUrl ? (
                       <img
                         src={av.previewDataUrl}
                         alt={av.name}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-contain"
                       />
                     ) : (
-                      <AvatarSvg config={av.config} name={av.name} className="w-full h-full" />
+                      <AvatarSvg config={av.config} name={av.name} transparent className="w-full h-full" />
                     )}
                     {isEditing ? (
                       <span
@@ -303,8 +303,8 @@ export function CharacterSavedTab({
       <aside className="w-full lg:w-[400px] xl:w-[440px] shrink-0 flex flex-col bg-[var(--cg-surface)] lg:overflow-y-auto">
         {/* Preview + Quick Actions Header */}
         <div className="p-3 border-b border-[var(--cg-border)] flex items-center gap-3">
-          <div className="w-20 h-24 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)] overflow-hidden shrink-0">
-            <AvatarSvg svgRef={svgRef} config={activeConfig} name={activeName} className="w-full h-full" />
+          <div className="w-20 h-24 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/40 overflow-hidden shrink-0 p-1 flex items-center justify-center">
+            <AvatarSvg svgRef={svgRef} config={activeConfig} name={activeName} transparent className="w-full h-full" />
           </div>
           <div className="flex-1 min-w-0 space-y-1.5">
             <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">

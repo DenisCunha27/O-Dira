@@ -231,6 +231,18 @@ export function GachaNebulaStage({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [sendMenuOpen, setSendMenuOpen] = useState(false);
+  const [editorBackdrop, setEditorBackdrop] = useState<'dark' | 'light' | 'checker'>('dark');
+
+  const cycleEditorBackdrop = () => {
+    setEditorBackdrop((cur) => (cur === 'dark' ? 'light' : cur === 'light' ? 'checker' : 'dark'));
+  };
+
+  const editorBackdropLabel =
+    editorBackdrop === 'dark'
+      ? 'Fundo do editor: Escuro'
+      : editorBackdrop === 'light'
+        ? 'Fundo do editor: Claro'
+        : 'Fundo do editor: Quadriculado';
   const [hoveredSlot, setHoveredSlot] = useState<GachaAdjustableSlotId | null>(null);
   const [hoveredExtraId, setHoveredExtraId] = useState<string | null>(null);
   const [hoveredRigPart, setHoveredRigPart] = useState<GachaRigPartName | null>(null);
@@ -1429,15 +1441,15 @@ export function GachaNebulaStage({
           </button>
         </AccessibleTooltip>
 
-        <AccessibleTooltip content={transparent ? 'Mostrar fundo' : 'Fundo transparente'}>
+        <AccessibleTooltip content={editorBackdropLabel}>
           <button
             type="button"
-            aria-label={transparent ? 'Mostrar fundo' : 'Fundo transparente'}
-            onClick={onToggleTransparent}
+            aria-label={editorBackdropLabel}
+            onClick={cycleEditorBackdrop}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer"
             style={{
-              backgroundColor: transparent ? 'var(--cg-accent-soft)' : 'transparent',
-              color: transparent ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+              backgroundColor: editorBackdrop !== 'dark' ? 'var(--cg-accent-soft)' : 'transparent',
+              color: editorBackdrop !== 'dark' ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
             }}
           >
             <Grid className="w-[15px] h-[15px]" />
@@ -1498,23 +1510,23 @@ export function GachaNebulaStage({
         data-testid="char-preview-box"
         className="flex-1 min-h-0 w-full flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
         style={
-          transparent || config.backdrop === 'transparente'
+          editorBackdrop === 'checker'
             ? {
                 backgroundImage:
-                  'linear-gradient(45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.12) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.12) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.12) 75%)',
+                  'linear-gradient(45deg, rgba(148,163,184,0.14) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.14) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.14) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.14) 75%)',
                 backgroundSize: '18px 18px',
                 backgroundPosition: '0 0, 0 9px, 9px -9px, -9px 0px',
               }
-            : {
-                background: `linear-gradient(180deg, ${config.backdropColorA || '#141925'}, ${config.backdropColorB || '#0B0E16'})`,
-              }
+            : editorBackdrop === 'light'
+              ? { backgroundColor: '#e9e5dc' }
+              : { backgroundColor: 'var(--cg-bg)' }
         }
       >
         <AvatarSvg
           svgRef={setMergedSvgRef}
           config={config}
           name={name}
-          transparent={transparent}
+          transparent
           cropMode="full"
           viewBoxOverride={viewBoxStr}
           gachaEditInteractive={editInteractive}

@@ -2479,14 +2479,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         )
       : null;
 
-  const bgA = config.backdropColorA || '#141925';
-  const bgB = config.backdropColorB || '#0B0E16';
-  const showBackdrop = !transparent && config.backdrop !== 'transparente';
-
   return (
     <svg
       ref={svgRef}
       viewBox={viewBox}
+      preserveAspectRatio="xMidYMid meet"
       xmlns="http://www.w3.org/2000/svg"
       role="img"
       aria-label={name ? `Personagem ${name}` : 'Personagem Gacha Nebula'}
@@ -2494,14 +2491,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       style={style}
     >
       <defs>
-        <linearGradient id={`${uid}-bg`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={bgA} />
-          <stop offset="100%" stopColor={bgB} />
-        </linearGradient>
-        <radialGradient id={`${uid}-glow`} cx="50%" cy="38%" r="55%">
-          <stop offset="0%" stopColor={bgA} stopOpacity="0.45" />
-          <stop offset="100%" stopColor={bgB} stopOpacity="0" />
-        </radialGradient>
         {Array.from(collector.tintHexes).map((hk) => {
           const [r, gr, b] = hexToRgbNorm(`#${hk}`);
           return (
@@ -2543,13 +2532,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           <rect x="-40" y="1.8" width="80" height="45" />
         </clipPath>
       </defs>
-
-      {showBackdrop ? (
-        <g data-export-part="backdrop" data-export-backdrop="true">
-          <rect x="-2000" y="-2000" width="4320" height="4640" fill={`url(#${uid}-bg)`} />
-          <rect x="-2000" y="-2000" width="4320" height="4640" fill={`url(#${uid}-glow)`} />
-        </g>
-      ) : null}
 
       <g transform={rootTransform}>
         {shadowNode ? (

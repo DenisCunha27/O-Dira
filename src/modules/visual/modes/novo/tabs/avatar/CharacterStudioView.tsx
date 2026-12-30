@@ -222,16 +222,6 @@ const THREE_LAYERS: ReadonlyArray<{ key: GachaColorLayerKey; label: string }> = 
   { key: 'c3', label: 'Detalhe' },
 ];
 
-const BACKDROP_SWATCHES: ReadonlyArray<{ id: string; label: string; a: string; b: string }> = [
-  { id: 'estrelar', label: 'Estrelar', a: '#171D2E', b: '#0B0E16' },
-  { id: 'aurora', label: 'Aurora', a: '#1B2A4A', b: '#0F172A' },
-  { id: 'roxo', label: 'Nebula', a: '#2A1B4A', b: '#100A1F' },
-  { id: 'carmesim', label: 'Carmesim', a: '#3A1520', b: '#13070B' },
-  { id: 'esmeralda', label: 'Floresta', a: '#12332A', b: '#071411' },
-  { id: 'pergaminho', label: 'Claro', a: '#F1EAE0', b: '#DFD3C3' },
-  { id: 'transparente', label: 'Transparente', a: '#141925', b: '#0B0E16' },
-];
-
 function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvatarConfig {
   const normalized = normalizeAvatarConfig(raw ?? createDefaultAvatarConfig());
   if (normalized.gachaNebula) {
@@ -241,9 +231,7 @@ function ensureGachaConfig(raw?: Partial<CharacterAvatarConfig>): CharacterAvata
   if (!raw) {
     return {
       ...normalized,
-      backdrop: 'solido',
-      backdropColorA: '#171D2E',
-      backdropColorB: '#0a0c13',
+      backdrop: 'transparente',
       gachaNebula: baseGacha,
     };
   }
@@ -644,7 +632,6 @@ export function CharacterStudioView({
   const [history, setHistory] = useState<CharacterAvatarConfig[]>([]);
   const [future, setFuture] = useState<CharacterAvatarConfig[]>([]);
   const [activeTab, setActiveTab] = useState<StudioTabId>(() => initialDraft?.activeTab ?? 'base');
-  const [transparentExport, setTransparentExport] = useState(false);
   const [canvasMode, setCanvasMode] = useState<GachaCanvasMode>(
     () => initialDraft?.canvasMode ?? 'editar'
   );
@@ -1121,10 +1108,14 @@ export function CharacterStudioView({
     if (!svg) return undefined;
     try {
       const inlined = await cloneSvgWithInlinedImages(svg);
+      inlined.querySelectorAll('[data-export-backdrop="true"]').forEach((node) => node.remove());
+      inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       if (bustOnly) {
-        inlined.setAttribute('viewBox', '30 16 260 270');
+        inlined.setAttribute('viewBox', '30 16 260 260');
+      } else {
+        inlined.setAttribute('viewBox', '0 0 320 640');
       }
-      const blob = await svgElementToWebpBlob(inlined, 320, 320);
+      const blob = await svgElementToWebpBlob(inlined, 320, bustOnly ? 320 : 640);
       return await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
@@ -1285,9 +1276,12 @@ export function CharacterStudioView({
     if (!svg) return;
     try {
       const inlined = await cloneSvgWithInlinedImages(svg);
-      const blob = await svgElementToWebpBlob(inlined, 1024, 1024);
+      inlined.querySelectorAll('[data-export-backdrop="true"]').forEach((node) => node.remove());
+      inlined.setAttribute('viewBox', '0 0 320 640');
+      inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      const blob = await svgElementToWebpBlob(inlined, 640, 1280);
       await downloadImageAsWebp(`${sanitizePartSlug(name || 'personagem')}.webp`, blob);
-      onNotify('Imagem WebP 1024×1024 exportada.');
+      onNotify('Imagem WebP transparente (640×1280) exportada.');
     } catch {
       onNotify('Falha ao exportar imagem WebP.');
     }
@@ -1297,14 +1291,14 @@ export function CharacterStudioView({
     const svg = svgRef.current;
     if (!svg) return;
     const inlined = await cloneSvgWithInlinedImages(svg);
-    const standalone = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: transparentExport });
+    const standalone = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
     triggerFileDownload(
       `${sanitizePartSlug(name || 'personagem')}.svg`,
       standalone,
       'image/svg+xml;charset=utf-8'
     );
-    onNotify('SVG independente exportado.');
-  }, [name, transparentExport, onNotify]);
+    onNotify('SVG independente sem fundo exportado.');
+  }, [name, onNotify]);
 
   const handleRefreshAvailableParts = useCallback(async () => {
     const svg = svgRef.current;
@@ -1871,56 +1865,6 @@ export function CharacterStudioView({
           </label>
         </div>
 
-        {/* Extra Limbs (Task 1 & 10) */}
-        <StudioSection
-          title="Membros Extras (Braços, Pernas, Olhos, Asas)"
-          valueBadge={
-            extraItems.filter((it) => Boolean(it.limbKind)).length > 0
-              ? String(extraItems.filter((it) => Boolean(it.limbKind)).length)
-              : '—'
-          }
-          open={openSections['base:extraLimbs'] ?? true}
-          onToggle={() => toggleSection('base:extraLimbs')}
-        >
-          <p className="text-[11px] text-[var(--cg-ink-muted)]">
-            Adicione membros extras totalmente articulados com o esqueleto, cor independente e pupilas sincronizadas ou individuais.
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleAddExtraLimb('arm')}
-              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-              <span>Braço</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAddExtraLimb('leg')}
-              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-              <span>Perna</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAddExtraLimb('eye')}
-              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-              <span>Olho</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAddExtraLimb('wing')}
-              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-              <span>Asa</span>
-            </button>
-          </div>
-        </StudioSection>
-
         {/* Optional Individual Color per Limb (Task 12) */}
         <StudioSection
           title="Cor Individual por Membro (Opcional)"
@@ -2113,6 +2057,7 @@ export function CharacterStudioView({
             compactHeader
             colors={skinColors}
             onChange={(headShape) => updateGacha({ headShape })}
+            onAddExtra={(idx) => handleAddExtraItem('headShape', 'Cabeça', idx, skinColors)}
           />
         </StudioSection>
 
@@ -2151,6 +2096,7 @@ export function CharacterStudioView({
             compactHeader
             colors={skinColors}
             onChange={(handLeft) => updateGacha({ handLeft })}
+            onAddExtra={(idx) => handleAddExtraLimb('arm', idx)}
           />
         </StudioSection>
 
@@ -2188,6 +2134,7 @@ export function CharacterStudioView({
             compactHeader
             colors={skinColors}
             onChange={(handRight) => updateGacha({ handRight })}
+            onAddExtra={(idx) => handleAddExtraLimb('arm', idx)}
           />
         </StudioSection>
       </div>
@@ -2306,34 +2253,19 @@ export function CharacterStudioView({
         onClear={gacha.eyeLeft > 0 ? () => updateGacha({ eyeLeft: 0, eyeRight: 0 }) : undefined}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia & Olhos Extras</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => handleAddExtraLimb('eye')}
-              className="px-2 py-0.5 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--cg-surface-soft)',
-                borderColor: 'var(--cg-border)',
-                color: 'var(--cg-ink)',
-              }}
-            >
-              <Plus className="w-3 h-3 text-[var(--cg-accent)]" />
-              <span>Olho Extra</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
-              className="px-2 py-0.5 text-[11px] rounded border cursor-pointer"
-              style={{
-                backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
-                borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
-                color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-              }}
-            >
-              {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
-            </button>
-          </div>
+          <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia</span>
+          <button
+            type="button"
+            onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
+            className="px-2 py-0.5 text-[11px] rounded border cursor-pointer"
+            style={{
+              backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+              borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
+              color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+            }}
+          >
+            {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
+          </button>
         </div>
         <EyeGazeControl
           x={gacha.eyeGazeX ?? 0}
@@ -2380,6 +2312,7 @@ export function CharacterStudioView({
             value={gacha.eyeRight}
             colors={gacha.eyeRightColors}
             onChange={(eyeRight) => updateGacha({ eyeRight })}
+            onAddExtra={(idx) => handleAddExtraLimb('eye', idx)}
           />
         ) : null}
       </StudioSection>
@@ -2789,7 +2722,11 @@ export function CharacterStudioView({
               compactHeader
               colors={item.colors}
               onChange={item.setVal}
-              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+              onAddExtra={(idx) =>
+                item.cat === 'shoes'
+                  ? handleAddExtraLimb('leg', idx)
+                  : handleAddExtraItem(item.cat, item.label, idx, item.colors)
+              }
             />
           </StudioSection>
         ))}
@@ -2894,7 +2831,11 @@ export function CharacterStudioView({
               compactHeader
               colors={item.colors}
               onChange={item.setVal}
-              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+              onAddExtra={(idx) =>
+                item.cat === 'shoes'
+                  ? handleAddExtraLimb('leg', idx)
+                  : handleAddExtraItem(item.cat, item.label, idx, item.colors)
+              }
             />
           </StudioSection>
         ))}
@@ -2993,19 +2934,6 @@ export function CharacterStudioView({
                       }}
                     >
                       Fechada
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddExtraLimb('wing')}
-                      className="px-2 py-1 text-[11px] font-medium rounded-md border inline-flex items-center gap-1 cursor-pointer"
-                      style={{
-                        backgroundColor: 'var(--cg-surface)',
-                        borderColor: 'var(--cg-border)',
-                        color: 'var(--cg-ink)',
-                      }}
-                    >
-                      <Plus className="w-3 h-3 text-[var(--cg-accent)]" />
-                      <span>Extra</span>
                     </button>
                   </div>
                 </div>
@@ -3397,7 +3325,7 @@ export function CharacterStudioView({
               svgRef={svgRef}
               config={config}
               name={name}
-              transparent={transparentExport}
+              transparent
               canvasMode={canvasMode}
               selectedSlot={selectedSlot}
               selectedExtraId={selectedExtraId}
@@ -3414,7 +3342,7 @@ export function CharacterStudioView({
               onSelectExtra={setSelectedExtraId}
               onSelectRigPart={setSelectedRigPart}
               onPatchGacha={updateGacha}
-              onToggleTransparent={() => setTransparentExport((v) => !v)}
+              onToggleTransparent={() => {}}
               onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
               onSendToStudio={onSendToStudio ? (t) => void handleSendToStudio(t, 'layered_group') : undefined}
             />
@@ -3477,9 +3405,6 @@ export function CharacterStudioView({
           svgRef={svgRef}
           name={name}
           config={config}
-          transparentExport={transparentExport}
-          onToggleTransparent={() => setTransparentExport((v) => !v)}
-          onPatchConfig={commitConfig}
           availableParts={availableParts}
           selectedPartIds={selectedPartIds}
           onTogglePartId={(id) =>
