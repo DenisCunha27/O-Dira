@@ -322,4 +322,23 @@ describe('Visual Module Bug Regression Checks (Phase 2 Fixes)', () => {
     expect(importSrc).toContain('window.scrollBy');
     expect(importSrc).toContain('Parar e copiar');
   });
+
+  it('buildSinglePassVideoSamples exports exactly ONE monotonic pass from start to end without wrapping', async () => {
+    const { buildSinglePassVideoSamples } = await import(
+      '../modules/visual/shared/RiggedCharacterLayerOverlay'
+    );
+    const plan = buildSinglePassVideoSamples([1, 1, 1], 6, true);
+    expect(plan.captureFps).toBe(30);
+    expect(plan.totalDurationSec).toBeCloseTo(0.5, 4);
+    expect(plan.samples.length).toBe(15);
+    expect(plan.samples[0].idxA).toBe(0);
+    const last = plan.samples[plan.samples.length - 1];
+    expect(last.idxA).toBe(2);
+    expect(last.idxB).toBe(2);
+    // Monotonically non-decreasing, never wraps back to 0
+    for (let i = 1; i < plan.samples.length; i++) {
+      expect(plan.samples[i].idxA).toBeGreaterThanOrEqual(plan.samples[i - 1].idxA);
+      expect(plan.samples[i].idxB).toBeGreaterThanOrEqual(plan.samples[i].idxA);
+    }
+  });
 });

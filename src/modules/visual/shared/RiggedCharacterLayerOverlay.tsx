@@ -112,6 +112,54 @@ export function interpolateFrameLayers(
   });
 }
 
+export interface SinglePassVideoSample {
+  idxA: number;
+  idxB: number;
+  frac: number;
+}
+
+/**
+ * Builds a single-pass (start-to-finish, ONCE) frame sampling plan for video export.
+ * Never wraps back to frame 0 and never duplicates the loop.
+ */
+export function buildSinglePassVideoSamples(
+  frameHolds: readonly number[],
+  fps: number,
+  smoothMode: boolean
+): { captureFps: number; totalDurationSec: number; samples: SinglePassVideoSample[] } {
+  const safeFps = Math.max(1, Math.min(60, Math.round(fps || 12)));
+  const captureFps = smoothMode ? 30 : Math.max(1, Math.min(30, safeFps));
+
+  const seq: number[] = [];
+  frameHolds.forEach((hold, idx) => {
+    const repeat = Math.max(1, Math.min(8, Math.round(hold || 1)));
+    for (let r = 0; r < repeat; r++) seq.push(idx);
+  });
+  if (seq.length === 0) {
+    return { captureFps, totalDurationSec: 1 / safeFps, samples: [{ idxA: 0, idxB: 0, frac: 0 }] };
+  }
+
+  const totalSteps = seq.length;
+  const totalDurationSec = totalSteps / safeFps;
+  const totalOutFrames = Math.max(1, Math.round(totalDurationSec * captureFps));
+  const samples: SinglePassVideoSample[] = [];
+
+  for (let f = 0; f < totalOutFrames; f++) {
+    const tSec = f / captureFps;
+    const floatStep = Math.min(totalSteps - 1, tSec * safeFps);
+    const stepA = Math.floor(floatStep);
+    const stepB = Math.min(totalSteps - 1, stepA + 1);
+    const frac = smoothMode && stepA < stepB ? floatStep - stepA : 0;
+    samples.push({
+      idxA: seq[stepA] ?? 0,
+      idxB: seq[stepB] ?? seq[stepA] ?? 0,
+      frac,
+    });
+  }
+
+  return { captureFps, totalDurationSec, samples };
+}
+
 const RIG_PART_LABELS: Partial<Record<GachaRigPartName, string>> = {
   head: 'Cabeça',
   body: 'Tronco',

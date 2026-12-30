@@ -141,6 +141,7 @@ import {
   type RigInteractionMode,
 } from '../../shared/SimpleArtRigOverlay';
 import {
+  buildSinglePassVideoSamples,
   interpolateFrameLayers,
   RiggedCharacterCanvasLayers,
   RiggedCharacterMiniToolbar,
@@ -2751,11 +2752,80 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     setAnimExportingVideo(true);
 
     try {
+      const { captureFps, samples } = buildSinglePassVideoSamples(
+        animFrames.map((fr) => fr.hold),
+        animFps,
+        animSmoothMode
+      );
+
+      // Phase 1: Pre-render every frame completely offscreen BEFORE starting MediaRecorder (zero flicker)
+      const renderedFrames: HTMLCanvasElement[] = [];
+      let posterThumbDataUrl: string | undefined;
+
+      for (let f = 0; f < samples.length; f++) {
+        const sample = samples[f];
+        const layersA = animFrames[sample.idxA]?.layers ?? activeProj.layers;
+        const layersB = animFrames[sample.idxB]?.layers ?? layersA;
+        const renderLayers =
+          animSmoothMode && sample.frac > 0 && layersA !== layersB
+            ? interpolateFrameLayers(layersA, layersB, sample.frac)
+            : layersA;
+
+        const hasRigged = renderLayers.some((l) => l.visible && Boolean(l.riggedCharacter));
+        if (hasRigged) {
+          setSmoothRenderLayers(renderLayers);
+          await new Promise<void>((res) =>
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => res()))
+          );
+        }
+
+        const frameCanvas = document.createElement('canvas');
+        frameCanvas.width = activeProj.width;
+        frameCanvas.height = activeProj.height;
+        const fctx = frameCanvas.getContext('2d');
+        if (!fctx) continue;
+
+        if (activeProj.bgColor && activeProj.bgColor !== 'transparent' && activeProj.bgColor !== 'none') {
+          fctx.fillStyle = activeProj.bgColor;
+          fctx.fillRect(0, 0, frameCanvas.width, frameCanvas.height);
+        } else {
+          fctx.fillStyle = '#0B0E16';
+          fctx.fillRect(0, 0, frameCanvas.width, frameCanvas.height);
+        }
+        drawLayerStack(fctx, renderLayers, frameCanvas.width, frameCanvas.height);
+        if (hasRigged) {
+          await compositeRiggedDomLayers(fctx, frameCanvas.width, frameCanvas.height);
+        }
+
+        if (f === 0) {
+          const thumbCanvas = document.createElement('canvas');
+          const scale = Math.min(1, 320 / Math.max(frameCanvas.width, frameCanvas.height));
+          thumbCanvas.width = Math.max(1, Math.round(frameCanvas.width * scale));
+          thumbCanvas.height = Math.max(1, Math.round(frameCanvas.height * scale));
+          const thCtx = thumbCanvas.getContext('2d');
+          if (thCtx) {
+            thCtx.drawImage(frameCanvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+            posterThumbDataUrl = thumbCanvas.toDataURL('image/webp', 0.8);
+          }
+        }
+
+        renderedFrames.push(frameCanvas);
+      }
+
+      setSmoothRenderLayers(null);
+      if (renderedFrames.length === 0) {
+        throw new Error('Nenhum quadro renderizado');
+      }
+
+      // Phase 2: Record pre-rendered frames ONCE synchronously at exact wall-clock timing (no flicker, single loop)
       const recCanvas = document.createElement('canvas');
       recCanvas.width = activeProj.width;
       recCanvas.height = activeProj.height;
       const rctx = recCanvas.getContext('2d');
       if (!rctx) throw new Error('Canvas indisponível');
+
+      // Blit frame 0 before starting MediaRecorder so the first frame is never blank
+      rctx.drawImage(renderedFrames[0], 0, 0);
 
       const preferredMimes = [
         'video/webm;codecs=vp9',
@@ -2766,7 +2836,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       const mimeType =
         preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
 
-      const captureFps = animSmoothMode ? 30 : Math.max(1, Math.min(30, animFps));
       const stream = recCanvas.captureStream(captureFps);
       const chunks: BlobPart[] = [];
       const recorder = new MediaRecorder(stream, {
@@ -2781,70 +2850,32 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
         recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
       });
 
-      const seq =
-        playbackSeqRef.current.length > 0
-          ? playbackSeqRef.current
-          : animFrames.map((_, i) => i);
-      const totalSteps = Math.max(1, seq.length);
-      const totalDurationSec = totalSteps / Math.max(1, animFps);
-      const totalOutFrames = Math.max(
-        totalSteps,
-        Math.round(totalDurationSec * captureFps)
-      );
-      const frameDelayMs = Math.max(16, Math.round(1000 / captureFps));
-
-      let posterThumbDataUrl: string | undefined;
       recorder.start();
 
-      for (let f = 0; f < totalOutFrames; f++) {
-        const tSec = f / captureFps;
-        const floatStep = Math.min(totalSteps - 0.0001, tSec * animFps);
-        const stepA = Math.floor(floatStep) % totalSteps;
-        const stepB = (stepA + 1) % totalSteps;
-        const frac = animSmoothMode ? floatStep - Math.floor(floatStep) : 0;
-
-        const idxA = seq[stepA] ?? 0;
-        const idxB = seq[stepB] ?? idxA;
-        const layersA = animFrames[idxA]?.layers ?? activeProj.layers;
-        const layersB = animFrames[idxB]?.layers ?? layersA;
-        const renderLayers =
-          animSmoothMode && layersA !== layersB
-            ? interpolateFrameLayers(layersA, layersB, frac)
-            : layersA;
-
-        setSmoothRenderLayers(renderLayers);
-        await new Promise<void>((res) =>
-          window.requestAnimationFrame(() => window.requestAnimationFrame(() => res()))
-        );
-
-        rctx.clearRect(0, 0, recCanvas.width, recCanvas.height);
-        if (activeProj.bgColor && activeProj.bgColor !== 'transparent' && activeProj.bgColor !== 'none') {
-          rctx.fillStyle = activeProj.bgColor;
-          rctx.fillRect(0, 0, recCanvas.width, recCanvas.height);
-        } else {
-          rctx.fillStyle = '#0B0E16';
-          rctx.fillRect(0, 0, recCanvas.width, recCanvas.height);
-        }
-        drawLayerStack(rctx, renderLayers, recCanvas.width, recCanvas.height);
-        await compositeRiggedDomLayers(rctx, recCanvas.width, recCanvas.height);
-
-        if (f === 0) {
-          const thumbCanvas = document.createElement('canvas');
-          const scale = Math.min(1, 320 / Math.max(recCanvas.width, recCanvas.height));
-          thumbCanvas.width = Math.max(1, Math.round(recCanvas.width * scale));
-          thumbCanvas.height = Math.max(1, Math.round(recCanvas.height * scale));
-          const thCtx = thumbCanvas.getContext('2d');
-          if (thCtx) {
-            thCtx.drawImage(recCanvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
-            posterThumbDataUrl = thumbCanvas.toDataURL('image/webp', 0.8);
+      await new Promise<void>((resolvePlayback) => {
+        const t0 = performance.now();
+        let lastIdx = 0;
+        const step = (now: number) => {
+          const elapsedSec = (now - t0) / 1000;
+          const idx = Math.floor(elapsedSec * captureFps);
+          if (idx >= renderedFrames.length) {
+            rctx.drawImage(renderedFrames[renderedFrames.length - 1], 0, 0);
+            resolvePlayback();
+            return;
           }
-        }
-
-        await new Promise<void>((res) => window.setTimeout(res, frameDelayMs));
-      }
+          if (idx !== lastIdx) {
+            lastIdx = idx;
+            rctx.drawImage(renderedFrames[idx], 0, 0);
+          }
+          window.requestAnimationFrame(step);
+        };
+        window.requestAnimationFrame(step);
+      });
 
       recorder.stop();
       const videoBlob = await stoppedPromise;
+      stream.getTracks().forEach((tr) => tr.stop());
+
       const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
       const safeName = (activeProj.name || 'animacao').trim().replace(/[^\w\s-]/g, '') || 'animacao';
 
@@ -2855,7 +2886,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
         a.download = `${safeName}.${ext}`;
         a.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        onNotify(`Vídeo ${ext.toUpperCase()} (${animFrames.length} quadros) baixado!`);
+        onNotify(`Vídeo ${ext.toUpperCase()} (1 loop · ${animFrames.length} quadros) baixado!`);
       } else {
         await onSaveImageToGallery({
           name: `${safeName}.${ext}`,
