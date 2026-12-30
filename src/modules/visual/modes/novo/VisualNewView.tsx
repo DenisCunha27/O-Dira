@@ -1108,6 +1108,9 @@ export function VisualNewView({
   // Playback timer for 2D Animation (reads refs so interval never restarts on every frame tick)
   const animFrameCount = animFrames.length;
   const activeProjId = activeProj?.id || '';
+  const onUpdatePaintProjectRef = useRef(onUpdatePaintProject);
+  onUpdatePaintProjectRef.current = onUpdatePaintProject;
+
   useEffect(() => {
     if (!animPlaying || animFrameCount <= 1 || !activeProjId) {
       setSmoothRenderLayers(null);
@@ -1116,7 +1119,7 @@ export function VisualNewView({
 
     if (animSmoothMode) {
       let rafId = 0;
-      let startTime = performance.now();
+      const startTime = performance.now();
       let lastKeyIdx = -1;
 
       const tick = (now: number) => {
@@ -1141,7 +1144,7 @@ export function VisualNewView({
           playbackStepRef.current = stepA;
           setActiveFrameIdx(idxA);
           if (layersA) {
-            onUpdatePaintProject(activeProjId, (p) => ({ ...p, layers: layersA }));
+            onUpdatePaintProjectRef.current(activeProjId, (p) => ({ ...p, layers: layersA }));
           }
         }
 
@@ -1152,7 +1155,6 @@ export function VisualNewView({
         rafId = window.requestAnimationFrame(tick);
       };
 
-      startTime = performance.now();
       rafId = window.requestAnimationFrame(tick);
       return () => {
         window.cancelAnimationFrame(rafId);
@@ -1170,11 +1172,11 @@ export function VisualNewView({
       setActiveFrameIdx(nextIdx);
       const nextLayers = frames[nextIdx]?.layers;
       if (nextLayers) {
-        onUpdatePaintProject(activeProjId, (p) => ({ ...p, layers: nextLayers }));
+        onUpdatePaintProjectRef.current(activeProjId, (p) => ({ ...p, layers: nextLayers }));
       }
     }, Math.round(1000 / animFps));
     return () => window.clearInterval(id);
-  }, [animPlaying, animSmoothMode, animFrameCount, animFps, activeProjId, onUpdatePaintProject]);
+  }, [animPlaying, animSmoothMode, animFrameCount, animFps, activeProjId]);
 
   const switchToFrame = (idx: number) => {
     if (!activeProj || idx < 0 || idx >= animFrames.length) return;
