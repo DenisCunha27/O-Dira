@@ -914,7 +914,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'earRight',
           'matrix(-0.75 0 0 1 44.8 -21.1)',
-          renderPrimitives(getFrame('ears', g.earRight), slotCol('earRight', g.earColors), collector, 'earR')
+          <g data-export-part="ears">
+            {renderPrimitives(getFrame('ears', g.earRight), slotCol('earRight', g.earColors), collector, 'earR')}
+          </g>
         ),
       },
       {
@@ -939,14 +941,16 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'sideHairRight',
           'matrix(-1 0 0 1 49.8 0)',
-          renderPrimitives(
-            getFrame('sideHair', g.sideHairRight),
-            slotCol('sideHairRight', g.hairColors),
-            collector,
-            'sideR',
-            1,
-            g.hairFadeOpacity
-          )
+          <g data-export-part="hair_side">
+            {renderPrimitives(
+              getFrame('sideHair', g.sideHairRight),
+              slotCol('sideHairRight', g.hairColors),
+              collector,
+              'sideR',
+              1,
+              g.hairFadeOpacity
+            )}
+          </g>
         ),
       },
       {
@@ -991,6 +995,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           'blush',
           'matrix(0.785 0 0 0.808 13 -21)',
           <g
+            data-export-part="face_marks"
             style={
               blushResolved.mixBlendMode && blushResolved.mixBlendMode !== 'normal'
                 ? { mixBlendMode: blushResolved.mixBlendMode }
@@ -1015,7 +1020,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'mouth',
           'matrix(1.124 0 0 1.157 13 -7)',
-          renderPrimitives(getFrame('mouth', g.mouth), slotCol('mouth', g.mouthColors), collector, 'mouth')
+          <g data-export-part="mouth">
+            {renderPrimitives(getFrame('mouth', g.mouth), slotCol('mouth', g.mouthColors), collector, 'mouth')}
+          </g>
         ),
       },
       {
@@ -1076,7 +1083,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'nose',
           'translate(19 -17)',
-          renderPrimitives(getFrame('nose', g.nose), slotCol('nose', g.noseColors), collector, 'nose')
+          <g data-export-part="nose">
+            {renderPrimitives(getFrame('nose', g.nose), slotCol('nose', g.noseColors), collector, 'nose')}
+          </g>
         ),
       },
       {
@@ -1147,7 +1156,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'faceAcc2',
           'matrix(0.785 0 0 0.808 -12 -13)',
-          renderPrimitives(getFrame('faceAcc', g.faceAcc2), slotCol('faceAcc2', g.faceAcc2Colors), collector, 'facc2')
+          <g data-export-part="face_marks">
+            {renderPrimitives(getFrame('faceAcc', g.faceAcc2), slotCol('faceAcc2', g.faceAcc2Colors), collector, 'facc2')}
+          </g>
         ),
       },
       {
@@ -1158,7 +1169,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'faceAcc1',
           'matrix(0.785 0 0 0.808 -12 -13)',
-          renderPrimitives(getFrame('faceAcc', g.faceAcc1), slotCol('faceAcc1', g.faceAcc1Colors), collector, 'facc1')
+          <g data-export-part="face_marks">
+            {renderPrimitives(getFrame('faceAcc', g.faceAcc1), slotCol('faceAcc1', g.faceAcc1Colors), collector, 'facc1')}
+          </g>
         ),
       },
       {
@@ -1182,7 +1195,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'earLeft',
           'translate(-45 -21.1)',
-          renderPrimitives(getFrame('ears', g.earLeft), slotCol('earLeft', g.earColors), collector, 'earL')
+          <g data-export-part="ears">
+            {renderPrimitives(getFrame('ears', g.earLeft), slotCol('earLeft', g.earColors), collector, 'earL')}
+          </g>
         ),
       },
       {
@@ -1207,14 +1222,16 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'sideHairLeft',
           'translate(-40 0)',
-          renderPrimitives(
-            getFrame('sideHair', g.sideHairLeft),
-            slotCol('sideHairLeft', g.hairColors),
-            collector,
-            'sideL',
-            1,
-            g.hairFadeOpacity
-          )
+          <g data-export-part="hair_side">
+            {renderPrimitives(
+              getFrame('sideHair', g.sideHairLeft),
+              slotCol('sideHairLeft', g.hairColors),
+              collector,
+              'sideL',
+              1,
+              g.hairFadeOpacity
+            )}
+          </g>
         ),
       },
       {
@@ -1245,7 +1262,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'eyebrowLeft',
           'translate(-12.2 -59.5) matrix(0.901 0 0 0.927 0.7 0.6)',
-          renderPrimitives(getFrame('eyebrows', g.eyebrowLeft), slotCol('eyebrowLeft', g.eyebrowColors), collector, 'browL')
+          <g data-export-part="eyebrows">
+            {renderPrimitives(getFrame('eyebrows', g.eyebrowLeft), slotCol('eyebrowLeft', g.eyebrowColors), collector, 'browL')}
+          </g>
         ),
       },
       {
@@ -1256,7 +1275,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'eyebrowRight',
           'translate(34 -59) matrix(-0.591 0 0 0.927 -0.5 0.6)',
-          renderPrimitives(getFrame('eyebrows', g.eyebrowRight), slotCol('eyebrowRight', g.eyebrowColors), collector, 'browR')
+          <g data-export-part="eyebrows">
+            {renderPrimitives(getFrame('eyebrows', g.eyebrowRight), slotCol('eyebrowRight', g.eyebrowColors), collector, 'browR')}
+          </g>
         ),
       },
       {
@@ -1267,7 +1288,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'headAcc2',
           'matrix(0.785 0 0 0.808 3 -62)',
-          renderPrimitives(getFrame('headAcc', g.headAcc2), slotCol('headAcc2', g.headAcc2Colors), collector, 'hacc2')
+          <g data-export-part="headgear">
+            {renderPrimitives(getFrame('headAcc', g.headAcc2), slotCol('headAcc2', g.headAcc2Colors), collector, 'hacc2')}
+          </g>
         ),
       },
       {
@@ -1278,14 +1301,16 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'ahoge',
           'translate(-12.8 -92.9) matrix(0.785 0 0 0.808 -0.7 -0.1)',
-          renderPrimitives(
-            getFrame('ahoge', g.ahoge),
-            slotCol('ahoge', g.hairColors),
-            collector,
-            'ahoge',
-            1,
-            g.hairFadeOpacity
-          )
+          <g data-export-part="hair_top">
+            {renderPrimitives(
+              getFrame('ahoge', g.ahoge),
+              slotCol('ahoge', g.hairColors),
+              collector,
+              'ahoge',
+              1,
+              g.hairFadeOpacity
+            )}
+          </g>
         ),
       },
       {
@@ -1309,7 +1334,9 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         node: renderSlot(
           'headAcc1',
           'matrix(0.785 0 0 0.808 3 -62)',
-          renderPrimitives(getFrame('headAcc', g.headAcc1), slotCol('headAcc1', g.headAcc1Colors), collector, 'hacc1')
+          <g data-export-part="headgear">
+            {renderPrimitives(getFrame('headAcc', g.headAcc1), slotCol('headAcc1', g.headAcc1Colors), collector, 'hacc1')}
+          </g>
         ),
       },
     ];

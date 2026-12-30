@@ -967,9 +967,12 @@ export function VisualModuleView({
                   return;
                 }
                 if (target === 'vector') {
-                  const existingVec = visualData.paintProjects.find((p) => p.mode === 'vector');
-                  const targetW = existingVec?.width ?? 640;
-                  const targetH = existingVec?.height ?? 1280;
+                  const openProj =
+                    visualData.paintProjects.find((p) => p.id === visualData.activePaintProjectId) ??
+                    visualData.paintProjects.find((p) => p.mode === 'vector') ??
+                    visualData.paintProjects[0];
+                  const targetW = openProj?.width ?? 640;
+                  const targetH = openProj?.height ?? 1280;
                   const parsed = parseSvgToVectorShapes(svgText, {
                     width: targetW,
                     height: targetH,
@@ -979,54 +982,38 @@ export function VisualModuleView({
                     onNotify('Nenhuma forma vetorial encontrada para enviar.');
                     return;
                   }
-                  const targetId = existingVec?.id ?? generateId('vpx');
-                  onUpdateVisual((prev) => {
-                    const hasExisting = prev.paintProjects.some((p) => p.id === targetId);
-                    const nextProjects = hasExisting
-                      ? prev.paintProjects.map((p) =>
-                          p.id === targetId
-                            ? {
-                                ...p,
-                                vectorShapes: [...(p.vectorShapes || []), ...parsed.shapes],
-                                updatedAt: new Date().toISOString(),
-                              }
-                            : p
-                        )
-                      : [
-                          {
-                            id: targetId,
-                            name: `${name} (Vetor)`,
-                            mode: 'vector' as const,
-                            width: targetW,
-                            height: targetH,
-                            bgColor: '#FFFFFF',
-                            layers: [
-                              {
-                                id: generateId('lyr'),
-                                name: 'Camada 1',
-                                visible: true,
-                                opacity: 1,
-                                strokes: [],
-                              },
-                            ],
-                            vectorShapes: parsed.shapes,
+                  if (!openProj) {
+                    onNotify('Abra ou crie um projeto em Desenho primeiro.');
+                    return;
+                  }
+                  const targetId = openProj.id;
+                  onUpdateVisual((prev) => ({
+                    ...prev,
+                    activeTool: 'novo',
+                    activePaintProjectId: targetId,
+                    paintProjects: prev.paintProjects.map((p) =>
+                      p.id === targetId
+                        ? {
+                            ...p,
+                            vectorShapes: [...(p.vectorShapes || []), ...parsed.shapes],
                             updatedAt: new Date().toISOString(),
-                          },
-                          ...prev.paintProjects,
-                        ];
-                    return {
-                      ...prev,
-                      activeTool: 'novo',
-                      activePaintProjectId: targetId,
-                      paintProjects: nextProjects,
-                    };
-                  });
-                  onNotify(`"${name}" adicionado ao Desenho Vetorial (${parsed.shapes.length} forma(s))!`);
+                          }
+                        : p
+                    ),
+                  }));
+                  onNotify(`"${name}" adicionado ao projeto "${openProj.name}" (${parsed.shapes.length} forma(s))!`);
                   return;
                 }
                 if (target === 'pixel_anim') {
-                  const existingPix = visualData.paintProjects.find((p) => p.mode === 'pixel');
-                  const targetId = existingPix?.id ?? generateId('vpx');
+                  const openProj =
+                    visualData.paintProjects.find((p) => p.id === visualData.activePaintProjectId) ??
+                    visualData.paintProjects.find((p) => p.mode === 'pixel') ??
+                    visualData.paintProjects[0];
+                  if (!openProj) {
+                    onNotify('Abra ou crie um projeto em Desenho primeiro.');
+                    return;
+                  }
+                  const targetId = openProj.id;
                   const groupName = name.trim() || 'Personagem';
                   try {
                     const layersToAdd: VisualPaintLayer[] = [];
@@ -1083,43 +1070,24 @@ export function VisualModuleView({
                       onNotify('Nenhuma camada gerada para o Desenho Pixel.');
                       return;
                     }
-                    onUpdateVisual((prev) => {
-                      const hasExisting = prev.paintProjects.some((p) => p.id === targetId);
-                      const nextProjects = hasExisting
-                        ? prev.paintProjects.map((p) =>
-                            p.id === targetId
-                              ? {
-                                  ...p,
-                                  layers: [...p.layers, ...layersToAdd],
-                                  updatedAt: new Date().toISOString(),
-                                }
-                              : p
-                          )
-                        : [
-                            {
-                              id: targetId,
-                              name: `${groupName} (Pixel)`,
-                              mode: 'pixel' as const,
-                              width: 640,
-                              height: 1280,
-                              bgColor: '#FFFFFF',
-                              layers: layersToAdd,
-                              vectorShapes: [],
+                    onUpdateVisual((prev) => ({
+                      ...prev,
+                      activeTool: 'novo',
+                      activePaintProjectId: targetId,
+                      paintProjects: prev.paintProjects.map((p) =>
+                        p.id === targetId
+                          ? {
+                              ...p,
+                              layers: [...p.layers, ...layersToAdd],
                               updatedAt: new Date().toISOString(),
-                            },
-                            ...prev.paintProjects,
-                          ];
-                      return {
-                        ...prev,
-                        activeTool: 'novo',
-                        activePaintProjectId: targetId,
-                        paintProjects: nextProjects,
-                      };
-                    });
+                            }
+                          : p
+                      ),
+                    }));
                     onNotify(
                       exportMode === 'layered_group'
-                        ? `Grupo "${groupName}" (${layersToAdd.length - 1} peças) enviado para o Desenho Pixel!`
-                        : `"${groupName}" adicionado como nova camada no Desenho Pixel!`
+                        ? `Grupo "${groupName}" (${layersToAdd.length - 1} peças) adicionado em "${openProj.name}"!`
+                        : `"${groupName}" adicionado como nova camada em "${openProj.name}"!`
                     );
                   } catch {
                     onNotify('Não foi possível enviar o personagem para o Desenho Pixel.');

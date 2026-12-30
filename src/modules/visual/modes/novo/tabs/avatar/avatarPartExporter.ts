@@ -145,7 +145,12 @@ export const AVATAR_MODULAR_PARTS: readonly ModularAvatarPartDef[] = [
       'back_accessory',
     ],
   },
-  { id: 'pelvis', label: 'Quadril / Pelve', category: 'tronco', matchesNode: hasId('rig-pelvis-mesh') },
+  {
+    id: 'pelvis',
+    label: 'Quadril / Pelve',
+    category: 'tronco',
+    matchesNode: (n) => hasId('rig-pelvis-mesh')(n) || hasId('rig-pelvis')(n),
+  },
 
   // 4. Braços e Mãos (cada segmento isolado!)
   {
@@ -225,7 +230,9 @@ export const AVATAR_MODULAR_PARTS: readonly ModularAvatarPartDef[] = [
   { id: 'necklace', label: 'Colar', category: 'roupas_acessorios', matchesNode: hasExportPart('necklace') },
   { id: 'headgear', label: 'Chapéu / Coroa', category: 'roupas_acessorios', matchesNode: hasExportPart('headgear') },
   { id: 'hybrid_horns', label: 'Chifres / Auréola', category: 'roupas_acessorios', matchesNode: hasExportPart('hybrid_horns') },
-  { id: 'back_accessory', label: 'Asas / Cauda / Costas', category: 'roupas_acessorios', matchesNode: hasExportPart('back_accessory') },
+  { id: 'back_accessory', label: 'Asas / Capa / Costas', category: 'roupas_acessorios', matchesNode: hasExportPart('back_accessory') },
+  { id: 'hybrid_tail', label: 'Cauda', category: 'roupas_acessorios', matchesNode: hasExportPart('hybrid_tail') },
+  { id: 'hand_prop', label: 'Armas / Escudo', category: 'roupas_acessorios', matchesNode: hasExportPart('hand_prop') },
   {
     id: 'extra_parts',
     label: 'Peças Extras',
@@ -439,12 +446,26 @@ export function extractAvatarPartsSvg(
     resolveGradientsInSvgTree(clone);
   }
 
-  const bbox = computeSvgNodeBounds(clone);
-  if (!bbox || (bbox.width <= 0.05 && bbox.height <= 0.05)) return null;
-
   const framing: PartExportFraming = options?.framing ?? 'tight';
   const paddingRatio = options?.paddingRatio ?? 0.14;
   const fullVb = clone.attrs.viewBox || `0 0 ${clone.attrs.width || 320} ${clone.attrs.height || 640}`;
+  const fullVbNums = fullVb.split(/[\s,]+/).map(Number);
+
+  const computedBbox = computeSvgNodeBounds(clone);
+  const bbox: SvgBoundsRect | null =
+    computedBbox && (computedBbox.width > 0.05 || computedBbox.height > 0.05)
+      ? computedBbox
+      : framing === 'full' && fullVbNums.length === 4 && fullVbNums[2] > 0 && fullVbNums[3] > 0
+        ? {
+            minX: fullVbNums[0],
+            minY: fullVbNums[1],
+            maxX: fullVbNums[0] + fullVbNums[2],
+            maxY: fullVbNums[1] + fullVbNums[3],
+            width: fullVbNums[2],
+            height: fullVbNums[3],
+          }
+        : null;
+  if (!bbox) return null;
 
   let outViewBox = fullVb;
   if (framing === 'tight') {

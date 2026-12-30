@@ -844,7 +844,7 @@ export function computeSvgNodeBounds(root: SvgNode): SvgBoundsRect | null {
       for (const sp of sampleSvgPathSubpaths(node.attrs.d)) {
         for (const p of sp.points) includePt(applyMatrix(mat, p.x, p.y));
       }
-    } else if (tag === 'rect') {
+    } else if (tag === 'rect' || tag === 'image') {
       const x = Number(node.attrs.x || 0);
       const y = Number(node.attrs.y || 0);
       const w = Number(node.attrs.width || 0);
