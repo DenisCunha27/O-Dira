@@ -19,6 +19,99 @@ import { AccessibleTooltip } from '../../../shared/ui';
 import { AvatarSvg } from '../modes/novo/tabs/avatar/AvatarSvg';
 import type { GachaPoseInteractive } from '../modes/novo/tabs/avatar/GachaNebulaSvg';
 
+function easeInOutCubic(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+function lerpNum(a: number, b: number, u: number): number {
+  return a + (b - a) * u;
+}
+
+function lerpAngleDeg(a: number, b: number, u: number): number {
+  let diff = ((b - a + 540) % 360) - 180;
+  if (diff < -180) diff += 360;
+  return a + diff * u;
+}
+
+/**
+ * Smoothly interpolates rigged character layers (bone rigOverrides, pupil gaze,
+ * placement, scale and opacity) between two animation keyframes using easeInOutCubic.
+ */
+export function interpolateFrameLayers(
+  layersA: VisualPaintLayer[],
+  layersB: VisualPaintLayer[],
+  rawT: number
+): VisualPaintLayer[] {
+  const u = easeInOutCubic(rawT);
+  if (u <= 0.0001) return layersA;
+  if (u >= 0.9999) return layersB;
+
+  const byId = new Map<string, VisualPaintLayer>();
+  const byCharName = new Map<string, VisualPaintLayer>();
+  for (const lb of layersB) {
+    byId.set(lb.id, lb);
+    if (lb.riggedCharacter?.name) {
+      byCharName.set(lb.riggedCharacter.name, lb);
+    }
+  }
+
+  return layersA.map((la) => {
+    const lb =
+      byId.get(la.id) ??
+      (la.riggedCharacter?.name ? byCharName.get(la.riggedCharacter.name) : undefined);
+    if (!lb) return la;
+
+    const nextOpacity = lerpNum(la.opacity, lb.opacity, u);
+    if (!la.riggedCharacter || !lb.riggedCharacter) {
+      return { ...la, opacity: nextOpacity };
+    }
+
+    const rA = la.riggedCharacter;
+    const rB = lb.riggedCharacter;
+    const gA = normalizeGachaNebulaConfig(rA.config.gachaNebula);
+    const gB = normalizeGachaNebulaConfig(rB.config.gachaNebula);
+
+    const ovA = gA.rigOverrides ?? {};
+    const ovB = gB.rigOverrides ?? {};
+    const boneKeys = new Set<GachaRigPartName>([
+      ...(Object.keys(ovA) as GachaRigPartName[]),
+      ...(Object.keys(ovB) as GachaRigPartName[]),
+    ]);
+
+    const nextOverrides: Partial<Record<GachaRigPartName, GachaRigBoneOverride>> = {};
+    for (const key of boneKeys) {
+      const a = ovA[key] ?? { dx: 0, dy: 0, rot: 0 };
+      const b = ovB[key] ?? { dx: 0, dy: 0, rot: 0 };
+      nextOverrides[key] = {
+        dx: lerpNum(a.dx, b.dx, u),
+        dy: lerpNum(a.dy, b.dy, u),
+        rot: lerpAngleDeg(a.rot, b.rot, u),
+      };
+    }
+
+    return {
+      ...la,
+      opacity: nextOpacity,
+      riggedCharacter: {
+        ...rA,
+        x: lerpNum(rA.x, rB.x, u),
+        y: lerpNum(rA.y, rB.y, u),
+        scale: lerpNum(rA.scale, rB.scale, u),
+        config: {
+          ...rA.config,
+          gachaNebula: {
+            ...gA,
+            rigOverrides: nextOverrides,
+            eyeGazeX: lerpNum(gA.eyeGazeX ?? 0, gB.eyeGazeX ?? 0, u),
+            eyeGazeY: lerpNum(gA.eyeGazeY ?? 0, gB.eyeGazeY ?? 0, u),
+          },
+        },
+      },
+    };
+  });
+}
+
 const RIG_PART_LABELS: Partial<Record<GachaRigPartName, string>> = {
   head: 'Cabeça',
   body: 'Tronco',

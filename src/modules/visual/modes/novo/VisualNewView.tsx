@@ -141,6 +141,7 @@ import {
   type RigInteractionMode,
 } from '../../shared/SimpleArtRigOverlay';
 import {
+  interpolateFrameLayers,
   RiggedCharacterCanvasLayers,
   RiggedCharacterMiniToolbar,
 } from '../../shared/RiggedCharacterLayerOverlay';
@@ -583,6 +584,8 @@ export function VisualNewView({
   const [onionOpacity, setOnionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>('loop');
+  const [animSmoothMode, setAnimSmoothMode] = useState(true);
+  const [smoothRenderLayers, setSmoothRenderLayers] = useState<VisualPaintLayer[] | null>(null);
   const [animFps, setAnimFps] = useState<number>(12);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
@@ -1106,7 +1109,58 @@ export function VisualNewView({
   const animFrameCount = animFrames.length;
   const activeProjId = activeProj?.id || '';
   useEffect(() => {
-    if (!animPlaying || animFrameCount <= 1 || !activeProjId) return;
+    if (!animPlaying || animFrameCount <= 1 || !activeProjId) {
+      setSmoothRenderLayers(null);
+      return;
+    }
+
+    if (animSmoothMode) {
+      let rafId = 0;
+      let startTime = performance.now();
+      let lastKeyIdx = -1;
+
+      const tick = (now: number) => {
+        const seq = playbackSeqRef.current;
+        const frames = animFramesRef.current;
+        if (frames.length <= 1 || seq.length === 0) return;
+
+        const elapsedSec = (now - startTime) / 1000;
+        const totalSteps = seq.length;
+        const floatStep = (elapsedSec * animFps) % totalSteps;
+        const stepA = Math.floor(floatStep) % totalSteps;
+        const stepB = (stepA + 1) % totalSteps;
+        const frac = floatStep - Math.floor(floatStep);
+
+        const idxA = seq[stepA] ?? 0;
+        const idxB = seq[stepB] ?? 0;
+        const layersA = frames[idxA]?.layers;
+        const layersB = frames[idxB]?.layers;
+
+        if (idxA !== lastKeyIdx) {
+          lastKeyIdx = idxA;
+          playbackStepRef.current = stepA;
+          setActiveFrameIdx(idxA);
+          if (layersA) {
+            onUpdatePaintProject(activeProjId, (p) => ({ ...p, layers: layersA }));
+          }
+        }
+
+        if (layersA && layersB) {
+          setSmoothRenderLayers(interpolateFrameLayers(layersA, layersB, frac));
+        }
+
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      startTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        setSmoothRenderLayers(null);
+      };
+    }
+
+    setSmoothRenderLayers(null);
     const id = window.setInterval(() => {
       const seq = playbackSeqRef.current;
       const frames = animFramesRef.current;
@@ -1120,7 +1174,7 @@ export function VisualNewView({
       }
     }, Math.round(1000 / animFps));
     return () => window.clearInterval(id);
-  }, [animPlaying, animFrameCount, animFps, activeProjId, onUpdatePaintProject]);
+  }, [animPlaying, animSmoothMode, animFrameCount, animFps, activeProjId, onUpdatePaintProject]);
 
   const switchToFrame = (idx: number) => {
     if (!activeProj || idx < 0 || idx >= animFrames.length) return;
@@ -4624,7 +4678,7 @@ export function VisualNewView({
                 })()}
 
                 <RiggedCharacterCanvasLayers
-                  layers={activeProj.layers}
+                  layers={smoothRenderLayers ?? activeProj.layers}
                   activeLayerId={activeLayerId}
                   canvasWidth={activeProj.width}
                   canvasHeight={activeProj.height}
@@ -4930,6 +4984,35 @@ export function VisualNewView({
                         ) : (
                           <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
                         )}
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      content={
+                        animSmoothMode
+                          ? 'Modo Suave ligado: conecta e interpola poses/pupilas entre os quadros'
+                          : 'Modo Quadro-a-Quadro: sem interpolação entre quadros'
+                      }
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAnimSmoothMode((v) => !v)}
+                        aria-pressed={animSmoothMode}
+                        aria-label="Alternar modo suave entre quadros"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer"
+                        style={{
+                          backgroundColor: animSmoothMode
+                            ? 'var(--cg-accent-soft)'
+                            : 'var(--cg-surface-soft)',
+                          borderColor: animSmoothMode
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-border)',
+                          color: animSmoothMode
+                            ? 'var(--cg-accent-text)'
+                            : 'var(--cg-ink-muted)',
+                        }}
+                      >
+                        <span>Suave</span>
                       </button>
                     </AccessibleTooltip>
                     <AccessibleTooltip content="Adicionar quadro em branco" side="top">
