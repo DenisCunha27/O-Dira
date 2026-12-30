@@ -576,20 +576,114 @@ export function VisualNewView({
     startState: PixelTransformState;
   } | null>(null);
 
-  // Enhanced 2D Animation Timeline + Onion Skin
-  const [timelineOpen, setTimelineOpen] = useState(false);
-  const [animFrames, setAnimFrames] = useState<AnimFrameItem[]>(() =>
-    activeProj ? [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }] : []
+interface PersistedPixelAnimState {
+  animFrames: AnimFrameItem[];
+  animFps: number;
+  animLoopMode: 'loop' | 'pingpong';
+  animSmoothMode: boolean;
+  activeFrameIdx: number;
+  timelineOpen?: boolean;
+  savedAt: number;
+}
+
+function getPixelAnimStorageKey(projId: string): string {
+  return `odira_pixel_anim_v1_${projId}`;
+}
+
+function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): PersistedPixelAnimState {
+  if (!proj) {
+    return {
+      animFrames: [],
+      animFps: 12,
+      animLoopMode: 'loop',
+      animSmoothMode: true,
+      activeFrameIdx: 0,
+      savedAt: 0,
+    };
+  }
+
+  let lsState: PersistedPixelAnimState | null = null;
+  try {
+    const raw = window.localStorage.getItem(getPixelAnimStorageKey(proj.id));
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedPixelAnimState>;
+      if (Array.isArray(parsed.animFrames) && parsed.animFrames.length > 0) {
+        lsState = {
+          animFrames: parsed.animFrames,
+          animFps: typeof parsed.animFps === 'number' ? Math.max(1, Math.min(60, parsed.animFps)) : 12,
+          animLoopMode: parsed.animLoopMode === 'pingpong' ? 'pingpong' : 'loop',
+          animSmoothMode: typeof parsed.animSmoothMode === 'boolean' ? parsed.animSmoothMode : true,
+          activeFrameIdx: typeof parsed.activeFrameIdx === 'number' ? parsed.activeFrameIdx : 0,
+          timelineOpen: typeof parsed.timelineOpen === 'boolean' ? parsed.timelineOpen : undefined,
+          savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+        };
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+
+  const vaultFrames =
+    Array.isArray(proj.animFrames) && proj.animFrames.length > 0 ? proj.animFrames : null;
+  const projUpdatedMs = proj.updatedAt ? Date.parse(proj.updatedAt) || 0 : 0;
+
+  let chosen: PersistedPixelAnimState;
+  if (lsState && (!vaultFrames || lsState.savedAt >= projUpdatedMs - 2000)) {
+    chosen = lsState;
+  } else if (vaultFrames) {
+    chosen = {
+      animFrames: structuredClone(vaultFrames),
+      animFps: typeof proj.animFps === 'number' ? Math.max(1, Math.min(60, proj.animFps)) : 12,
+      animLoopMode: proj.animLoopMode === 'pingpong' ? 'pingpong' : 'loop',
+      animSmoothMode: typeof proj.animSmoothMode === 'boolean' ? proj.animSmoothMode : true,
+      activeFrameIdx: typeof proj.activeFrameIdx === 'number' ? proj.activeFrameIdx : 0,
+      savedAt: projUpdatedMs,
+    };
+  } else {
+    chosen = {
+      animFrames: [{ id: generateId('fr'), layers: structuredClone(proj.layers), hold: 1 }],
+      animFps: typeof proj.animFps === 'number' ? Math.max(1, Math.min(60, proj.animFps)) : 12,
+      animLoopMode: proj.animLoopMode === 'pingpong' ? 'pingpong' : 'loop',
+      animSmoothMode: typeof proj.animSmoothMode === 'boolean' ? proj.animSmoothMode : true,
+      activeFrameIdx: 0,
+      savedAt: projUpdatedMs,
+    };
+  }
+
+  const safeIdx = Math.max(0, Math.min(chosen.animFrames.length - 1, chosen.activeFrameIdx));
+  // Ensure any newly exported/added layer in proj.layers (e.g. from Character Studio) is present in active frame
+  const activeFrameLayers = chosen.animFrames[safeIdx]?.layers ?? [];
+  const existingIds = new Set(activeFrameLayers.map((l) => l.id));
+  const missingFromFrame = proj.layers.filter((l) => !existingIds.has(l.id));
+  if (missingFromFrame.length > 0) {
+    chosen = {
+      ...chosen,
+      animFrames: chosen.animFrames.map((fr, idx) =>
+        idx === safeIdx
+          ? { ...fr, layers: [...fr.layers, ...structuredClone(missingFromFrame)] }
+          : fr
+      ),
+    };
+  }
+
+  return { ...chosen, activeFrameIdx: safeIdx };
+}
+
+  // Enhanced 2D Animation Timeline + Onion Skin (persisted in vault + localStorage)
+  const initialAnimState = useMemo(() => loadPersistedPixelAnim(activeProj), []);
+  const [timelineOpen, setTimelineOpen] = useState(
+    () => initialAnimState.timelineOpen ?? initialAnimState.animFrames.length > 1
   );
-  const [activeFrameIdx, setActiveFrameIdx] = useState(0);
+  const [animFrames, setAnimFrames] = useState<AnimFrameItem[]>(() => initialAnimState.animFrames);
+  const [activeFrameIdx, setActiveFrameIdx] = useState(() => initialAnimState.activeFrameIdx);
   const [onionSkin, setOnionSkin] = useState(true);
   const [onionOpacity, setOnionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animExportingVideo, setAnimExportingVideo] = useState(false);
-  const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>('loop');
-  const [animSmoothMode, setAnimSmoothMode] = useState(true);
+  const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>(() => initialAnimState.animLoopMode);
+  const [animSmoothMode, setAnimSmoothMode] = useState(() => initialAnimState.animSmoothMode);
   const [smoothRenderLayers, setSmoothRenderLayers] = useState<VisualPaintLayer[] | null>(null);
-  const [animFps, setAnimFps] = useState<number>(12);
+  const [animFps, setAnimFps] = useState<number>(() => initialAnimState.animFps);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
     activeProj?.layers.find((l) => !l.isGroup)?.id || activeProj?.layers[0]?.id || 'layer_1'
@@ -983,12 +1077,17 @@ export function VisualNewView({
     setTransformTargetIds(null);
     setFillLayers({});
     hydratedRasterKeyRef.current = {};
-    setActiveFrameIdx(0);
-    setAnimFrames(
-      activeProj
-        ? [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }]
-        : []
-    );
+    const restored = loadPersistedPixelAnim(activeProj);
+    setActiveFrameIdx(restored.activeFrameIdx);
+    setAnimFrames(restored.animFrames);
+    setAnimFps(restored.animFps);
+    setAnimLoopMode(restored.animLoopMode);
+    setAnimSmoothMode(restored.animSmoothMode);
+    if (typeof restored.timelineOpen === 'boolean') {
+      setTimelineOpen(restored.timelineOpen);
+    } else if (restored.animFrames.length > 1) {
+      setTimelineOpen(true);
+    }
     const firstDrawable = activeProj?.layers.find((l) => !l.isGroup);
     if (firstDrawable) setActiveLayerId(firstDrawable.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1081,12 +1180,55 @@ export function VisualNewView({
       if (prev.length === 0) {
         return [{ id: generateId('fr'), layers: structuredClone(activeProj.layers), hold: 1 }];
       }
+      const idx = Math.min(activeFrameIdx, prev.length - 1);
+      if (prev[idx]?.layers === activeProj.layers) return prev;
       const next = [...prev];
-      const idx = Math.min(activeFrameIdx, next.length - 1);
       next[idx] = { ...next[idx], layers: activeProj.layers };
       return next;
     });
-  }, [activeProj, activeFrameIdx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProj?.layers, activeFrameIdx]);
+
+  // Persist animation frames & timeline settings synchronously (localStorage) and into the vault project
+  const onUpdatePaintProjectRef = useRef(onUpdatePaintProject);
+  onUpdatePaintProjectRef.current = onUpdatePaintProject;
+  const lastPersistedAnimSigRef = useRef<string>('');
+  useEffect(() => {
+    if (!activeProj || animPlayingRef.current || activeProj.id !== lastProjIdRef.current) return;
+    const payload: PersistedPixelAnimState = {
+      animFrames,
+      animFps,
+      animLoopMode,
+      animSmoothMode,
+      activeFrameIdx,
+      timelineOpen,
+      savedAt: Date.now(),
+    };
+    try {
+      window.localStorage.setItem(getPixelAnimStorageKey(activeProj.id), JSON.stringify(payload));
+    } catch {
+      // ignore quota errors
+    }
+    const sig = JSON.stringify({
+      id: activeProj.id,
+      animFrames,
+      animFps,
+      animLoopMode,
+      animSmoothMode,
+      activeFrameIdx,
+    });
+    if (sig === lastPersistedAnimSigRef.current) return;
+    lastPersistedAnimSigRef.current = sig;
+    onUpdatePaintProjectRef.current(activeProj.id, (p) => ({
+      ...p,
+      animFrames,
+      animFps,
+      animLoopMode,
+      animSmoothMode,
+      activeFrameIdx,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProj?.id, animFrames, animFps, animLoopMode, animSmoothMode, activeFrameIdx, timelineOpen]);
 
   // Expanded playback sequence honoring per-frame hold counts & loop/pingpong
   const playbackSequence = useMemo(() => {
@@ -1111,8 +1253,6 @@ export function VisualNewView({
   // Playback timer for 2D Animation (reads refs so interval never restarts on every frame tick)
   const animFrameCount = animFrames.length;
   const activeProjId = activeProj?.id || '';
-  const onUpdatePaintProjectRef = useRef(onUpdatePaintProject);
-  onUpdatePaintProjectRef.current = onUpdatePaintProject;
 
   useEffect(() => {
     if (!animPlaying || animFrameCount <= 1 || !activeProjId) {

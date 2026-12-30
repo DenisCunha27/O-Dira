@@ -784,6 +784,12 @@ export interface ArtRigBone {
   radius?: number;
 }
 
+export interface VisualPaintAnimFrame {
+  id: string;
+  layers: VisualPaintLayer[];
+  hold: number;
+}
+
 export interface VisualPaintProject {
   id: string;
   name: string;
@@ -794,6 +800,11 @@ export interface VisualPaintProject {
   layers: VisualPaintLayer[];
   vectorShapes: StudioVectorShape[];
   rigBones?: ArtRigBone[];
+  animFrames?: VisualPaintAnimFrame[];
+  animFps?: number;
+  animLoopMode?: 'loop' | 'pingpong';
+  animSmoothMode?: boolean;
+  activeFrameIdx?: number;
   previewDataUrl?: string;
   updatedAt: string;
 }
