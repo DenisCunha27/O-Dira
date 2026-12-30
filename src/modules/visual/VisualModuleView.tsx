@@ -150,24 +150,31 @@ export function VisualModuleView({
     width?: number;
     height?: number;
     categories?: string[];
+    thumbDataUrl?: string;
     scene3dData?: Scene3DData;
   }) => {
     const itemId = generateId('gm');
     const blobId = `gal_${itemId}`;
+    const isVideo = payload.mimeType.startsWith('video/');
     try {
       await saveBlob(blobId, payload.blob, { name: payload.name, type: payload.mimeType });
     } catch {
-      onNotify('Não foi possível salvar a imagem (armazenamento cheio ou indisponível).');
+      onNotify(
+        isVideo
+          ? 'Não foi possível salvar o vídeo (armazenamento cheio ou indisponível).'
+          : 'Não foi possível salvar a imagem (armazenamento cheio ou indisponível).'
+      );
       return;
     }
-    const thumbDataUrl = await blobToSmallThumb(payload.blob);
+    const thumbDataUrl =
+      payload.thumbDataUrl ?? (isVideo ? undefined : await blobToSmallThumb(payload.blob));
 
     const newItem: GalleryMediaItem = {
       id: itemId,
       folderId: null,
       name: payload.name,
       relativePath: payload.name,
-      kind: 'image',
+      kind: isVideo ? 'video' : 'image',
       mimeType: payload.mimeType,
       size: payload.blob.size,
       blobId,

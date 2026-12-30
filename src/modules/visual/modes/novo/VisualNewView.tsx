@@ -145,6 +145,7 @@ import {
   RiggedCharacterCanvasLayers,
   RiggedCharacterMiniToolbar,
 } from '../../shared/RiggedCharacterLayerOverlay';
+import { cloneSvgWithInlinedImages } from './tabs/avatar/gachaSvgExportHelper';
 import {
   normalizeGachaNebulaConfig,
   type GachaRigPartName,
@@ -212,6 +213,7 @@ interface VisualNewViewProps {
     width?: number;
     height?: number;
     categories?: string[];
+    thumbDataUrl?: string;
   }) => Promise<void>;
   onSendCharacterToVideo?: (payload: { name: string; pngBlob: Blob }) => Promise<void> | void;
   onNotify: (msg: string) => void;
@@ -583,6 +585,7 @@ export function VisualNewView({
   const [onionSkin, setOnionSkin] = useState(true);
   const [onionOpacity, setOnionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
+  const [animExportingVideo, setAnimExportingVideo] = useState(false);
   const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>('loop');
   const [animSmoothMode, setAnimSmoothMode] = useState(true);
   const [smoothRenderLayers, setSmoothRenderLayers] = useState<VisualPaintLayer[] | null>(null);
@@ -2477,18 +2480,79 @@ export function VisualNewView({
     setLivePoints(null);
   };
 
+  const compositeRiggedDomLayers = async (
+    targetCtx: CanvasRenderingContext2D,
+    targetW: number,
+    targetH: number
+  ) => {
+    const root = document.querySelector('[data-rigged-layers-root="true"]');
+    if (!root) return;
+    const wrappers = Array.from(root.querySelectorAll<HTMLElement>('[data-rigged-layer-id]'));
+    for (const wrap of wrappers) {
+      const svg = wrap.querySelector('svg');
+      if (!svg) continue;
+      const leftPct = Number(wrap.dataset.riggedLeft ?? 50);
+      const topPct = Number(wrap.dataset.riggedTop ?? 50);
+      const widthPct = Number(wrap.dataset.riggedWidth ?? 50);
+      const heightPct = Number(wrap.dataset.riggedHeight ?? 85);
+      const opacity = Number(wrap.dataset.riggedOpacity ?? 1);
+
+      const drawW = Math.max(1, (widthPct / 100) * targetW);
+      const drawH = Math.max(1, (heightPct / 100) * targetH);
+      const drawX = (leftPct / 100) * targetW - drawW / 2;
+      const drawY = (topPct / 100) * targetH - drawH / 2;
+
+      try {
+        const inlined = await cloneSvgWithInlinedImages(svg);
+        inlined.querySelectorAll('[data-sculpt-ui="true"]').forEach((n) => n.remove());
+        inlined.setAttribute('viewBox', '0 0 320 640');
+        inlined.setAttribute('width', String(Math.round(drawW)));
+        inlined.setAttribute('height', String(Math.round(drawH)));
+        inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        const xml = new XMLSerializer().serializeToString(inlined);
+        const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Falha ao desenhar personagem'));
+            el.src = url;
+          });
+          targetCtx.save();
+          targetCtx.globalAlpha = Math.max(0, Math.min(1, opacity));
+          targetCtx.drawImage(img, drawX, drawY, drawW, drawH);
+          targetCtx.restore();
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      } catch {
+        // skip broken layer
+      }
+    }
+  };
+
   const handleExportPixelToGallery = async (downloadToo = false) => {
     const canvas = canvasRef.current;
     if (!canvas || !activeProj) return;
     renderPixelCanvas(true);
 
-    let exportCanvas: HTMLCanvasElement = canvas;
+    const composite = document.createElement('canvas');
+    composite.width = canvas.width;
+    composite.height = canvas.height;
+    const cctx = composite.getContext('2d');
+    if (cctx) {
+      cctx.drawImage(canvas, 0, 0);
+      await compositeRiggedDomLayers(cctx, composite.width, composite.height);
+    }
+
+    let exportCanvas: HTMLCanvasElement = cctx ? composite : canvas;
     if (hasActiveStudioAdjustments(pixelStudioAdjust) && !pixelStudioAdjust.compareOriginal) {
       const rot = ((pixelStudioAdjust.rotate % 360) + 360) % 360;
       const swap = rot === 90 || rot === 270;
       const out = document.createElement('canvas');
-      out.width = swap ? canvas.height : canvas.width;
-      out.height = swap ? canvas.width : canvas.height;
+      out.width = swap ? exportCanvas.height : exportCanvas.width;
+      out.height = swap ? exportCanvas.width : exportCanvas.height;
       const octx = out.getContext('2d');
       if (octx) {
         octx.save();
@@ -2496,7 +2560,7 @@ export function VisualNewView({
         octx.translate(out.width / 2, out.height / 2);
         if (rot !== 0) octx.rotate((rot * Math.PI) / 180);
         octx.scale(pixelStudioAdjust.flipH ? -1 : 1, pixelStudioAdjust.flipV ? -1 : 1);
-        octx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+        octx.drawImage(exportCanvas, -exportCanvas.width / 2, -exportCanvas.height / 2);
         octx.restore();
         if (pixelStudioAdjust.vignette > 0) {
           const rad = Math.max(out.width, out.height) * 0.72;
@@ -2535,31 +2599,142 @@ export function VisualNewView({
     });
   };
 
-  const handleExportSpriteSheet = async () => {
-    if (!activeProj || animFrames.length === 0) return;
-    const sheet = document.createElement('canvas');
-    sheet.width = activeProj.width * animFrames.length;
-    sheet.height = activeProj.height;
-    const sctx = sheet.getContext('2d');
-    if (!sctx) return;
+  const handleExportAnimationVideo = async (destination: 'download' | 'gallery') => {
+    if (!activeProj || animFrames.length === 0 || animExportingVideo) return;
+    if (typeof MediaRecorder === 'undefined') {
+      onNotify('Seu navegador não suporta gravação de vídeo (MediaRecorder).');
+      return;
+    }
 
-    const temp = document.createElement('canvas');
-    temp.width = activeProj.width;
-    temp.height = activeProj.height;
-    const tctx = temp.getContext('2d');
-    if (!tctx) return;
+    const wasPlaying = animPlaying;
+    setAnimPlaying(false);
+    setAnimExportingVideo(true);
 
-    animFrames.forEach((fr, idx) => {
-      tctx.clearRect(0, 0, temp.width, temp.height);
-      if (activeProj.bgColor && activeProj.bgColor !== 'transparent' && activeProj.bgColor !== 'none') {
-        tctx.fillStyle = activeProj.bgColor;
-        tctx.fillRect(0, 0, temp.width, temp.height);
+    try {
+      const recCanvas = document.createElement('canvas');
+      recCanvas.width = activeProj.width;
+      recCanvas.height = activeProj.height;
+      const rctx = recCanvas.getContext('2d');
+      if (!rctx) throw new Error('Canvas indisponível');
+
+      const preferredMimes = [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4',
+      ];
+      const mimeType =
+        preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+
+      const captureFps = animSmoothMode ? 30 : Math.max(1, Math.min(30, animFps));
+      const stream = recCanvas.captureStream(captureFps);
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 4_500_000,
+      });
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+
+      const stoppedPromise = new Promise<Blob>((resolve) => {
+        recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
+      });
+
+      const seq =
+        playbackSeqRef.current.length > 0
+          ? playbackSeqRef.current
+          : animFrames.map((_, i) => i);
+      const totalSteps = Math.max(1, seq.length);
+      const totalDurationSec = totalSteps / Math.max(1, animFps);
+      const totalOutFrames = Math.max(
+        totalSteps,
+        Math.round(totalDurationSec * captureFps)
+      );
+      const frameDelayMs = Math.max(16, Math.round(1000 / captureFps));
+
+      let posterThumbDataUrl: string | undefined;
+      recorder.start();
+
+      for (let f = 0; f < totalOutFrames; f++) {
+        const tSec = f / captureFps;
+        const floatStep = Math.min(totalSteps - 0.0001, tSec * animFps);
+        const stepA = Math.floor(floatStep) % totalSteps;
+        const stepB = (stepA + 1) % totalSteps;
+        const frac = animSmoothMode ? floatStep - Math.floor(floatStep) : 0;
+
+        const idxA = seq[stepA] ?? 0;
+        const idxB = seq[stepB] ?? idxA;
+        const layersA = animFrames[idxA]?.layers ?? activeProj.layers;
+        const layersB = animFrames[idxB]?.layers ?? layersA;
+        const renderLayers =
+          animSmoothMode && layersA !== layersB
+            ? interpolateFrameLayers(layersA, layersB, frac)
+            : layersA;
+
+        setSmoothRenderLayers(renderLayers);
+        await new Promise<void>((res) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(() => res()))
+        );
+
+        rctx.clearRect(0, 0, recCanvas.width, recCanvas.height);
+        if (activeProj.bgColor && activeProj.bgColor !== 'transparent' && activeProj.bgColor !== 'none') {
+          rctx.fillStyle = activeProj.bgColor;
+          rctx.fillRect(0, 0, recCanvas.width, recCanvas.height);
+        } else {
+          rctx.fillStyle = '#0B0E16';
+          rctx.fillRect(0, 0, recCanvas.width, recCanvas.height);
+        }
+        drawLayerStack(rctx, renderLayers, recCanvas.width, recCanvas.height);
+        await compositeRiggedDomLayers(rctx, recCanvas.width, recCanvas.height);
+
+        if (f === 0) {
+          const thumbCanvas = document.createElement('canvas');
+          const scale = Math.min(1, 320 / Math.max(recCanvas.width, recCanvas.height));
+          thumbCanvas.width = Math.max(1, Math.round(recCanvas.width * scale));
+          thumbCanvas.height = Math.max(1, Math.round(recCanvas.height * scale));
+          const thCtx = thumbCanvas.getContext('2d');
+          if (thCtx) {
+            thCtx.drawImage(recCanvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+            posterThumbDataUrl = thumbCanvas.toDataURL('image/webp', 0.8);
+          }
+        }
+
+        await new Promise<void>((res) => window.setTimeout(res, frameDelayMs));
       }
-      drawLayerStack(tctx, fr.layers, temp.width, temp.height);
-      sctx.drawImage(temp, idx * activeProj.width, 0);
-    });
-    await downloadImageAsWebp(`${activeProj.name}_spritesheet_${animFrames.length}f`, sheet);
-    onNotify(`Sprite Sheet WebP (${animFrames.length} quadros) exportado!`);
+
+      recorder.stop();
+      const videoBlob = await stoppedPromise;
+      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+      const safeName = (activeProj.name || 'animacao').trim().replace(/[^\w\s-]/g, '') || 'animacao';
+
+      if (destination === 'download') {
+        const url = URL.createObjectURL(videoBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeName}.${ext}`;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        onNotify(`Vídeo ${ext.toUpperCase()} (${animFrames.length} quadros) baixado!`);
+      } else {
+        await onSaveImageToGallery({
+          name: `${safeName}.${ext}`,
+          blob: videoBlob,
+          mimeType,
+          width: recCanvas.width,
+          height: recCanvas.height,
+          categories: ['Animação 2D'],
+          thumbDataUrl: posterThumbDataUrl,
+        });
+        onNotify(`Vídeo "${safeName}.${ext}" salvo na Galeria!`);
+      }
+    } catch {
+      onNotify('Falha ao exportar vídeo da animação.');
+    } finally {
+      setSmoothRenderLayers(null);
+      setAnimExportingVideo(false);
+      if (wasPlaying) setAnimPlaying(true);
+    }
   };
 
   const vectorProjectAdapter: StudioProject | null = useMemo(() => {
@@ -5105,13 +5280,26 @@ export function VisualNewView({
                       />
                       <span className="text-[10px]">fps</span>
                     </label>
-                    <AccessibleTooltip content="Exportar todos os quadros unidos em Sprite Sheet WebP" side="top">
+                    <AccessibleTooltip content="Baixar animação como vídeo (.webm)" side="top">
                       <button
                         type="button"
-                        onClick={() => void handleExportSpriteSheet()}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]"
+                        disabled={animExportingVideo}
+                        onClick={() => void handleExportAnimationVideo('download')}
+                        aria-label="Exportar animação como vídeo"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-50 cursor-pointer"
                       >
-                        <Download className="w-3 h-3" /> Sprite Sheet
+                        <Film className="w-3 h-3" /> {animExportingVideo ? 'Gravando...' : 'Vídeo'}
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Salvar vídeo da animação direto na Galeria" side="top">
+                      <button
+                        type="button"
+                        disabled={animExportingVideo}
+                        onClick={() => void handleExportAnimationVideo('gallery')}
+                        aria-label="Salvar vídeo na Galeria"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-50 cursor-pointer"
+                      >
+                        <Save className="w-3 h-3" /> Galeria
                       </button>
                     </AccessibleTooltip>
                   </div>

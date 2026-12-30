@@ -278,6 +278,7 @@ export function RiggedCharacterCanvasLayers({
   return (
     <div
       ref={containerRef}
+      data-rigged-layers-root="true"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
@@ -318,6 +319,12 @@ export function RiggedCharacterCanvasLayers({
         return (
           <div
             key={layer.id}
+            data-rigged-layer-id={layer.id}
+            data-rigged-left={String(leftPct)}
+            data-rigged-top={String(topPct)}
+            data-rigged-width={String(widthPct)}
+            data-rigged-height={String(heightPct)}
+            data-rigged-opacity={String(layer.opacity)}
             style={{
               position: 'absolute',
               left: `${leftPct}%`,
