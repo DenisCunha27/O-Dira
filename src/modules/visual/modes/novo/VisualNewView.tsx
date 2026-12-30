@@ -2644,12 +2644,24 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       const drawX = (leftPct / 100) * targetW - drawW / 2;
       const drawY = (topPct / 100) * targetH - drawH / 2;
 
+      // Expand viewBox with bleed margin so wings, tails, hair and raised/posed limbs (overflow-visible) are never clipped
+      const bleedX = 240;
+      const bleedY = 160;
+      const vbW = 320 + bleedX * 2;
+      const vbH = 640 + bleedY * 2;
+      const scaleX = drawW / 320;
+      const scaleY = drawH / 640;
+      const paddedW = vbW * scaleX;
+      const paddedH = vbH * scaleY;
+      const paddedX = drawX - bleedX * scaleX;
+      const paddedY = drawY - bleedY * scaleY;
+
       try {
         const inlined = await cloneSvgWithInlinedImages(svg);
         inlined.querySelectorAll('[data-sculpt-ui="true"]').forEach((n) => n.remove());
-        inlined.setAttribute('viewBox', '0 0 320 640');
-        inlined.setAttribute('width', String(Math.round(drawW)));
-        inlined.setAttribute('height', String(Math.round(drawH)));
+        inlined.setAttribute('viewBox', `${-bleedX} ${-bleedY} ${vbW} ${vbH}`);
+        inlined.setAttribute('width', String(Math.max(1, Math.round(paddedW))));
+        inlined.setAttribute('height', String(Math.max(1, Math.round(paddedH))));
         inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         const xml = new XMLSerializer().serializeToString(inlined);
         const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
@@ -2663,7 +2675,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
           });
           targetCtx.save();
           targetCtx.globalAlpha = Math.max(0, Math.min(1, opacity));
-          targetCtx.drawImage(img, drawX, drawY, drawW, drawH);
+          targetCtx.drawImage(img, paddedX, paddedY, paddedW, paddedH);
           targetCtx.restore();
         } finally {
           URL.revokeObjectURL(url);
