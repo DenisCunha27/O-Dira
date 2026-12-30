@@ -252,15 +252,13 @@ export function CharacterSavedTab({
                   }}
                 >
                   <div className="aspect-[3/4] w-full bg-[var(--cg-bg)]/40 overflow-hidden relative p-1.5 flex items-center justify-center">
-                    {av.previewDataUrl ? (
-                      <img
-                        src={av.previewDataUrl}
-                        alt={av.name}
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <AvatarSvg config={av.config} name={av.name} transparent className="w-full h-full" />
-                    )}
+                    <AvatarSvg
+                      config={av.config}
+                      name={av.name}
+                      cropMode="full"
+                      transparent
+                      className="w-full h-full"
+                    />
                     {isEditing ? (
                       <span
                         className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide"
@@ -304,7 +302,7 @@ export function CharacterSavedTab({
         {/* Preview + Quick Actions Header */}
         <div className="p-3 border-b border-[var(--cg-border)] flex items-center gap-3">
           <div className="w-20 h-24 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-bg)]/40 overflow-hidden shrink-0 p-1 flex items-center justify-center">
-            <AvatarSvg svgRef={svgRef} config={activeConfig} name={activeName} transparent className="w-full h-full" />
+            <AvatarSvg svgRef={svgRef} config={activeConfig} name={activeName} cropMode="full" transparent className="w-full h-full" />
           </div>
           <div className="flex-1 min-w-0 space-y-1.5">
             <div className="text-sm font-semibold text-[var(--cg-ink)] truncate">

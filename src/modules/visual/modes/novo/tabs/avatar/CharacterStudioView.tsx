@@ -148,6 +148,13 @@ export interface CharacterStudioViewProps {
   onSaveAvatar: (avatar: CharacterAvatar, isNew: boolean) => void;
   onDeleteAvatar: (id: string) => void;
   onApplyToCharacterNote: (noteId: string, previewDataUrl: string, avatarId?: string) => void;
+  onExportToGallery?: (payload: {
+    name: string;
+    blob: Blob;
+    mimeType: string;
+    width: number;
+    height: number;
+  }) => Promise<void> | void;
   onSendToStudio?: (payload: {
     target: 'pixel_anim' | 'vector' | 'video';
     name: string;
@@ -576,6 +583,7 @@ export function CharacterStudioView({
   onSaveAvatar,
   onDeleteAvatar,
   onApplyToCharacterNote,
+  onExportToGallery,
   onSendToStudio,
   onCloseStudio,
   onNotify,
@@ -1109,13 +1117,17 @@ export function CharacterStudioView({
     try {
       const inlined = await cloneSvgWithInlinedImages(svg);
       inlined.querySelectorAll('[data-export-backdrop="true"]').forEach((node) => node.remove());
+      const outW = 320;
+      const outH = bustOnly ? 320 : 640;
       inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      inlined.setAttribute('width', String(outW));
+      inlined.setAttribute('height', String(outH));
       if (bustOnly) {
         inlined.setAttribute('viewBox', '30 16 260 260');
       } else {
         inlined.setAttribute('viewBox', '0 0 320 640');
       }
-      const blob = await svgElementToWebpBlob(inlined, 320, bustOnly ? 320 : 640);
+      const blob = await svgElementToWebpBlob(inlined, outW, outH);
       return await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result || ''));
@@ -1278,6 +1290,8 @@ export function CharacterStudioView({
       const inlined = await cloneSvgWithInlinedImages(svg);
       inlined.querySelectorAll('[data-export-backdrop="true"]').forEach((node) => node.remove());
       inlined.setAttribute('viewBox', '0 0 320 640');
+      inlined.setAttribute('width', '640');
+      inlined.setAttribute('height', '1280');
       inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       const blob = await svgElementToWebpBlob(inlined, 640, 1280);
       await downloadImageAsWebp(`${sanitizePartSlug(name || 'personagem')}.webp`, blob);
@@ -1286,6 +1300,31 @@ export function CharacterStudioView({
       onNotify('Falha ao exportar imagem WebP.');
     }
   }, [name, onNotify]);
+
+  const handleExportToGallery = useCallback(async () => {
+    if (!onExportToGallery) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    try {
+      const inlined = await cloneSvgWithInlinedImages(svg);
+      inlined.querySelectorAll('[data-export-backdrop="true"]').forEach((node) => node.remove());
+      inlined.setAttribute('viewBox', '0 0 320 640');
+      inlined.setAttribute('width', '640');
+      inlined.setAttribute('height', '1280');
+      inlined.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      const blob = await svgElementToWebpBlob(inlined, 640, 1280);
+      await onExportToGallery({
+        name: `${name.trim() || 'Personagem'}.webp`,
+        blob,
+        mimeType: 'image/webp',
+        width: 640,
+        height: 1280,
+      });
+      onNotify(`"${name.trim() || 'Personagem'}" exportado para a Galeria.`);
+    } catch {
+      onNotify('Falha ao exportar personagem para a Galeria.');
+    }
+  }, [name, onExportToGallery, onNotify]);
 
   const handleExportSvg = useCallback(async () => {
     const svg = svgRef.current;
@@ -3422,6 +3461,7 @@ export function CharacterStudioView({
           onChangeFraming={setPartFraming}
           onExportWebp={() => void handleExportWebp()}
           onExportSvg={() => void handleExportSvg()}
+          onExportToGallery={onExportToGallery ? () => void handleExportToGallery() : undefined}
           onDownloadPartsZip={() => void handleDownloadPartsZip()}
           onExportJson={handleExportJson}
           onCopyJson={() => void handleCopyJson()}

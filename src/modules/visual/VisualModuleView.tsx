@@ -948,24 +948,15 @@ export function VisualModuleView({
               avatars={avatars}
               characterNotes={characterNotes}
               galleryItems={galleryData.items}
-              onSaveAvatar={(avatar, isNew) => {
-                onSaveAvatar(avatar, isNew);
-                if (avatar.previewDataUrl) {
-                  fetch(avatar.previewDataUrl)
-                    .then((r) => r.blob())
-                    .then((blob) =>
-                      saveImageToGallery({
-                        name: `${avatar.name || 'Personagem'}.png`,
-                        blob,
-                        mimeType: 'image/png',
-                        categories: ['Personagem', 'Picrew / Gacha'],
-                      })
-                    )
-                    .catch(() => {});
-                }
-              }}
+              onSaveAvatar={onSaveAvatar}
               onDeleteAvatar={onDeleteAvatar}
               onApplyToCharacterNote={onApplyToCharacterNote}
+              onExportToGallery={(payload) =>
+                saveImageToGallery({
+                  ...payload,
+                  categories: ['Personagem'],
+                })
+              }
               onSendToStudio={async ({ target, name, svgText, pngBlob, exportMode, layeredParts }) => {
                 if (target === 'video') {
                   if (pngBlob) {

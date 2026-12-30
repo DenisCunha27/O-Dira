@@ -50,6 +50,7 @@ export interface CharacterExportTabProps {
   onChangeFraming: (next: PartExportFraming) => void;
   onExportWebp: () => void;
   onExportSvg: () => void;
+  onExportToGallery?: () => void;
   onDownloadPartsZip: () => void;
   onExportJson: () => void;
   onCopyJson: () => void;
@@ -77,6 +78,7 @@ export function CharacterExportTab({
   onChangeFraming,
   onExportWebp,
   onExportSvg,
+  onExportToGallery,
   onDownloadPartsZip,
   onExportJson,
   onCopyJson,
@@ -175,6 +177,7 @@ export function CharacterExportTab({
             svgRef={svgRef}
             config={config}
             name={name}
+            cropMode="full"
             transparent
             className="w-full h-full"
           />
@@ -401,8 +404,18 @@ export function CharacterExportTab({
                 className="h-9 px-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
-                <span>WebP 1024px</span>
+                <span>WebP Sem Fundo</span>
               </button>
+              {onExportToGallery ? (
+                <button
+                  type="button"
+                  onClick={onExportToGallery}
+                  className="h-9 px-2.5 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--cg-accent)] inline-flex items-center gap-2 text-xs font-medium cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+                  <span>Enviar p/ Galeria</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={onExportSvg}
