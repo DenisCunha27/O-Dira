@@ -5,12 +5,15 @@ import type { LibraryBook, LibraryWorkspaceData } from '../core/types/vault';
 import {
   collectAllLibraryHighlights,
   computeLibraryStats,
+  computeSpineDimensions,
   estimateRemainingMinutes,
   exportHighlightsMarkdown,
   filterLibraryHighlights,
   formatRemainingTime,
+  moveBookToShelf,
   pickHeroReadingBook,
   pickResurfacedHighlight,
+  removeShelfPreserveBooks,
 } from '../modules/biblioteca/libraryHelpers';
 
 function makeBook(overrides: Partial<LibraryBook> = {}): LibraryBook {
@@ -230,6 +233,48 @@ describe('Biblioteca: libraryHelpers (TDD)', () => {
     expect(hero?.id).toBe('b_recent');
     expect(pickHeroReadingBook([])).toBeNull();
   });
+
+  it('moveBookToShelf reorders and moves books across shelves without data loss', () => {
+    const b1 = makeBook({ id: 'b1', shelfId: 's1' });
+    const b2 = makeBook({ id: 'b2', shelfId: 's1' });
+    const b3 = makeBook({ id: 'b3', shelfId: null });
+
+    const moved = moveBookToShelf([b1, b2, b3], 'b3', 's1', 'b2');
+    expect(moved.map((b) => b.id)).toEqual(['b1', 'b3', 'b2']);
+    expect(moved.find((b) => b.id === 'b3')?.shelfId).toBe('s1');
+  });
+
+  it('removeShelfPreserveBooks removes shelf while moving its books to default shelf (never deletes books)', () => {
+    const data: LibraryWorkspaceData = {
+      books: [
+        makeBook({ id: 'b1', shelfId: 's1' }),
+        makeBook({ id: 'b2', shelfId: 's2' }),
+        makeBook({ id: 'b3', shelfId: null }),
+      ],
+      shelves: [
+        { id: 's1', name: 'Fantasia', createdAt: '2026-01-01T00:00:00Z' },
+        { id: 's2', name: 'Sci-Fi', createdAt: '2026-01-02T00:00:00Z' },
+      ],
+      collections: [],
+      readerTheme: 'escuro',
+      readerFontSize: 16,
+    };
+
+    const next = removeShelfPreserveBooks(data, 's1');
+    expect(next.shelves?.map((s) => s.id)).toEqual(['s2']);
+    expect(next.books).toHaveLength(3);
+    expect(next.books.find((b) => b.id === 'b1')?.shelfId).toBeNull();
+    expect(next.books.find((b) => b.id === 'b2')?.shelfId).toBe('s2');
+  });
+
+  it('computeSpineDimensions produces deterministic physical book spine sizes', () => {
+    const thin = computeSpineDimensions(makeBook({ id: 'thin_1', totalUnits: 30 }));
+    const thick = computeSpineDimensions(makeBook({ id: 'thick_1', totalUnits: 600 }));
+    expect(thin.heightPx).toBeGreaterThanOrEqual(196);
+    expect(thin.heightPx).toBeLessThanOrEqual(229);
+    expect(thick.widthPx).toBeGreaterThan(thin.widthPx);
+    expect(computeSpineDimensions(makeBook({ id: 'thin_1', totalUnits: 30 }))).toEqual(thin);
+  });
 });
 
 describe('Biblioteca: Standalone Module Structure & Hygiene', () => {
@@ -244,18 +289,28 @@ describe('Biblioteca: Standalone Module Structure & Hygiene', () => {
       'LibraryHighlightsView.tsx',
       'LibraryView.tsx',
       'PdfEditorOverlay.tsx',
+      'PdfEditorTab.tsx',
     ]) {
       expect(existsSync(resolve(BIB_ROOT, file))).toBe(true);
     }
 
     const libView = readBib('LibraryView.tsx');
     const pdfView = readBib('PdfEditorOverlay.tsx');
+    const pdfTab = readBib('PdfEditorTab.tsx');
     // No broken relative paths from legacy literario/modes/biblioteca depth
     expect(libView).not.toContain("from '../../../../");
     expect(pdfView).not.toContain("from '../../../../");
     // No UTF-8 mojibake
     expect(libView).not.toContain('Â·');
     expect(pdfView).not.toContain('Â·');
+    // Classic bookcase, spines default, simplified reader without embedded PDF editor
+    expect(libView).toContain("useState<'spines' | 'grid' | 'list'>('spines')");
+    expect(libView).toContain('classic-wooden-bookcase');
+    expect(libView).toContain('odira-book-spine');
+    expect(libView).toContain('distraction-free-reader-header');
+    expect(libView).not.toContain('<PdfEditorOverlay');
+    expect(pdfTab).toContain('<PdfEditorOverlay');
+    expect(libView).not.toMatch(/<button\b[^>]*\btitle=/);
     // Supports focusPage jump from Highlights / Home
     expect(libView).toContain('focusPage');
     expect(libView).toContain('formatRemainingTime');

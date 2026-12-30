@@ -1009,3 +1009,75 @@ export async function downloadVisualMediaFromDrive(params: {
 }): Promise<Blob | null> {
   return downloadAssetFromDrive(params);
 }
+
+export interface GoogleDocCreateResult {
+  fileId: string;
+  name: string;
+  webViewLink: string;
+}
+
+/**
+ * Creates a native Google Doc (`application/vnd.google-apps.document`) in the user's
+ * Google Drive by uploading clean semantic HTML and letting Drive convert it automatically.
+ * Uses the existing `https://www.googleapis.com/auth/drive.file` OAuth scope.
+ */
+export async function createGoogleDocInDrive(params: {
+  title: string;
+  htmlContent: string;
+  userKey?: string;
+  explicitToken?: string | null;
+}): Promise<GoogleDocCreateResult> {
+  const token = await resolveDriveAccessToken(params.explicitToken);
+  const folders = await ensureDriveVaultFolders(params.userKey, token).catch(() => null);
+
+  const safeTitle = (params.title || 'Documento O-Dirã').trim().slice(0, 140);
+  const boundary = `odira_gdoc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const metadata: Record<string, unknown> = {
+    name: safeTitle,
+    mimeType: 'application/vnd.google-apps.document',
+  };
+  if (folders?.rootFolderId) {
+    metadata.parents = [folders.rootFolderId];
+  }
+
+  const htmlBlob = new Blob([params.htmlContent], { type: 'text/html;charset=UTF-8' });
+  const preamble =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: text/html; charset=UTF-8\r\n\r\n`;
+  const epilogue = `\r\n--${boundary}--`;
+
+  const body = new Blob([preamble, htmlBlob, epilogue], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+
+  const res = await driveFetch(
+    `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,webViewLink`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    },
+    token
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Falha ao criar Google Doc (${res.status}): ${errText.slice(0, 160)}`);
+  }
+
+  const json = (await res.json()) as {
+    id: string;
+    name?: string;
+    webViewLink?: string;
+  };
+  return {
+    fileId: json.id,
+    name: json.name || safeTitle,
+    webViewLink: json.webViewLink || `https://docs.google.com/document/d/${json.id}/edit`,
+  };
+}

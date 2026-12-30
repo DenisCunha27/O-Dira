@@ -1,4 +1,5 @@
-import { CollapsibleInspectorPanel } from '../../../../../shared/ui';
+import { AccessibleTooltip, CollapsibleInspectorPanel } from '../../../../../shared/ui';
+import { useTouchPinchPan } from '../../../../../core/hooks/useTouchPinchPan';
 import {
   useCallback,
   useEffect,
@@ -75,9 +76,8 @@ import {
   EasingCurveMini,
   KEYFRAME_EASING_LIST,
   KEYFRAME_EASING_SPECS,
-  VfxMotionPanel,
   interpolateClipKeyframes,
-} from '../components/VfxMotionPanel';
+} from '../videoVfxHelpers';
 
 interface FilmCraftTabProps {
   project: StudioProject;
@@ -355,9 +355,18 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   const [exportProgress, setExportProgress] = useState<number | null>(null);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [pxPerSec, setPxPerSec] = useState(56);
+  const { touchHandlers: timelinePinchHandlers, isMultiTouch: isTimelineMultiTouch } = useTouchPinchPan({
+    onPinchZoom: (ratio) => {
+      setPxPerSec((z) => Math.max(24, Math.min(200, Math.round(z * ratio))));
+    },
+    onPan: (dx) => {
+      if (trackRef.current) {
+        trackRef.current.scrollLeft -= dx;
+      }
+    },
+  });
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'clip' | 'color'>('clip');
-  const [vfxMode, setVfxMode] = useState(false);
   const [dragClipId, setDragClipId] = useState<string | null>(null);
   const [dropClipId, setDropClipId] = useState<string | null>(null);
   const [history, setHistory] = useState<StudioFilmClip[][]>([]);
@@ -1204,15 +1213,16 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
     };
   }, [onUpdate, pxPerSec, snapEnabled, snapTimelineTime]);
 
-  // Native non-passive Ctrl/Meta+Wheel timeline zoom listener
+  // Native non-passive Wheel timeline zoom listener (mouse scroll zooms; Shift+scroll or horizontal deltaX scrolls)
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
     const onNativeWheel = (e: globalThis.WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        setPxPerSec((z) => Math.max(24, Math.min(140, Math.round(z - e.deltaY * 0.15))));
-      }
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (e.deltaY === 0) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      setPxPerSec((z) => Math.max(24, Math.min(200, Math.round(z * factor))));
     };
     el.addEventListener('wheel', onNativeWheel, { passive: false });
     return () => el.removeEventListener('wheel', onNativeWheel);
@@ -1232,6 +1242,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
   };
 
   const handleRulerPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' && isTimelineMultiTouch()) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setPlaying(false);
     scrubRef.current = true;
@@ -2644,81 +2655,6 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
 
       {/* Main Column: Preview + Transport + Multi-row Timeline */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-        {/* Clean Mode Switch: Edição Ágil | Motion & VFX */}
-        <div className="px-2.5 sm:px-3 py-1.5 min-h-11 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
-          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--border-subtle)] max-w-full overflow-x-auto no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setVfxMode(false)}
-              className={`px-2.5 py-1.5 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                !vfxMode
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
-              }`}
-            >
-              Edição &amp; Timeline
-            </button>
-            <button
-              type="button"
-              onClick={() => setVfxMode(true)}
-              className={`px-2.5 py-1.5 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                vfxMode
-                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-xs'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
-              }`}
-            >
-              Motion &amp; VFX<span className="hidden sm:inline"> (2.5D / Keyframes)</span>
-            </button>
-          </div>
-          <span className="hidden sm:inline font-mono text-[11px] text-[var(--cg-ink-muted)] tabular-nums">
-            {project.width}×{project.height}
-          </span>
-        </div>
-
-        {vfxMode ? (
-          <VfxMotionPanel
-            clipName={selectedClip?.name || project.name}
-            clip={selectedClip}
-            clipUrl={selectedClip?.blobId ? mediaUrls[selectedClip.blobId] : undefined}
-            aspectRatio={
-              project.width === project.height
-                ? '1:1'
-                : project.height > project.width
-                ? '9:16'
-                : project.width / project.height > 2
-                ? '21:9'
-                : '16:9'
-            }
-            onChangeAspectRatio={(r) => {
-              const dims =
-                r === '9:16'
-                  ? { width: 720, height: 1280 }
-                  : r === '1:1'
-                  ? { width: 1080, height: 1080 }
-                  : r === '21:9'
-                  ? { width: 1680, height: 720 }
-                  : { width: 1280, height: 720 };
-              onUpdate(dims);
-              onNotify(`Proporção ajustada para ${r} (${dims.width}×${dims.height}).`);
-            }}
-            onApplyAutoCaption={(txt) => {
-              if (selectedClip) {
-                updateClip(selectedClip.id, { caption: txt }, true);
-                onNotify('Legenda automática aplicada ao clipe selecionado.');
-              } else {
-                onUpdate({ filmTitleOverlay: txt });
-                onNotify('Legenda global aplicada ao projeto.');
-              }
-            }}
-            onUpdateClip={(patch, record) => {
-              if (selectedClip) {
-                updateClip(selectedClip.id, patch, record);
-              }
-            }}
-            onNotify={onNotify}
-          />
-        ) : (
-        <>
         {/* Preview Stage */}
         <div
           onContextMenu={(e) => {
@@ -3241,24 +3177,26 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
               className="hidden xl:block w-32 px-2 py-1 text-xs rounded-lg bg-[#0E1116] border border-[var(--cg-border)]"
             />
             <div className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-[#0E1116] border border-[var(--cg-border)]">
-              <button
-                type="button"
-                onClick={() => setPxPerSec((z) => Math.max(24, z - 12))}
-                title="Diminuir zoom da timeline"
-                aria-label="Diminuir zoom da timeline"
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
-              >
-                <ZoomOut className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPxPerSec((z) => Math.min(140, z + 12))}
-                title="Aumentar zoom da timeline"
-                aria-label="Aumentar zoom da timeline"
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-white"
-              >
-                <ZoomIn className="w-3 h-3" />
-              </button>
+              <AccessibleTooltip content="Diminuir zoom da timeline" side="top">
+                <button
+                  type="button"
+                  onClick={() => setPxPerSec((z) => Math.max(24, z - 12))}
+                  aria-label="Diminuir zoom da timeline"
+                  className="p-1 text-[var(--cg-ink-muted)] hover:text-white cursor-pointer"
+                >
+                  <ZoomOut className="w-3 h-3" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Aumentar zoom da timeline" side="top">
+                <button
+                  type="button"
+                  onClick={() => setPxPerSec((z) => Math.min(200, z + 12))}
+                  aria-label="Aumentar zoom da timeline"
+                  className="p-1 text-[var(--cg-ink-muted)] hover:text-white cursor-pointer"
+                >
+                  <ZoomIn className="w-3 h-3" />
+                </button>
+              </AccessibleTooltip>
             </div>
             <button
               type="button"
@@ -3286,6 +3224,13 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         {/* Interactive Scrubbable Multi-Track Timeline */}
         <div
           ref={trackRef}
+          {...timelinePinchHandlers}
+          onPointerDownCapture={(e) => {
+            timelinePinchHandlers.onPointerDownCapture(e);
+            if (e.pointerType === 'touch' && isTimelineMultiTouch()) {
+              scrubRef.current = false;
+            }
+          }}
           className="h-36 sm:h-40 border-t border-[var(--cg-border)] bg-[#0D1016] overflow-x-auto overflow-y-hidden touch-pan-x relative shrink-0"
         >
           <div className="relative h-full px-4" style={{ width: `${rulerWidth + 32}px` }}>
@@ -3555,8 +3500,6 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
             </div>
           </div>
         </div>
-        </>
-        )}
       </div>
 
       {/* Clip Inspector (Visual 2-Tab Sibling Header + Mobile Sheet) */}
@@ -3566,7 +3509,7 @@ export function FilmCraftTab({ project, onUpdate, onNotify }: FilmCraftTabProps)
         widthClass="w-72"
         storageKey="odira_panel_film"
         hideHeader
-        hideMobileTrigger={!vfxMode}
+        hideMobileTrigger
         mobileOpen={inspectorOpen}
         onMobileOpenChange={setInspectorOpen}
       >

@@ -21,7 +21,7 @@ import { encodePcmToWav, formatDuration } from '../../../../../shared/utils/craf
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
-import { Button, IconButton, RangeSlider } from '../../../../../shared/ui';
+import { AccessibleTooltip, Button, IconButton, RangeSlider } from '../../../../../shared/ui';
 import { MusicAudioHub } from '../../../engine/audioHub';
 
 interface SoundCraftTabProps {
@@ -994,70 +994,76 @@ export function SoundCraftTab({ project, onUpdate, onSendToDaw, onNotify }: Soun
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={history.length === 0}
-                  onClick={undo}
-                  title="Desfazer (Ctrl+Z)"
-                  aria-label="Desfazer"
-                  className="p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-35"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWaveZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))}
-                  disabled={waveZoom <= 1}
-                  title="Diminuir zoom da onda"
-                  aria-label="Diminuir zoom da onda"
-                  className="hidden sm:inline-flex p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-35"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <span className="hidden sm:inline text-[10px] font-mono text-[var(--cg-ink-muted)] w-7 text-center">
+                <AccessibleTooltip content="Desfazer última edição" shortcut="Ctrl+Z" side="bottom">
+                  <button
+                    type="button"
+                    disabled={history.length === 0}
+                    onClick={undo}
+                    aria-label="Desfazer"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Diminuir zoom da forma de onda" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setWaveZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)))}
+                    disabled={waveZoom <= 1}
+                    aria-label="Diminuir zoom da onda"
+                    className="hidden sm:inline-flex w-8 h-8 items-center justify-center rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <span className="hidden sm:inline text-[10px] font-mono tabular-nums text-[var(--cg-ink-muted)] w-7 text-center">
                   {waveZoom}×
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setWaveZoom((z) => Math.min(4, +(z + 0.5).toFixed(1)))}
-                  disabled={waveZoom >= 4}
-                  title="Aumentar zoom da onda"
-                  aria-label="Aumentar zoom da onda"
-                  className="hidden sm:inline-flex p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white disabled:opacity-35"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  title="Trocar áudio"
-                  aria-label="Trocar áudio"
-                  className="p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void toggleRecord()}
-                  title={recording ? 'Parar (R)' : 'Gravar (R)'}
-                  aria-label="Gravar microfone"
-                  className={`p-2 rounded-lg border ${
-                    recording
-                      ? 'bg-[#EF4444]/20 border-[#EF4444] text-[#FCA5A5]'
-                      : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-white'
-                  }`}
-                >
-                  {recording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void removeTrack()}
-                  title="Remover áudio"
-                  aria-label="Remover áudio"
-                  className="p-2 rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Aumentar zoom da forma de onda" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setWaveZoom((z) => Math.min(4, +(z + 0.5).toFixed(1)))}
+                    disabled={waveZoom >= 4}
+                    aria-label="Aumentar zoom da onda"
+                    className="hidden sm:inline-flex w-8 h-8 items-center justify-center rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Trocar arquivo de áudio" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    aria-label="Trocar áudio"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content={recording ? 'Parar gravação' : 'Gravar microfone'} shortcut="R" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => void toggleRecord()}
+                    aria-label="Gravar microfone"
+                    className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border cursor-pointer ${
+                      recording
+                        ? 'bg-rose-500/20 border-rose-500 text-rose-300'
+                        : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {recording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Remover áudio atual" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => void removeTrack()}
+                    aria-label="Remover áudio"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               </div>
             </div>
 
@@ -1174,18 +1180,19 @@ export function SoundCraftTab({ project, onUpdate, onSendToDaw, onNotify }: Soun
 
             {/* Transport */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button
-                size="md"
-                variant="secondary"
-                active={track.loop}
-                onClick={() => updateTrack({ loop: !track.loop })}
-                title="Pré-escuta em Loop do trecho selecionado (L)"
-                aria-label="Pré-escuta em Loop"
-                aria-pressed={track.loop}
-              >
-                <Repeat className="w-4 h-4" />
-                <span>Pré-escuta em Loop</span>
-              </Button>
+              <AccessibleTooltip content="Pré-escuta em Loop do trecho selecionado" shortcut="L" side="bottom">
+                <Button
+                  size="md"
+                  variant="secondary"
+                  active={track.loop}
+                  onClick={() => updateTrack({ loop: !track.loop })}
+                  aria-label="Pré-escuta em Loop"
+                  aria-pressed={track.loop}
+                >
+                  <Repeat className="w-4 h-4" />
+                  <span>Loop</span>
+                </Button>
+              </AccessibleTooltip>
               <IconButton
                 size="md"
                 variant="primary"
@@ -1197,37 +1204,40 @@ export function SoundCraftTab({ project, onUpdate, onSendToDaw, onNotify }: Soun
               >
                 {playing ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               </IconButton>
-              <Button
-                size="md"
-                variant="secondary"
-                onClick={normalizePeak}
-                title="Analisar pico e normalizar para -1 dBFS sem clipping"
-                aria-label="Normalizar Ganho"
-              >
-                <Activity className="w-4 h-4 text-[#F472B6]" />
-                <span>Normalizar -1 dB</span>
-              </Button>
-              <Button
-                size="md"
-                variant="secondary"
-                onClick={() => void handleExportWav()}
-                title="Exportar WAV"
-                aria-label="Exportar WAV"
-              >
-                <Download className="w-4 h-4" />
-                <span>WAV</span>
-              </Button>
-              {onSendToDaw && (
+              <AccessibleTooltip content="Ajusta o volume máximo para -1 dBFS sem distorção (clipping)" side="bottom">
                 <Button
                   size="md"
-                  variant="primary"
-                  onClick={() => void handleSendToDaw()}
-                  title="Enviar áudio editado como clipe na DAW multipista"
-                  aria-label="Enviar para DAW"
+                  variant="secondary"
+                  onClick={normalizePeak}
+                  aria-label="Normalizar Ganho"
                 >
-                  <AudioLines className="w-4 h-4" />
-                  <span>Enviar p/ DAW</span>
+                  <Activity className="w-4 h-4 text-[#F472B6]" />
+                  <span>Normalizar -1 dB</span>
                 </Button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Baixar áudio editado em WAV 16-bit" side="bottom">
+                <Button
+                  size="md"
+                  variant="secondary"
+                  onClick={() => void handleExportWav()}
+                  aria-label="Exportar WAV"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>WAV</span>
+                </Button>
+              </AccessibleTooltip>
+              {onSendToDaw && (
+                <AccessibleTooltip content="Enviar áudio editado como clipe na DAW multipista" side="bottom">
+                  <Button
+                    size="md"
+                    variant="primary"
+                    onClick={() => void handleSendToDaw()}
+                    aria-label="Enviar para DAW"
+                  >
+                    <AudioLines className="w-4 h-4" />
+                    <span>Enviar p/ DAW</span>
+                  </Button>
+                </AccessibleTooltip>
               )}
             </div>
 

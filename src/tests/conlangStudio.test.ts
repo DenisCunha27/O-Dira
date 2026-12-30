@@ -5,8 +5,20 @@ import {
   generatePhonotacticWord,
   parsePhonemeList,
 } from '../shared/utils/conlangPhonotactics';
-import { buildTtfFromConlangAlphabet } from '../shared/utils/ttfFontBuilder';
-import type { ConlangAlphabetFont } from '../core/types/vault';
+import {
+  buildConlangFontStyleCss,
+  buildTtfFromConlangAlphabet,
+} from '../shared/utils/ttfFontBuilder';
+import {
+  generateRichConlangBatch,
+  generateRichConlangWord,
+} from '../shared/utils/literaryLogic';
+import type {
+  ConlangAffix,
+  ConlangAlphabetFont,
+  ConlangDictionary,
+  ConlangPhonotacticsConfig,
+} from '../core/types/vault';
 
 describe('conlangPhonotactics', () => {
   it('parses phoneme lists separated by commas, spaces, or semicolons', () => {
@@ -99,5 +111,84 @@ describe('ttfFontBuilder', () => {
       sum = (sum + w) >>> 0;
     }
     expect(sum >>> 0).toBe(0xb1b0afba);
+  });
+
+  it('preserves uppercase, lowercase, and punctuation in TTF and builds global CSS when applyGlobally is true', () => {
+    const alphabet: ConlangAlphabetFont = {
+      fontFamily: 'Conlang_CaseTest',
+      displayName: 'Case Test',
+      strokeWidth: 60,
+      applyGlobally: true,
+      updatedAt: '2026-12-30T00:00:00.000Z',
+      glyphs: {
+        A: {
+          char: 'A',
+          advanceWidth: 760,
+          strokes: [{ points: [{ x: 200, y: 800 }, { x: 400, y: 160 }, { x: 600, y: 800 }] }],
+        },
+        a: {
+          char: 'a',
+          advanceWidth: 640,
+          strokes: [{ points: [{ x: 200, y: 500 }, { x: 500, y: 500 }] }],
+        },
+        '!': {
+          char: '!',
+          advanceWidth: 360,
+          strokes: [{ points: [{ x: 180, y: 200 }, { x: 180, y: 650 }] }],
+        },
+      },
+    };
+
+    const bytes = buildTtfFromConlangAlphabet(alphabet);
+    expect(bytes.length).toBeGreaterThan(300);
+
+    const dict: ConlangDictionary = {
+      id: 'd1',
+      universeId: 'u1',
+      name: 'Test',
+      customColumns: [],
+      affixes: [],
+      entries: [],
+      alphabetFont: alphabet,
+      createdAt: '2026-12-30T00:00:00.000Z',
+      updatedAt: '2026-12-30T00:00:00.000Z',
+    };
+
+    const css = buildConlangFontStyleCss([dict]);
+    expect(css).toContain("@font-face { font-family: 'Conlang_CaseTest'");
+    expect(css).toContain('.conlang-font-Conlang_CaseTest');
+    expect(css).toContain('--odira-conlang-font');
+  });
+});
+
+describe('richConlangPhonotactics', () => {
+  it('supports onset/coda clusters, affixes with probability, and controlled variation', () => {
+    const config: ConlangPhonotacticsConfig = {
+      consonants: ['l', 'n'],
+      vowels: ['a', 'i'],
+      onsetClusters: ['th'],
+      codaClusters: ['nd'],
+      syllablePatterns: ['OVD'],
+      minSyllables: 1,
+      maxSyllables: 1,
+      forbiddenSequences: ['xx'],
+      allowAffixesInGenerator: true,
+      affixProbability: 1,
+      variationStrength: 0.2,
+    };
+
+    const affixes: ConlangAffix[] = [
+      { id: 'p1', kind: 'prefix', form: 'el-', meaning: 'estrela' },
+      { id: 's1', kind: 'suffix', form: '-or', meaning: 'luz' },
+    ];
+
+    const res = generateRichConlangWord(config, affixes, () => 0.1);
+    expect(res.word).toBe('elthandor');
+    expect(res.appliedPrefix).toBe('el');
+    expect(res.appliedSuffix).toBe('or');
+    expect(res.etymology).toContain('el-');
+
+    const batch = generateRichConlangBatch(config, ['elthandor'], 2, affixes);
+    expect(batch.some((b) => b.word === 'elthandor')).toBe(false);
   });
 });

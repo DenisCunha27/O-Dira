@@ -260,3 +260,68 @@ export function pickHeroReadingBook(books: readonly LibraryBook[]): LibraryBook 
     (b.lastReadAt || b.addedAt).localeCompare(a.lastReadAt || a.addedAt)
   )[0] ?? null;
 }
+
+/**
+ * Moves a book to `targetShelfId` (or `null` for the default shelf) and optionally
+ * inserts it at `targetBookId` position for drag-and-drop reordering.
+ */
+export function moveBookToShelf(
+  books: readonly LibraryBook[],
+  bookId: string,
+  targetShelfId: string | null,
+  beforeBookId?: string | null
+): LibraryBook[] {
+  const moving = books.find((b) => b.id === bookId);
+  if (!moving) return [...books];
+  const updatedBook: LibraryBook = { ...moving, shelfId: targetShelfId };
+  const withoutMoving = books.filter((b) => b.id !== bookId);
+
+  if (beforeBookId && beforeBookId !== bookId) {
+    const idx = withoutMoving.findIndex((b) => b.id === beforeBookId);
+    if (idx >= 0) {
+      const next = [...withoutMoving];
+      next.splice(idx, 0, updatedBook);
+      return next;
+    }
+  }
+
+  return [...withoutMoving, updatedBook];
+}
+
+/**
+ * Removes a shelf while preserving every book on it by moving them to the
+ * default shelf (`null`) or the first remaining shelf if specified.
+ */
+export function removeShelfPreserveBooks(
+  data: LibraryWorkspaceData,
+  shelfId: string,
+  fallbackShelfId: string | null = null
+): LibraryWorkspaceData {
+  const nextShelves = (data.shelves || []).filter((s) => s.id !== shelfId);
+  const resolvedFallback =
+    fallbackShelfId && nextShelves.some((s) => s.id === fallbackShelfId)
+      ? fallbackShelfId
+      : null;
+
+  return {
+    ...data,
+    shelves: nextShelves,
+    books: data.books.map((b) =>
+      b.shelfId === shelfId ? { ...b, shelfId: resolvedFallback } : b
+    ),
+  };
+}
+
+/**
+ * Computes deterministic physical spine dimensions for classic bookshelf rendering.
+ */
+export function computeSpineDimensions(book: LibraryBook): {
+  heightPx: number;
+  widthPx: number;
+} {
+  const h = hashSeed(book.id || book.title);
+  const heightPx = 196 + (h % 34); // 196px .. 229px
+  const unitsFactor = Math.min(20, Math.floor(Math.max(1, book.totalUnits || 20) / 25));
+  const widthPx = Math.min(54, Math.max(36, 36 + unitsFactor)); // 36px .. 54px
+  return { heightPx, widthPx };
+}

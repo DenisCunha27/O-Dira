@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Archive,
   FileText,
   Network,
   Palette,
@@ -8,7 +9,6 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Target,
   Timer,
 } from 'lucide-react';
 import type {
@@ -34,11 +34,9 @@ import {
   type UniverseIdentityConfig,
 } from './modes/worldbuilding/UniverseIdentityModal';
 import {
-  computeDailyWritingProgress,
   computeManuscriptTotalWords,
   countNoteWords,
 } from './literaryStudioHelpers';
-import { todayIsoDate } from '../../shared/utils/vaultLogic';
 
 interface LiteraryHomeViewProps {
   universe: Universe;
@@ -51,13 +49,13 @@ interface LiteraryHomeViewProps {
   conlangDictionaries: ConlangDictionary[];
   libraryData: LibraryWorkspaceData;
   quickNotesCount?: number;
-  dailyWordGoalDefault?: number;
   onSelectTool: (tool: LiterarySubTool) => void;
   onOpenNote: (noteId: string) => void;
   onCreateDocument: () => void;
   onOpenGraph: () => void;
   onOpenHealth: () => void;
   onOpenIdentity: () => void;
+  onOpenExport?: () => void;
 }
 
 const STUDIO_MODES = LITERARY_MODES.filter(
@@ -76,13 +74,13 @@ export function LiteraryHomeView({
   conlangDictionaries,
   libraryData,
   quickNotesCount = 0,
-  dailyWordGoalDefault = 1000,
   onSelectTool,
   onOpenNote,
   onCreateDocument,
   onOpenGraph,
   onOpenHealth,
   onOpenIdentity,
+  onOpenExport,
 }: LiteraryHomeViewProps) {
   const customization = useCustomization();
 
@@ -106,64 +104,6 @@ export function LiteraryHomeView({
     [conlangDictionaries]
   );
   const ideasCount = quickNotesCount + (libraryData.mindMaps?.length || 0);
-
-  // Daily Writing Goal & Baseline persisted per universe + day
-  const goalStorageKey = `odira_lit_goal_${universe.id}`;
-  const todayKey = `odira_lit_baseline_${universe.id}_${todayIsoDate()}`;
-
-  const [dailyGoal, setDailyGoal] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(goalStorageKey));
-      if (Number.isFinite(saved) && saved >= 50) return saved;
-    } catch {
-      // ignore
-    }
-    return dailyWordGoalDefault;
-  });
-  const [editingGoal, setEditingGoal] = useState(false);
-  const [goalDraft, setGoalDraft] = useState(String(dailyGoal));
-
-  const [dayBaseline, setDayBaseline] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem(todayKey);
-      if (raw !== null) {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-      }
-      localStorage.setItem(todayKey, String(totalWords));
-      return totalWords;
-    } catch {
-      return totalWords;
-    }
-  });
-
-  useEffect(() => {
-    if (totalWords < dayBaseline) {
-      setDayBaseline(totalWords);
-      try {
-        localStorage.setItem(todayKey, String(totalWords));
-      } catch {
-        // ignore
-      }
-    }
-  }, [totalWords, dayBaseline, todayKey]);
-
-  const progress = useMemo(
-    () => computeDailyWritingProgress(totalWords, dayBaseline, dailyGoal),
-    [totalWords, dayBaseline, dailyGoal]
-  );
-
-  const commitGoal = () => {
-    const parsed = Math.max(50, Math.min(50000, Math.round(Number(goalDraft) || dailyGoal)));
-    setDailyGoal(parsed);
-    setGoalDraft(String(parsed));
-    setEditingGoal(false);
-    try {
-      localStorage.setItem(goalStorageKey, String(parsed));
-    } catch {
-      // ignore
-    }
-  };
 
   // Compact Writing Sprint Timer (15m / 25m)
   const [sprintPresetMin, setSprintPresetMin] = useState<15 | 25>(15);
@@ -342,6 +282,19 @@ export function LiteraryHomeView({
               />
             </div>
 
+            {onOpenExport && (
+              <AccessibleTooltip content="Exportar Obra, Google Docs & Backup .ZIP" side="bottom">
+                <button
+                  type="button"
+                  onClick={onOpenExport}
+                  aria-label="Exportar estúdio literário"
+                  className="w-9 h-9 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--wb-accent-ring)] inline-flex items-center justify-center transition cursor-pointer"
+                >
+                  <Archive className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+            )}
+
             <AccessibleTooltip content="Criar novo capítulo ou manuscrito" side="bottom">
               <button
                 type="button"
@@ -356,77 +309,14 @@ export function LiteraryHomeView({
           </div>
         </header>
 
-        {/* Writing Goal & Sprint Card */}
-        <section className="wb-surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-4 items-center">
-          <div className="space-y-2.5 min-w-0">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Target className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                <span className="text-xs font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
-                  Meta Diária de Escrita
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
-                <span className="font-semibold text-[var(--text-primary)]">
-                  +{progress.wordsToday.toLocaleString('pt-BR')}
-                </span>
-                <span className="text-[var(--text-secondary)]">/</span>
-                {editingGoal ? (
-                  <input
-                    type="number"
-                    min={50}
-                    max={50000}
-                    autoFocus
-                    value={goalDraft}
-                    aria-label="Meta diária de palavras"
-                    onChange={(e) => setGoalDraft(e.target.value)}
-                    onBlur={commitGoal}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitGoal();
-                      if (e.key === 'Escape') {
-                        setGoalDraft(String(dailyGoal));
-                        setEditingGoal(false);
-                      }
-                    }}
-                    className="wb-input-tonal w-20 px-2 py-0.5 text-xs font-mono rounded-lg"
-                  />
-                ) : (
-                  <AccessibleTooltip content="Editar meta diária de palavras" side="top">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGoalDraft(String(dailyGoal));
-                        setEditingGoal(true);
-                      }}
-                      aria-label="Editar meta diária de palavras"
-                      className="text-[var(--accent-primary)] hover:underline cursor-pointer"
-                    >
-                      {progress.dailyGoal.toLocaleString('pt-BR')} pal.
-                    </button>
-                  </AccessibleTooltip>
-                )}
-                <span className="text-[11px] text-[var(--text-secondary)]">
-                  ({progress.percent}%)
-                </span>
-              </div>
-            </div>
-
-            <div className="h-2 w-full rounded-full bg-[var(--bg-app)] overflow-hidden border border-[var(--wb-border-hairline)]">
-              <div
-                className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-300"
-                style={{ width: `${Math.max(progress.wordsToday > 0 ? 3 : 0, progress.percent)}%` }}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
-              <span>Total no universo: {totalWords.toLocaleString('pt-BR')} palavras</span>
-              <span>
-                {progress.reached
-                  ? 'Meta diária concluída!'
-                  : `Faltam ${progress.remaining.toLocaleString('pt-BR')} palavras`}
-              </span>
-            </div>
+        {/* Writing Sprint Card */}
+        <section className="wb-surface-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="text-xs text-[var(--text-secondary)] font-mono tabular-nums">
+            Total no universo:{' '}
+            <strong className="text-[var(--text-primary)]">
+              {totalWords.toLocaleString('pt-BR')} palavras
+            </strong>{' '}
+            em {docs.length} manuscritos
           </div>
 
           {/* Sprint Timer */}

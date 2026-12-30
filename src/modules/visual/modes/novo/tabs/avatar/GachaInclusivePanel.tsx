@@ -34,6 +34,7 @@ import type {
 import { getSlotAdjustment } from '../../../../../../shared/utils/gachaDirectEdit';
 import { AccessibleTooltip } from '../../../../../../shared/ui';
 import { GachaAdjustPanel } from './GachaAdjustPanel';
+import { GachaInlineColorButton } from './GachaInlineColorButton';
 
 export interface GachaInclusiveSlotAdjustBridge {
   adjustments: Partial<Record<GachaAdjustableSlotId, GachaPartAdjustment>>;
@@ -178,25 +179,12 @@ function ColorSwatchRow({
         );
       })}
       {allowCustom ? (
-        <AccessibleTooltip content={`Escolher cor personalizada (${label})`} side="top">
-          <label className="relative w-5 h-5 rounded-full border border-[var(--cg-border)] overflow-hidden cursor-pointer inline-flex items-center justify-center shrink-0">
-            <input
-              type="color"
-              value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#64748b'}
-              onChange={(e) => onChange(e.target.value)}
-              aria-label={`Cor personalizada para ${label}`}
-              className="absolute inset-0 w-8 h-8 -translate-x-1 -translate-y-1 cursor-pointer opacity-0"
-            />
-            <span
-              aria-hidden="true"
-              className="w-full h-full"
-              style={{
-                background:
-                  'conic-gradient(#f43f5e, #f59e0b, #10b981, #38bdf8, #a855f7, #f43f5e)',
-              }}
-            />
-          </label>
-        </AccessibleTooltip>
+        <GachaInlineColorButton
+          value={value}
+          onChange={onChange}
+          ariaLabel={`Cor personalizada para ${label}`}
+          tooltip={`Escolher cor personalizada (${label})`}
+        />
       ) : null}
     </div>
   );
@@ -789,37 +777,60 @@ export function GachaAccessibilityControls({
         ) : null}
       </div>
 
-      {/* Hand Rings */}
-      <div className="space-y-2">
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" aria-hidden="true" />
-          <SectionLabel text="Anéis nas Mãos" />
+    </div>
+  );
+}
+
+export interface GachaHandRingsControlsProps {
+  inclusive: GachaInclusiveConfig;
+  onPatchInclusive: (patch: Partial<GachaInclusiveConfig>) => void;
+  slotAdjust?: GachaInclusiveSlotAdjustBridge;
+}
+
+export function GachaHandRingsControls({
+  inclusive,
+  onPatchInclusive,
+  slotAdjust,
+}: GachaHandRingsControlsProps) {
+  return (
+    <div className="space-y-2.5">
+      <PillGroup
+        ariaLabel="Lado dos anéis nas mãos"
+        options={SIDE_OPTIONS}
+        value={inclusive.rings}
+        onChange={(rings) => onPatchInclusive({ rings })}
+        columns={4}
+      />
+      {inclusive.rings !== 'nenhum' ? (
+        <div className="space-y-2">
+          {(inclusive.rings === 'esq' || inclusive.rings === 'ambos') ? (
+            <div className="space-y-1.5">
+              <ColorSwatchRow
+                label={inclusive.rings === 'ambos' ? 'Metal Esq.' : 'Metal'}
+                swatches={RING_SWATCHES}
+                value={inclusive.ringsColor}
+                onChange={(ringsColor) => onPatchInclusive({ ringsColor })}
+              />
+              {renderSlotAdjust(slotAdjust, 'ringsLeft', 'Anéis Esq.')}
+            </div>
+          ) : null}
+          {(inclusive.rings === 'dir' || inclusive.rings === 'ambos') ? (
+            <div className="space-y-1.5">
+              <ColorSwatchRow
+                label={inclusive.rings === 'ambos' ? 'Metal Dir.' : 'Metal'}
+                swatches={RING_SWATCHES}
+                value={inclusive.ringsRightColor ?? inclusive.ringsColor}
+                onChange={(ringsRightColor) =>
+                  inclusive.rings === 'dir'
+                    ? onPatchInclusive({ ringsColor: ringsRightColor, ringsRightColor })
+                    : onPatchInclusive({ ringsRightColor })
+                }
+              />
+              {renderSlotAdjust(slotAdjust, 'ringsRight', 'Anéis Dir.')}
+            </div>
+          ) : null}
         </div>
-        <PillGroup
-          ariaLabel="Lado dos anéis nas mãos"
-          options={SIDE_OPTIONS}
-          value={inclusive.rings}
-          onChange={(rings) => onPatchInclusive({ rings })}
-          columns={4}
-        />
-        {inclusive.rings !== 'nenhum' ? (
-          <>
-            <ColorSwatchRow
-              label="Metal"
-              swatches={RING_SWATCHES}
-              value={inclusive.ringsColor}
-              onChange={(ringsColor) => onPatchInclusive({ ringsColor })}
-              allowCustom={false}
-            />
-            {inclusive.rings === 'esq' || inclusive.rings === 'ambos'
-              ? renderSlotAdjust(slotAdjust, 'ringsLeft', 'Anéis Esq.')
-              : null}
-            {inclusive.rings === 'dir' || inclusive.rings === 'ambos'
-              ? renderSlotAdjust(slotAdjust, 'ringsRight', 'Anéis Dir.')
-              : null}
-          </>
-        ) : null}
-      </div>
+      ) : null}
     </div>
   );
 }

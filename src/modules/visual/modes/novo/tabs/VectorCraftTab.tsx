@@ -52,6 +52,7 @@ import {
   Hexagon,
   History,
   Layers,
+  Bone,
   Lock,
   Magnet,
   Maximize2,
@@ -91,11 +92,23 @@ import {
   type MobileVectorShapeToolId,
 } from '../../../../../shared/utils/pixelStudioHelpers';
 import type {
+  ArtRigBone,
   GalleryMediaItem,
   StudioProject,
   StudioVectorKind,
   StudioVectorShape,
 } from '../../../../../core/types/vault';
+import {
+  bakeArtRigRestPositions,
+  createHumanoidRigBones,
+  deformVectorShapesWithRig,
+  hasActiveRigPose,
+} from '../../../../../shared/utils/artRigLogic';
+import {
+  SimpleArtRigCanvasSvg,
+  SimpleArtRigToolbar,
+  type RigInteractionMode,
+} from '../../../shared/SimpleArtRigOverlay';
 import {
   buildPolygonPoints,
   buildVectorPathD,
@@ -125,6 +138,8 @@ import { useContextMenu, type ContextMenuEntry } from '../../../../../shared/ui/
 
 interface VectorCraftTabProps {
   project: StudioProject;
+  rigBones?: ArtRigBone[];
+  onUpdateRigBones?: (bones: ArtRigBone[]) => void;
   onUpdate: (patch: Partial<StudioProject>) => void;
   onNotify: (msg: string) => void;
   galleryItems?: GalleryMediaItem[];
@@ -348,6 +363,8 @@ function performBooleanOperation(
 
 export function VectorCraftTab({
   project,
+  rigBones,
+  onUpdateRigBones,
   onUpdate,
   onNotify,
   galleryItems = [],
@@ -356,6 +373,28 @@ export function VectorCraftTab({
   onHistoryControlsChange,
 }: VectorCraftTabProps) {
   const { openMenu } = useContextMenu();
+  const [rigOpen, setRigOpen] = useState(false);
+  const [rigMode, setRigMode] = useState<RigInteractionMode>('pose');
+  const [selectedBoneId, setSelectedBoneId] = useState<string | null>(null);
+  const [localRigBones, setLocalRigBones] = useState<ArtRigBone[]>(() => rigBones ?? []);
+  const activeRigBones = rigBones ?? localRigBones;
+  const setRigBones = (next: ArtRigBone[]) => {
+    setLocalRigBones(next);
+    onUpdateRigBones?.(next);
+  };
+  const toggleRigMode = () => {
+    setRigOpen((prev) => {
+      const next = !prev;
+      if (next && activeRigBones.length === 0) {
+        const preset = createHumanoidRigBones(project.width, project.height);
+        setRigBones(preset);
+        setSelectedBoneId(preset[0]?.id ?? null);
+      } else if (next && !selectedBoneId && activeRigBones.length > 0) {
+        setSelectedBoneId(activeRigBones[0].id);
+      }
+      return next;
+    });
+  };
   const [tool, setTool] = useState<VTool>('select');
   const [lastMobileNavTool, setLastMobileNavTool] = useState<MobileVectorNavToolId>('select');
   const [lastMobileDrawTool, setLastMobileDrawTool] = useState<MobileVectorDrawToolId>('pen');
@@ -2830,6 +2869,23 @@ export function VectorCraftTab({
                   ]}
                 />
 
+                <AccessibleTooltip content="Rig com ossos simples (igual ao Estúdio de Personagens)" side="top">
+                  <button
+                    type="button"
+                    data-testid="mobile-vector-rig-btn"
+                    onClick={toggleRigMode}
+                    aria-label="Rig de ossos simples"
+                    aria-pressed={rigOpen}
+                    className={`w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                      rigOpen
+                        ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                        : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                    }`}
+                  >
+                    <Bone className="w-[18px] h-[18px]" />
+                  </button>
+                </AccessibleTooltip>
+
                 <button
                   type="button"
                   onClick={() => setRefSpawnSignal((n) => n + 1)}
@@ -2940,6 +2996,22 @@ export function VectorCraftTab({
               }`}
             >
               <Magnet className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content="Rig com ossos simples (igual ao Estúdio de Personagens)" side="right">
+            <button
+              type="button"
+              data-testid="desktop-vector-rig-btn"
+              onClick={toggleRigMode}
+              aria-label="Rig de ossos simples"
+              aria-pressed={rigOpen}
+              className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                rigOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              }`}
+            >
+              <Bone className="w-4 h-4" />
             </button>
           </AccessibleTooltip>
           <AccessibleTooltip content="Importar arquivo .SVG" side="right">
@@ -3174,6 +3246,28 @@ export function VectorCraftTab({
           </div>
         )}
 
+        {/* Simple Bone Rig floating toolbar */}
+        {rigOpen && (
+          <SimpleArtRigToolbar
+            width={project.width}
+            height={project.height}
+            bones={activeRigBones}
+            rigMode={rigMode}
+            selectedBoneId={selectedBoneId}
+            onChangeRigMode={setRigMode}
+            onSelectBone={setSelectedBoneId}
+            onChangeBones={setRigBones}
+            onBakePose={() => {
+              if (!hasActiveRigPose(activeRigBones)) return;
+              const baked = deformVectorShapesWithRig(shapes, activeRigBones);
+              commitShapes(baked, true);
+              setRigBones(bakeArtRigRestPositions(activeRigBones));
+              onNotify('Pose do Rig aplicada na arte vetorial!');
+            }}
+            onClose={() => setRigOpen(false)}
+          />
+        )}
+
         {/* Zoomable Artboard Container */}
         <div
           ref={artboardHostRef}
@@ -3280,7 +3374,10 @@ export function VectorCraftTab({
 
               {/* Shapes layer clipped to artboard */}
               <g clipPath={`url(#vec_clip_${project.id})`}>
-                {shapes.map((s) => {
+                {(rigOpen && hasActiveRigPose(activeRigBones)
+                  ? deformVectorShapesWithRig(shapes, activeRigBones)
+                  : shapes
+                ).map((s) => {
                   if (s.visible === false) return null;
                   const cx = s.x + s.width / 2;
                   const cy = s.y + s.height / 2;
@@ -3866,6 +3963,18 @@ export function VectorCraftTab({
                 />
               )}
             </svg>
+
+            {rigOpen && (
+              <SimpleArtRigCanvasSvg
+                width={project.width}
+                height={project.height}
+                bones={activeRigBones}
+                rigMode={rigMode}
+                selectedBoneId={selectedBoneId}
+                onSelectBone={setSelectedBoneId}
+                onChangeBones={setRigBones}
+              />
+            )}
 
             {/* Inline double-click text overlay input */}
             {editingTextId &&

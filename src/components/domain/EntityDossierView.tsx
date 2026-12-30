@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
+  Brain,
   Clock,
   Crown,
   Edit3,
@@ -13,6 +15,7 @@ import {
   Shield,
   Sparkles,
   Tag,
+  User,
 } from 'lucide-react';
 import type {
   TimelineEra,
@@ -28,6 +31,7 @@ import {
 } from '../../core/entities/entityRegistry';
 import { AccessibleTooltip, UiBadge } from '../ui';
 import { EntityCategoryIcon } from './EntityCard';
+import { Object3DPreview } from './Object3DPreview';
 
 function GeometricSvgDivider() {
   return (
@@ -79,7 +83,15 @@ export function EntityDossierView({
 }: EntityDossierViewProps) {
   const cat = getCategoryMeta(entity.type, customCategories);
   const isCosmic = entity.type === 'entidade';
+  const isCharacterEntity = entity.type === 'personagem';
+  const [bodyRevealed, setBodyRevealed] = useState(!isCharacterEntity);
+  const [brainRevealed, setBrainRevealed] = useState(!isCharacterEntity);
   const cosmicTier = Math.max(1, Math.min(5, Number(entity.fields?.cosmicTier || 5)));
+  const paletteSwatches = [
+    entity.fields?.paletteColor,
+    entity.fields?.paletteSecondary,
+    entity.fields?.paletteAccent,
+  ].filter((c): c is string => Boolean(c && c.trim()));
 
   const attributeBlocks = entity.blocks.filter(
     (b): b is Extract<WorldEntityBlock, { kind: 'attributes' }> => b.kind === 'attributes'
@@ -215,11 +227,74 @@ export function EntityDossierView({
                 ))}
               </div>
             )}
+
+            {paletteSwatches.length > 0 && (
+              <div className="pt-1.5 flex items-center gap-1.5" aria-label="Paleta de cores do verbete">
+                {paletteSwatches.map((hex, i) => (
+                  <span
+                    key={`${hex}-${i}`}
+                    className="w-5 h-5 rounded-full border border-[var(--wb-border-hairline)] shadow-sm"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
+        {entity.fields?.model3dUrl && (
+          <>
+            <GeometricSvgDivider />
+            <section className="space-y-2.5">
+              <h2 className="text-[11px] uppercase tracking-[0.14em] font-semibold text-[var(--accent-primary)]">
+                Modelo 3D Interativo
+              </h2>
+              <Object3DPreview
+                modelUrl={entity.fields.model3dUrl}
+                modelName={entity.fields.model3dName}
+                accentColor={entity.fields.paletteColor || cat.accent}
+              />
+            </section>
+          </>
+        )}
+
+        {/* Character Dossier Gate: Click Body / Brain to reveal characteristics & relations */}
+        {isCharacterEntity && (attributeBlocks.length > 0 || linkBlocks.length > 0) && (
+          <>
+            <GeometricSvgDivider />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setBodyRevealed((v) => !v)}
+                aria-pressed={bodyRevealed}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  bodyRevealed
+                    ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-surface-elevated)] border-[var(--wb-border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <User className="w-4 h-4" aria-hidden="true" />
+                <span>{bodyRevealed ? 'Ocultar Características (Corpo)' : 'Clicar no Corpo · Ver Características'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBrainRevealed((v) => !v)}
+                aria-pressed={brainRevealed}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  brainRevealed
+                    ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)]'
+                    : 'bg-[var(--bg-surface-elevated)] border-[var(--wb-border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Brain className="w-4 h-4" aria-hidden="true" />
+                <span>{brainRevealed ? 'Ocultar Relações (Cérebro)' : 'Clicar no Cérebro · Ver Relações'}</span>
+              </button>
+            </div>
+          </>
+        )}
+
         {/* Attributes & Cosmic Aspects */}
-        {attributeBlocks.map((blk) => {
+        {bodyRevealed && attributeBlocks.map((blk) => {
           const filled = blk.items.filter((it) => it.value.trim().length > 0);
           if (filled.length === 0) return null;
           return (
@@ -316,7 +391,7 @@ export function EntityDossierView({
         )}
 
         {/* Linked Entities / Pantheon */}
-        {linkBlocks.map((blk) => (
+        {brainRevealed && linkBlocks.map((blk) => (
           <div key={blk.id}>
             <GeometricSvgDivider />
             <section className="space-y-3">
@@ -373,7 +448,11 @@ export function EntityDossierView({
             <section className="space-y-3">
               <h2 className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] font-semibold text-[var(--accent-primary)]">
                 <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Marcos Temporais</span>
+                <span>
+                  {entity.type === 'criatura'
+                    ? 'Estágios de Vida & Desenvolvimento'
+                    : 'Marcos Temporais'}
+                </span>
               </h2>
               <ol className="relative border-l border-[var(--wb-border-hairline)] ml-2 space-y-3 pl-4">
                 {entity.states.map((st) => {
@@ -381,24 +460,33 @@ export function EntityDossierView({
                   const evName = events.find((e) => e.id === st.eventId)?.title;
                   const chName = chapters.find((c) => c.id === st.chapterId)?.title;
                   return (
-                    <li key={st.id} className="relative">
+                    <li key={st.id} className="relative flex items-start gap-3">
                       <span
                         className="absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--bg-surface)]"
                         style={{ backgroundColor: cat.accent }}
                       />
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">
-                        {st.label}
-                        {st.status ? ` · ${st.status}` : ''}
-                      </div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">
-                        {[
-                          st.location && `Local: ${st.location}`,
-                          eraName && `Era: ${eraName}`,
-                          evName && `Evento: ${evName}`,
-                          chName && `Cap.: ${chName}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                      {st.imageUrl && (
+                        <img
+                          src={st.imageUrl}
+                          alt={st.label}
+                          className="w-14 h-14 rounded-lg object-cover border border-[var(--wb-border-hairline)] shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-[var(--text-primary)]">
+                          {st.label}
+                          {st.status ? ` · ${st.status}` : ''}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">
+                          {[
+                            st.location && `Local: ${st.location}`,
+                            eraName && `Era: ${eraName}`,
+                            evName && `Evento: ${evName}`,
+                            chName && `Cap.: ${chName}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
                       </div>
                     </li>
                   );

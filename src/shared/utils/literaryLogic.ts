@@ -3,9 +3,11 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type {
   ArtModuleId,
   BlockType,
+  ConlangAffix,
   ConlangCustomColumn,
   ConlangDictionary,
   ConlangEntry,
+  ConlangPhonotacticsConfig,
   LiteraryIdeaTab,
   LiterarySubTool,
   MapCustomLayer,
@@ -1346,6 +1348,176 @@ export function parseMarkdownTableToConlangEntries(
   });
 
   return entries;
+}
+
+export interface RichGeneratedWordCandidate {
+  word: string;
+  syllables: string[];
+  etymology?: string;
+  appliedPrefix?: string;
+  appliedSuffix?: string;
+}
+
+function clampUnit(value: number | undefined, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(0, Math.min(1, value));
+}
+
+function pickWithVariation<T>(
+  arr: T[],
+  variationStrength: number,
+  rng: () => number
+): T | undefined {
+  if (!arr.length) return undefined;
+  const v = clampUnit(variationStrength, 0.5);
+  const raw = Math.max(0, Math.min(0.999999, rng()));
+  // Low variation (<0.5) biases toward index 0 (core/regular phonemes).
+  // High variation (>0.5) biases toward later indices (rarer/exotic phonemes).
+  const exponent =
+    v < 0.5 ? 1 + (0.5 - v) * 3.2 : 1 / (1 + (v - 0.5) * 2.4);
+  const skewed = Math.pow(raw, exponent);
+  const idx = Math.floor(skewed * arr.length) % arr.length;
+  return arr[idx];
+}
+
+function buildRichSyllable(
+  pattern: string,
+  config: ConlangPhonotacticsConfig,
+  variationStrength: number,
+  rng: () => number
+): string {
+  const consonants =
+    config.consonants.length > 0 ? config.consonants : ['t', 'k', 's', 'n', 'l'];
+  const vowels =
+    config.vowels.length > 0 ? config.vowels : ['a', 'e', 'i', 'o', 'u'];
+  const onsetClusters =
+    config.onsetClusters && config.onsetClusters.length > 0
+      ? config.onsetClusters
+      : config.clusters && config.clusters.length > 0
+      ? config.clusters
+      : consonants;
+  const codaClusters =
+    config.codaClusters && config.codaClusters.length > 0
+      ? config.codaClusters
+      : consonants;
+
+  let out = '';
+  for (const token of pattern.trim()) {
+    const upper = token.toUpperCase();
+    if (upper === 'C') {
+      out += pickWithVariation(consonants, variationStrength, rng) || 't';
+    } else if (upper === 'V') {
+      out += pickWithVariation(vowels, variationStrength, rng) || 'a';
+    } else if (upper === 'O' || upper === 'K') {
+      out += pickWithVariation(onsetClusters, variationStrength, rng) || 'tr';
+    } else if (upper === 'D') {
+      out += pickWithVariation(codaClusters, variationStrength, rng) || 'n';
+    } else {
+      out += token;
+    }
+  }
+  return out;
+}
+
+function hasRichForbiddenSequence(
+  word: string,
+  forbidden: string[] | undefined
+): boolean {
+  if (!forbidden || forbidden.length === 0) return false;
+  const lower = word.toLowerCase();
+  return forbidden.some((seq) => {
+    const clean = seq.trim().toLowerCase();
+    return clean.length > 0 && lower.includes(clean);
+  });
+}
+
+export function generateRichConlangWord(
+  config: ConlangPhonotacticsConfig,
+  affixes: ConlangAffix[] = [],
+  rng: () => number = Math.random
+): RichGeneratedWordCandidate {
+  const patterns =
+    config.syllablePatterns.length > 0 ? config.syllablePatterns : ['CV', 'CVC'];
+  const variation = clampUnit(config.variationStrength, 0.5);
+  const minSyl = Math.max(1, Math.min(6, Math.round(config.minSyllables || 1)));
+  const maxSyl = Math.max(minSyl, Math.min(6, Math.round(config.maxSyllables || minSyl)));
+
+  const count = minSyl + Math.floor(rng() * (maxSyl - minSyl + 1));
+  const syllables: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const pat = pickWithVariation(patterns, variation, rng) || 'CV';
+    syllables.push(buildRichSyllable(pat, config, variation, rng));
+  }
+
+  let stem = syllables.join('');
+  let appliedPrefix: string | undefined;
+  let appliedSuffix: string | undefined;
+
+  if (config.allowAffixesInGenerator && affixes.length > 0) {
+    const prob = clampUnit(config.affixProbability, 0.25);
+    const prefixes = affixes.filter((a) => a.kind === 'prefix' && a.form.trim());
+    const suffixes = affixes.filter((a) => a.kind === 'suffix' && a.form.trim());
+
+    if (prefixes.length > 0 && rng() < prob) {
+      const pre = pickWithVariation(prefixes, variation, rng);
+      if (pre) {
+        const cleanPre = pre.form.trim().replace(/-+$/, '');
+        if (cleanPre) {
+          appliedPrefix = cleanPre;
+          stem = `${cleanPre}${stem}`;
+        }
+      }
+    }
+
+    if (suffixes.length > 0 && rng() < prob) {
+      const suf = pickWithVariation(suffixes, variation, rng);
+      if (suf) {
+        const cleanSuf = suf.form.trim().replace(/^-+/, '');
+        if (cleanSuf) {
+          appliedSuffix = cleanSuf;
+          stem = `${stem}${cleanSuf}`;
+        }
+      }
+    }
+  }
+
+  const etymologyParts = [
+    appliedPrefix ? `${appliedPrefix}-` : '',
+    syllables.join('·'),
+    appliedSuffix ? `-${appliedSuffix}` : '',
+  ].filter(Boolean);
+
+  return {
+    word: stem,
+    syllables,
+    etymology: appliedPrefix || appliedSuffix ? etymologyParts.join(' + ') : undefined,
+    appliedPrefix,
+    appliedSuffix,
+  };
+}
+
+export function generateRichConlangBatch(
+  config: ConlangPhonotacticsConfig,
+  existingWords: string[],
+  count = 12,
+  affixes: ConlangAffix[] = [],
+  rng: () => number = Math.random
+): RichGeneratedWordCandidate[] {
+  const targetCount = Math.max(1, Math.min(40, count));
+  const seen = new Set(existingWords.map((w) => w.trim().toLowerCase()).filter(Boolean));
+  const results: RichGeneratedWordCandidate[] = [];
+  const maxAttempts = targetCount * 24;
+
+  for (let attempt = 0; attempt < maxAttempts && results.length < targetCount; attempt++) {
+    const candidate = generateRichConlangWord(config, affixes, rng);
+    const key = candidate.word.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    if (hasRichForbiddenSequence(key, config.forbiddenSequences)) continue;
+    seen.add(key);
+    results.push(candidate);
+  }
+
+  return results;
 }
 
 // --- 5. Interactive Map Helpers (Travel Ruler & Submap Breadcrumbs) ---

@@ -114,7 +114,18 @@ export interface CharacterAbilityItem {
   level: string;
   cost?: string;
   description: string;
+  imageUrl?: string;
 }
+
+export type CharacterRelationIconKind =
+  | 'heart'
+  | 'swords'
+  | 'shield'
+  | 'users'
+  | 'sparkles'
+  | 'skull'
+  | 'crown'
+  | 'link';
 
 export interface CharacterRelationItem {
   id: string;
@@ -123,8 +134,98 @@ export interface CharacterRelationItem {
   kind: string;
   affinity: number; // -100..100
   notes: string;
+  color?: string;
+  icon?: CharacterRelationIconKind;
   boardX?: number;
   boardY?: number;
+}
+
+export interface CharacterInventoryItem {
+  id: string;
+  name: string;
+  quantity?: string;
+  category?: string;
+  description?: string;
+  imageUrl?: string;
+  linkedBibleEntryId?: string;
+}
+
+export interface CharacterStrengthAttribute {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface CharacterBrainRegionData {
+  summary?: string;
+  traits?: string;
+  triggers?: string;
+  notes?: string;
+}
+
+export interface CharacterBodyDetails {
+  general?: {
+    skinColor?: string;
+    syncSkinWithStudio?: boolean;
+    hasLimbs?: boolean;
+    scars?: string;
+    limbHealth?: string;
+    bodyHair?: string;
+    accessories?: string;
+    extraContext?: string;
+  };
+  arm?: {
+    nailColor?: string;
+    fingerCount?: string;
+    dominantHand?: string;
+    hasLimb?: boolean;
+    scars?: string;
+    limbHealth?: string;
+    bodyHair?: string;
+    accessories?: string;
+    extraContext?: string;
+  };
+  legs?: {
+    shoes?: string;
+    pants?: string;
+    underwearPreference?: string;
+    genitalia?: string;
+    hasLimb?: boolean;
+    scars?: string;
+    limbHealth?: string;
+    bodyHair?: string;
+    accessories?: string;
+    extraContext?: string;
+  };
+  head?: {
+    hair?: string;
+    eyes?: string;
+    mouth?: string;
+    nose?: string;
+    ears?: string;
+    piercings?: string;
+    piercingImplications?: string;
+    scars?: string;
+    bodyHair?: string;
+    accessories?: string;
+    extraContext?: string;
+  };
+  torso?: {
+    clothing?: string;
+    breasts?: string;
+    physique?: string;
+    weight?: string;
+    height?: string;
+    scars?: string;
+    bodyHair?: string;
+    accessories?: string;
+    extraContext?: string;
+  };
+}
+
+export interface CharacterDossierConfig {
+  sectionOrder?: string[];
+  hiddenSections?: string[];
 }
 
 export interface CharacterVisualLink {
@@ -177,9 +278,16 @@ export interface CharacterProfileData {
   zodiac?: string;
   zodiacBibleEntryId?: string;
   powerSource?: string;
+  powerMagicOrigin?: string;
+  powerGeneralCosts?: string;
   combatStyle?: string;
   weaknesses?: string;
   equipment?: string;
+  strengthAttributes?: CharacterStrengthAttribute[];
+  inventory?: CharacterInventoryItem[];
+  brainRegions?: Record<string, CharacterBrainRegionData>;
+  bodyDetails?: CharacterBodyDetails;
+  dossierConfig?: CharacterDossierConfig;
   abilities?: CharacterAbilityItem[];
   relations?: CharacterRelationItem[];
   visualLinks?: CharacterVisualLink[];
@@ -265,6 +373,7 @@ export interface TimelineEvent {
   endYear?: number | null;
   dateLabel: string;
   eraId: string;
+  parentEventId?: string | null;
   track: string;
   order?: number;
   category: TimelineCategory;
@@ -322,7 +431,7 @@ export interface MapCustomLayer {
   color: string;
 }
 
-export type MapPreset = 'blank' | 'archipelago' | 'citadel' | 'continent' | 'custom';
+export type MapPreset = 'blank' | 'archipelago' | 'citadel' | 'continent' | 'world' | 'custom';
 export type MapPalette = 'nautico' | 'pergaminho' | 'botanico' | 'noturno';
 export type MapTerrainKind =
   | 'terra'
@@ -387,6 +496,7 @@ export interface WorldMap {
   name: string;
   subtitle: string;
   preset: MapPreset;
+  isWorldMap?: boolean;
   imageUrl?: string;
   drawing?: MapDrawing;
   scaleUnit: string;
@@ -491,10 +601,10 @@ export type ArtModuleId =
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
 export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';
 export type StudySubTab = 'horarios' | 'professores' | 'materiais' | 'lousa';
-export type LibrarySubTool = 'inicio' | 'estante' | 'anotacoes';
+export type LibrarySubTool = 'inicio' | 'estante' | 'anotacoes' | 'editor_pdf';
 export type LiteraryIdeaTab = 'notas' | 'mapa_mental';
 
-export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'edicao' | '3d' | 'video';
+export type VisualSubTool = 'inicio' | 'galeria' | 'moodboard' | 'novo' | 'personagem' | 'edicao' | '3d' | 'video';
 export type LiterarySubTool =
   | 'inicio'
   | 'documentos'
@@ -650,6 +760,20 @@ export interface VisualPaintLayer {
   }>;
 }
 
+export interface ArtRigBone {
+  id: string;
+  name: string;
+  parentId: string | null;
+  x: number;
+  y: number;
+  endX: number;
+  endY: number;
+  angleDeg: number;
+  offsetX?: number;
+  offsetY?: number;
+  radius?: number;
+}
+
 export interface VisualPaintProject {
   id: string;
   name: string;
@@ -659,6 +783,7 @@ export interface VisualPaintProject {
   bgColor: string;
   layers: VisualPaintLayer[];
   vectorShapes: StudioVectorShape[];
+  rigBones?: ArtRigBone[];
   previewDataUrl?: string;
   updatedAt: string;
 }
@@ -684,6 +809,27 @@ export interface MannequinDeform {
   hips: number;
   legsThickness: number;
   legsLength: number;
+  // Extended & optional individual per-limb overrides
+  neckLength?: number;
+  torsoDepth?: number;
+  handsScale?: number;
+  feetScale?: number;
+  leftArmThickness?: number;
+  leftArmLength?: number;
+  leftForearmThickness?: number;
+  leftHandScale?: number;
+  rightArmThickness?: number;
+  rightArmLength?: number;
+  rightForearmThickness?: number;
+  rightHandScale?: number;
+  leftLegThickness?: number;
+  leftLegLength?: number;
+  leftShinThickness?: number;
+  leftFootScale?: number;
+  rightLegThickness?: number;
+  rightLegLength?: number;
+  rightShinThickness?: number;
+  rightFootScale?: number;
 }
 
 export interface Scene3DModelInstance {
@@ -1230,6 +1376,7 @@ export interface MusicTrack {
   bpm?: number;
   source: 'estudio' | 'upload' | 'synth' | 'youtube_music';
   externalUrl?: string;
+  linkedSceneRef?: string;
   addedAt: string;
 }
 
@@ -1242,6 +1389,7 @@ export interface MusicAlbum {
   coverUrl?: string;
   year: string;
   genre: string;
+  linkedSceneRef?: string;
   trackIds: string[];
   createdAt: string;
 }
@@ -1535,10 +1683,15 @@ export interface ConlangPhonotacticsConfig {
   consonants: string[];
   vowels: string[];
   clusters?: string[];
+  onsetClusters?: string[];
+  codaClusters?: string[];
   syllablePatterns: string[];
   minSyllables: number;
   maxSyllables: number;
   forbiddenSequences?: string[];
+  allowAffixesInGenerator?: boolean;
+  affixProbability?: number;
+  variationStrength?: number;
 }
 
 export interface ConlangGlyphStroke {
@@ -1556,6 +1709,7 @@ export interface ConlangAlphabetFont {
   fontFamily: string;
   displayName: string;
   strokeWidth: number;
+  applyGlobally?: boolean;
   glyphs: Record<string, ConlangGlyph>;
   updatedAt: string;
 }
@@ -1568,6 +1722,7 @@ export interface ConlangDictionary {
   description?: string;
   customColumns: ConlangCustomColumn[];
   hiddenColumns?: string[];
+  customPosOptions?: string[];
   affixes: ConlangAffix[];
   entries: ConlangEntry[];
   phonotactics?: ConlangPhonotacticsConfig;
@@ -1993,6 +2148,7 @@ export interface WorldEntityStateMilestone {
   status?: string;
   location?: string;
   notes?: string;
+  imageUrl?: string;
   order: number;
 }
 

@@ -124,7 +124,7 @@ export function clampDeformValue(v: number, min = DEFORM_MIN, max = DEFORM_MAX):
 export function resolveMannequinDeform(inst?: Pick<Scene3DModelInstance, 'mass' | 'deform'> | null): MannequinDeform {
   const m = inst?.mass;
   const d = inst?.deform;
-  return {
+  const resolved: MannequinDeform = {
     height: clampDeformValue(d?.height ?? 1, 0.65, 1.45),
     headWidth: clampDeformValue(d?.headWidth ?? m?.head ?? 1),
     headHeight: clampDeformValue(d?.headHeight ?? m?.head ?? 1),
@@ -138,6 +138,27 @@ export function resolveMannequinDeform(inst?: Pick<Scene3DModelInstance, 'mass' 
     legsThickness: clampDeformValue(d?.legsThickness ?? m?.legs ?? 1),
     legsLength: clampDeformValue(d?.legsLength ?? 1, 0.65, 1.45),
   };
+  if (typeof d?.neckLength === 'number') resolved.neckLength = clampDeformValue(d.neckLength, 0.6, 1.6);
+  if (typeof d?.torsoDepth === 'number') resolved.torsoDepth = clampDeformValue(d.torsoDepth, 0.6, 1.6);
+  if (typeof d?.handsScale === 'number') resolved.handsScale = clampDeformValue(d.handsScale, 0.6, 1.65);
+  if (typeof d?.feetScale === 'number') resolved.feetScale = clampDeformValue(d.feetScale, 0.6, 1.65);
+  if (typeof d?.leftArmThickness === 'number') resolved.leftArmThickness = clampDeformValue(d.leftArmThickness);
+  if (typeof d?.leftArmLength === 'number') resolved.leftArmLength = clampDeformValue(d.leftArmLength, 0.65, 1.45);
+  if (typeof d?.leftForearmThickness === 'number') resolved.leftForearmThickness = clampDeformValue(d.leftForearmThickness);
+  if (typeof d?.leftHandScale === 'number') resolved.leftHandScale = clampDeformValue(d.leftHandScale, 0.6, 1.65);
+  if (typeof d?.rightArmThickness === 'number') resolved.rightArmThickness = clampDeformValue(d.rightArmThickness);
+  if (typeof d?.rightArmLength === 'number') resolved.rightArmLength = clampDeformValue(d.rightArmLength, 0.65, 1.45);
+  if (typeof d?.rightForearmThickness === 'number') resolved.rightForearmThickness = clampDeformValue(d.rightForearmThickness);
+  if (typeof d?.rightHandScale === 'number') resolved.rightHandScale = clampDeformValue(d.rightHandScale, 0.6, 1.65);
+  if (typeof d?.leftLegThickness === 'number') resolved.leftLegThickness = clampDeformValue(d.leftLegThickness);
+  if (typeof d?.leftLegLength === 'number') resolved.leftLegLength = clampDeformValue(d.leftLegLength, 0.65, 1.45);
+  if (typeof d?.leftShinThickness === 'number') resolved.leftShinThickness = clampDeformValue(d.leftShinThickness);
+  if (typeof d?.leftFootScale === 'number') resolved.leftFootScale = clampDeformValue(d.leftFootScale, 0.6, 1.65);
+  if (typeof d?.rightLegThickness === 'number') resolved.rightLegThickness = clampDeformValue(d.rightLegThickness);
+  if (typeof d?.rightLegLength === 'number') resolved.rightLegLength = clampDeformValue(d.rightLegLength, 0.65, 1.45);
+  if (typeof d?.rightShinThickness === 'number') resolved.rightShinThickness = clampDeformValue(d.rightShinThickness);
+  if (typeof d?.rightFootScale === 'number') resolved.rightFootScale = clampDeformValue(d.rightFootScale, 0.6, 1.65);
+  return resolved;
 }
 
 /**
@@ -175,7 +196,7 @@ export function interpolateMannequinDeform(
   t: number
 ): MannequinDeform {
   const u = Math.max(0, Math.min(1, t));
-  return {
+  const out: MannequinDeform = {
     height: clampDeformValue(a.height + (b.height - a.height) * u, 0.65, 1.45),
     headWidth: clampDeformValue(a.headWidth + (b.headWidth - a.headWidth) * u),
     headHeight: clampDeformValue(a.headHeight + (b.headHeight - a.headHeight) * u),
@@ -189,6 +210,43 @@ export function interpolateMannequinDeform(
     legsThickness: clampDeformValue(a.legsThickness + (b.legsThickness - a.legsThickness) * u),
     legsLength: clampDeformValue(a.legsLength + (b.legsLength - a.legsLength) * u, 0.65, 1.45),
   };
+  const lerpOpt = (
+    valA: number | undefined,
+    valB: number | undefined,
+    fbA: number,
+    fbB: number,
+    min = DEFORM_MIN,
+    max = DEFORM_MAX
+  ): number | undefined => {
+    if (valA === undefined && valB === undefined) return undefined;
+    const va = valA ?? fbA;
+    const vb = valB ?? fbB;
+    return clampDeformValue(va + (vb - va) * u, min, max);
+  };
+  const setOpt = <K extends keyof MannequinDeform>(key: K, val: number | undefined) => {
+    if (val !== undefined) out[key] = val;
+  };
+  setOpt('neckLength', lerpOpt(a.neckLength, b.neckLength, 1, 1, 0.6, 1.6));
+  setOpt('torsoDepth', lerpOpt(a.torsoDepth, b.torsoDepth, 1, 1, 0.6, 1.6));
+  setOpt('handsScale', lerpOpt(a.handsScale, b.handsScale, 1, 1, 0.6, 1.65));
+  setOpt('feetScale', lerpOpt(a.feetScale, b.feetScale, 1, 1, 0.6, 1.65));
+  setOpt('leftArmThickness', lerpOpt(a.leftArmThickness, b.leftArmThickness, a.armsThickness, b.armsThickness));
+  setOpt('leftArmLength', lerpOpt(a.leftArmLength, b.leftArmLength, a.armsLength, b.armsLength, 0.65, 1.45));
+  setOpt('leftForearmThickness', lerpOpt(a.leftForearmThickness, b.leftForearmThickness, a.armsThickness, b.armsThickness));
+  setOpt('leftHandScale', lerpOpt(a.leftHandScale, b.leftHandScale, a.handsScale ?? 1, b.handsScale ?? 1, 0.6, 1.65));
+  setOpt('rightArmThickness', lerpOpt(a.rightArmThickness, b.rightArmThickness, a.armsThickness, b.armsThickness));
+  setOpt('rightArmLength', lerpOpt(a.rightArmLength, b.rightArmLength, a.armsLength, b.armsLength, 0.65, 1.45));
+  setOpt('rightForearmThickness', lerpOpt(a.rightForearmThickness, b.rightForearmThickness, a.armsThickness, b.armsThickness));
+  setOpt('rightHandScale', lerpOpt(a.rightHandScale, b.rightHandScale, a.handsScale ?? 1, b.handsScale ?? 1, 0.6, 1.65));
+  setOpt('leftLegThickness', lerpOpt(a.leftLegThickness, b.leftLegThickness, a.legsThickness, b.legsThickness));
+  setOpt('leftLegLength', lerpOpt(a.leftLegLength, b.leftLegLength, a.legsLength, b.legsLength, 0.65, 1.45));
+  setOpt('leftShinThickness', lerpOpt(a.leftShinThickness, b.leftShinThickness, a.legsThickness, b.legsThickness));
+  setOpt('leftFootScale', lerpOpt(a.leftFootScale, b.leftFootScale, a.feetScale ?? 1, b.feetScale ?? 1, 0.6, 1.65));
+  setOpt('rightLegThickness', lerpOpt(a.rightLegThickness, b.rightLegThickness, a.legsThickness, b.legsThickness));
+  setOpt('rightLegLength', lerpOpt(a.rightLegLength, b.rightLegLength, a.legsLength, b.legsLength, 0.65, 1.45));
+  setOpt('rightShinThickness', lerpOpt(a.rightShinThickness, b.rightShinThickness, a.legsThickness, b.legsThickness));
+  setOpt('rightFootScale', lerpOpt(a.rightFootScale, b.rightFootScale, a.feetScale ?? 1, b.feetScale ?? 1, 0.6, 1.65));
+  return out;
 }
 
 export function areDeformsClose(
@@ -314,7 +372,8 @@ export function applyDragDeformToZone(
   zone: DeformZoneId,
   dx: number,
   dy: number,
-  sensitivity = 0.0042
+  sensitivity = 0.0042,
+  limbSide: 'left' | 'right' | 'both' = 'both'
 ): MannequinDeform {
   const deltaX = dx * sensitivity;
   const deltaY = -dy * sensitivity; // Dragging upward stretches / lengthens
@@ -340,6 +399,20 @@ export function applyDragDeformToZone(
         torsoLength: clampDeformValue(base.torsoLength + deltaY, 0.7, 1.45),
       };
     case 'arms':
+      if (limbSide === 'left') {
+        return {
+          ...base,
+          leftArmThickness: clampDeformValue((base.leftArmThickness ?? base.armsThickness) + deltaX),
+          leftArmLength: clampDeformValue((base.leftArmLength ?? base.armsLength) - deltaY, 0.65, 1.45),
+        };
+      }
+      if (limbSide === 'right') {
+        return {
+          ...base,
+          rightArmThickness: clampDeformValue((base.rightArmThickness ?? base.armsThickness) + deltaX),
+          rightArmLength: clampDeformValue((base.rightArmLength ?? base.armsLength) - deltaY, 0.65, 1.45),
+        };
+      }
       return {
         ...base,
         armsThickness: clampDeformValue(base.armsThickness + deltaX),
@@ -352,6 +425,20 @@ export function applyDragDeformToZone(
         waist: clampDeformValue(base.waist + deltaY * 0.6),
       };
     case 'legs':
+      if (limbSide === 'left') {
+        return {
+          ...base,
+          leftLegThickness: clampDeformValue((base.leftLegThickness ?? base.legsThickness) + deltaX),
+          leftLegLength: clampDeformValue((base.leftLegLength ?? base.legsLength) + deltaY, 0.65, 1.45),
+        };
+      }
+      if (limbSide === 'right') {
+        return {
+          ...base,
+          rightLegThickness: clampDeformValue((base.rightLegThickness ?? base.legsThickness) + deltaX),
+          rightLegLength: clampDeformValue((base.rightLegLength ?? base.legsLength) + deltaY, 0.65, 1.45),
+        };
+      }
       return {
         ...base,
         legsThickness: clampDeformValue(base.legsThickness + deltaX),

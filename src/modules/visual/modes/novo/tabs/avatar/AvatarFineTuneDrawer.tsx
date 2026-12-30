@@ -8,6 +8,7 @@ import {
   isAccessoryEquipped,
   type EditableAccessoryId,
 } from '../../../../../../shared/utils/avatarAccessoryDirectEdit';
+import { GachaInlineColorButton } from './GachaInlineColorButton';
 
 export type FineTuneScope = 'cabelo' | 'rosto' | 'roupa' | 'acessorios';
 
@@ -254,20 +255,20 @@ export function AvatarFineTuneDrawer({
                 </div>
                 {config.hairColorMode === 'ombre' && (
                   <div className="flex items-center gap-2">
-                    <label className="flex flex-col items-center gap-0.5 text-[10px] text-[var(--cg-ink-muted)]">
+                    <div className="flex flex-col items-center gap-0.5 text-[10px] text-[var(--cg-ink-muted)]">
                       <span>Pontas</span>
-                      <input
-                        type="color"
+                      <GachaInlineColorButton
                         value={config.hairSecondaryColor || config.hairTipColor || '#EC4899'}
-                        onChange={(e) =>
+                        onChange={(hex) =>
                           onPatchConfig({
-                            hairSecondaryColor: e.target.value,
-                            hairTipColor: e.target.value,
+                            hairSecondaryColor: hex,
+                            hairTipColor: hex,
                           })
                         }
-                        className="w-7 h-6 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                        ariaLabel="Cor das pontas do cabelo"
+                        size="md"
                       />
-                    </label>
+                    </div>
                     <label className="flex-1 text-[10px] text-[var(--cg-ink-muted)]">
                       Altura do Gradiente ({Math.round((config.hairGradientStop ?? 0.55) * 100)}%)
                       <input
@@ -491,12 +492,11 @@ export function AvatarFineTuneDrawer({
                 >
                   Automático
                 </button>
-                <input
-                  type="color"
-                  title="Cor manual do contorno"
+                <GachaInlineColorButton
                   value={config.outlineColor || '#2E1B16'}
-                  onChange={(e) => onPatchConfig({ outlineColor: e.target.value })}
-                  className="w-6 h-5 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                  onChange={(hex) => onPatchConfig({ outlineColor: hex })}
+                  ariaLabel="Cor manual do contorno"
+                  tooltip="Cor manual do contorno"
                 />
               </div>
             </div>

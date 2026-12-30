@@ -519,6 +519,15 @@ export function buildTtfFromConlangAlphabet(alphabet: ConlangAlphabetFont): Uint
   maxpWriter.uint16(0);
   maxpWriter.uint16(0);
 
+  const firstCharCode = mappings.reduce(
+    (min, m) => (m.charCode < min ? m.charCode : min),
+    0x0020
+  );
+  const lastCharCode = mappings.reduce(
+    (max, m) => (m.charCode > max && m.charCode <= 0xffff ? m.charCode : max),
+    0x00ff
+  );
+
   // OS/2 (78 bytes, version 1)
   const os2Writer = new ByteWriter();
   os2Writer.uint16(1); // version
@@ -544,8 +553,8 @@ export function buildTtfFromConlangAlphabet(alphabet: ConlangAlphabetFont): Uint
   os2Writer.uint32(0);
   os2Writer.ascii('ODIR');
   os2Writer.uint16(0x0040); // fsSelection (REGULAR)
-  os2Writer.uint16(0x0020); // usFirstCharIndex
-  os2Writer.uint16(0x00ff); // usLastCharIndex
+  os2Writer.uint16(Math.max(0, Math.min(0xffff, firstCharCode))); // usFirstCharIndex
+  os2Writer.uint16(Math.max(0, Math.min(0xffff, lastCharCode))); // usLastCharIndex
   os2Writer.int16(ASCENDER);
   os2Writer.int16(DESCENDER);
   os2Writer.int16(0);
@@ -637,6 +646,43 @@ export function buildTtfFromConlangAlphabet(alphabet: ConlangAlphabetFont): Uint
 }
 
 const registeredFontCache = new Map<string, string>();
+const fontDataUrlCache = new Map<string, { updatedAt: string; dataUrl: string }>();
+
+const CONLANG_GLOBAL_STYLE_ID = 'odira-conlang-global-fonts';
+
+export function hasDrawnGlyphs(alphabet: ConlangAlphabetFont | undefined): boolean {
+  if (!alphabet?.glyphs) return false;
+  return Object.values(alphabet.glyphs).some((g) => g && g.strokes && g.strokes.length > 0);
+}
+
+export function getConlangFontClassName(fontFamily: string): string {
+  const safe = fontFamily.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `conlang-font-${safe}`;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function getOrBuildFontDataUrl(alphabet: ConlangAlphabetFont): string {
+  const cached = fontDataUrlCache.get(alphabet.fontFamily);
+  if (cached && cached.updatedAt === alphabet.updatedAt) {
+    return cached.dataUrl;
+  }
+  const bytes = buildTtfFromConlangAlphabet(alphabet);
+  const dataUrl = `data:font/ttf;base64,${uint8ArrayToBase64(bytes)}`;
+  fontDataUrlCache.set(alphabet.fontFamily, {
+    updatedAt: alphabet.updatedAt,
+    dataUrl,
+  });
+  return dataUrl;
+}
 
 /**
  * Registers or updates a Conlang custom font in document.fonts via the Browser FontFace API.
@@ -669,10 +715,64 @@ export async function registerConlangFontFace(alphabet: ConlangAlphabetFont): Pr
   }
 }
 
+export function buildConlangFontStyleCss(dictionaries: ConlangDictionary[]): string {
+  const rules: string[] = [];
+  let globalActiveFamily: string | null = null;
+
+  for (const dict of dictionaries) {
+    const font = dict.alphabetFont;
+    if (!font || !hasDrawnGlyphs(font)) continue;
+    const safeFamily = font.fontFamily.replace(/['"\\]/g, '');
+    const className = getConlangFontClassName(safeFamily);
+    const dataUrl = getOrBuildFontDataUrl(font);
+
+    rules.push(
+      `@font-face { font-family: '${safeFamily}'; src: url('${dataUrl}') format('truetype'); font-display: swap; }`
+    );
+    rules.push(
+      `.${className} { font-family: '${safeFamily}', var(--font-editorial, serif); }`
+    );
+
+    if (font.applyGlobally && !globalActiveFamily) {
+      globalActiveFamily = safeFamily;
+    }
+  }
+
+  if (globalActiveFamily) {
+    rules.push(
+      `:root { --odira-conlang-font: '${globalActiveFamily}', var(--font-editorial, serif); }`
+    );
+    rules.push(
+      `.conlang-global-text, [data-odira-conlang-active="true"], .ProseMirror, .tiptap { font-family: '${globalActiveFamily}', var(--font-editorial, serif); }`
+    );
+  }
+
+  return rules.join('\n');
+}
+
 export function syncUniverseConlangFonts(dictionaries: ConlangDictionary[]): void {
   for (const dict of dictionaries) {
-    if (dict.alphabetFont && Object.keys(dict.alphabetFont.glyphs || {}).length > 0) {
+    if (dict.alphabetFont && hasDrawnGlyphs(dict.alphabetFont)) {
       void registerConlangFontFace(dict.alphabetFont);
     }
+  }
+
+  if (typeof document === 'undefined' || !document.head) return;
+
+  const cssText = buildConlangFontStyleCss(dictionaries);
+  let styleEl = document.getElementById(CONLANG_GLOBAL_STYLE_ID) as HTMLStyleElement | null;
+
+  if (!cssText) {
+    if (styleEl) styleEl.remove();
+    return;
+  }
+
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = CONLANG_GLOBAL_STYLE_ID;
+    document.head.appendChild(styleEl);
+  }
+  if (styleEl.textContent !== cssText) {
+    styleEl.textContent = cssText;
   }
 }

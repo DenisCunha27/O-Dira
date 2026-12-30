@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Box,
   Check,
+  Eye,
+  EyeOff,
   Folder,
   Image as ImageIcon,
   Layers,
@@ -23,14 +27,17 @@ import {
   Upload,
   User,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import type {
   CharacterAbilityItem,
   CharacterAvatar,
+  CharacterBodyDetails,
+  CharacterBrainRegionData,
+  CharacterInventoryItem,
   CharacterProfileData,
   CharacterRelationItem,
+  CharacterStrengthAttribute,
   CharacterTopic,
   CharacterVisualLink,
   CrossModuleLink,
@@ -67,6 +74,20 @@ import {
   ZodiacVisualSelector,
 } from './CharacterVisualPickers';
 import { CharacterRelationsBoard } from './CharacterRelationsBoard';
+import {
+  BRAIN_REGIONS,
+  CharacterBrainSvg,
+  type BrainRegionId,
+} from './CharacterBrainSvg';
+import {
+  BODY_REGIONS,
+  CharacterBodyMap,
+  type BodyRegionId,
+} from './CharacterBodyMap';
+import {
+  BackpackSvgButton,
+  CharacterBackpackModal,
+} from './CharacterBackpackModal';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { AccessibleTooltip, Button, SearchInput } from '../../../../../shared/ui';
 import {
@@ -125,15 +146,26 @@ interface CharactersViewProps {
   onNotify: (msg: string) => void;
 }
 
-type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'relacoes' | 'galeria' | 'blocos';
+type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'galeria' | 'blocos';
 
 const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof User }> = [
   { id: 'identidade', label: 'Identidade', icon: User },
   { id: 'psicologia', label: 'Psicologia', icon: Sparkles },
-  { id: 'habilidades', label: 'Poderes', icon: Swords },
-  { id: 'relacoes', label: 'Relações', icon: Users },
+  { id: 'habilidades', label: 'Força', icon: Swords },
   { id: 'galeria', label: 'Galeria', icon: ImageIcon },
-  { id: 'blocos', label: 'Blocos & Marcos', icon: Layers },
+  { id: 'blocos', label: 'Debug', icon: Layers },
+];
+
+export const DEFAULT_DOSSIER_SECTIONS: Array<{ id: string; label: string }> = [
+  { id: 'metadata', label: 'Identidade & Metadados' },
+  { id: 'body', label: 'Anatomia & Corpo (ao clicar)' },
+  { id: 'psychology', label: 'Psicologia & Cérebro (ao clicar)' },
+  { id: 'relations', label: 'Relações (ao clicar no cérebro)' },
+  { id: 'strength', label: 'Força, Habilidades & Inventário' },
+  { id: 'roleplay', label: 'Perfil de Interpretação' },
+  { id: 'gallery', label: 'Referências Visuais' },
+  { id: 'topics', label: 'Tópicos Extras' },
+  { id: 'backlinks', label: 'Menções & Backlinks' },
 ];
 
 const TOPIC_COLORS = ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899', '#06B6D4'];
@@ -209,6 +241,9 @@ export function CharactersView({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<CharacterSheetTab>('identidade');
+  const [selectedBrainRegion, setSelectedBrainRegion] = useState<BrainRegionId>('prefrontal');
+  const [selectedBodyRegion, setSelectedBodyRegion] = useState<BodyRegionId>('general');
+  const [backpackOpen, setBackpackOpen] = useState(false);
   const [dossierMode, setDossierMode] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [roleplayExpanded, setRoleplayExpanded] = useState(false);
@@ -313,6 +348,70 @@ export function CharactersView({
         ...patch,
       },
     });
+  };
+
+  const patchBrainRegion = (regionId: BrainRegionId, patch: Partial<CharacterBrainRegionData>) => {
+    const cur = profile.brainRegions || {};
+    patchProfile({
+      brainRegions: {
+        ...cur,
+        [regionId]: {
+          ...(cur[regionId] || {}),
+          ...patch,
+        },
+      },
+    });
+  };
+
+  const patchBodyRegion = <K extends keyof CharacterBodyDetails>(
+    regionId: K,
+    patch: Partial<NonNullable<CharacterBodyDetails[K]>>
+  ) => {
+    const cur = profile.bodyDetails || {};
+    patchProfile({
+      bodyDetails: {
+        ...cur,
+        [regionId]: {
+          ...(cur[regionId] || {}),
+          ...patch,
+        },
+      },
+    });
+  };
+
+  const addStrengthAttribute = () => {
+    const next: CharacterStrengthAttribute = {
+      id: generateId('attr'),
+      label: '',
+      value: '',
+    };
+    patchProfile({
+      strengthAttributes: [...(profile.strengthAttributes || []), next],
+    });
+  };
+
+  const updateStrengthAttribute = (id: string, patch: Partial<CharacterStrengthAttribute>) => {
+    patchProfile({
+      strengthAttributes: (profile.strengthAttributes || []).map((attr) =>
+        attr.id === id ? { ...attr, ...patch } : attr
+      ),
+    });
+  };
+
+  const removeStrengthAttribute = (id: string) => {
+    patchProfile({
+      strengthAttributes: (profile.strengthAttributes || []).filter((attr) => attr.id !== id),
+    });
+  };
+
+  const handleUploadAbilityImage = (abilityId: string, file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        updateAbility(abilityId, { imageUrl: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const characterBacklinks = useMemo<BacklinkMatch[]>(() => {
@@ -1135,134 +1234,150 @@ export function CharactersView({
         ) : (
           <div className="flex-1 overflow-y-auto odira-scroll p-4 sm:p-6 pb-24">
             <div className="max-w-4xl mx-auto space-y-5">
-              {/* Studio Portrait Hero Card */}
-              <div className="wb-surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
-                <div className="flex flex-col items-center gap-2 shrink-0">
-                  <div className="relative w-24 h-28 sm:w-28 sm:h-36 aspect-[3/4] rounded-2xl overflow-hidden bg-[var(--bg-app)] ring-1 ring-[var(--wb-accent-ring)] shadow-md flex items-center justify-center group">
-                    {active.customAvatarUrl ? (
-                      <img
-                        src={active.customAvatarUrl}
-                        alt={active.title}
-                        className="w-full h-full object-cover object-top"
-                      />
-                    ) : linkedAvatar ? (
-                      <AvatarSvg
-                        config={linkedAvatar.config}
-                        name={active.title}
-                        className="w-full h-full"
-                      />
-                    ) : active.coverImage ? (
-                      <img
-                        src={active.coverImage}
-                        alt={active.title}
-                        className="w-full h-full object-cover object-top"
-                      />
+              {/* Always-visible Carteira de Identidade (ID Card) */}
+              <div className="wb-surface-card rounded-2xl p-4 sm:p-5 border border-[var(--wb-accent-ring)]/60 space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--wb-border-hairline)]">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--accent-primary)]">
+                    Carteira de Identidade · Registro de Elenco
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <WbToolbarIconBtn
+                      label="Modo Dossiê — leitura estilo enciclopédia"
+                      variant="secondary"
+                      onClick={() => {
+                        flushActiveChar();
+                        setDossierMode(true);
+                      }}
+                    >
+                      <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
+                    </WbToolbarIconBtn>
+                    {confirmDeleteId === active.id ? (
+                      <WbToolbarIconBtn
+                        label="Confirmar exclusão da ficha"
+                        variant="danger"
+                        active
+                        onClick={() => {
+                          const deletingId = active.id;
+                          const nextId = resolveNextSelectionAfterDelete(filtered, deletingId);
+                          setConfirmDeleteId(null);
+                          onDeleteNote(deletingId);
+                          setSelectedId(nextId);
+                        }}
+                      >
+                        <Check className="w-4 h-4 text-rose-400" />
+                      </WbToolbarIconBtn>
                     ) : (
-                      <User className="w-8 h-8 text-[var(--text-secondary)] opacity-45" />
+                      <WbToolbarIconBtn
+                        label="Excluir ficha"
+                        variant="danger"
+                        onClick={() => setConfirmDeleteId(active.id)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </WbToolbarIconBtn>
                     )}
-                  </div>
-
-                  <div className="flex items-center justify-center gap-1.5">
-                    <WbToolbarIconBtn
-                      label={linkedAvatar ? 'Abrir Estúdio de Avatar' : 'Criar Avatar no Estúdio'}
-                      variant="secondary"
-                      onClick={() => setStudioOpen(true)}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    </WbToolbarIconBtn>
-                    <WbToolbarIconBtn
-                      label="Enviar foto própria"
-                      variant="secondary"
-                      onClick={() => uploadRef.current?.click()}
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                    </WbToolbarIconBtn>
                   </div>
                 </div>
 
-                <div className="flex-1 w-full min-w-0 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                  <div className="flex flex-col items-center gap-2 shrink-0">
+                    <div className="relative w-24 h-28 sm:w-28 sm:h-32 aspect-[3/4] rounded-2xl overflow-hidden bg-[var(--bg-app)] ring-1 ring-[var(--wb-accent-ring)] shadow-md flex items-center justify-center">
+                      {active.customAvatarUrl ? (
+                        <img
+                          src={active.customAvatarUrl}
+                          alt={active.title}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : linkedAvatar ? (
+                        <AvatarSvg
+                          config={linkedAvatar.config}
+                          name={active.title}
+                          className="w-full h-full"
+                        />
+                      ) : active.coverImage ? (
+                        <img
+                          src={active.coverImage}
+                          alt={active.title}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <User className="w-8 h-8 text-[var(--text-secondary)] opacity-45" />
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-center gap-1.5">
+                      <WbToolbarIconBtn
+                        label={linkedAvatar ? 'Abrir Estúdio de Avatar' : 'Criar Avatar no Estúdio'}
+                        variant="secondary"
+                        onClick={() => setStudioOpen(true)}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      </WbToolbarIconBtn>
+                      <WbToolbarIconBtn
+                        label="Enviar foto representativa"
+                        variant="secondary"
+                        onClick={() => uploadRef.current?.click()}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                      </WbToolbarIconBtn>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 w-full min-w-0 space-y-2.5">
                     <input
                       type="text"
                       value={active.title}
                       onChange={(e) => patchActiveChar({ title: e.target.value })}
                       onBlur={flushActiveChar}
                       placeholder="Nome do personagem..."
-                      className="flex-1 min-w-0 bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
+                      className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/45 focus:outline-none"
                     />
-                    <div className="flex items-center gap-1 shrink-0">
-                      <WbToolbarIconBtn
-                        label="Modo Dossiê — leitura estilo enciclopédia"
-                        variant="secondary"
-                        onClick={() => {
-                          flushActiveChar();
-                          setDossierMode(true);
-                        }}
-                      >
-                        <BookOpen className="w-4 h-4 text-[var(--accent-primary)]" />
-                      </WbToolbarIconBtn>
-                      {confirmDeleteId === active.id ? (
-                        <WbToolbarIconBtn
-                          label="Confirmar exclusão da ficha"
-                          variant="danger"
-                          active
-                          onClick={() => {
-                            const deletingId = active.id;
-                            const nextId = resolveNextSelectionAfterDelete(filtered, deletingId);
-                            setConfirmDeleteId(null);
-                            onDeleteNote(deletingId);
-                            setSelectedId(nextId);
-                          }}
-                        >
-                          <Check className="w-4 h-4 text-rose-400" />
-                        </WbToolbarIconBtn>
-                      ) : (
-                        <WbToolbarIconBtn
-                          label="Excluir ficha"
-                          variant="danger"
-                          onClick={() => setConfirmDeleteId(active.id)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </WbToolbarIconBtn>
-                      )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={profile.species || ''}
+                        onChange={(e) => patchProfile({ species: e.target.value })}
+                        placeholder="Espécie (ex.: Humana, Elfo)"
+                        aria-label="Espécie"
+                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
+                      <input
+                        type="text"
+                        value={active.properties.papel || ''}
+                        onChange={(e) =>
+                          patchActiveChar({
+                            properties: { ...active.properties, papel: e.target.value },
+                          })
+                        }
+                        onBlur={flushActiveChar}
+                        placeholder="Papel / Título"
+                        aria-label="Papel ou Título"
+                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
+                      <input
+                        type="text"
+                        value={active.properties.linhagem || ''}
+                        onChange={(e) =>
+                          patchActiveChar({
+                            properties: { ...active.properties, linhagem: e.target.value },
+                          })
+                        }
+                        onBlur={flushActiveChar}
+                        placeholder="Origem / Linhagem"
+                        aria-label="Origem ou Linhagem"
+                        className="wb-input-tonal px-3 py-1.5 text-xs rounded-xl placeholder:text-[var(--text-secondary)]/60"
+                      />
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={active.properties.papel || ''}
-                      onChange={(e) =>
-                        patchActiveChar({
-                          properties: { ...active.properties, papel: e.target.value },
-                        })
-                      }
+                    <textarea
+                      rows={2}
+                      value={active.summary}
+                      onChange={(e) => patchActiveChar({ summary: e.target.value })}
                       onBlur={flushActiveChar}
-                      placeholder="Papel / Título (ex: Protagonista, Guardiã)"
-                      className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
-                    />
-                    <input
-                      type="text"
-                      value={active.properties.linhagem || ''}
-                      onChange={(e) =>
-                        patchActiveChar({
-                          properties: { ...active.properties, linhagem: e.target.value },
-                        })
-                      }
-                      onBlur={flushActiveChar}
-                      placeholder="Origem / Facção / Linhagem"
-                      className="wb-input-tonal px-3.5 py-1.5 text-xs rounded-full placeholder:text-[var(--text-secondary)]/60"
+                      placeholder="Resumo rápido ou frase marcante..."
+                      className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
                     />
                   </div>
-
-                  <textarea
-                    rows={2}
-                    value={active.summary}
-                    onChange={(e) => patchActiveChar({ summary: e.target.value })}
-                    onBlur={flushActiveChar}
-                    placeholder="Resumo rápido ou frase marcante..."
-                    className="wb-input-tonal w-full px-3 py-2 text-xs leading-relaxed rounded-xl placeholder:text-[var(--text-secondary)]/60 resize-none"
-                  />
                 </div>
               </div>
 
@@ -1294,113 +1409,752 @@ export function CharactersView({
                 })}
               </div>
 
-              {/* TAB 1: IDENTIDADE */}
+              {/* TAB 1: IDENTIDADE & ANATOMIA CLICÁVEL */}
               {activeTab === 'identidade' && (
-                <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label className="space-y-1">
+                <div className="space-y-4">
+                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Nome Completo
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.fullName || ''}
+                          onChange={(e) => patchProfile({ fullName: e.target.value })}
+                          placeholder="Nome civil / completo"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Apelidos / Epítetos
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.aliases || ''}
+                          onChange={(e) => patchProfile({ aliases: e.target.value })}
+                          placeholder="Ex.: A Sombra do Norte"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Idade
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.age || ''}
+                          onChange={(e) => patchProfile({ age: e.target.value })}
+                          placeholder="Ex.: 26 anos"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Origem / Lar
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.origin || ''}
+                          onChange={(e) => patchProfile({ origin: e.target.value })}
+                          placeholder="Cidade, reino ou planeta"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1 sm:col-span-2">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Ocupação
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.occupation || ''}
+                          onChange={(e) => patchProfile({ occupation: e.target.value })}
+                          placeholder="Ex.: Cartógrafa, Capitã..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                    </div>
+
+                    <StatusImportanceVisualControls
+                      status={profile.status}
+                      importance={active.properties.importancia ?? 3}
+                      onChangeStatus={(val) => patchProfile({ status: val })}
+                      onChangeImportance={(val) =>
+                        onUpdateNote(active.id, {
+                          properties: { ...active.properties, importancia: val },
+                        })
+                      }
+                    />
+                  </div>
+
+                  {/* Interactive Linked / Blank Mannequin + Region Details */}
+                  <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,300px)_1fr] gap-4 items-start">
+                    <CharacterBodyMap
+                      linkedAvatar={linkedAvatar}
+                      characterName={active.title}
+                      bodyDetails={profile.bodyDetails}
+                      selectedRegion={selectedBodyRegion}
+                      onSelectRegion={setSelectedBodyRegion}
+                    />
+
+                    <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--wb-border-hairline)]">
+                        <div>
+                          <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                            Detalhes da Região:{' '}
+                            {BODY_REGIONS.find((r) => r.id === selectedBodyRegion)?.label}
+                          </h3>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            {BODY_REGIONS.find((r) => r.id === selectedBodyRegion)?.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      {selectedBodyRegion === 'general' && (() => {
+                        const gen = profile.bodyDetails?.general || {};
+                        const syncSkin = gen.syncSkinWithStudio !== false;
+                        const effectiveSkin =
+                          syncSkin && linkedAvatar
+                            ? linkedAvatar.config.skinColor
+                            : gen.skinColor || linkedAvatar?.config.skinColor || '#F3D2C1';
+                        return (
+                          <div className="space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-[var(--bg-app)]/60 border border-[var(--wb-border-hairline)]">
+                              <div className="flex items-center gap-2.5">
+                                <input
+                                  type="color"
+                                  aria-label="Cor de pele"
+                                  value={effectiveSkin}
+                                  disabled={syncSkin && Boolean(linkedAvatar)}
+                                  onChange={(e) =>
+                                    patchBodyRegion('general', { skinColor: e.target.value })
+                                  }
+                                  className="w-7 h-7 rounded-lg border border-[var(--wb-border-hairline)] bg-transparent cursor-pointer disabled:opacity-60"
+                                />
+                                <div>
+                                  <div className="text-[11px] font-medium text-[var(--text-primary)]">
+                                    Cor de Pele ({effectiveSkin})
+                                  </div>
+                                  <div className="text-[10px] text-[var(--text-secondary)]">
+                                    {syncSkin && linkedAvatar
+                                      ? 'Sincronizado com o Estúdio'
+                                      : 'Cor manual independente'}
+                                  </div>
+                                </div>
+                              </div>
+                              <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={syncSkin}
+                                  onChange={(e) =>
+                                    patchBodyRegion('general', {
+                                      syncSkinWithStudio: e.target.checked,
+                                    })
+                                  }
+                                  className="accent-[var(--accent-primary)]"
+                                />
+                                <span>Sincronizar com Estúdio</span>
+                              </label>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-app)]/60 border border-[var(--wb-border-hairline)] text-xs text-[var(--text-primary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={gen.hasLimbs !== false}
+                                  onChange={(e) =>
+                                    patchBodyRegion('general', { hasLimbs: e.target.checked })
+                                  }
+                                  className="accent-[var(--accent-primary)]"
+                                />
+                                <span>Possui todos os membros</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={gen.limbHealth || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('general', { limbHealth: e.target.value })
+                                }
+                                placeholder="Saúde dos membros / corpo..."
+                                aria-label="Saúde dos membros"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={gen.scars || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('general', { scars: e.target.value })
+                                }
+                                placeholder="Cicatrizes / marcas..."
+                                aria-label="Cicatrizes"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={gen.bodyHair || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('general', { bodyHair: e.target.value })
+                                }
+                                placeholder="Pelos corporais..."
+                                aria-label="Pelos"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={gen.accessories || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('general', { accessories: e.target.value })
+                                }
+                                placeholder="Acessórios gerais..."
+                                aria-label="Acessórios gerais"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl sm:col-span-2"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={gen.extraContext || ''}
+                              onChange={(e) =>
+                                patchBodyRegion('general', { extraContext: e.target.value })
+                              }
+                              placeholder="Contexto extra sobre o corpo..."
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {selectedBodyRegion === 'head' && (() => {
+                        const head = profile.bodyDetails?.head || {};
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <input
+                                type="text"
+                                value={head.hair || ''}
+                                onChange={(e) => patchBodyRegion('head', { hair: e.target.value })}
+                                placeholder="Cabelo (cor, corte, textura)"
+                                aria-label="Cabelo"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.eyes || ''}
+                                onChange={(e) => patchBodyRegion('head', { eyes: e.target.value })}
+                                placeholder="Olhos (cor, formato, expressão)"
+                                aria-label="Olhos"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.mouth || ''}
+                                onChange={(e) => patchBodyRegion('head', { mouth: e.target.value })}
+                                placeholder="Boca / dentes / cicatrizes"
+                                aria-label="Boca"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.nose || ''}
+                                onChange={(e) => patchBodyRegion('head', { nose: e.target.value })}
+                                placeholder="Nariz"
+                                aria-label="Nariz"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.ears || ''}
+                                onChange={(e) => patchBodyRegion('head', { ears: e.target.value })}
+                                placeholder="Orelhas (formato, tamanho)"
+                                aria-label="Orelhas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.piercings || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('head', { piercings: e.target.value })
+                                }
+                                placeholder="Piercings"
+                                aria-label="Piercings"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.piercingImplications || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('head', {
+                                    piercingImplications: e.target.value,
+                                  })
+                                }
+                                placeholder="O que os piercings implicam (cultura, posto...)"
+                                aria-label="Implicações dos piercings"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl sm:col-span-2"
+                              />
+                              <input
+                                type="text"
+                                value={head.scars || ''}
+                                onChange={(e) => patchBodyRegion('head', { scars: e.target.value })}
+                                placeholder="Cicatrizes no rosto/cabeça"
+                                aria-label="Cicatrizes na cabeça"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.bodyHair || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('head', { bodyHair: e.target.value })
+                                }
+                                placeholder="Barba / pelos faciais / sobrancelhas"
+                                aria-label="Pelos faciais"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={head.accessories || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('head', { accessories: e.target.value })
+                                }
+                                placeholder="Óculos, brincos, coroas, chapéus..."
+                                aria-label="Acessórios na cabeça"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={head.extraContext || ''}
+                              onChange={(e) =>
+                                patchBodyRegion('head', { extraContext: e.target.value })
+                              }
+                              placeholder="Contexto extra da cabeça..."
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {selectedBodyRegion === 'torso' && (() => {
+                        const torso = profile.bodyDetails?.torso || {};
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <input
+                                type="text"
+                                value={torso.clothing || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { clothing: e.target.value })
+                                }
+                                placeholder="Roupas principais / armadura"
+                                aria-label="Roupas do torso"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.physique || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { physique: e.target.value })
+                                }
+                                placeholder="Tipo de fisionomia (atlética, esguia...)"
+                                aria-label="Fisionomia"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.height || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { height: e.target.value })
+                                }
+                                placeholder="Altura (ex.: 1,74m)"
+                                aria-label="Altura"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.weight || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { weight: e.target.value })
+                                }
+                                placeholder="Peso (ex.: 68kg)"
+                                aria-label="Peso"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.breasts || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { breasts: e.target.value })
+                                }
+                                placeholder="Seios / tórax"
+                                aria-label="Seios ou tórax"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.scars || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { scars: e.target.value })
+                                }
+                                placeholder="Cicatrizes no torso"
+                                aria-label="Cicatrizes no torso"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.bodyHair || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { bodyHair: e.target.value })
+                                }
+                                placeholder="Pelos no torso"
+                                aria-label="Pelos no torso"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={torso.accessories || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('torso', { accessories: e.target.value })
+                                }
+                                placeholder="Colares, cintos, capas..."
+                                aria-label="Acessórios no torso"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={torso.extraContext || ''}
+                              onChange={(e) =>
+                                patchBodyRegion('torso', { extraContext: e.target.value })
+                              }
+                              placeholder="Contexto extra do torso..."
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {selectedBodyRegion === 'arm' && (() => {
+                        const arm = profile.bodyDetails?.arm || {};
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <input
+                                type="text"
+                                value={arm.dominantHand || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { dominantHand: e.target.value })
+                                }
+                                placeholder="Mão dominante (Destra, Canhota, Ambidestra)"
+                                aria-label="Mão dominante"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={arm.fingerCount || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { fingerCount: e.target.value })
+                                }
+                                placeholder="Quantidade de dedos (ex.: 5 por mão)"
+                                aria-label="Quantidade de dedos"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={arm.nailColor || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { nailColor: e.target.value })
+                                }
+                                placeholder="Cor das unhas / esmalte"
+                                aria-label="Cor das unhas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={arm.limbHealth || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { limbHealth: e.target.value })
+                                }
+                                placeholder="Saúde dos braços / próteses"
+                                aria-label="Saúde dos braços"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-app)]/60 border border-[var(--wb-border-hairline)] text-xs text-[var(--text-primary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={arm.hasLimb !== false}
+                                  onChange={(e) =>
+                                    patchBodyRegion('arm', { hasLimb: e.target.checked })
+                                  }
+                                  className="accent-[var(--accent-primary)]"
+                                />
+                                <span>Possui ambos os braços</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={arm.scars || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { scars: e.target.value })
+                                }
+                                placeholder="Cicatrizes / tatuagens nos braços"
+                                aria-label="Cicatrizes nos braços"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={arm.bodyHair || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { bodyHair: e.target.value })
+                                }
+                                placeholder="Pelos nos braços / mãos"
+                                aria-label="Pelos nos braços"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={arm.accessories || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('arm', { accessories: e.target.value })
+                                }
+                                placeholder="Pulseiras, anéis, luvas, braçadeiras..."
+                                aria-label="Acessórios nos braços"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={arm.extraContext || ''}
+                              onChange={(e) =>
+                                patchBodyRegion('arm', { extraContext: e.target.value })
+                              }
+                              placeholder="Contexto extra de braços e mãos..."
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </div>
+                        );
+                      })()}
+
+                      {selectedBodyRegion === 'legs' && (() => {
+                        const legs = profile.bodyDetails?.legs || {};
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <input
+                                type="text"
+                                value={legs.shoes || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { shoes: e.target.value })
+                                }
+                                placeholder="Sapatos / calçados"
+                                aria-label="Sapatos"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.pants || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { pants: e.target.value })
+                                }
+                                placeholder="Calças / saia / vestimenta inferior"
+                                aria-label="Calças"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.underwearPreference || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', {
+                                    underwearPreference: e.target.value,
+                                  })
+                                }
+                                placeholder="Preferência de roupa íntima"
+                                aria-label="Preferência de roupa íntima"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.genitalia || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { genitalia: e.target.value })
+                                }
+                                placeholder="Órgão genital / anatomia íntima"
+                                aria-label="Órgão genital"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--bg-app)]/60 border border-[var(--wb-border-hairline)] text-xs text-[var(--text-primary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={legs.hasLimb !== false}
+                                  onChange={(e) =>
+                                    patchBodyRegion('legs', { hasLimb: e.target.checked })
+                                  }
+                                  className="accent-[var(--accent-primary)]"
+                                />
+                                <span>Possui ambas as pernas</span>
+                              </label>
+                              <input
+                                type="text"
+                                value={legs.limbHealth || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { limbHealth: e.target.value })
+                                }
+                                placeholder="Saúde das pernas / mobilidade"
+                                aria-label="Saúde das pernas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.scars || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { scars: e.target.value })
+                                }
+                                placeholder="Cicatrizes nas pernas"
+                                aria-label="Cicatrizes nas pernas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.bodyHair || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { bodyHair: e.target.value })
+                                }
+                                placeholder="Pelos nas pernas"
+                                aria-label="Pelos nas pernas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                              <input
+                                type="text"
+                                value={legs.accessories || ''}
+                                onChange={(e) =>
+                                  patchBodyRegion('legs', { accessories: e.target.value })
+                                }
+                                placeholder="Tornozeleiras, coldres de coxa..."
+                                aria-label="Acessórios nas pernas"
+                                className="wb-input-tonal px-3 py-2 text-xs rounded-xl"
+                              />
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={legs.extraContext || ''}
+                              onChange={(e) =>
+                                patchBodyRegion('legs', { extraContext: e.target.value })
+                              }
+                              placeholder="Contexto extra das pernas..."
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5">
+                    <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Nome Completo
+                        Resumo Geral da Aparência & Vestimenta
                       </span>
-                      <input
-                        type="text"
-                        value={profile.fullName || ''}
-                        onChange={(e) => patchProfile({ fullName: e.target.value })}
-                        placeholder="Nome civil / completo"
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Apelidos / Epítetos
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.aliases || ''}
-                        onChange={(e) => patchProfile({ aliases: e.target.value })}
-                        placeholder="Ex.: A Sombra do Norte"
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Idade
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.age || ''}
-                        onChange={(e) => patchProfile({ age: e.target.value })}
-                        placeholder="Ex.: 26 anos"
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Espécie / Linhagem
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.species || ''}
-                        onChange={(e) => patchProfile({ species: e.target.value })}
-                        placeholder="Humana, Elfo, Androide..."
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Origem / Lar
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.origin || ''}
-                        onChange={(e) => patchProfile({ origin: e.target.value })}
-                        placeholder="Cidade, reino ou planeta"
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Ocupação
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.occupation || ''}
-                        onChange={(e) => patchProfile({ occupation: e.target.value })}
-                        placeholder="Ex.: Cartógrafa, Capitã..."
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                      <textarea
+                        rows={3}
+                        value={profile.appearance || ''}
+                        onChange={(e) => patchProfile({ appearance: e.target.value })}
+                        placeholder="Visão geral da aparência, postura e presença..."
+                        className="wb-input-tonal w-full px-3 py-2.5 text-xs leading-relaxed rounded-xl resize-y"
                       />
                     </label>
                   </div>
-
-                  <StatusImportanceVisualControls
-                    status={profile.status}
-                    importance={active.properties.importancia ?? 3}
-                    onChangeStatus={(val) => patchProfile({ status: val })}
-                    onChangeImportance={(val) =>
-                      onUpdateNote(active.id, {
-                        properties: { ...active.properties, importancia: val },
-                      })
-                    }
-                  />
-
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                      Aparência & Vestimenta
-                    </span>
-                    <textarea
-                      rows={4}
-                      value={profile.appearance || ''}
-                      onChange={(e) => patchProfile({ appearance: e.target.value })}
-                      placeholder="Altura, expressão, cicatrizes, vestimenta, postura..."
-                      className="wb-input-tonal w-full px-3 py-2.5 text-xs leading-relaxed rounded-xl resize-y"
-                    />
-                  </label>
                 </div>
               )}
 
-              {/* TAB 2: PSICOLOGIA & ARCO + PERFIL DE INTERPRETAÇÃO (ROLEPLAY) */}
+              {/* TAB 2: PSICOLOGIA (CÉREBRO SVG + TRAÇOS + RELAÇÕES) */}
               {activeTab === 'psicologia' && (
                 <div className="space-y-4">
+                  <CharacterBrainSvg
+                    selectedRegion={selectedBrainRegion}
+                    onSelectRegion={setSelectedBrainRegion}
+                    brainData={profile.brainRegions}
+                  />
+
+                  {(() => {
+                    const regionMeta =
+                      BRAIN_REGIONS.find((r) => r.id === selectedBrainRegion) || BRAIN_REGIONS[0];
+                    const regionData = profile.brainRegions?.[regionMeta.id] || {};
+                    return (
+                      <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-3 border border-[var(--wb-accent-ring)]/50">
+                        <div className="flex items-center gap-2 pb-2 border-b border-[var(--wb-border-hairline)]">
+                          <span
+                            className="w-3 h-3 rounded-full shrink-0"
+                            style={{ backgroundColor: regionMeta.color }}
+                          />
+                          <div>
+                            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                              {regionMeta.label}
+                            </h3>
+                            <p className="text-[11px] text-[var(--text-secondary)]">
+                              {regionMeta.role}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="space-y-1 sm:col-span-2">
+                            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                              Funcionamento / Síntese
+                            </span>
+                            <textarea
+                              rows={2}
+                              value={regionData.summary || ''}
+                              onChange={(e) =>
+                                patchBrainRegion(regionMeta.id, { summary: e.target.value })
+                              }
+                              placeholder={regionMeta.placeholders.summary}
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                              Traços Dominantes
+                            </span>
+                            <input
+                              type="text"
+                              value={regionData.traits || ''}
+                              onChange={(e) =>
+                                patchBrainRegion(regionMeta.id, { traits: e.target.value })
+                              }
+                              placeholder={regionMeta.placeholders.traits}
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                              Gatilhos / Estímulos
+                            </span>
+                            <input
+                              type="text"
+                              value={regionData.triggers || ''}
+                              onChange={(e) =>
+                                patchBrainRegion(regionMeta.id, { triggers: e.target.value })
+                              }
+                              placeholder={regionMeta.placeholders.triggers}
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                            />
+                          </label>
+                          <label className="space-y-1 sm:col-span-2">
+                            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                              Notas Profundas
+                            </span>
+                            <textarea
+                              rows={2}
+                              value={regionData.notes || ''}
+                              onChange={(e) =>
+                                patchBrainRegion(regionMeta.id, { notes: e.target.value })
+                              }
+                              placeholder={regionMeta.placeholders.notes}
+                              className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl resize-y"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
@@ -1584,61 +2338,163 @@ export function CharactersView({
                       />
                     </label>
                   </WbSectionCard>
+
+                  {/* Relações (moved inside Psicologia) */}
+                  <div className="pt-2 space-y-2.5">
+                    <WbSectionHeader
+                      icon={<Link2 className="w-3.5 h-3.5" />}
+                      title="Relações & Vínculos Psicológicos"
+                      count={(profile.relations || []).length}
+                    />
+                    <CharacterRelationsBoard
+                      active={active}
+                      characters={characters}
+                      avatars={avatars}
+                      onAddRelation={addRelation}
+                      onUpdateRelation={updateRelation}
+                      onRemoveRelation={removeRelation}
+                      onSyncReciprocal={syncReciprocalRelation}
+                      onSelectCharacter={(charId) => setSelectedId(charId)}
+                    />
+                  </div>
                 </div>
               )}
 
-              {/* TAB 3: HABILIDADES & PODERES */}
+              {/* TAB 3: FORÇA (PODERES, ATRIBUTOS & MOCHILA/INVENTÁRIO) */}
               {activeTab === 'habilidades' && (
                 <div className="space-y-4">
-                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Fonte de Poder
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.powerSource || ''}
-                        onChange={(e) => patchProfile({ powerSource: e.target.value })}
-                        placeholder="Ex.: Éter astral, engenharia, treino..."
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                  <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-2 border-b border-[var(--wb-border-hairline)]">
+                      <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
+                          Definição da Força da Personagem
+                        </h3>
+                        <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                          Descreva de onde vem a força, se é mágica ou mundana, por quê, suas fraquezas gerais e custos gerais.
+                        </p>
+                      </div>
+                      <BackpackSvgButton
+                        itemCount={(profile.inventory || []).length}
+                        onClick={() => setBackpackOpen(true)}
                       />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Estilo de Combate / Tática
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.combatStyle || ''}
-                        onChange={(e) => patchProfile({ combatStyle: e.target.value })}
-                        placeholder="Ex.: Furtividade e lâminas curtas"
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Fraquezas & Custos
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.weaknesses || ''}
-                        onChange={(e) => patchProfile({ weaknesses: e.target.value })}
-                        placeholder="Limitações físicas ou mágicas..."
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Equipamento Principal
-                      </span>
-                      <input
-                        type="text"
-                        value={profile.equipment || ''}
-                        onChange={(e) => patchProfile({ equipment: e.target.value })}
-                        placeholder="Armas, relíquias, ferramentas..."
-                        className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                      />
-                    </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Fonte de Força / Poder
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.powerSource || ''}
+                          onChange={(e) => patchProfile({ powerSource: e.target.value })}
+                          placeholder="Ex.: Éter astral, engenharia, treino..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          É Mágica? Por quê?
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.powerMagicOrigin || ''}
+                          onChange={(e) => patchProfile({ powerMagicOrigin: e.target.value })}
+                          placeholder="Ex.: Sim, pacto ancestral / Não, biomecânica..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Fraquezas Gerais
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.weaknesses || ''}
+                          onChange={(e) => patchProfile({ weaknesses: e.target.value })}
+                          placeholder="Limitações físicas, elementais ou psicológicas..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Custos Gerais
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.powerGeneralCosts || ''}
+                          onChange={(e) => patchProfile({ powerGeneralCosts: e.target.value })}
+                          placeholder="Ex.: Exaustão vital, perda de memória, desgaste..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Estilo de Combate / Tática
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.combatStyle || ''}
+                          onChange={(e) => patchProfile({ combatStyle: e.target.value })}
+                          placeholder="Ex.: Furtividade e lâminas curtas"
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          Equipamento Principal
+                        </span>
+                        <input
+                          type="text"
+                          value={profile.equipment || ''}
+                          onChange={(e) => patchProfile({ equipment: e.target.value })}
+                          placeholder="Armas, relíquias, ferramentas..."
+                          className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Custom Strength Attributes */}
+                    <div className="pt-2 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                          Outros Campos de Força / Atributos
+                        </span>
+                        <Button variant="secondary" size="xs" onClick={addStrengthAttribute}>
+                          <Plus className="w-3 h-3" />
+                          <span>Campo de Força</span>
+                        </Button>
+                      </div>
+                      {(profile.strengthAttributes || []).map((attr) => (
+                        <div key={attr.id} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={attr.label}
+                            onChange={(e) =>
+                              updateStrengthAttribute(attr.id, { label: e.target.value })
+                            }
+                            placeholder="Atributo (ex.: Vigor, Mana, Reflexo)"
+                            className="wb-input-tonal w-44 px-2.5 py-1.5 text-xs rounded-lg"
+                          />
+                          <input
+                            type="text"
+                            value={attr.value}
+                            onChange={(e) =>
+                              updateStrengthAttribute(attr.id, { value: e.target.value })
+                            }
+                            placeholder="Valor / descrição"
+                            className="wb-input-tonal flex-1 px-2.5 py-1.5 text-xs rounded-lg"
+                          />
+                          <WbToolbarIconBtn
+                            label="Remover campo de força"
+                            variant="danger"
+                            onClick={() => removeStrengthAttribute(attr.id)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </WbToolbarIconBtn>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   <WbSectionHeader
@@ -1659,10 +2515,32 @@ export function CharactersView({
                         key={ab.id}
                         className="wb-surface-card rounded-2xl p-3.5 space-y-2.5"
                       >
-                        <div className="flex items-start gap-2">
-                          <div className="w-8 h-8 rounded-xl bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] flex items-center justify-center shrink-0 mt-0.5">
-                            <Shield className="w-3.5 h-3.5" />
-                          </div>
+                        <div className="flex items-start gap-2.5">
+                          <AccessibleTooltip content="Enviar imagem representativa da habilidade" side="top">
+                            <label
+                              className="w-10 h-10 rounded-xl bg-[var(--wb-accent-soft)] text-[var(--accent-primary)] flex items-center justify-center shrink-0 mt-0.5 overflow-hidden border border-[var(--wb-border-hairline)] cursor-pointer hover:border-[var(--wb-accent-ring)]"
+                              aria-label={`Enviar imagem para ${ab.name || 'habilidade'}`}
+                            >
+                              {ab.imageUrl ? (
+                                <img
+                                  src={ab.imageUrl}
+                                  alt={ab.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Shield className="w-4 h-4" />
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleUploadAbilityImage(ab.id, file);
+                                }}
+                              />
+                            </label>
+                          </AccessibleTooltip>
                           <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                             <input
                               type="text"
@@ -1711,21 +2589,19 @@ export function CharactersView({
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
 
-              {/* TAB 4: RELAÇÕES (Quadro Visual + Lista) */}
-              {activeTab === 'relacoes' && (
-                <CharacterRelationsBoard
-                  active={active}
-                  characters={characters}
-                  avatars={avatars}
-                  onAddRelation={addRelation}
-                  onUpdateRelation={updateRelation}
-                  onRemoveRelation={removeRelation}
-                  onSyncReciprocal={syncReciprocalRelation}
-                  onSelectCharacter={(charId) => setSelectedId(charId)}
-                />
+                  <CharacterBackpackModal
+                    open={backpackOpen}
+                    characterName={active.title}
+                    items={profile.inventory || []}
+                    bibleEntries={bibleEntries}
+                    onChangeItems={(nextItems: CharacterInventoryItem[]) =>
+                      patchProfile({ inventory: nextItems })
+                    }
+                    onOpenBibleEntry={(entryId) => onNavigateTarget?.('bible', entryId)}
+                    onClose={() => setBackpackOpen(false)}
+                  />
+                </div>
               )}
 
               {/* TAB 5: GALERIA VISUAL */}
@@ -2046,8 +2922,109 @@ export function CharactersView({
                 const manuscriptChapters = notes.filter(
                   (n) => n.type !== 'personagem' && n.noteStyle !== 'livre'
                 );
+                const defaultOrder = DEFAULT_DOSSIER_SECTIONS.map((s) => s.id);
+                const currentOrder =
+                  profile.dossierConfig?.sectionOrder &&
+                  profile.dossierConfig.sectionOrder.length > 0
+                    ? profile.dossierConfig.sectionOrder
+                    : defaultOrder;
+                const hiddenSet = new Set(profile.dossierConfig?.hiddenSections || []);
+
+                const moveSection = (idx: number, dir: -1 | 1) => {
+                  const target = idx + dir;
+                  if (target < 0 || target >= currentOrder.length) return;
+                  const next = [...currentOrder];
+                  const [moved] = next.splice(idx, 1);
+                  next.splice(target, 0, moved);
+                  patchProfile({
+                    dossierConfig: {
+                      ...(profile.dossierConfig || {}),
+                      sectionOrder: next,
+                    },
+                  });
+                };
+
+                const toggleSectionVisibility = (secId: string) => {
+                  const nextHidden = new Set(hiddenSet);
+                  if (nextHidden.has(secId)) nextHidden.delete(secId);
+                  else nextHidden.add(secId);
+                  patchProfile({
+                    dossierConfig: {
+                      ...(profile.dossierConfig || {}),
+                      sectionOrder: currentOrder,
+                      hiddenSections: Array.from(nextHidden),
+                    },
+                  });
+                };
+
                 return (
                   <div className="space-y-4">
+                    <div className="wb-surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--wb-border-hairline)]">
+                        <div>
+                          <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent-primary)]">
+                            Debug · Ordem & Exibição do Dossiê
+                          </h3>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            Reordene e controle quais seções aparecem no Modo Dossiê desta personagem.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {currentOrder.map((secId, idx) => {
+                          const meta = DEFAULT_DOSSIER_SECTIONS.find((s) => s.id === secId);
+                          if (!meta) return null;
+                          const isHidden = hiddenSet.has(secId);
+                          return (
+                            <div
+                              key={secId}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)]/60"
+                            >
+                              <span
+                                className={`text-xs font-medium ${
+                                  isHidden
+                                    ? 'line-through text-[var(--text-secondary)]'
+                                    : 'text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {idx + 1}. {meta.label}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <WbToolbarIconBtn
+                                  label={`Mover ${meta.label} para cima`}
+                                  onClick={() => moveSection(idx, -1)}
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </WbToolbarIconBtn>
+                                <WbToolbarIconBtn
+                                  label={`Mover ${meta.label} para baixo`}
+                                  onClick={() => moveSection(idx, 1)}
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </WbToolbarIconBtn>
+                                <WbToolbarIconBtn
+                                  label={
+                                    isHidden
+                                      ? `Mostrar ${meta.label} no dossiê`
+                                      : `Ocultar ${meta.label} no dossiê`
+                                  }
+                                  active={!isHidden}
+                                  onClick={() => toggleSectionVisibility(secId)}
+                                >
+                                  {isHidden ? (
+                                    <EyeOff className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Eye className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                                  )}
+                                </WbToolbarIconBtn>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <EntityForm
                       entity={activeCharEntity}
                       allEntities={entities}

@@ -266,4 +266,113 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(getSlotAdjustment(base, 'hearingAidLeft').sx).toBe(0.84);
     expect(getSlotAdjustment(base, 'ringsLeft').rot).toBe(7);
   });
+
+  it('bidirectional Gacha Nebula character code export/import converts offline (|), GN1, and JSON cleanly', async () => {
+    const { exportGachaNebulaCode, importGachaNebulaCode } = await import(
+      '../shared/utils/gachaNebulaCode'
+    );
+    const sample = normalizeGachaNebulaConfig({
+      frontHair: 42,
+      rearHair: 19,
+      eyeLeft: 17,
+      eyeRight: 17,
+      shirt: 33,
+      wings: 8,
+      wingsState: 'fechada',
+      skinColor: '#DDA480',
+      slotColorOverrides: {
+        armLeftSkin: { c1: '#A855F7', c2: '#4C1D95', c3: '#DDD6FE' },
+      },
+    });
+
+    const offlineCode = exportGachaNebulaCode(sample, 'Lyra', 'nebula_offline');
+    expect(offlineCode).toContain('|');
+    expect(offlineCode.startsWith('Lyra|')).toBe(true);
+    const fromOffline = importGachaNebulaCode(offlineCode);
+    expect(fromOffline.name).toBe('Lyra');
+    expect(fromOffline.format).toBe('nebula_offline');
+    expect(fromOffline.config.frontHair).toBe(42);
+    expect(fromOffline.config.shirt).toBe(33);
+    expect(fromOffline.config.skinColor.toUpperCase()).toBe('#DDA480');
+
+    const gn1Code = exportGachaNebulaCode(sample, 'Lyra', 'gn1');
+    expect(gn1Code.startsWith('GN1:')).toBe(true);
+    const fromGn1 = importGachaNebulaCode(gn1Code);
+    expect(fromGn1.format).toBe('gn1');
+    expect(fromGn1.config.wingsState).toBe('fechada');
+    expect(fromGn1.config.slotColorOverrides?.armLeftSkin?.c1).toBe('#A855F7');
+  });
+
+  it('quick poses contain only Pose Padrão and T-Pose presets by default, plus user-created poses', async () => {
+    const { BUILTIN_QUICK_POSES, createQuickPose } = await import(
+      '../shared/utils/gachaQuickPoses'
+    );
+    expect(BUILTIN_QUICK_POSES.map((p) => p.name)).toEqual(['Pose Padrão', 'T-Pose']);
+    const custom = createQuickPose('Salto Heroico', 0, {
+      shoulder: { dx: 0, dy: 0, rot: -110 },
+    });
+    expect(custom.name).toBe('Salto Heroico');
+    expect(custom.builtIn).toBe(false);
+    expect(custom.rigOverrides.shoulder?.rot).toBe(-110);
+  });
+
+  it('Acenando preset raises arm cleanly, 67 preset exists, wings mirror with Shift, and emotes have zero duplicates', async () => {
+    const { GACHA_LOOP_PRESETS, sampleGachaAnimation } = await import(
+      '../shared/utils/gachaKeyframes'
+    );
+    const { applySlotMoveDrag } = await import('../shared/utils/gachaDirectEdit');
+
+    const wave = GACHA_LOOP_PRESETS.find((p) => p.id === 'acenar');
+    expect(wave).toBeTruthy();
+    expect(sampleGachaAnimation(wave!, 0).rigOverrides.shoulder?.rot).toBeLessThanOrEqual(-115);
+
+    const sixtySeven = GACHA_LOOP_PRESETS.find((p) => p.id === '67');
+    expect(sixtySeven).toBeTruthy();
+    expect(sixtySeven?.name).toBe('67');
+    expect(sixtySeven?.keyframes.length).toBeGreaterThanOrEqual(4);
+
+    // Wings Shift-mirror
+    const wingMoved = applySlotMoveDrag(
+      {},
+      'wingsLeft',
+      { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 },
+      14,
+      -6,
+      true
+    );
+    expect(wingMoved.wingsLeft?.dx).toBe(14);
+    expect(wingMoved.wingsRight?.dx).toBe(-14);
+
+    // Emotes have 32 distinct frames (no stacked duplicate in #8 or repeated frames 11..21)
+    const emotes = JSON.parse(
+      readFileSync(resolve(ASSET_ROOT, 'parts/emote.json'), 'utf8')
+    ) as unknown[][];
+    expect(emotes.length).toBe(32);
+    expect(emotes[8].length).toBe(1);
+    const uniqueFrames = new Set(emotes.map((f) => JSON.stringify(f)));
+    expect(uniqueFrames.size).toBe(32);
+  });
+
+  it('custom vector asset parser sanitizes scripts and layered export names root group after character', async () => {
+    const { parseSvgForCustomAsset } = await import('../shared/utils/gachaCustomAssets');
+    const { buildLayeredCharacterExport } = await import(
+      '../modules/visual/modes/novo/tabs/avatar/avatarPartExporter'
+    );
+
+    const parsed = parseSvgForCustomAsset(
+      '<svg viewBox="0 0 80 80"><script>alert(1)</script><circle cx="40" cy="40" r="20" fill="#ff0000" onclick="evil()"/></svg>',
+      'Brinco Estrela'
+    );
+    expect(parsed).toBeTruthy();
+    expect(parsed?.svgInner).not.toContain('<script');
+    expect(parsed?.svgInner).not.toContain('onclick');
+    expect(parsed?.viewBox).toBe('0 0 80 80');
+
+    const sampleSvg = `<svg viewBox="0 0 320 640" xmlns="http://www.w3.org/2000/svg"><g data-export-part="eyes"><circle cx="150" cy="120" r="10" fill="#000"/></g><g data-export-part="hair_front"><rect x="120" y="60" width="80" height="40" fill="#333"/></g></svg>`;
+    const layered = buildLayeredCharacterExport(sampleSvg, 'Ayla', ['eyes', 'hair_front']);
+    expect(layered.groupName).toBe('Ayla');
+    expect(layered.parts.length).toBe(2);
+    expect(layered.groupedSvg).toContain('data-layer-group-root="true"');
+    expect(layered.groupedSvg).toContain('data-layer-name="Ayla"');
+  });
 });

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getScaleDegreeLabel,
+  MELODY_STARTER_PRESETS,
+  RHYTHM_GROOVE_PRESETS,
+  snapMidiToScale,
+} from '../modules/musico/musicPresets';
+import {
   createDefaultMusicData,
   normalizeMusicData,
   normalizeMusicStudioState,
@@ -196,5 +202,35 @@ describe('Pinterest board URL parsing and HTML extraction', () => {
     expect(extracted.bookmark).toBe('cursor_abc');
     expect(extracted.pins).toHaveLength(1);
     expect(extracted.pins[0].imageUrl).toBe('https://i.pinimg.com/736x/11/22/33.jpg');
+  });
+});
+
+describe('Músico: Noob-to-Pro Scale Guides & Quick Presets', () => {
+  it('computes accurate scale degree labels and snaps out-of-scale notes cleanly', () => {
+    // C Major: C=I, D=ii, E=iii, F=IV, G=V, C#=null
+    expect(getScaleDegreeLabel(60, 0, 'maior')).toBe('I');
+    expect(getScaleDegreeLabel(64, 0, 'maior')).toBe('iii');
+    expect(getScaleDegreeLabel(67, 0, 'maior')).toBe('V');
+    expect(getScaleDegreeLabel(61, 0, 'maior')).toBeNull();
+
+    // Snapping C#4 (61) in C Major moves to D4 (62) or C4 (60), both in C major
+    const snapped = snapMidiToScale(61, 0, 'maior');
+    expect(getScaleDegreeLabel(snapped, 0, 'maior')).not.toBeNull();
+    expect(snapMidiToScale(60, 0, 'maior')).toBe(60);
+  });
+
+  it('ships valid melody and rhythm presets ready for one-click loading', () => {
+    expect(MELODY_STARTER_PRESETS.length).toBeGreaterThanOrEqual(4);
+    for (const preset of MELODY_STARTER_PRESETS) {
+      expect(preset.notes.length).toBeGreaterThan(0);
+      expect(preset.bpm).toBeGreaterThanOrEqual(60);
+    }
+    expect(RHYTHM_GROOVE_PRESETS.length).toBeGreaterThanOrEqual(4);
+    for (const groove of RHYTHM_GROOVE_PRESETS) {
+      expect(groove.grid).toHaveLength(6);
+      for (const row of groove.grid) {
+        expect(row).toHaveLength(16);
+      }
+    }
   });
 });

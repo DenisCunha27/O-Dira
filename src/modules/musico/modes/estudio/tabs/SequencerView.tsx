@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
-import { Copy, Download, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Copy, Download, HelpCircle, Play, Plus, Sparkles, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import type { MusicSequencerState, SfxAudioItem } from '../../../../../core/types/vault';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
+import { RHYTHM_GROOVE_PRESETS, type RhythmGroovePreset } from '../../../musicPresets';
 
 type PatternSlot = 'A' | 'B' | 'C' | 'D';
 type DrumKitId = 'lofi_trap' | 'rock_metal' | 'synthwave' | 'chiptune_8bit' | 'epic_taiko';
@@ -495,6 +496,17 @@ export function SequencerView({
 
   const grid = patterns[activeSlot];
 
+  const applyGroovePreset = (preset: RhythmGroovePreset) => {
+    setKit(preset.kit);
+    setBpm(preset.bpm);
+    setSwing(preset.swing);
+    setPatterns((prev) => ({
+      ...prev,
+      [activeSlot]: preset.grid.map((row) => [...row]),
+    }));
+    onNotify?.(`Ritmo "${preset.label}" carregado no Pattern ${activeSlot} (${preset.bpm} BPM).`);
+  };
+
   return (
     <div className="odira-surface-card odira-tab-enter flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--cg-ink)]">
       {/* Top Bar */}
@@ -646,8 +658,55 @@ export function SequencerView({
         </div>
       </div>
 
+      {/* Quick Rhythm Presets Strip (Beginner & Fast Prototyping) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] shrink-0">
+          <Sparkles className="h-3 w-3 text-[#34D399]" />
+          Ritmos:
+        </span>
+        {RHYTHM_GROOVE_PRESETS.map((preset) => (
+          <AccessibleTooltip key={preset.id} content={preset.tip} side="bottom">
+            <button
+              type="button"
+              onClick={() => applyGroovePreset(preset)}
+              aria-label={`Carregar ritmo ${preset.label}`}
+              className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[#34D399]/60 hover:text-[#34D399] transition-colors cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          </AccessibleTooltip>
+        ))}
+        <AccessibleTooltip
+          content="Clique: Normal (•) → Acento (!) → Desligado · Shift+clique ou botão direito aplica Acento direto"
+          side="left"
+        >
+          <span
+            tabIndex={0}
+            aria-label="Como usar os passos do sequenciador"
+            className="ml-auto w-6 h-6 inline-flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help shrink-0"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+          </span>
+        </AccessibleTooltip>
+      </div>
+
       {/* Step Grid */}
       <div className="flex flex-col gap-1.5 overflow-x-auto">
+        {/* Beat Subdivision Guide Row */}
+        <div className="flex min-w-[740px] items-center gap-2 px-2 text-[10px] font-mono tabular-nums text-[var(--text-secondary)]">
+          <div className="w-44 shrink-0">Peça</div>
+          <div className="w-28 shrink-0">Afinação / Vol</div>
+          <div className="grid flex-1 grid-cols-16 gap-1 text-center">
+            {Array.from({ length: 16 }, (_, idx) => (
+              <span
+                key={idx}
+                className={idx % 4 === 0 ? 'font-bold text-[#34D399]' : 'opacity-45'}
+              >
+                {idx % 4 === 0 ? Math.floor(idx / 4) + 1 : '·'}
+              </span>
+            ))}
+          </div>
+        </div>
         {pieces.map((piece, rowIdx) => (
           <div
             key={piece.id}
@@ -777,7 +836,7 @@ export function SequencerView({
                       toggleStep(rowIdx, stepIdx, true);
                     }}
                     aria-label={`${piece.label} passo ${stepIdx + 1}: ${val === 2 ? 'acento' : val === 1 ? 'normal' : 'desligado'}`}
-                    className={`h-8 rounded border text-[10px] font-bold transition ${
+                    className={`h-9 sm:h-8 rounded border text-[10px] font-bold transition cursor-pointer ${
                       val === 2
                         ? 'border-emerald-300 bg-[#34D399] text-zinc-950 shadow-sm shadow-emerald-400/40'
                         : val === 1
@@ -786,7 +845,6 @@ export function SequencerView({
                             ? 'border-zinc-800 bg-zinc-900/90 text-zinc-600 hover:bg-zinc-800'
                             : 'border-zinc-800 bg-zinc-950 text-zinc-600 hover:bg-zinc-900'
                     } ${isNow ? 'ring-2 ring-emerald-400' : ''}`}
-                    title={`Step ${stepIdx + 1} (Clique: normal → acento → off)`}
                   >
                     {val === 2 ? '!' : val === 1 ? '•' : ''}
                   </button>
@@ -795,9 +853,6 @@ export function SequencerView({
             </div>
           </div>
         ))}
-      </div>
-      <div className="text-[10px] text-zinc-500">
-        Dica: clique em um step para alternar Normal (•) → Acento (!) → Desligado. Clique direito ou Shift+clique aplica Acento direto.
       </div>
     </div>
   );

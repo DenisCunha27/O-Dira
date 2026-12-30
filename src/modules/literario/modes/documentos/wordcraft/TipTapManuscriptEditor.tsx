@@ -9,21 +9,25 @@ import {
   BookOpen,
   Clock,
   Code,
+  EyeOff,
   FileDown,
+  FileText,
   Focus,
   Heading1,
   Heading2,
   Heading3,
   History,
+  Infinity as InfinityIcon,
   Italic,
   List,
   ListOrdered,
   Minus,
+  Moon,
   PanelRight,
   Plus,
   Quote,
   Strikethrough,
-  Target,
+  Sun,
 } from 'lucide-react';
 import type {
   ConlangDictionary,
@@ -35,7 +39,7 @@ import { getCategoryMeta } from '../../../../../core/entities/entityRegistry';
 import { saveChapterDraft } from '../../../../../core/store/draftDb';
 import { blocksToEditorHtml, parseDomContainerToBlocks } from '../../../../../shared/utils/literaryLogic';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
-import { Button, IconButton, UiBadge } from '../../../../../components/ui';
+import { IconButton } from '../../../../../components/ui';
 import { MentionPopover } from '../../../../../components/domain';
 
 interface MentionMenuState {
@@ -45,22 +49,23 @@ interface MentionMenuState {
   selectedIndex: number;
 }
 
+export type ManuscriptPageMode = 'pagina' | 'infinita';
+export type ManuscriptPageBg = 'claro' | 'escuro' | 'invisivel';
+
+const PAGE_MODE_KEY = 'odira_manuscript_page_mode_v1';
+const PAGE_BG_KEY = 'odira_manuscript_page_bg_v1';
+
 export interface TipTapManuscriptEditorProps {
   noteId: string;
   universeId: string;
-  title: string;
   richHtml?: string;
   blocks: NoteBlock[];
   entities: WorldEntity[];
   conlangDictionaries?: ConlangDictionary[];
   customCategories?: UniverseCustomCategory[];
-  dailyWordGoal?: number;
-  wordGoal?: number;
-  goalDeadline?: string;
   focusMode: boolean;
   splitOpen: boolean;
   snapshotCount: number;
-  onChangeTitle: (next: string) => void;
   onCommitContent: (richHtml: string, blocks: NoteBlock[]) => void;
   onQuickCaptureEntity: (name: string) => WorldEntity;
   onOpenEntity: (entityId: string) => void;
@@ -68,7 +73,6 @@ export interface TipTapManuscriptEditorProps {
   onToggleSplit: () => void;
   onOpenSnapshots: () => void;
   onOpenExport: () => void;
-  onUpdateGoal?: (wordGoal?: number, goalDeadline?: string) => void;
   insertMentionRef?: React.MutableRefObject<((entity: WorldEntity) => void) | null>;
 }
 
@@ -81,19 +85,14 @@ function countWordsFromText(text: string): number {
 export function TipTapManuscriptEditor({
   noteId,
   universeId,
-  title,
   richHtml,
   blocks,
   entities,
   conlangDictionaries = [],
   customCategories,
-  dailyWordGoal = 1000,
-  wordGoal,
-  goalDeadline,
   focusMode,
   splitOpen,
   snapshotCount,
-  onChangeTitle,
   onCommitContent,
   onQuickCaptureEntity,
   onOpenEntity,
@@ -101,7 +100,6 @@ export function TipTapManuscriptEditor({
   onToggleSplit,
   onOpenSnapshots,
   onOpenExport,
-  onUpdateGoal,
   insertMentionRef,
 }: TipTapManuscriptEditorProps) {
   const entitiesRef = useRef<WorldEntity[]>(entities);
@@ -117,10 +115,45 @@ export function TipTapManuscriptEditor({
     bottom: number;
     right: number;
   } | null>(null);
-  const [goalPopoverOpen, setGoalPopoverOpen] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [wordCount, setWordCount] = useState(0);
   const [activeConlangFont, setActiveConlangFont] = useState<string>('');
+  const [pageMode, setPageMode] = useState<ManuscriptPageMode>(() => {
+    try {
+      const saved = localStorage.getItem(PAGE_MODE_KEY);
+      if (saved === 'pagina' || saved === 'infinita') return saved;
+    } catch {
+      // ignore
+    }
+    return 'pagina';
+  });
+  const [pageBg, setPageBg] = useState<ManuscriptPageBg>(() => {
+    try {
+      const saved = localStorage.getItem(PAGE_BG_KEY);
+      if (saved === 'claro' || saved === 'escuro' || saved === 'invisivel') return saved;
+    } catch {
+      // ignore
+    }
+    return 'escuro';
+  });
+
+  const handleSetPageMode = (next: ManuscriptPageMode) => {
+    setPageMode(next);
+    try {
+      localStorage.setItem(PAGE_MODE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSetPageBg = (next: ManuscriptPageBg) => {
+    setPageBg(next);
+    try {
+      localStorage.setItem(PAGE_BG_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
 
   const availableConlangFonts = useMemo(
     () =>
@@ -140,6 +173,8 @@ export function TipTapManuscriptEditor({
 
   const commitTimerRef = useRef<number | null>(null);
   const lastNoteIdRef = useRef<string>(noteId);
+  const pageSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const [a4PageCount, setA4PageCount] = useState(1);
   const mentionMenuRef = useRef<MentionMenuState | null>(null);
   mentionMenuRef.current = mentionMenu;
   const quickCaptureRef = useRef(onQuickCaptureEntity);
@@ -273,14 +308,13 @@ export function TipTapManuscriptEditor({
         window.clearTimeout(commitTimerRef.current);
       }
       const capturedNoteId = noteId;
-      const capturedTitle = title;
       commitTimerRef.current = window.setTimeout(() => {
         // 1. Resilient async IndexedDB chapter draft save
         const nowIso = new Date().toISOString();
         void saveChapterDraft({
           noteId: capturedNoteId,
           universeId,
-          title: capturedTitle,
+          title: '',
           richHtml: html,
           updatedAt: nowIso,
         }).then((ok) => {
@@ -324,6 +358,23 @@ export function TipTapManuscriptEditor({
       }
     });
   }, [editor, entitiesById]);
+
+  // Track finite A4 page count when in 'pagina' mode (1123px per A4 sheet)
+  useEffect(() => {
+    const el = pageSurfaceRef.current;
+    if (!el || pageMode !== 'pagina' || typeof ResizeObserver === 'undefined') {
+      setA4PageCount(1);
+      return;
+    }
+    const updatePages = () => {
+      const h = el.scrollHeight || 1123;
+      setA4PageCount(Math.max(1, Math.ceil(h / 1123)));
+    };
+    updatePages();
+    const ro = new ResizeObserver(updatePages);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pageMode, noteId, wordCount]);
 
   // Expose mention insertion for SplitLorePanel
   useEffect(() => {
@@ -384,9 +435,19 @@ export function TipTapManuscriptEditor({
   };
 
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
-  const activeGoal = wordGoal || dailyWordGoal;
-  const goalPct = activeGoal > 0 ? Math.min(100, Math.round((wordCount / activeGoal) * 100)) : 0;
   const hoveredEntity = hoveredEntityId ? entitiesById.get(hoveredEntityId) || null : null;
+
+  const pageSurfaceClass =
+    pageBg === 'claro'
+      ? 'odira-page-claro'
+      : pageBg === 'invisivel'
+        ? 'odira-page-invisivel'
+        : 'odira-page-escuro';
+
+  const pageDimensionClass =
+    pageMode === 'pagina'
+      ? 'odira-page-a4 rounded-xl border px-5 py-8 sm:px-14 sm:py-14'
+      : `odira-page-infinita ${focusMode ? 'max-w-2xl' : 'max-w-3xl'} rounded-xl border px-4 py-6 sm:px-10 sm:py-8`;
 
   return (
     <div className="h-full flex flex-col min-h-0 bg-transparent relative">
@@ -480,7 +541,7 @@ export function TipTapManuscriptEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 flex-wrap">
           {availableConlangFonts.length > 0 && (
             <select
               aria-label="Fonte do manuscrito (Conlang)"
@@ -496,6 +557,58 @@ export function TipTapManuscriptEditor({
               ))}
             </select>
           )}
+          <div
+            role="group"
+            aria-label="Modo de página"
+            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 p-0.5"
+          >
+            <IconButton
+              label="Modo Página (A4)"
+              size="xs"
+              active={pageMode === 'pagina'}
+              onClick={() => handleSetPageMode('pagina')}
+            >
+              <FileText className="w-3.5 h-3.5" />
+            </IconButton>
+            <IconButton
+              label="Modo Página Infinita"
+              size="xs"
+              active={pageMode === 'infinita'}
+              onClick={() => handleSetPageMode('infinita')}
+            >
+              <InfinityIcon className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
+          <div
+            role="group"
+            aria-label="Fundo da página"
+            className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 p-0.5"
+          >
+            <IconButton
+              label="Fundo Claro (Papel)"
+              size="xs"
+              active={pageBg === 'claro'}
+              onClick={() => handleSetPageBg('claro')}
+            >
+              <Sun className="w-3.5 h-3.5" />
+            </IconButton>
+            <IconButton
+              label="Fundo Escuro"
+              size="xs"
+              active={pageBg === 'escuro'}
+              onClick={() => handleSetPageBg('escuro')}
+            >
+              <Moon className="w-3.5 h-3.5" />
+            </IconButton>
+            <IconButton
+              label="Fundo Invisível"
+              size="xs"
+              active={pageBg === 'invisivel'}
+              onClick={() => handleSetPageBg('invisivel')}
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
           <IconButton
             label={`Snapshots (${snapshotCount})`}
             size="xs"
@@ -505,7 +618,7 @@ export function TipTapManuscriptEditor({
             <History className="w-3.5 h-3.5" />
           </IconButton>
           <IconButton
-            label="Exportação Editorial BR"
+            label="Exportação Editorial BR & Google Docs"
             size="xs"
             variant="ghost"
             onClick={onOpenExport}
@@ -531,21 +644,29 @@ export function TipTapManuscriptEditor({
         </div>
       </div>
 
-      {/* Main distraction-free writing canvas */}
+      {/* Main distraction-free writing canvas (A4 Page or Infinite scroll) */}
       <div
-        className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 py-6 odira-scroll"
+        className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-8 py-6 odira-scroll"
         onMouseOver={handleEditorPointerEvent}
         onClick={handleEditorPointerEvent}
       >
-        <div className={`mx-auto ${focusMode ? 'max-w-2xl' : 'max-w-3xl'} space-y-4`}>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => onChangeTitle(e.target.value)}
-            placeholder="Título do capítulo ou cena..."
-            className="w-full bg-transparent font-editorial text-2xl sm:text-3xl font-bold text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/50 focus:outline-none"
-          />
-
+        <div
+          ref={pageSurfaceRef}
+          className={`mx-auto transition-colors duration-150 ${pageDimensionClass} ${pageSurfaceClass}`}
+        >
+          {pageMode === 'pagina' && a4PageCount > 1 &&
+            Array.from({ length: a4PageCount - 1 }, (_, idx) => (
+              <div
+                key={idx}
+                aria-hidden="true"
+                className="odira-a4-break-guide"
+                style={{ top: `${(idx + 1) * 1123}px` }}
+              >
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-mono uppercase tracking-widest text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+                  Página {idx + 2} · A4
+                </span>
+              </div>
+            ))}
           <div
             className="odira-tiptap-editor"
             style={{
@@ -559,7 +680,7 @@ export function TipTapManuscriptEditor({
         </div>
       </div>
 
-      {/* Status bar: words, reading time, daily/deadline goal, IndexedDB autosave */}
+      {/* Status bar: words, reading time, page mode, IndexedDB autosave */}
       <div className="shrink-0 h-9 px-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
         <div className="flex items-center gap-3 font-mono tabular-nums">
           <span className="inline-flex items-center gap-1">
@@ -576,51 +697,14 @@ export function TipTapManuscriptEditor({
           )}
         </div>
 
-        <div className="relative flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setGoalPopoverOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md hover:bg-[var(--hover-tint)] cursor-pointer font-mono tabular-nums"
-          >
-            <Target className="w-3 h-3 text-[var(--accent-primary)]" />
-            <span>
-              Meta: {goalPct}% ({activeGoal.toLocaleString('pt-BR')}p)
-            </span>
-            {goalDeadline && <UiBadge tone="accent">{goalDeadline}</UiBadge>}
-          </button>
-
-          {goalPopoverOpen && onUpdateGoal && (
-            <div className="absolute right-0 bottom-10 z-50 w-60 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-3 space-y-2">
-              <div className="text-[11px] font-semibold text-[var(--text-primary)]">
-                Meta do Capítulo / Prazo
-              </div>
-              <label className="block space-y-1 text-[10px]">
-                <span>Meta de palavras</span>
-                <input
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={wordGoal || dailyWordGoal}
-                  onChange={(e) => onUpdateGoal(Number(e.target.value) || undefined, goalDeadline)}
-                  className="w-full px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
-                />
-              </label>
-              <label className="block space-y-1 text-[10px]">
-                <span>Prazo (opcional)</span>
-                <input
-                  type="date"
-                  value={goalDeadline || ''}
-                  onChange={(e) => onUpdateGoal(wordGoal || dailyWordGoal, e.target.value || undefined)}
-                  className="w-full px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
-                />
-              </label>
-              <div className="flex justify-end">
-                <Button size="xs" variant="primary" onClick={() => setGoalPopoverOpen(false)}>
-                  OK
-                </Button>
-              </div>
-            </div>
-          )}
+        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider opacity-80">
+          <span>
+            {pageMode === 'pagina'
+              ? `Página A4 (${a4PageCount} ${a4PageCount === 1 ? 'pág.' : 'págs.'})`
+              : 'Infinita'}
+          </span>
+          <span>·</span>
+          <span>{pageBg}</span>
         </div>
       </div>
 

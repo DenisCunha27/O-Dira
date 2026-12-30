@@ -1,6 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
+  BookText,
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
   FolderPlus,
   LayoutGrid,
   PanelLeftClose,
@@ -56,6 +60,7 @@ export interface ModularWorldBiblePanelProps {
   onAddCustomCategory: (category: UniverseCustomCategory) => void;
   onNavigateBacklink: (link: UnifiedBacklink) => void;
   onOpenCharacter?: (characterId: string) => void;
+  onOpenExport?: () => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -82,6 +87,7 @@ export function ModularWorldBiblePanel({
   onAddCustomCategory,
   onNavigateBacklink,
   onOpenCharacter,
+  onOpenExport,
   onNotify,
 }: ModularWorldBiblePanelProps) {
   const bibleEntities = useMemo(
@@ -91,7 +97,8 @@ export function ModularWorldBiblePanel({
   const [internalId, setInternalId] = useState<string | null>(bibleEntities[0]?.id || null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'editor' | 'dossier' | 'gallery'>('editor');
+  const [viewMode, setViewMode] = useState<'editor' | 'dossier' | 'gallery' | 'book'>('editor');
+  const [bookPageIndex, setBookPageIndex] = useState(0);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [selectedGenre, setSelectedGenre] = useState<WorldGenreId>('fantasia');
@@ -132,6 +139,71 @@ export function ModularWorldBiblePanel({
       );
     });
   }, [bibleEntities, query, typeFilter]);
+
+  const bookSortedEntities = useMemo(() => {
+    return [...filtered].sort((a, b) => {
+      const catA = getCategoryMeta(a.type, customCategories).label;
+      const catB = getCategoryMeta(b.type, customCategories).label;
+      const byCat = catA.localeCompare(catB, 'pt-BR');
+      if (byCat !== 0) return byCat;
+      return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+    });
+  }, [filtered, customCategories]);
+
+  const safeBookPageIndex =
+    bookSortedEntities.length > 0
+      ? Math.max(0, Math.min(bookPageIndex, bookSortedEntities.length - 1))
+      : 0;
+  const bookCurrentEntity = bookSortedEntities[safeBookPageIndex] || null;
+  const bookCurrentBacklinks = useMemo(() => {
+    if (!bookCurrentEntity) return [];
+    return collectUnifiedBacklinks(bookCurrentEntity, {
+      notes,
+      events,
+      maps,
+      entities,
+      visualBoard,
+    });
+  }, [bookCurrentEntity, notes, events, maps, entities, visualBoard]);
+
+  const bookCategoryIndex = useMemo(() => {
+    const out: Array<{ type: string; label: string; accent: string; firstIndex: number; count: number }> = [];
+    const seen = new Map<string, number>();
+    bookSortedEntities.forEach((ent, idx) => {
+      const existingIdx = seen.get(ent.type);
+      if (existingIdx !== undefined) {
+        out[existingIdx].count += 1;
+      } else {
+        const meta = getCategoryMeta(ent.type, customCategories);
+        seen.set(ent.type, out.length);
+        out.push({
+          type: ent.type,
+          label: meta.label,
+          accent: meta.accent,
+          firstIndex: idx,
+          count: 1,
+        });
+      }
+    });
+    return out;
+  }, [bookSortedEntities, customCategories]);
+
+  useEffect(() => {
+    if (viewMode !== 'book' || bookSortedEntities.length <= 1) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        setBookPageIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === 'ArrowRight') {
+        setBookPageIndex((i) => Math.min(bookSortedEntities.length - 1, i + 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewMode, bookSortedEntities.length]);
 
   const activeEntity = useMemo(
     () => bibleEntities.find((e) => e.id === activeId) || filtered[0] || null,
@@ -243,6 +315,28 @@ export function ModularWorldBiblePanel({
                 >
                   <LayoutGrid className="w-[15px] h-[15px]" strokeWidth={1.75} />
                 </IconButton>
+                <IconButton
+                  label={viewMode === 'book' ? 'Voltar ao editor' : 'Modo Livro (Dossiê por categoria)'}
+                  size="sm"
+                  variant="ghost"
+                  active={viewMode === 'book'}
+                  onClick={() => {
+                    setBookPageIndex(0);
+                    setViewMode((m) => (m === 'book' ? 'editor' : 'book'));
+                  }}
+                >
+                  <BookText className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </IconButton>
+                {onOpenExport && (
+                  <IconButton
+                    label="Exportar Bíblia do Mundo"
+                    size="sm"
+                    variant="ghost"
+                    onClick={onOpenExport}
+                  >
+                    <FileDown className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                  </IconButton>
+                )}
                 <IconButton
                   label={typeFilter === 'entidade' ? 'Nova Entidade Cósmica' : 'Nova ficha'}
                   size="sm"
@@ -362,9 +456,120 @@ export function ModularWorldBiblePanel({
         )}
       </aside>
 
-      {/* Main Content: Gallery Grid, Official Dossier Reader, or Modular Editor */}
+      {/* Main Content: Book Mode, Gallery Grid, Official Dossier Reader, or Modular Editor */}
       <main className="flex-1 min-h-0 overflow-hidden bg-transparent">
-        {viewMode === 'gallery' ? (
+        {viewMode === 'book' ? (
+          <div className="h-full flex flex-col min-h-0">
+            <div className="shrink-0 px-4 py-2 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/95 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookText className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    Livro da Bíblia · Ordem Alfabética por Categoria
+                  </span>
+                </div>
+                {bookSortedEntities.length > 0 && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <IconButton
+                      label="Página anterior do livro"
+                      size="xs"
+                      variant="secondary"
+                      disabled={safeBookPageIndex <= 0}
+                      onClick={() => setBookPageIndex((i) => Math.max(0, i - 1))}
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </IconButton>
+                    <span className="text-[11px] font-mono tabular-nums text-[var(--text-secondary)] px-1.5">
+                      Pág. {safeBookPageIndex + 1} / {bookSortedEntities.length}
+                    </span>
+                    <IconButton
+                      label="Próxima página do livro"
+                      size="xs"
+                      variant="secondary"
+                      disabled={safeBookPageIndex >= bookSortedEntities.length - 1}
+                      onClick={() =>
+                        setBookPageIndex((i) => Math.min(bookSortedEntities.length - 1, i + 1))
+                      }
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </IconButton>
+                  </div>
+                )}
+              </div>
+              {bookCategoryIndex.length > 0 && (
+                <div
+                  role="navigation"
+                  aria-label="Índice alfabético de categorias do livro"
+                  className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5"
+                >
+                  {bookCategoryIndex.map((sec) => {
+                    const isCurrentCat = bookCurrentEntity?.type === sec.type;
+                    return (
+                      <button
+                        key={sec.type}
+                        type="button"
+                        onClick={() => setBookPageIndex(sec.firstIndex)}
+                        style={
+                          isCurrentCat
+                            ? { backgroundColor: sec.accent, color: '#0B0E14' }
+                            : undefined
+                        }
+                        className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                          isCurrentCat
+                            ? 'shadow-sm'
+                            : 'bg-[var(--bg-surface-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span>{sec.label}</span>
+                        <span className="font-mono opacity-75">({sec.count})</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-hidden">
+              {bookCurrentEntity ? (
+                <EntityDossierView
+                  entity={bookCurrentEntity}
+                  allEntities={entities}
+                  customCategories={customCategories}
+                  eras={eras}
+                  events={events}
+                  chapters={chapters}
+                  backlinks={bookCurrentBacklinks}
+                  onExitDossier={() => {
+                    setActiveId(bookCurrentEntity.id);
+                    setViewMode('editor');
+                  }}
+                  onSelectEntity={(targetId) => {
+                    const idx = bookSortedEntities.findIndex((e) => e.id === targetId);
+                    if (idx >= 0) {
+                      setBookPageIndex(idx);
+                    } else {
+                      handleSelectLinkedEntity(targetId);
+                    }
+                  }}
+                  onNavigateBacklink={onNavigateBacklink}
+                />
+              ) : (
+                <div className="h-full flex items-center justify-center">
+                  <WbEmptyState
+                    icon={<BookOpen className="w-7 h-7" />}
+                    title="Nenhum verbete no livro"
+                    action={
+                      <Button variant="primary" size="sm" onClick={() => handleCreateBlank()}>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Criar Ficha</span>
+                      </Button>
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        ) : viewMode === 'gallery' ? (
           <div className="h-full overflow-y-auto p-4 sm:p-6 odira-scroll">
             {filtered.length === 0 ? (
               <WbEmptyState

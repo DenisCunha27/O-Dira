@@ -4,7 +4,6 @@ import { CustomizationProvider } from './core/contexts/CustomizationProvider';
 import { ContextMenuProvider } from './shared/ui/ContextMenu';
 import { Sidebar } from './shared/layout/Sidebar';
 import { MobileHeaderModeBar } from './shared/layout/MobileHeaderModeBar';
-import { MobileBottomNav } from './shared/layout/MobileBottomNav';
 import { AccessibleTooltip } from './shared/ui';
 import { getModuleAccentCss } from './core/registry/workspaceFormats';
 import type { ArtModuleId } from './core/types/vault';
@@ -104,7 +103,7 @@ function DriveReauthPill({
       onClick={onClick}
       disabled={syncing}
       className={`fixed right-4 z-50 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-400/50 bg-[var(--cg-surface)]/95 hover:bg-amber-500/15 text-xs font-semibold text-amber-200 shadow-2xl backdrop-blur-md transition-[transform,opacity,background-color] cursor-pointer disabled:opacity-60 ${
-        miniPlayerVisible ? 'bottom-[138px] md:bottom-[92px]' : 'bottom-[64px] md:bottom-4'
+        miniPlayerVisible ? 'bottom-[92px]' : 'bottom-4'
       }`}
     >
       <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
@@ -843,29 +842,6 @@ function ODirãShell() {
               </div>
             </main>
 
-            {!zenMode && (
-              <MobileBottomNav
-                activeUniverse={app.activeUniverse}
-                activeSection={app.activeSection}
-                activeArtModule={app.activeArtModule}
-                showingBase={isViewingBase}
-                settings={app.appSettings}
-                onGoHome={handleGoHome}
-                onSelectArtModule={(modId) => {
-                  setShowBaseHub(false);
-                  app.handleSelectArtModule(modId);
-                }}
-                onNavigate={(sec) => {
-                  setShowBaseHub(false);
-                  app.setActiveSection(sec);
-                }}
-                onOpenSettings={() => {
-                  setShowBaseHub(false);
-                  app.setSettingsInitialTab('aparencia');
-                  app.setActiveSection('configuracoes');
-                }}
-              />
-            )}
           </div>
 
           {zenMode && (
@@ -1013,7 +989,7 @@ function ODirãShell() {
             <div
               role="status"
               aria-live="polite"
-              className="fixed bottom-[112px] md:bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
+              className="fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md text-xs font-medium text-[var(--text-primary)] shadow-[var(--shadow-elevated)] odira-popover-enter"
             >
               {app.notice}
             </div>

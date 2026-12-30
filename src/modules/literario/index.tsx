@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Archive, GitBranch, StickyNote } from 'lucide-react';
 import type {
   AppSettings,
   ArtModuleId,
@@ -53,8 +52,7 @@ import {
   buildCharacterFromQuickNote,
   resolveLiteraryRoute,
 } from './literaryStudioHelpers';
-import { ExportModal } from '../../components/domain';
-import { IconButton, SegmentedTabs } from '../../components/ui';
+import { ExportModal, type ExportModalMode } from '../../components/domain';
 
 const DocumentsView = lazy(() =>
   import('./modes/documentos/DocumentsView').then((m) => ({ default: m.DocumentsView }))
@@ -85,17 +83,6 @@ const ConlangDictionaryView = lazy(() =>
 const IdeasHubView = lazy(() =>
   import('./modes/ideias/IdeasHubView').then((m) => ({ default: m.IdeasHubView }))
 );
-
-const MODE_LABELS: Record<string, string> = {
-  inicio: 'Início',
-  documentos: 'Manuscrito',
-  biblia: 'Bíblia do Mundo',
-  personagens: 'Personagens',
-  cronologia: 'Cronologia',
-  mapas: 'Mapas',
-  dicionario: 'Dicionário',
-  ideias: 'Ideias',
-};
 
 export interface LiteraryModuleViewProps {
   universe: Universe;
@@ -248,6 +235,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   const [healthOpen, setHealthOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportModalMode, setExportModalMode] = useState<ExportModalMode>('literario');
 
   const unifiedEntities = useMemo(
     () => externalEntities || buildUnifiedEntities([], notes, bibleEntries),
@@ -315,7 +303,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
   const resolvedRoute = resolveLiteraryRoute(literaryTool, worldSubTab, internalIdeaTab);
   const activeMode = resolvedRoute.literaryTool;
   const activeIdeaTab = onChangeLiteraryIdeaTab ? literaryIdeaTab : internalIdeaTab;
-  const modeTitle = MODE_LABELS[activeMode] || 'Literário';
 
   const handleSetIdeaTab = (tab: LiteraryIdeaTab) => {
     setInternalIdeaTab(tab);
@@ -393,46 +380,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
         </div>
       )}
 
-      {/* Single unified compact header (44px): mode name on left, export icon with ARIA on right */}
-      <header className="relative z-10 shrink-0 h-11 px-3.5 border-b border-[var(--wb-border-hairline)] bg-[var(--bg-surface)]/95 flex items-center justify-between gap-2">
-        <h1 className="font-editorial text-sm font-semibold text-[var(--text-primary)] truncate">
-          {modeTitle}
-        </h1>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {activeMode === 'ideias' && (
-            <SegmentedTabs
-              size="xs"
-              value={activeIdeaTab}
-              onChange={handleSetIdeaTab}
-              items={[
-                {
-                  id: 'notas',
-                  label: 'Notas',
-                  icon: <StickyNote className="w-3.5 h-3.5" strokeWidth={1.75} />,
-                  badge: quickNotes.length,
-                },
-                {
-                  id: 'mapa_mental',
-                  label: 'Mapa Mental',
-                  icon: <GitBranch className="w-3.5 h-3.5" strokeWidth={1.75} />,
-                  badge: libraryData.mindMaps?.length || 0,
-                },
-              ]}
-            />
-          )}
-          <IconButton
-            label="Exportar BR / ZIP"
-            tooltip="Exportar BR (DOCX, PDF, EPUB 3) e Backup .ZIP"
-            size="sm"
-            variant="accent-soft"
-            onClick={() => setExportModalOpen(true)}
-          >
-            <Archive className="w-[15px] h-[15px]" strokeWidth={1.75} />
-          </IconButton>
-        </div>
-      </header>
-
       <div className="relative z-10 flex-1 min-h-0 overflow-hidden">
         <Suspense
           fallback={
@@ -453,7 +400,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               conlangDictionaries={conlangDictionaries}
               libraryData={libraryData}
               quickNotesCount={quickNotes.length}
-              dailyWordGoalDefault={settings.literary?.dailyWordGoal ?? 1000}
               onSelectTool={onChangeLiteraryTool}
               onOpenNote={(noteId) => {
                 onSelectNote(noteId);
@@ -466,6 +412,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               onOpenGraph={() => setGraphOpen(true)}
               onOpenHealth={() => setHealthOpen(true)}
               onOpenIdentity={() => setIdentityOpen(true)}
+              onOpenExport={() => {
+                setExportModalMode('literario');
+                setExportModalOpen(true);
+              }}
             />
           )}
 
@@ -478,7 +428,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
               entities={unifiedEntities}
               maps={maps}
               visualBoard={visualBoard}
-              dailyWordGoal={settings.literary?.dailyWordGoal ?? 1000}
               onSelectNote={onSelectNote}
               onCreateDocument={onCreateDocument}
               onCreateManuscriptItem={onCreateManuscriptItem}
@@ -528,6 +477,10 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
                 setInternalFocusedCharacterId(charId);
                 onChangeWorldSubTab('personagens');
                 onChangeLiteraryTool('personagens');
+              }}
+              onOpenExport={() => {
+                setExportModalMode('biblia');
+                setExportModalOpen(true);
               }}
               onNotify={onNotify}
             />
@@ -635,7 +588,6 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
             <IdeasHubView
               activeTab={activeIdeaTab}
               onChangeTab={handleSetIdeaTab}
-              hideHeader
               quickNotes={quickNotes}
               libraryData={libraryData}
               galleryItems={galleryItems}
@@ -680,6 +632,7 @@ export function LiteraryModuleView(props: LiteraryModuleViewProps) {
       {/* Brazilian Editorial Export + Open Universe .ZIP Backup */}
       <ExportModal
         open={exportModalOpen}
+        mode={exportModalMode}
         universe={universe}
         chapters={manuscriptChapters}
         entities={unifiedEntities}

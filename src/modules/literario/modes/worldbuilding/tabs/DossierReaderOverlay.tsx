@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import {
   BookOpen,
   Edit3,
@@ -16,7 +17,9 @@ import type { BacklinkMatch } from '../../../../../services/crossModuleService';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import { AvatarSvg } from '../../../../visual/modes/novo/tabs/avatar/AvatarSvg';
 import { getBibleCategorySchema } from '../bibleSchemas';
-import { getRelationKindColor } from './CharacterRelationsBoard';
+import { getRelationColor, renderRelationIcon } from './CharacterRelationsBoard';
+import { BRAIN_REGIONS, CharacterBrainSvg, type BrainRegionId } from './CharacterBrainSvg';
+import { BODY_REGIONS, CharacterBodyMap, type BodyRegionId } from './CharacterBodyMap';
 import { WikiLinkText } from '../WikiLinkText';
 import type { TimelineEvent, WorldMap } from '../../../../../core/types/vault';
 import type { WorldBuildingTargetKind } from '../worldBuildingWave1Utils';
@@ -64,6 +67,26 @@ export function CharacterDossierView({
 }) {
   const p = character.characterProfile || {};
   const props = character.properties;
+  const [revealedBodyRegion, setRevealedBodyRegion] = useState<BodyRegionId | null>(null);
+  const [revealedBrainRegion, setRevealedBrainRegion] = useState<BrainRegionId | null>(null);
+  const [brainActivated, setBrainActivated] = useState(false);
+
+  const hiddenSet = new Set(p.dossierConfig?.hiddenSections || []);
+  const defaultOrder = [
+    'metadata',
+    'body',
+    'psychology',
+    'relations',
+    'strength',
+    'roleplay',
+    'gallery',
+    'topics',
+    'backlinks',
+  ];
+  const sectionOrder =
+    p.dossierConfig?.sectionOrder && p.dossierConfig.sectionOrder.length > 0
+      ? p.dossierConfig.sectionOrder
+      : defaultOrder;
 
   const customPropRows: Array<[string, string]> = Object.entries(props?.custom || {})
     .filter(([, val]) => val !== '' && val !== undefined && val !== null)
@@ -99,9 +122,13 @@ export function CharacterDossierView({
   );
   const hasCombatSection = Boolean(
     p.powerSource ||
+      p.powerMagicOrigin ||
+      p.powerGeneralCosts ||
       p.combatStyle ||
       p.weaknesses ||
       p.equipment ||
+      (p.strengthAttributes && p.strengthAttributes.length > 0) ||
+      (p.inventory && p.inventory.length > 0) ||
       (p.abilities && p.abilities.length > 0)
   );
   const hasRoleplaySection = Boolean(
@@ -112,6 +139,636 @@ export function CharacterDossierView({
   const topics = (character.characterTopics || []).filter(
     (t) => t.content?.trim() || (t.fields && t.fields.length > 0)
   );
+
+  const renderBodyRegionDetails = (region: BodyRegionId) => {
+    const bd = p.bodyDetails;
+    const rows: Array<[string, string | undefined]> = [];
+    if (region === 'general') {
+      rows.push(
+        ['Cor de Pele', bd?.general?.skinColor],
+        ['Possui membros', bd?.general?.hasLimbs === false ? 'Não / Parcial' : 'Sim'],
+        ['Saúde dos membros', bd?.general?.limbHealth],
+        ['Cicatrizes', bd?.general?.scars],
+        ['Pelos', bd?.general?.bodyHair],
+        ['Acessórios', bd?.general?.accessories],
+        ['Contexto', bd?.general?.extraContext]
+      );
+    } else if (region === 'head') {
+      rows.push(
+        ['Cabelo', bd?.head?.hair],
+        ['Olhos', bd?.head?.eyes],
+        ['Boca', bd?.head?.mouth],
+        ['Nariz', bd?.head?.nose],
+        ['Orelhas', bd?.head?.ears],
+        ['Piercings', bd?.head?.piercings],
+        ['Implicação dos Piercings', bd?.head?.piercingImplications],
+        ['Cicatrizes', bd?.head?.scars],
+        ['Acessórios', bd?.head?.accessories],
+        ['Contexto', bd?.head?.extraContext]
+      );
+    } else if (region === 'torso') {
+      rows.push(
+        ['Roupas', bd?.torso?.clothing],
+        ['Fisionomia', bd?.torso?.physique],
+        ['Altura', bd?.torso?.height],
+        ['Peso', bd?.torso?.weight],
+        ['Seios / Tórax', bd?.torso?.breasts],
+        ['Cicatrizes', bd?.torso?.scars],
+        ['Pelos', bd?.torso?.bodyHair],
+        ['Acessórios', bd?.torso?.accessories],
+        ['Contexto', bd?.torso?.extraContext]
+      );
+    } else if (region === 'arm') {
+      rows.push(
+        ['Mão dominante', bd?.arm?.dominantHand],
+        ['Dedos', bd?.arm?.fingerCount],
+        ['Cor das unhas', bd?.arm?.nailColor],
+        ['Saúde', bd?.arm?.limbHealth],
+        ['Cicatrizes', bd?.arm?.scars],
+        ['Acessórios', bd?.arm?.accessories],
+        ['Contexto', bd?.arm?.extraContext]
+      );
+    } else if (region === 'legs') {
+      rows.push(
+        ['Sapatos', bd?.legs?.shoes],
+        ['Calças', bd?.legs?.pants],
+        ['Roupa íntima', bd?.legs?.underwearPreference],
+        ['Órgão genital', bd?.legs?.genitalia],
+        ['Saúde', bd?.legs?.limbHealth],
+        ['Cicatrizes', bd?.legs?.scars],
+        ['Acessórios', bd?.legs?.accessories],
+        ['Contexto', bd?.legs?.extraContext]
+      );
+    }
+    const valid = rows.filter((pair): pair is [string, string] => Boolean(pair[1]?.trim()));
+    if (valid.length === 0) {
+      return (
+        <p className="text-xs text-[var(--text-secondary)]">
+          Nenhuma característica registrada nesta região.
+        </p>
+      );
+    }
+    return (
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        {valid.map(([k, v]) => (
+          <div key={k} className="wb-surface-card p-2.5 rounded-xl">
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+              {k}
+            </dt>
+            <dd className="mt-0.5 text-[var(--text-primary)] whitespace-pre-wrap">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  };
+
+  const renderSectionById = (secId: string): ReactNode => {
+    if (hiddenSet.has(secId)) return null;
+
+    if (secId === 'metadata' && metaRows.length > 0) {
+      return (
+        <div key="metadata">
+          <GeometricSvgDivider />
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {metaRows.map(([k, v]) => (
+              <div key={k} className="wb-surface-card p-3 rounded-xl">
+                <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                  {k}
+                </dt>
+                <dd className="mt-1 font-medium text-[var(--text-primary)]">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      );
+    }
+
+    if (secId === 'body') {
+      return (
+        <div key="body">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
+              Anatomia & Características Físicas (clique no corpo para revelar)
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,260px)_1fr] gap-4 items-start">
+              <CharacterBodyMap
+                linkedAvatar={linkedAvatar}
+                characterName={character.title}
+                bodyDetails={p.bodyDetails}
+                selectedRegion={revealedBodyRegion}
+                onSelectRegion={(reg) => setRevealedBodyRegion(reg)}
+              />
+              <div className="wb-surface-card rounded-2xl p-4 space-y-2.5">
+                {revealedBodyRegion ? (
+                  <>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      {BODY_REGIONS.find((r) => r.id === revealedBodyRegion)?.label}
+                    </div>
+                    {renderBodyRegionDetails(revealedBodyRegion)}
+                    {revealedBodyRegion === 'general' && p.appearance && (
+                      <p className="text-xs text-[var(--text-secondary)] pt-2 border-t border-[var(--wb-border-hairline)] whitespace-pre-wrap">
+                        {p.appearance}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Clique em uma região do corpo ao lado (Cabeça, Torso, Braços, Pernas ou Geral) para revelar as características físicas.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'psychology') {
+      const regionMeta = revealedBrainRegion
+        ? BRAIN_REGIONS.find((r) => r.id === revealedBrainRegion)
+        : null;
+      const regionData = revealedBrainRegion ? p.brainRegions?.[revealedBrainRegion] : undefined;
+      return (
+        <div key="psychology">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
+              Psicologia & Cérebro (clique no cérebro para revelar)
+            </h2>
+            <CharacterBrainSvg
+              selectedRegion={revealedBrainRegion}
+              onSelectRegion={(reg) => {
+                setRevealedBrainRegion(reg);
+                setBrainActivated(true);
+              }}
+              brainData={p.brainRegions}
+            />
+            {brainActivated && regionMeta ? (
+              <div className="wb-surface-card rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full"
+                    style={{ backgroundColor: regionMeta.color }}
+                  />
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    {regionMeta.label}
+                  </span>
+                </div>
+                {regionData &&
+                (regionData.summary || regionData.traits || regionData.triggers || regionData.notes) ? (
+                  <div className="space-y-2 text-xs text-[var(--text-primary)]">
+                    {regionData.summary && <p className="whitespace-pre-wrap">{regionData.summary}</p>}
+                    {regionData.traits && (
+                      <p>
+                        <strong>Traços:</strong> {regionData.traits}
+                      </p>
+                    )}
+                    {regionData.triggers && (
+                      <p>
+                        <strong>Gatilhos:</strong> {regionData.triggers}
+                      </p>
+                    )}
+                    {regionData.notes && (
+                      <p className="text-[var(--text-secondary)] whitespace-pre-wrap">
+                        {regionData.notes}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Sem anotações específicas nesta região cerebral.
+                  </p>
+                )}
+
+                {hasPsySection && (
+                  <div className="pt-3 border-t border-[var(--wb-border-hairline)] space-y-2 text-xs">
+                    {p.personality && (
+                      <p>
+                        <strong>Personalidade:</strong> {p.personality}
+                      </p>
+                    )}
+                    {p.desire && (
+                      <p>
+                        <strong>Desejo:</strong> {p.desire}
+                      </p>
+                    )}
+                    {p.fear && (
+                      <p>
+                        <strong>Medo:</strong> {p.fear}
+                      </p>
+                    )}
+                    {p.flaw && (
+                      <p>
+                        <strong>Falha:</strong> {p.flaw}
+                      </p>
+                    )}
+                    {p.internalArc && (
+                      <p>
+                        <strong>Arco Interno:</strong> {p.internalArc}
+                      </p>
+                    )}
+                    {p.externalArc && (
+                      <p>
+                        <strong>Arco Externo:</strong> {p.externalArc}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Clique em uma região do cérebro acima para revelar traços psicológicos, memórias e relações.
+              </p>
+            )}
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'relations' && hasRelations && brainActivated) {
+      return (
+        <div key="relations">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <Heart className="w-3.5 h-3.5" /> Relações & Vínculos
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(p.relations || []).map((rel) => {
+                const target = allCharacters.find((c) => c.id === rel.targetNoteId);
+                const color = getRelationColor(rel);
+                const av = target
+                  ? avatars.find((a) => target.avatarId && a.id === target.avatarId) ||
+                    avatars.find((a) => a.linkedNoteId === target.id)
+                  : undefined;
+                const thumb = target?.customAvatarUrl || target?.coverImage || av?.previewDataUrl;
+
+                return (
+                  <div
+                    key={rel.id}
+                    className="wb-surface-card p-3 rounded-xl flex items-start gap-2.5"
+                  >
+                    <div
+                      className="w-10 h-10 rounded-xl overflow-hidden border bg-[var(--bg-surface-elevated)] shrink-0 flex items-center justify-center"
+                      style={{ borderColor: color }}
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={target?.title || rel.targetName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : av ? (
+                        <AvatarSvg
+                          config={av.config}
+                          name={target?.title || rel.targetName}
+                          className="w-full h-full"
+                        />
+                      ) : (
+                        <User className="w-4 h-4 text-[var(--text-secondary)]" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                          {target?.title || rel.targetName}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold shrink-0" style={{ color }}>
+                          {rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}
+                        </span>
+                      </div>
+                      <div className="inline-flex items-center gap-1 text-[10px] font-medium" style={{ color }}>
+                        {renderRelationIcon(rel.icon, 'w-3 h-3')}
+                        <span>{rel.kind}</span>
+                      </div>
+                      {rel.notes && (
+                        <p className="mt-1 text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
+                          {rel.notes}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'strength' && hasCombatSection) {
+      return (
+        <div key="strength">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" /> Força, Habilidades & Inventário
+            </h2>
+            {(p.powerSource ||
+              p.powerMagicOrigin ||
+              p.powerGeneralCosts ||
+              p.combatStyle ||
+              p.weaknesses ||
+              p.equipment) && (
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {p.powerSource && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Fonte de Força
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.powerSource}</dd>
+                  </div>
+                )}
+                {p.powerMagicOrigin && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Origem / Magia
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.powerMagicOrigin}</dd>
+                  </div>
+                )}
+                {p.weaknesses && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Fraquezas Gerais
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.weaknesses}</dd>
+                  </div>
+                )}
+                {p.powerGeneralCosts && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Custos Gerais
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.powerGeneralCosts}</dd>
+                  </div>
+                )}
+                {p.combatStyle && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Estilo de Combate
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.combatStyle}</dd>
+                  </div>
+                )}
+                {p.equipment && (
+                  <div className="wb-surface-card p-3 rounded-xl">
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
+                      Equipamento Principal
+                    </dt>
+                    <dd className="mt-1 text-[var(--text-primary)]">{p.equipment}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {p.strengthAttributes && p.strengthAttributes.length > 0 && (
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                {p.strengthAttributes
+                  .filter((a) => a.label.trim() || a.value.trim())
+                  .map((attr) => (
+                    <div key={attr.id} className="wb-surface-card p-2.5 rounded-xl">
+                      <dt className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                        {attr.label || 'Atributo'}
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-[var(--text-primary)]">
+                        {attr.value || '—'}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            )}
+            {p.inventory && p.inventory.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-[10px] uppercase tracking-[0.12em] font-semibold text-[var(--text-secondary)]">
+                  Mochila / Inventário ({p.inventory.length})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {p.inventory.map((item) => {
+                    const linkedEntry = bibleEntries.find((b) => b.id === item.linkedBibleEntryId);
+                    return (
+                      <div key={item.id} className="wb-surface-card p-3 rounded-xl space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)]">
+                            {item.name}
+                          </span>
+                          <span className="text-[10px] text-[var(--text-secondary)]">
+                            {[item.category, item.quantity].filter(Boolean).join(' · ')}
+                          </span>
+                        </div>
+                        {item.description && (
+                          <p className="text-[11px] text-[var(--text-secondary)] whitespace-pre-wrap">
+                            {item.description}
+                          </p>
+                        )}
+                        {linkedEntry && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTarget?.('bible', linkedEntry.id)}
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            <span>Ver na Bíblia: {linkedEntry.title}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {p.abilities && p.abilities.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {p.abilities.map((ab) => (
+                  <div key={ab.id} className="wb-surface-card p-3.5 rounded-xl space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                        {ab.imageUrl ? (
+                          <img
+                            src={ab.imageUrl}
+                            alt={ab.name}
+                            className="w-6 h-6 rounded-md object-cover"
+                          />
+                        ) : (
+                          <Shield className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        )}
+                        {ab.name}
+                      </span>
+                      <span className="text-[10px] text-[var(--accent-primary)] font-medium">
+                        {[ab.category, ab.level].filter(Boolean).join(' · ')}
+                      </span>
+                    </div>
+                    {ab.description && (
+                      <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
+                        {ab.description}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'roleplay' && hasRoleplaySection) {
+      return (
+        <div key="roleplay">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <MessageCircle className="w-3.5 h-3.5" /> Perfil de Interpretação
+            </h2>
+            <div className="space-y-2.5 text-xs">
+              {p.roleplayGreeting && (
+                <div className="wb-surface-card p-3.5 rounded-xl">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
+                    Saudação Inicial
+                  </div>
+                  <p className="text-[var(--text-primary)] italic whitespace-pre-wrap">
+                    {p.roleplayGreeting}
+                  </p>
+                </div>
+              )}
+              {p.roleplayTone && (
+                <div className="wb-surface-card p-3.5 rounded-xl">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
+                    Tom & Maneirismos
+                  </div>
+                  <p className="text-[var(--text-primary)] whitespace-pre-wrap">
+                    {p.roleplayTone}
+                  </p>
+                </div>
+              )}
+              {p.roleplayExamples && (
+                <div className="wb-surface-card p-3.5 rounded-xl">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
+                    Exemplos de Diálogo
+                  </div>
+                  <pre className="font-mono text-[11px] text-[var(--text-primary)] whitespace-pre-wrap">
+                    {p.roleplayExamples}
+                  </pre>
+                </div>
+              )}
+              {p.roleplayGuidelines && (
+                <div className="wb-surface-card p-3.5 rounded-xl">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
+                    Diretrizes & Segredos
+                  </div>
+                  <p className="text-[var(--text-primary)] whitespace-pre-wrap">
+                    {p.roleplayGuidelines}
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'gallery' && hasVisuals) {
+      return (
+        <div key="gallery">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5" /> Galeria Visual
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(p.visualLinks || []).map((vis) => {
+                const avObj =
+                  vis.source === 'avatar'
+                    ? avatars.find((a) => a.id === vis.sourceId)
+                    : undefined;
+                return (
+                  <div key={vis.id} className="wb-surface-card rounded-xl overflow-hidden">
+                    <div className="aspect-square bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
+                      {vis.imageUrl ? (
+                        <img src={vis.imageUrl} alt={vis.label} className="w-full h-full object-cover" />
+                      ) : avObj ? (
+                        <AvatarSvg config={avObj.config} name={vis.label} className="w-full h-full" />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-[var(--text-secondary)] opacity-45" />
+                      )}
+                    </div>
+                    <div className="px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] truncate">
+                      {vis.label}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'topics' && topics.length > 0) {
+      return (
+        <div key="topics">
+          <GeometricSvgDivider />
+          <section className="space-y-3">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
+              Tópicos Complementares
+            </h2>
+            {topics.map((topic) => (
+              <div key={topic.id} className="wb-surface-card p-4 rounded-xl space-y-2">
+                <h3 className="text-xs font-semibold text-[var(--text-primary)]">{topic.title}</h3>
+                {topic.content && (
+                  <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
+                    {topic.content}
+                  </p>
+                )}
+                {topic.fields && topic.fields.length > 0 && (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {topic.fields.map((f) => (
+                      <div key={f.id} className="text-xs">
+                        <dt className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                          {f.label}
+                        </dt>
+                        <dd className="mt-0.5 text-[var(--text-primary)] font-medium">{f.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            ))}
+          </section>
+        </div>
+      );
+    }
+
+    if (secId === 'backlinks' && backlinks.length > 0) {
+      return (
+        <div key="backlinks">
+          <GeometricSvgDivider />
+          <section className="space-y-2.5">
+            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5" /> Menções Recebidas ({backlinks.length})
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {backlinks.map((b) => (
+                <button
+                  key={`${b.noteId}_${b.matchKind}`}
+                  type="button"
+                  onClick={() => onSelectNote?.(b.noteId)}
+                  className="wb-surface-card wb-surface-card-interactive p-3 rounded-xl text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60"
+                >
+                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {b.noteTitle || 'Sem título'}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">{b.snippet}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <div className="wb-studio h-full overflow-y-auto px-5 pt-6 pb-24 bg-[var(--bg-app)] odira-scroll">
@@ -193,383 +850,8 @@ export function CharacterDossierView({
           </div>
         </div>
 
-        {/* Metadata */}
-        {metaRows.length > 0 && (
-          <>
-            <GeometricSvgDivider />
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {metaRows.map(([k, v]) => (
-                <div key={k} className="wb-surface-card p-3 rounded-xl">
-                  <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">{k}</dt>
-                  <dd className="mt-1 font-medium text-[var(--text-primary)]">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
-        )}
-
-        {/* Appearance, Psychology & Narrative Arc */}
-        {hasPsySection && (
-          <>
-            <GeometricSvgDivider />
-            <div className="space-y-4 text-sm leading-relaxed text-[var(--text-primary)]">
-              {p.appearance && (
-                <section>
-                  <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] mb-1.5">
-                    Aparência & Vestimenta
-                  </h2>
-                  <p className="whitespace-pre-wrap">{p.appearance}</p>
-                </section>
-              )}
-              {p.personality && (
-                <section>
-                  <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] mb-1.5">
-                    Personalidade
-                  </h2>
-                  <p className="whitespace-pre-wrap">{p.personality}</p>
-                </section>
-              )}
-              {(p.desire || p.fear || p.flaw || p.voiceTone) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {p.desire && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[11px] uppercase tracking-[0.12em] text-emerald-500 font-semibold">
-                        Desejo Central
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.desire}</p>
-                    </div>
-                  )}
-                  {p.fear && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[11px] uppercase tracking-[0.12em] text-rose-400 font-semibold">
-                        Maior Medo
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.fear}</p>
-                    </div>
-                  )}
-                  {p.flaw && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[11px] uppercase tracking-[0.12em] text-[var(--accent-primary)] font-semibold">
-                        Falha Trágica
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.flaw}</p>
-                    </div>
-                  )}
-                  {p.voiceTone && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[11px] uppercase tracking-[0.12em] text-[var(--accent-primary)] font-semibold">
-                        Tom de Voz
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.voiceTone}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-              {(p.internalArc || p.externalArc) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {p.internalArc && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[10px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
-                        Arco Interno
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.internalArc}</p>
-                    </div>
-                  )}
-                  {p.externalArc && (
-                    <div className="wb-surface-card p-3.5 rounded-xl">
-                      <div className="text-[10px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
-                        Arco Externo
-                      </div>
-                      <p className="mt-1.5 text-xs text-[var(--text-primary)] whitespace-pre-wrap">{p.externalArc}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {/* Combat & Abilities */}
-        {hasCombatSection && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-3">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Habilidades, Poderes & Combate
-              </h2>
-
-              {(p.powerSource || p.combatStyle || p.weaknesses || p.equipment) && (
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {p.powerSource && (
-                    <div className="wb-surface-card p-3 rounded-xl">
-                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">Fonte de Poder</dt>
-                      <dd className="mt-1 text-[var(--text-primary)]">{p.powerSource}</dd>
-                    </div>
-                  )}
-                  {p.combatStyle && (
-                    <div className="wb-surface-card p-3 rounded-xl">
-                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">Estilo de Combate</dt>
-                      <dd className="mt-1 text-[var(--text-primary)]">{p.combatStyle}</dd>
-                    </div>
-                  )}
-                  {p.weaknesses && (
-                    <div className="wb-surface-card p-3 rounded-xl">
-                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">Fraquezas & Custos</dt>
-                      <dd className="mt-1 text-[var(--text-primary)]">{p.weaknesses}</dd>
-                    </div>
-                  )}
-                  {p.equipment && (
-                    <div className="wb-surface-card p-3 rounded-xl">
-                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">Equipamento Principal</dt>
-                      <dd className="mt-1 text-[var(--text-primary)]">{p.equipment}</dd>
-                    </div>
-                  )}
-                </dl>
-              )}
-
-              {p.abilities && p.abilities.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {p.abilities.map((ab) => (
-                    <div
-                      key={ab.id}
-                      className="wb-surface-card p-3.5 rounded-xl space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                          <Shield className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                          {ab.name}
-                        </span>
-                        <span className="text-[10px] text-[var(--accent-primary)] font-medium">
-                          {[ab.category, ab.level].filter(Boolean).join(' · ')}
-                        </span>
-                      </div>
-                      {ab.cost && (
-                        <div className="text-[10px] font-mono text-[var(--text-secondary)]">
-                          Custo: {ab.cost}
-                        </div>
-                      )}
-                      {ab.description && (
-                        <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
-                          {ab.description}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          </>
-        )}
-
-        {/* Relations */}
-        {hasRelations && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-3">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
-                <Heart className="w-3.5 h-3.5" /> Relações & Vínculos
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(p.relations || []).map((rel) => {
-                  const target = allCharacters.find((c) => c.id === rel.targetNoteId);
-                  const color = getRelationKindColor(rel.kind, rel.affinity);
-                  const av = target
-                    ? avatars.find((a) => target.avatarId && a.id === target.avatarId) ||
-                      avatars.find((a) => a.linkedNoteId === target.id)
-                    : undefined;
-                  const thumb = target?.customAvatarUrl || target?.coverImage || av?.previewDataUrl;
-
-                  return (
-                    <div
-                      key={rel.id}
-                      className="wb-surface-card p-3 rounded-xl flex items-start gap-2.5"
-                    >
-                      <div
-                        className="w-10 h-10 rounded-xl overflow-hidden border bg-[var(--bg-surface-elevated)] shrink-0 flex items-center justify-center"
-                        style={{ borderColor: color }}
-                      >
-                        {thumb ? (
-                          <img src={thumb} alt={target?.title || rel.targetName} className="w-full h-full object-cover" />
-                        ) : av ? (
-                          <AvatarSvg config={av.config} name={target?.title || rel.targetName} className="w-full h-full" />
-                        ) : (
-                          <User className="w-4 h-4 text-[var(--text-secondary)]" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                            {target?.title || rel.targetName}
-                          </span>
-                          <span className="font-mono text-[10px] font-bold shrink-0" style={{ color }}>
-                            {rel.affinity > 0 ? `+${rel.affinity}` : rel.affinity}
-                          </span>
-                        </div>
-                        <div className="text-[10px] font-medium" style={{ color }}>
-                          {rel.kind}
-                        </div>
-                        {rel.notes && (
-                          <p className="mt-1 text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
-                            {rel.notes}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* Roleplay / Interpretation Profile */}
-        {hasRoleplaySection && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-3">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
-                <MessageCircle className="w-3.5 h-3.5" /> Perfil de Interpretação
-              </h2>
-              <div className="space-y-2.5 text-xs">
-                {p.roleplayGreeting && (
-                  <div className="wb-surface-card p-3.5 rounded-xl">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
-                      Saudação Inicial
-                    </div>
-                    <p className="text-[var(--text-primary)] italic whitespace-pre-wrap">{p.roleplayGreeting}</p>
-                  </div>
-                )}
-                {p.roleplayTone && (
-                  <div className="wb-surface-card p-3.5 rounded-xl">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
-                      Tom & Maneirismos
-                    </div>
-                    <p className="text-[var(--text-primary)] whitespace-pre-wrap">{p.roleplayTone}</p>
-                  </div>
-                )}
-                {p.roleplayExamples && (
-                  <div className="wb-surface-card p-3.5 rounded-xl">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
-                      Exemplos de Diálogo
-                    </div>
-                    <pre className="font-mono text-[11px] text-[var(--text-primary)] whitespace-pre-wrap">
-                      {p.roleplayExamples}
-                    </pre>
-                  </div>
-                )}
-                {p.roleplayGuidelines && (
-                  <div className="wb-surface-card p-3.5 rounded-xl">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)] mb-1">
-                      Diretrizes & Segredos
-                    </div>
-                    <p className="text-[var(--text-primary)] whitespace-pre-wrap">{p.roleplayGuidelines}</p>
-                  </div>
-                )}
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* Visual Links Gallery */}
-        {hasVisuals && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-3">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
-                <ImageIcon className="w-3.5 h-3.5" /> Galeria Visual
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {(p.visualLinks || []).map((vis) => {
-                  const avObj =
-                    vis.source === 'avatar'
-                      ? avatars.find((a) => a.id === vis.sourceId)
-                      : undefined;
-                  return (
-                    <div
-                      key={vis.id}
-                      className="wb-surface-card rounded-xl overflow-hidden"
-                    >
-                      <div className="aspect-square bg-[var(--bg-surface-elevated)] flex items-center justify-center overflow-hidden">
-                        {vis.imageUrl ? (
-                          <img src={vis.imageUrl} alt={vis.label} className="w-full h-full object-cover" />
-                        ) : avObj ? (
-                          <AvatarSvg config={avObj.config} name={vis.label} className="w-full h-full" />
-                        ) : (
-                          <ImageIcon className="w-6 h-6 text-[var(--text-secondary)] opacity-45" />
-                        )}
-                      </div>
-                      <div className="px-2.5 py-2 text-[11px] font-medium text-[var(--text-primary)] truncate">
-                        {vis.label}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* Extra Character Topics */}
-        {topics.length > 0 && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-3">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)]">
-                Tópicos Complementares
-              </h2>
-              {topics.map((topic) => (
-                <div
-                  key={topic.id}
-                  className="wb-surface-card p-4 rounded-xl space-y-2"
-                >
-                  <h3 className="text-xs font-semibold text-[var(--text-primary)]">{topic.title}</h3>
-                  {topic.content && (
-                    <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">
-                      {topic.content}
-                    </p>
-                  )}
-                  {topic.fields && topic.fields.length > 0 && (
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                      {topic.fields.map((f) => (
-                        <div key={f.id} className="text-xs">
-                          <dt className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">{f.label}</dt>
-                          <dd className="mt-0.5 text-[var(--text-primary)] font-medium">{f.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </div>
-              ))}
-            </section>
-          </>
-        )}
-
-        {/* Backlinks */}
-        {backlinks.length > 0 && (
-          <>
-            <GeometricSvgDivider />
-            <section className="space-y-2.5">
-              <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-[var(--accent-primary)] flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5" /> Menções Recebidas ({backlinks.length})
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {backlinks.map((b) => (
-                  <button
-                    key={`${b.noteId}_${b.matchKind}`}
-                    type="button"
-                    onClick={() => onSelectNote?.(b.noteId)}
-                    className="wb-surface-card wb-surface-card-interactive p-3 rounded-xl text-left space-y-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]/60"
-                  >
-                    <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                      {b.noteTitle || 'Sem título'}
-                    </div>
-                    <p className="text-[11px] text-[var(--text-secondary)] line-clamp-2">{b.snippet}</p>
-                  </button>
-                ))}
-              </div>
-            </section>
-          </>
-        )}
+        {/* Ordered Dossier Sections (respecting Debug config & click-to-reveal on Body/Brain) */}
+        {sectionOrder.map((secId) => renderSectionById(secId))}
       </article>
     </div>
   );

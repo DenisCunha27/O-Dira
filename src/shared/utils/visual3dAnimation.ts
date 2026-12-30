@@ -44,7 +44,7 @@ export const ANIMATION_PRESETS_3D: AnimationPreset3DMeta[] = [
   { id: 'punch', label: 'Soco', duration: 1.0, loop: true },
   { id: 'crouch', label: 'Agachar', duration: 1.5, loop: true },
   { id: 'turntable', label: 'Giro 360°', duration: 3.0, loop: true },
-  { id: '67', label: '67 Groove', duration: 1.4, loop: true },
+  { id: '67', label: '67', duration: 1.2, loop: true },
 ];
 
 export function applyEasing3D(t: number, easing: AnimationEasing3D): number {
@@ -221,22 +221,28 @@ export function sampleProceduralClip3D(preset: AnimationPreset3DId, phase01: num
     base.leftShoulder = [-0.08, 0, 0.18];
     base.rightShoulder = [-0.08, 0, -0.18];
   } else if (preset === '67') {
+    // Iconic alternating palms-up "67" hand-weighing bounce with rhythmic knee dip & head/torso groove
     const groove = Math.cos(2 * tau);
-    rootY = -0.03 * groove;
-    base.spine = [0.06 + 0.05 * groove, 0.14 * s, -0.06 * s];
-    base.neck = [0.08 + 0.06 * groove, -0.1 * s, 0.05 * s];
-    base.leftShoulder = [-0.42 - 0.34 * s, 0.12, 0.28 + 0.08 * s];
-    base.rightShoulder = [-0.42 + 0.34 * s, -0.12, -0.28 + 0.08 * s];
-    base.leftElbow = [-1.38 - 0.34 * s, 0, 0.08];
-    base.rightElbow = [-1.38 + 0.34 * s, 0, -0.08];
-    base.leftWrist = [-0.2 - 0.18 * c, 1.05, 0.18];
-    base.rightWrist = [-0.2 + 0.18 * c, -1.05, -0.18];
-    base.leftHip = [-0.08 - 0.04 * groove, 0, 0.07];
-    base.rightHip = [-0.08 - 0.04 * groove, 0, -0.07];
-    base.leftKnee = [0.16 + 0.06 * groove, 0, 0];
-    base.rightKnee = [0.16 + 0.06 * groove, 0, 0];
-    base.leftAnkle = [-0.08 - 0.02 * groove, 0, 0];
-    base.rightAnkle = [-0.08 - 0.02 * groove, 0, 0];
+    const bounce = 0.5 - 0.5 * groove;
+    rootY = -0.055 * bounce;
+    base.spine = [0.09 + 0.06 * bounce, 0.18 * s, -0.09 * s];
+    base.neck = [0.05 + 0.08 * bounce, -0.14 * s, 0.09 * s];
+    // Alternating arms pumping up/down in front of torso
+    base.leftShoulder = [-0.36 - 0.44 * s, 0.14, 0.22 + 0.08 * s];
+    base.rightShoulder = [-0.36 + 0.44 * s, -0.14, -0.22 + 0.08 * s];
+    // Forearms bent ~85° so hands sit cleanly in front of chest and weigh alternately
+    base.leftElbow = [-1.52 - 0.22 * s, 0, 0.16];
+    base.rightElbow = [-1.52 + 0.22 * s, 0, -0.16];
+    // Palms turned upward/inward with responsive wrist bounce
+    base.leftWrist = [0.16 + 0.28 * s, 0.65, 0.28];
+    base.rightWrist = [0.16 - 0.28 * s, -0.65, -0.28];
+    // Grounded rhythmic stance
+    base.leftHip = [-0.15 - 0.08 * bounce, 0.05, 0.09];
+    base.rightHip = [-0.15 - 0.08 * bounce, -0.05, -0.09];
+    base.leftKnee = [0.26 + 0.14 * bounce, 0, 0];
+    base.rightKnee = [0.26 + 0.14 * bounce, 0, 0];
+    base.leftAnkle = [-0.11 - 0.06 * bounce, 0, 0];
+    base.rightAnkle = [-0.11 - 0.06 * bounce, 0, 0];
   }
 
   for (const key of Object.keys(base)) {

@@ -584,6 +584,40 @@ export function MusicModuleView({
     [selectedFolderId, sfxFolders, onUpdateData, onMajorChange, onNotify]
   );
 
+  const handleSendVinylTrackToDaw = useCallback(
+    async (track: MusicTrack) => {
+      if (!track.blobId) {
+        onNotify('Vincule um arquivo de áudio offline a esta faixa para enviá-la à DAW.');
+        return;
+      }
+      const blob = await getBlob(track.blobId);
+      if (!blob) {
+        onNotify('Arquivo local da faixa não encontrado.');
+        return;
+      }
+      await handleExportClipToDaw({
+        title: track.title,
+        blob,
+        duration: track.duration || 8,
+        bpm: track.bpm || studioState.daw.bpm || 120,
+      });
+      onNotify(`"${track.title}" enviada como clipe na DAW!`);
+    },
+    [handleExportClipToDaw, onNotify, studioState.daw.bpm]
+  );
+
+  const handleUpdateAlbumSceneLink = useCallback(
+    (albumId: string, sceneRef: string) => {
+      onUpdateData((prev) => ({
+        ...prev,
+        albums: prev.albums.map((a) =>
+          a.id === albumId ? { ...a, linkedSceneRef: sceneRef } : a
+        ),
+      }));
+    },
+    [onUpdateData]
+  );
+
   const handleCreateVinyl = () => {
     const title = newAlbumTitle.trim();
     if (!title) return;
@@ -1113,6 +1147,12 @@ export function MusicModuleView({
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-[var(--cg-ink)]">{album.title}</div>
                       <div className="truncate text-[11px] text-[var(--cg-ink-muted)]">{album.artist}</div>
+                      {album.linkedSceneRef && (
+                        <div className="mt-0.5 inline-flex items-center gap-1 max-w-full rounded-md bg-[#34D399]/12 px-1.5 py-0.5 text-[10px] text-[#34D399]">
+                          <Link2 className="h-2.5 w-2.5 shrink-0" />
+                          <span className="truncate">{album.linkedSceneRef}</span>
+                        </div>
+                      )}
                       <div className="mt-1.5 flex items-center gap-1 whitespace-nowrap">
                         <AccessibleTooltip
                           content={isThisPlaying ? `Pausar ${album.title}` : `Reproduzir ${album.title} na Vitrola`}
@@ -1207,30 +1247,49 @@ export function MusicModuleView({
 
             {/* Active Album Tracklist & Offline Dropzone */}
             {activeAlbum && (
-              <div className="flex flex-col gap-2 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5">
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cg-border)] pb-2">
                   <span className="text-xs font-semibold text-[var(--cg-ink)]">
                     Faixas de &ldquo;{activeAlbum.title}&rdquo; ({activeAlbumTracks.length})
                   </span>
-                  <AccessibleTooltip content="Adicionar músicas do computador (.mp3/.wav/.ogg) à lista de faixas deste álbum" side="left">
-                    <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20">
-                      <Upload className="h-3.5 w-3.5" />
-                      Vincular Áudios Offline (.mp3/.wav/.ogg)
-                      <input
-                        type="file"
-                        accept="audio/*,.mp3,.wav,.ogg"
-                        multiple
-                        aria-label={`Vincular áudios offline ao álbum ${activeAlbum.title}`}
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files?.length) {
-                            void bindOfflineFilesToAlbum(activeAlbum.id, e.target.files);
-                          }
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </AccessibleTooltip>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <AccessibleTooltip
+                      content="Vincular esta trilha sonora a uma obra, capítulo, cena ou personagem"
+                      side="bottom"
+                    >
+                      <div className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1">
+                        <Link2 className="h-3 w-3 text-[#34D399] shrink-0" />
+                        <input
+                          type="text"
+                          value={activeAlbum.linkedSceneRef || ''}
+                          onChange={(e) => handleUpdateAlbumSceneLink(activeAlbum.id, e.target.value)}
+                          placeholder="Vincular obra / cena..."
+                          aria-label="Vincular trilha a obra ou cena"
+                          className="w-36 sm:w-44 bg-transparent text-[11px] text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)] focus:outline-none"
+                        />
+                      </div>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Adicionar músicas do computador (.mp3/.wav/.ogg) à lista de faixas deste álbum" side="left">
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Vincular Áudios Offline</span>
+                        <span className="sm:hidden">Áudios</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.ogg"
+                          multiple
+                          aria-label={`Vincular áudios offline ao álbum ${activeAlbum.title}`}
+                          className="hidden"
+                          onChange={(e) => {
+                            if (e.target.files?.length) {
+                              void bindOfflineFilesToAlbum(activeAlbum.id, e.target.files);
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </AccessibleTooltip>
+                  </div>
                 </div>
 
                 {activeAlbumTracks.length === 0 ? (
@@ -1271,6 +1330,21 @@ export function MusicModuleView({
                             <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] tabular-nums">
                               {trk.duration ? formatTime(trk.duration) : '--:--'}
                             </span>
+                            {trk.blobId && (
+                              <AccessibleTooltip content="Abrir faixa como clipe na DAW multipista" side="left">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleSendVinylTrackToDaw(trk);
+                                  }}
+                                  className="rounded p-1 text-[var(--cg-ink-muted)] opacity-75 transition hover:bg-[#34D399]/20 hover:text-[#34D399] group-hover:opacity-100 cursor-pointer"
+                                  aria-label={`Enviar faixa ${trk.title} para a DAW`}
+                                >
+                                  <AudioLines className="h-3 w-3" />
+                                </button>
+                              </AccessibleTooltip>
+                            )}
                             <AccessibleTooltip content="Remover faixa" side="left">
                               <button
                                 type="button"

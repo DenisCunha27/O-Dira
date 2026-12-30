@@ -49,6 +49,8 @@ export type GachaPartCategoryKey =
   | 'shoes'
   | 'cape'
   | 'wings'
+  | 'wingsLeft'
+  | 'wingsRight'
   | 'tail'
   | 'weapon'
   | 'shield'
@@ -124,6 +126,24 @@ export interface GachaExtraItem {
   opacity?: number;
   /** Relative Z-order among extra items (-20..20) */
   z?: number;
+  /** Optional rig bone to follow hierarchically (e.g. 'shoulder', 'thigh', 'head', 'wings') */
+  rigPart?: GachaRigPartName;
+  /** Optional full limb preset kind so extra arms/legs/eyes/wings behave like originals */
+  limbKind?: 'arm' | 'leg' | 'eye' | 'wing';
+  /** Secondary color set (e.g. pupil colors for extra eye, outline/detail for extra limb) */
+  limbSecondaryColors?: GachaSlotColors;
+  /** For extra eyes: pupil frame index (defaults to main pupil) */
+  pupilFrameIndex?: number;
+  /** For extra eyes: independent pupil movement toggle (default false = follows main eyeGazeX/Y) */
+  independentPupil?: boolean;
+  /** For extra eyes when independentPupil is true */
+  pupilDx?: number;
+  pupilDy?: number;
+  pupilScale?: number;
+  /** For custom vector assets imported from VectorCraft */
+  customAssetId?: string;
+  customSvg?: string;
+  customViewBox?: string;
 }
 
 export type GachaAdjustableSlotId =
@@ -203,6 +223,8 @@ export type GachaAdjustableSlotId =
   | 'shoeRight'
   | 'cape'
   | 'wings'
+  | 'wingsLeft'
+  | 'wingsRight'
   | 'tail'
   | 'weaponRight'
   | 'weaponLeft'
@@ -304,6 +326,7 @@ export interface GachaInclusiveConfig {
   fangs: GachaFangsStyle;
   rings: GachaHearingAidSide;
   ringsColor: string;
+  ringsRightColor?: string;
   blushCalibration: GachaBlushCalibration;
 
   /** Expanded procedural vector capes, tails & wings */
@@ -450,6 +473,7 @@ export interface GachaNebulaConfig {
   capeColors: GachaSlotColors;
   wings: number;
   wingsColors: GachaSlotColors;
+  wingsState?: 'aberta' | 'fechada';
   tail: number;
   tailColors: GachaSlotColors;
   weaponRight: number;
@@ -476,6 +500,8 @@ export interface GachaNebulaConfig {
   extraItems?: GachaExtraItem[];
   /** Optional hidden slots */
   hiddenSlots?: Partial<Record<GachaAdjustableSlotId, boolean>>;
+  /** Optional per-slot color overrides (e.g. individual limb or left/right of double assets) */
+  slotColorOverrides?: Partial<Record<GachaAdjustableSlotId, GachaSlotColors>>;
   /** Real body diversity, continuous joints, inclusive hair, accessibility & fine details */
   inclusive?: GachaInclusiveConfig;
   /** Optional saved looping keyframe animation */
@@ -823,6 +849,8 @@ export function normalizeGachaNebulaConfig(
     rigOverrides: raw.rigOverrides ? { ...raw.rigOverrides } : { ...base.rigOverrides },
     extraItems: Array.isArray(raw.extraItems) ? raw.extraItems.map((it) => ({ ...it })) : [],
     hiddenSlots: raw.hiddenSlots ? { ...raw.hiddenSlots } : {},
+    slotColorOverrides: raw.slotColorOverrides ? { ...raw.slotColorOverrides } : {},
+    wingsState: raw.wingsState === 'fechada' ? 'fechada' : 'aberta',
     inclusive: normalizeGachaInclusiveConfig(raw.inclusive),
     loopAnimation: raw.loopAnimation ?? null,
   };

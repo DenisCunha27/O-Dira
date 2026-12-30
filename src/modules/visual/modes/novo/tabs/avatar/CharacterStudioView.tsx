@@ -20,6 +20,7 @@ import {
   Copy,
   Dices,
   Download,
+  Eye,
   Feather,
   FileCode2,
   FolderArchive,
@@ -28,11 +29,14 @@ import {
   Layers,
   Link2,
   Lock,
+  PersonStanding,
+  PictureInPicture2,
   Plus,
   Redo2,
   RotateCcw,
   Save,
   Shirt,
+  SlidersHorizontal,
   Smile,
   Sparkles,
   Trash2,
@@ -46,6 +50,7 @@ import {
 import type {
   CharacterAvatar,
   CharacterAvatarConfig,
+  GalleryMediaItem,
   VaultNote,
 } from '../../../../../../core/types/vault';
 import {
@@ -69,7 +74,6 @@ import {
   type GachaExtraCapeId,
   type GachaExtraItem,
   type GachaExtraTailId,
-  type GachaExtraWingsId,
   type GachaInclusiveConfig,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
@@ -78,13 +82,28 @@ import {
   type GachaSlotColors,
 } from '../../../../../../shared/utils/gachaNebulaTypes';
 import { SEATED_WHEELCHAIR_RIG_OVERRIDES } from '../../../../../../shared/utils/gachaBodyRig';
-import { GachaWardrobePanel } from './GachaWardrobePanel';
 import {
   GachaAccessibilityControls,
   GachaBodyDiversityControls,
   GachaExtraFantasySelector,
   GachaFaceInclusiveDetails,
+  GachaHandRingsControls,
 } from './GachaInclusivePanel';
+import {
+  createQuickPose,
+  loadQuickPoses,
+  saveQuickPoses,
+  type GachaQuickPose,
+} from '../../../../../../shared/utils/gachaQuickPoses';
+import {
+  loadCustomGachaAssets,
+  parseSvgForCustomAsset,
+  saveCustomGachaAssets,
+  type CustomGachaVectorAsset,
+} from '../../../../../../shared/utils/gachaCustomAssets';
+import { ReferenceImagePopup } from '../../../../shared/ReferenceImagePopup';
+import { CharacterSavedTab } from './CharacterSavedTab';
+import { CharacterExportTab } from './CharacterExportTab';
 import {
   getDefaultExtraAnchor,
   getSlotAdjustment,
@@ -98,10 +117,9 @@ import { AccessibleTooltip } from '../../../../../../shared/ui';
 import { prepareStandaloneAvatarSvg } from '../../../../shared/svgVectorImporter';
 import {
   buildAvatarPartsZip,
+  buildLayeredCharacterExport,
   discoverAvailableAvatarParts,
   extractAvatarPartsSvg,
-  MODULAR_PART_CATEGORY_LABELS,
-  MODULAR_PART_CATEGORY_ORDER,
   type ModularAvatarPartDef,
   type PartExportFraming,
 } from './avatarPartExporter';
@@ -123,6 +141,7 @@ export interface CharacterStudioViewProps {
   universeId: string;
   avatars: CharacterAvatar[];
   characterNotes: VaultNote[];
+  galleryItems?: GalleryMediaItem[];
   initialLinkedNoteId?: string;
   initialAvatarId?: string;
   initialCharacterName?: string;
@@ -135,12 +154,15 @@ export interface CharacterStudioViewProps {
     svgText: string;
     pngBlob?: Blob;
     rigJson: string;
+    exportMode?: 'image' | 'layered_group';
+    layeredParts?: Array<{ id: string; label: string; svgText: string; pngBlob?: Blob }>;
   }) => void;
   onCloseStudio?: () => void;
   onNotify: (msg: string) => void;
 }
 
-type StudioTabId = 'base' | 'cabelo' | 'rosto' | 'roupas' | 'acessorios' | 'extras' | 'cena';
+type MainStudioMode = 'salvos' | 'estudio' | 'exportacao';
+type StudioTabId = 'base' | 'cabelo' | 'rosto' | 'roupas' | 'acessorios' | 'extras' | 'poses';
 type RandLockKey = 'hair' | 'face' | 'clothes' | 'accessories' | 'colors' | 'pose';
 
 function HairIcon({ className }: { className?: string }) {
@@ -173,7 +195,7 @@ const MAIN_TABS: ReadonlyArray<{
   { id: 'roupas', label: 'Roupas', renderIcon: (c) => <Shirt className={c} /> },
   { id: 'acessorios', label: 'Acessórios', renderIcon: (c) => <Glasses className={c} /> },
   { id: 'extras', label: 'Extras', renderIcon: (c) => <Feather className={c} /> },
-  { id: 'cena', label: 'Cena', renderIcon: (c) => <ImageIcon className={c} /> },
+  { id: 'poses', label: 'Poses', renderIcon: (c) => <PersonStanding className={c} /> },
 ];
 
 const SKIN_SWATCHES = SKIN_PALETTE.map((s) => s.skin);
@@ -530,12 +552,14 @@ function readStudioDraft(key: string): CharStudioDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CharStudioDraft> | null;
     if (!parsed || typeof parsed !== 'object' || !parsed.config) return null;
+    const validTabs: StudioTabId[] = ['base', 'cabelo', 'rosto', 'roupas', 'acessorios', 'extras', 'poses'];
+    const parsedTab = parsed.activeTab && validTabs.includes(parsed.activeTab) ? parsed.activeTab : 'base';
     return {
       editingId: typeof parsed.editingId === 'string' ? parsed.editingId : null,
       name: typeof parsed.name === 'string' ? parsed.name : 'Novo Personagem',
       linkedNoteId: typeof parsed.linkedNoteId === 'string' ? parsed.linkedNoteId : '',
       config: ensureGachaConfig(parsed.config),
-      activeTab: parsed.activeTab ?? 'base',
+      activeTab: parsedTab,
       canvasMode: parsed.canvasMode ?? 'editar',
       openSections: parsed.openSections,
     };
@@ -557,6 +581,7 @@ export function CharacterStudioView({
   universeId,
   avatars,
   characterNotes,
+  galleryItems = [],
   initialLinkedNoteId,
   initialAvatarId,
   initialCharacterName,
@@ -632,19 +657,20 @@ export function CharacterStudioView({
   );
   const [extrasDrawerOpen, setExtrasDrawerOpen] = useState(true);
 
-  const [savedOpen, setSavedOpen] = useState(false);
-  const [wardrobeOpen, setWardrobeOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
+  const [mainMode, setMainMode] = useState<MainStudioMode>('estudio');
+  const [refSpawnSignal, setRefSpawnSignal] = useState(0);
+  const [quickPoses, setQuickPoses] = useState<GachaQuickPose[]>(() => loadQuickPoses());
+  const [quickPoseDraftName, setQuickPoseDraftName] = useState('');
+  const [customAssets, setCustomAssets] = useState<CustomGachaVectorAsset[]>(() => loadCustomGachaAssets());
   const [randLocks, setRandLocks] = useState<Partial<Record<RandLockKey, boolean>>>({});
   const [randOpen, setRandOpen] = useState(false);
-  const [partsModalOpen, setPartsModalOpen] = useState(false);
   const [availableParts, setAvailableParts] = useState<ModularAvatarPartDef[]>([]);
   const [selectedPartIds, setSelectedPartIds] = useState<Set<string>>(new Set());
   const [partFraming, setPartFraming] = useState<PartExportFraming>('tight');
   const [saving, setSaving] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const customSvgInputRef = useRef<HTMLInputElement | null>(null);
   const savingSelfRef = useRef(false);
   const preDragSnapshotRef = useRef<CharacterAvatarConfig | null>(null);
   const latestDraftRef = useRef<CharStudioDraft>({
@@ -707,10 +733,7 @@ export function CharacterStudioView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSavedOpen(false);
-        setExportOpen(false);
         setRandOpen(false);
-        setPartsModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -820,6 +843,155 @@ export function CharacterStudioView({
     });
     onNotify('Pose sentada aplicada para cadeira de rodas.');
   }, [gacha.rigOverrides, updateGacha, onNotify]);
+
+  const handleAddExtraLimb = useCallback(
+    (kind: 'arm' | 'leg' | 'eye' | 'wing', frameOverride?: number) => {
+      const existingCount = (gacha.extraItems ?? []).filter((it) => it.limbKind === kind).length;
+      const offsetStep = existingCount * 14;
+      let newItem: GachaExtraItem;
+      if (kind === 'eye') {
+        newItem = {
+          id: generateId('gex'),
+          category: 'eyeLeft',
+          frameIndex: frameOverride ?? Math.max(1, gacha.eyeLeft),
+          label: `Olho Extra #${existingCount + 1}`,
+          anchor: 'head',
+          rigPart: 'head',
+          limbKind: 'eye',
+          layerOrder: 'front',
+          colors: { ...gacha.eyeLeftColors },
+          limbSecondaryColors: { ...gacha.pupilLeftColors },
+          pupilFrameIndex: gacha.pupilLeft,
+          independentPupil: false,
+          pupilDx: 0,
+          pupilDy: 0,
+          pupilScale: 1,
+          dx: offsetStep,
+          dy: -16 - existingCount * 8,
+          sx: 0.85,
+          sy: 0.85,
+          rot: 0,
+          flipX: false,
+          opacity: 1,
+        };
+      } else if (kind === 'arm') {
+        newItem = {
+          id: generateId('gex'),
+          category: 'hands',
+          frameIndex: frameOverride ?? Math.max(1, gacha.handLeft),
+          label: `Braço Extra #${existingCount + 1}`,
+          anchor: 'body',
+          rigPart: existingCount % 2 === 0 ? 'shoulder' : 'backshoulder',
+          limbKind: 'arm',
+          layerOrder: 'front',
+          colors: { c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor },
+          limbSecondaryColors: { ...gacha.sleevesColors },
+          dx: existingCount % 2 === 0 ? -18 - offsetStep : 18 + offsetStep,
+          dy: 16,
+          sx: 0.95,
+          sy: 0.95,
+          rot: existingCount % 2 === 0 ? 18 : -18,
+          flipX: existingCount % 2 === 1,
+          opacity: 1,
+        };
+      } else if (kind === 'leg') {
+        newItem = {
+          id: generateId('gex'),
+          category: 'shoes',
+          frameIndex: frameOverride ?? Math.max(1, gacha.shoes),
+          label: `Perna Extra #${existingCount + 1}`,
+          anchor: 'body',
+          rigPart: existingCount % 2 === 0 ? 'thigh' : 'backthigh',
+          limbKind: 'leg',
+          layerOrder: 'back',
+          colors: { c1: gacha.skinColor, c2: gacha.skinOutline, c3: gacha.skinColor },
+          limbSecondaryColors: { ...gacha.pantsColors },
+          dx: existingCount % 2 === 0 ? -16 - offsetStep : 16 + offsetStep,
+          dy: 4,
+          sx: 0.95,
+          sy: 0.95,
+          rot: existingCount % 2 === 0 ? 12 : -12,
+          flipX: existingCount % 2 === 1,
+          opacity: 1,
+        };
+      } else {
+        newItem = {
+          id: generateId('gex'),
+          category: 'wings',
+          frameIndex: frameOverride ?? Math.max(1, gacha.wings),
+          label: `Asa Extra #${existingCount + 1}`,
+          anchor: 'back',
+          rigPart: 'wings',
+          limbKind: 'wing',
+          layerOrder: 'back',
+          colors: { ...gacha.wingsColors },
+          dx: existingCount % 2 === 0 ? -24 - offsetStep : 24 + offsetStep,
+          dy: -10,
+          sx: 0.9,
+          sy: 0.9,
+          rot: existingCount % 2 === 0 ? -10 : 10,
+          flipX: existingCount % 2 === 1,
+          opacity: 1,
+        };
+      }
+      updateGacha({ extraItems: [...(gacha.extraItems ?? []), newItem] }, true);
+      setCanvasMode('editar');
+      setSelectedSlot(null);
+      setSelectedExtraId(newItem.id);
+      setExtrasDrawerOpen(true);
+      onNotify(`${newItem.label} adicionado! Arraste no palco ou personalize a cor.`);
+    },
+    [gacha, updateGacha, onNotify]
+  );
+
+  const handleAddCustomVectorAsset = useCallback(
+    (asset: CustomGachaVectorAsset) => {
+      setCustomAssets((prev) => {
+        const next = [asset, ...prev.filter((a) => a.id !== asset.id)];
+        saveCustomGachaAssets(next);
+        return next;
+      });
+      const newItem: GachaExtraItem = {
+        id: generateId('gex'),
+        category: asset.category,
+        frameIndex: 1,
+        label: asset.name,
+        anchor: getDefaultExtraAnchor(asset.category),
+        rigPart: getDefaultExtraAnchor(asset.category) === 'head' ? 'head' : 'body',
+        layerOrder: 'front',
+        colors: { c1: '#ffffff', c2: '#111111', c3: '#ffffff' },
+        customAssetId: asset.id,
+        customSvg: asset.svgInner,
+        customViewBox: asset.viewBox,
+        dx: 0,
+        dy: 0,
+        sx: 0.85,
+        sy: 0.85,
+        rot: 0,
+        flipX: false,
+        opacity: 1,
+      };
+      updateGacha({ extraItems: [...(gacha.extraItems ?? []), newItem] }, true);
+      setCanvasMode('editar');
+      setSelectedSlot(null);
+      setSelectedExtraId(newItem.id);
+      setExtrasDrawerOpen(true);
+    },
+    [gacha.extraItems, updateGacha]
+  );
+
+  const handleSetSlotColorOverride = useCallback(
+    (slotId: GachaAdjustableSlotId, colors: GachaSlotColors | null) => {
+      const next = { ...(gacha.slotColorOverrides ?? {}) };
+      if (colors === null) {
+        delete next[slotId];
+      } else {
+        next[slotId] = colors;
+      }
+      updateGacha({ slotColorOverrides: next }, true);
+    },
+    [gacha.slotColorOverrides, updateGacha]
+  );
 
   const handleAddExtraItem = useCallback(
     (category: GachaPartCategoryKey, label: string, frameIndex: number, colors: GachaSlotColors) => {
@@ -944,11 +1116,14 @@ export function CharacterStudioView({
     });
   }, []);
 
-  const renderPreviewDataUrl = useCallback(async (): Promise<string | undefined> => {
+  const renderPreviewDataUrl = useCallback(async (bustOnly = false): Promise<string | undefined> => {
     const svg = svgRef.current;
     if (!svg) return undefined;
     try {
       const inlined = await cloneSvgWithInlinedImages(svg);
+      if (bustOnly) {
+        inlined.setAttribute('viewBox', '30 16 260 270');
+      }
       const blob = await svgElementToWebpBlob(inlined, 320, 320);
       return await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -969,7 +1144,8 @@ export function CharacterStudioView({
       const isNew = !editingId;
       const id = editingId ?? generateId('avatar');
       const existing = universeAvatars.find((a) => a.id === id);
-      const previewDataUrl = await renderPreviewDataUrl();
+      const previewDataUrl = await renderPreviewDataUrl(false);
+      const bustPreviewDataUrl = linkedNoteId ? await renderPreviewDataUrl(true) : undefined;
 
       const record: CharacterAvatar = {
         id,
@@ -986,8 +1162,9 @@ export function CharacterStudioView({
       onSaveAvatar(record, isNew);
       setEditingId(id);
 
-      if (linkedNoteId && record.previewDataUrl) {
-        onApplyToCharacterNote(linkedNoteId, record.previewDataUrl, id);
+      const noteThumb = bustPreviewDataUrl || record.previewDataUrl;
+      if (linkedNoteId && noteThumb) {
+        onApplyToCharacterNote(linkedNoteId, noteThumb, id);
       }
       onNotify(isNew ? 'Personagem criado e salvo.' : 'Personagem atualizado.');
     } finally {
@@ -1040,7 +1217,7 @@ export function CharacterStudioView({
     setConfig(ensureGachaConfig(av.config));
     setHistory([]);
     setFuture([]);
-    setSavedOpen(false);
+    setMainMode('estudio');
   }, []);
 
   const handleNewCharacter = useCallback(() => {
@@ -1050,8 +1227,54 @@ export function CharacterStudioView({
     setConfig(ensureGachaConfig());
     setHistory([]);
     setFuture([]);
-    setSavedOpen(false);
+    setMainMode('estudio');
   }, []);
+
+  const handleDuplicateVariant = useCallback(
+    (source: CharacterAvatar, variantName: string) => {
+      const now = new Date().toISOString();
+      const id = generateId('avatar');
+      const record: CharacterAvatar = {
+        ...source,
+        id,
+        name: variantName,
+        createdAt: now,
+        updatedAt: now,
+      };
+      onSaveAvatar(record, true);
+      onNotify(`Variante "${variantName}" criada.`);
+    },
+    [onSaveAvatar, onNotify]
+  );
+
+  const handleLinkNote = useCallback(
+    async (avatar: CharacterAvatar | null, noteId: string) => {
+      const targetId = avatar?.id ?? editingId ?? undefined;
+      if (!avatar || avatar.id === editingId) {
+        setLinkedNoteId(noteId);
+      }
+      if (avatar) {
+        const updated: CharacterAvatar = {
+          ...avatar,
+          linkedNoteId: noteId || undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        onSaveAvatar(updated, false);
+      }
+      if (!noteId) {
+        onNotify('Vínculo com ficha removido.');
+        return;
+      }
+      const bustDataUrl = (await renderPreviewDataUrl(true)) ?? avatar?.previewDataUrl;
+      if (bustDataUrl) {
+        onApplyToCharacterNote(noteId, bustDataUrl, targetId);
+        onNotify('Personagem vinculada à ficha (miniatura do busto aplicada).');
+      } else {
+        onNotify('Personagem vinculada à ficha.');
+      }
+    },
+    [editingId, onSaveAvatar, renderPreviewDataUrl, onApplyToCharacterNote, onNotify]
+  );
 
   const handleRandomize = useCallback(() => {
     updateGacha(randomizeGachaNebulaConfig(gacha, categoryCounts, { ...randLocks, pose: true }));
@@ -1060,7 +1283,6 @@ export function CharacterStudioView({
   const handleExportWebp = useCallback(async () => {
     const svg = svgRef.current;
     if (!svg) return;
-    setExportOpen(false);
     try {
       const inlined = await cloneSvgWithInlinedImages(svg);
       const blob = await svgElementToWebpBlob(inlined, 1024, 1024);
@@ -1074,7 +1296,6 @@ export function CharacterStudioView({
   const handleExportSvg = useCallback(async () => {
     const svg = svgRef.current;
     if (!svg) return;
-    setExportOpen(false);
     const inlined = await cloneSvgWithInlinedImages(svg);
     const standalone = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: transparentExport });
     triggerFileDownload(
@@ -1085,17 +1306,28 @@ export function CharacterStudioView({
     onNotify('SVG independente exportado.');
   }, [name, transparentExport, onNotify]);
 
-  const handleOpenPartsModal = useCallback(async () => {
+  const handleRefreshAvailableParts = useCallback(async () => {
     const svg = svgRef.current;
     if (!svg) return;
-    setExportOpen(false);
     const inlined = await cloneSvgWithInlinedImages(svg);
     const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
     const parts = discoverAvailableAvatarParts(rawSvg);
     setAvailableParts(parts);
-    setSelectedPartIds(new Set(parts.map((p) => p.id)));
-    setPartsModalOpen(true);
+    setSelectedPartIds((prev) => {
+      if (prev.size === 0) return new Set(parts.map((p) => p.id));
+      const validIds = new Set(parts.map((p) => p.id));
+      const kept = Array.from(prev).filter((id) => validIds.has(id));
+      return new Set(kept.length > 0 ? kept : parts.map((p) => p.id));
+    });
   }, []);
+
+  useEffect(() => {
+    if (mainMode !== 'exportacao') return;
+    const timer = window.setTimeout(() => {
+      void handleRefreshAvailableParts();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [mainMode, handleRefreshAvailableParts]);
 
   const handleDownloadPartsZip = useCallback(async () => {
     const svg = svgRef.current;
@@ -1109,27 +1341,11 @@ export function CharacterStudioView({
     onNotify('Pacote ZIP com partes modulares baixado.');
   }, [selectedPartIds, name, partFraming, onNotify]);
 
-  const handleSendPartToVector = useCallback(async () => {
-    const svg = svgRef.current;
-    if (!svg || !onSendToStudio || selectedPartIds.size === 0) return;
-    const inlined = await cloneSvgWithInlinedImages(svg);
-    const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
-    const extracted = extractAvatarPartsSvg(rawSvg, Array.from(selectedPartIds), {
-      framing: partFraming,
-    });
-    if (!extracted) return;
-    const rigJson = JSON.stringify(buildAvatarRigManifest(name || 'personagem', config), null, 2);
-    onSendToStudio({
-      target: 'vector',
-      name: `${name || 'Personagem'} (Partes)`,
-      svgText: extracted.svg,
-      rigJson,
-    });
-    setPartsModalOpen(false);
-  }, [selectedPartIds, partFraming, name, config, onSendToStudio]);
-
   const handleSendToStudio = useCallback(
-    async (target: 'pixel_anim' | 'vector' | 'video' | 'rig_json') => {
+    async (
+      target: 'pixel_anim' | 'vector' | 'video' | 'rig_json',
+      exportMode: 'image' | 'layered_group' = 'image'
+    ) => {
       const svg = svgRef.current;
       if (!svg) return;
       const inlined = await cloneSvgWithInlinedImages(svg);
@@ -1152,18 +1368,72 @@ export function CharacterStudioView({
       }
 
       if (!onSendToStudio) return;
-      const svgText = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+      const rawSvg = prepareStandaloneAvatarSvg(inlined, { stripBackdrop: true });
+      const charName = name.trim() || 'Personagem';
+
+      if (exportMode === 'layered_group' && (target === 'vector' || target === 'pixel_anim')) {
+        const discovered =
+          availableParts.length > 0 ? availableParts : discoverAvailableAvatarParts(rawSvg);
+        const idsToExport =
+          selectedPartIds.size > 0
+            ? Array.from(selectedPartIds)
+            : discovered.map((p) => p.id);
+        const bundle = buildLayeredCharacterExport(rawSvg, charName, idsToExport);
+        const layeredParts: Array<{ id: string; label: string; svgText: string; pngBlob?: Blob }> = [];
+
+        if (target === 'pixel_anim') {
+          for (const part of bundle.parts) {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(part.svg, 'image/svg+xml');
+            const partSvgEl = doc.documentElement as unknown as SVGSVGElement;
+            const partBlob = await renderAvatarSvgToPngBlob(partSvgEl, 640, 1280).catch(() => undefined);
+            layeredParts.push({
+              id: part.id,
+              label: part.label,
+              svgText: part.svg,
+              pngBlob: partBlob,
+            });
+          }
+        } else {
+          for (const part of bundle.parts) {
+            layeredParts.push({
+              id: part.id,
+              label: part.label,
+              svgText: part.svg,
+            });
+          }
+        }
+
+        const pngBlob =
+          target === 'pixel_anim'
+            ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
+            : undefined;
+        onSendToStudio({
+          target,
+          name: charName,
+          svgText: bundle.groupedSvg,
+          pngBlob,
+          rigJson,
+          exportMode: 'layered_group',
+          layeredParts,
+        });
+        return;
+      }
+
+      const svgText =
+        selectedPartIds.size > 0 && selectedPartIds.size < availableParts.length
+          ? (extractAvatarPartsSvg(rawSvg, Array.from(selectedPartIds), { framing: partFraming })?.svg ?? rawSvg)
+          : rawSvg;
       const pngBlob =
         target === 'pixel_anim' || target === 'video'
           ? await renderAvatarSvgToPngBlob(inlined, 640, 1280)
           : undefined;
-      onSendToStudio({ target, name: name || 'Personagem', svgText, pngBlob, rigJson });
+      onSendToStudio({ target, name: charName, svgText, pngBlob, rigJson, exportMode: 'image' });
     },
-    [name, config, onSendToStudio, onNotify]
+    [name, config, onSendToStudio, onNotify, availableParts, selectedPartIds, partFraming]
   );
 
   const handleExportJson = useCallback(() => {
-    setExportOpen(false);
     const payload = JSON.stringify({ name, config }, null, 2);
     triggerFileDownload(
       `${sanitizePartSlug(name || 'personagem')}.json`,
@@ -1174,7 +1444,6 @@ export function CharacterStudioView({
   }, [name, config, onNotify]);
 
   const handleCopyJson = useCallback(async () => {
-    setExportOpen(false);
     try {
       await navigator.clipboard.writeText(JSON.stringify({ name, config }));
       onNotify('JSON copiado para a área de transferência.');
@@ -1296,13 +1565,141 @@ export function CharacterStudioView({
             </div>
 
             {selectedExtra ? (
-              <GachaColorEditor
-                label={`Cor: ${selectedExtra.label}`}
-                colors={selectedExtra.colors}
-                layers={THREE_LAYERS}
-                palette={OUTFIT_PALETTE}
-                onChange={(colors) => updateExtraItem(selectedExtra.id, { colors })}
-              />
+              <div className="space-y-2">
+                <GachaColorEditor
+                  label={`Cor: ${selectedExtra.label}`}
+                  colors={selectedExtra.colors}
+                  layers={selectedExtra.limbKind === 'eye' ? EYE_LAYERS : THREE_LAYERS}
+                  palette={
+                    selectedExtra.limbKind === 'eye'
+                      ? EYE_PALETTE
+                      : selectedExtra.limbKind === 'arm' || selectedExtra.limbKind === 'leg'
+                        ? SKIN_SWATCHES
+                        : OUTFIT_PALETTE
+                  }
+                  onChange={(colors) => updateExtraItem(selectedExtra.id, { colors })}
+                />
+
+                {selectedExtra.limbKind === 'arm' || selectedExtra.limbKind === 'leg' ? (
+                  <GachaColorEditor
+                    label={`Cor Roupa: ${selectedExtra.label}`}
+                    colors={
+                      selectedExtra.limbSecondaryColors ??
+                      (selectedExtra.limbKind === 'arm' ? gacha.sleevesColors : gacha.pantsColors)
+                    }
+                    layers={THREE_LAYERS}
+                    palette={OUTFIT_PALETTE}
+                    onChange={(limbSecondaryColors) =>
+                      updateExtraItem(selectedExtra.id, { limbSecondaryColors })
+                    }
+                  />
+                ) : null}
+
+                {selectedExtra.limbKind === 'eye' ? (
+                  <div className="p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--cg-ink)]">
+                        Mover pupila individualmente
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(selectedExtra.independentPupil)}
+                        onClick={() =>
+                          updateExtraItem(selectedExtra.id, {
+                            independentPupil: !selectedExtra.independentPupil,
+                          })
+                        }
+                        className="px-2 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer"
+                        style={{
+                          backgroundColor: selectedExtra.independentPupil
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-surface)',
+                          borderColor: selectedExtra.independentPupil
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-border)',
+                          color: selectedExtra.independentPupil ? '#ffffff' : 'var(--cg-ink-muted)',
+                        }}
+                      >
+                        {selectedExtra.independentPupil ? 'Individual' : 'Em conjunto'}
+                      </button>
+                    </div>
+                    {selectedExtra.independentPupil ? (
+                      <div className="space-y-1.5 text-[11px]">
+                        <label className="flex items-center gap-2">
+                          <span className="w-12 text-[var(--cg-ink-muted)]">Pupila X</span>
+                          <input
+                            type="range"
+                            min={-10}
+                            max={10}
+                            step={0.5}
+                            value={selectedExtra.pupilDx ?? 0}
+                            aria-label="Posição X da pupila do olho extra"
+                            onChange={(e) =>
+                              updateExtraItem(selectedExtra.id, { pupilDx: Number(e.target.value) })
+                            }
+                            className="flex-1 accent-[var(--cg-accent)]"
+                          />
+                          <span className="w-8 text-right font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                            {selectedExtra.pupilDx ?? 0}
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <span className="w-12 text-[var(--cg-ink-muted)]">Pupila Y</span>
+                          <input
+                            type="range"
+                            min={-8}
+                            max={8}
+                            step={0.5}
+                            value={selectedExtra.pupilDy ?? 0}
+                            aria-label="Posição Y da pupila do olho extra"
+                            onChange={(e) =>
+                              updateExtraItem(selectedExtra.id, { pupilDy: Number(e.target.value) })
+                            }
+                            className="flex-1 accent-[var(--cg-accent)]"
+                          />
+                          <span className="w-8 text-right font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                            {selectedExtra.pupilDy ?? 0}
+                          </span>
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <span className="w-12 text-[var(--cg-ink-muted)]">Escala</span>
+                          <input
+                            type="range"
+                            min={0.45}
+                            max={1.6}
+                            step={0.05}
+                            value={selectedExtra.pupilScale ?? 1}
+                            aria-label="Escala da pupila do olho extra"
+                            onChange={(e) =>
+                              updateExtraItem(selectedExtra.id, {
+                                pupilScale: Number(e.target.value),
+                              })
+                            }
+                            className="flex-1 accent-[var(--cg-accent)]"
+                          />
+                          <span className="w-8 text-right font-mono tabular-nums text-[var(--cg-ink-muted)]">
+                            {Math.round((selectedExtra.pupilScale ?? 1) * 100)}%
+                          </span>
+                        </label>
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-[var(--cg-ink-muted)]">
+                        Acompanhando automaticamente o olhar dos olhos originais.
+                      </p>
+                    )}
+                    <GachaColorEditor
+                      label={`Pupila: ${selectedExtra.label}`}
+                      colors={selectedExtra.limbSecondaryColors ?? gacha.pupilLeftColors}
+                      layers={THREE_LAYERS}
+                      palette={EYE_PALETTE}
+                      onChange={(limbSecondaryColors) =>
+                        updateExtraItem(selectedExtra.id, { limbSecondaryColors })
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -1473,6 +1870,204 @@ export function CharacterStudioView({
             </span>
           </label>
         </div>
+
+        {/* Extra Limbs (Task 1 & 10) */}
+        <StudioSection
+          title="Membros Extras (Braços, Pernas, Olhos, Asas)"
+          valueBadge={
+            extraItems.filter((it) => Boolean(it.limbKind)).length > 0
+              ? String(extraItems.filter((it) => Boolean(it.limbKind)).length)
+              : '—'
+          }
+          open={openSections['base:extraLimbs'] ?? true}
+          onToggle={() => toggleSection('base:extraLimbs')}
+        >
+          <p className="text-[11px] text-[var(--cg-ink-muted)]">
+            Adicione membros extras totalmente articulados com o esqueleto, cor independente e pupilas sincronizadas ou individuais.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleAddExtraLimb('arm')}
+              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+              <span>Braço</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddExtraLimb('leg')}
+              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+              <span>Perna</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddExtraLimb('eye')}
+              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+              <span>Olho</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleAddExtraLimb('wing')}
+              className="h-8 px-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--cg-accent)]" />
+              <span>Asa</span>
+            </button>
+          </div>
+        </StudioSection>
+
+        {/* Optional Individual Color per Limb (Task 12) */}
+        <StudioSection
+          title="Cor Individual por Membro (Opcional)"
+          valueBadge={
+            Object.keys(gacha.slotColorOverrides ?? {}).length > 0
+              ? String(Object.keys(gacha.slotColorOverrides ?? {}).length)
+              : '—'
+          }
+          open={Boolean(openSections['base:limbColors'])}
+          onToggle={() => toggleSection('base:limbColors')}
+        >
+          <div className="space-y-1.5">
+            {(
+              [
+                ['headSkin', 'Cabeça'],
+                ['torsoSkin', 'Torso Superior'],
+                ['torsoLowerSkin', 'Torso Inferior'],
+                ['armLeftSkin', 'Braço Esq.'],
+                ['armRightSkin', 'Braço Dir.'],
+                ['forearmLeft', 'Antebraço Esq.'],
+                ['forearmRight', 'Antebraço Dir.'],
+                ['handLeft', 'Mão Esq.'],
+                ['handRight', 'Mão Dir.'],
+                ['thighLeftSkin', 'Coxa Esq.'],
+                ['thighRightSkin', 'Coxa Dir.'],
+                ['footLeftSkin', 'Perna/Pé Esq.'],
+                ['footRightSkin', 'Perna/Pé Dir.'],
+              ] as ReadonlyArray<readonly [GachaAdjustableSlotId, string]>
+            ).map(([slotId, slotLbl]) => {
+              const override = gacha.slotColorOverrides?.[slotId];
+              return (
+                <div key={slotId} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="text-[var(--cg-ink)]">{slotLbl}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSetSlotColorOverride(slotId, override ? null : { ...skinColors })
+                      }
+                      className="px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer"
+                      style={{
+                        backgroundColor: override ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                        borderColor: override ? 'var(--cg-accent)' : 'var(--cg-border)',
+                        color: override ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                      }}
+                    >
+                      {override ? 'Personalizada (Reset)' : 'Usar Padrão'}
+                    </button>
+                  </div>
+                  {override ? (
+                    <GachaColorEditor
+                      label={slotLbl}
+                      colors={override}
+                      layers={TWO_LAYERS}
+                      palette={SKIN_SWATCHES}
+                      onChange={(next) => handleSetSlotColorOverride(slotId, next)}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </StudioSection>
+
+        {/* Custom Vector Assets from VectorCraft (Task 9) */}
+        <StudioSection
+          title="Peças Personalizadas (Vetor ↔ Personagem)"
+          valueBadge={customAssets.length > 0 ? String(customAssets.length) : '—'}
+          open={Boolean(openSections['base:customVector'])}
+          onToggle={() => toggleSection('base:customVector')}
+        >
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => customSvgInputRef.current?.click()}
+                className="h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer"
+                style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Importar SVG do Vetor</span>
+              </button>
+              <input
+                ref={customSvgInputRef}
+                type="file"
+                accept="image/svg+xml,.svg"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const parsed = parseSvgForCustomAsset(
+                      String(reader.result || ''),
+                      file.name.replace(/\.svg$/i, ''),
+                      'headAcc'
+                    );
+                    if (!parsed) {
+                      onNotify('Arquivo SVG inválido.');
+                      return;
+                    }
+                    handleAddCustomVectorAsset(parsed);
+                    onNotify(`Peça vetorial "${parsed.name}" adicionada!`);
+                  };
+                  reader.readAsText(file);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            {customAssets.length > 0 ? (
+              <div className="grid grid-cols-2 gap-1.5">
+                {customAssets.map((asset) => (
+                  <div
+                    key={asset.id}
+                    className="flex items-center justify-between gap-1.5 p-1.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleAddCustomVectorAsset(asset)}
+                      className="flex-1 min-w-0 text-left text-[11px] font-medium text-[var(--cg-ink)] truncate cursor-pointer"
+                    >
+                      + {asset.name}
+                    </button>
+                    <AccessibleTooltip content="Remover da biblioteca">
+                      <button
+                        type="button"
+                        aria-label={`Remover asset ${asset.name}`}
+                        onClick={() => {
+                          const next = customAssets.filter((a) => a.id !== asset.id);
+                          setCustomAssets(next);
+                          saveCustomGachaAssets(next);
+                        }}
+                        className="w-5 h-5 inline-flex items-center justify-center rounded text-red-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </AccessibleTooltip>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[10px] text-[var(--cg-ink-muted)]">
+                Importe qualquer arquivo `.svg` exportado do modo Vetor para usar como peça manipulável.
+              </p>
+            )}
+          </div>
+        </StudioSection>
 
         {/* Decoupled Bust Contour & Split Torso */}
         <StudioSection
@@ -1711,19 +2306,34 @@ export function CharacterStudioView({
         onClear={gacha.eyeLeft > 0 ? () => updateGacha({ eyeLeft: 0, eyeRight: 0 }) : undefined}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia</span>
-          <button
-            type="button"
-            onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
-            className="px-2 py-0.5 text-[11px] rounded border cursor-pointer"
-            style={{
-              backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
-              borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
-              color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-            }}
-          >
-            {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
-          </button>
+          <span className="text-[11px] text-[var(--cg-ink-muted)]">Heterocromia & Olhos Extras</span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => handleAddExtraLimb('eye')}
+              className="px-2 py-0.5 text-[11px] rounded border inline-flex items-center gap-1 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--cg-surface-soft)',
+                borderColor: 'var(--cg-border)',
+                color: 'var(--cg-ink)',
+              }}
+            >
+              <Plus className="w-3 h-3 text-[var(--cg-accent)]" />
+              <span>Olho Extra</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updateGacha({ linkEyes: !gacha.linkEyes })}
+              className="px-2 py-0.5 text-[11px] rounded border cursor-pointer"
+              style={{
+                backgroundColor: !gacha.linkEyes ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                borderColor: !gacha.linkEyes ? 'var(--cg-accent)' : 'var(--cg-border)',
+                color: !gacha.linkEyes ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
+              }}
+            >
+              {gacha.linkEyes ? 'Vinculados' : 'Independentes'}
+            </button>
+          </div>
         </div>
         <EyeGazeControl
           x={gacha.eyeGazeX ?? 0}
@@ -1760,7 +2370,7 @@ export function CharacterStudioView({
           compactHeader
           colors={gacha.eyeLeftColors}
           onChange={(v) => updateGacha(gacha.linkEyes ? { eyeLeft: v, eyeRight: v } : { eyeLeft: v })}
-          onAddExtra={(idx) => handleAddExtraItem('eyeLeft', 'Olho', idx, gacha.eyeLeftColors)}
+          onAddExtra={(idx) => handleAddExtraLimb('eye', idx)}
         />
         {!gacha.linkEyes ? (
           <GachaAssetGrid
@@ -2011,12 +2621,51 @@ export function CharacterStudioView({
         onClear={gacha.earLeft > 0 ? () => updateGacha({ earLeft: 0, earRight: 0 }) : undefined}
       >
         <GachaColorEditor
-          label="Orelhas"
+          label="Orelhas (Ambas)"
           colors={gacha.earColors}
           layers={THREE_LAYERS}
           palette={SKIN_SWATCHES}
           onChange={(earColors) => updateGacha({ earColors })}
         />
+        <div className="flex flex-wrap gap-1.5">
+          {(['earLeft', 'earRight'] as const).map((sideSlot) => {
+            const sideLabel = sideSlot === 'earLeft' ? 'Orelha Esq.' : 'Orelha Dir.';
+            const ov = gacha.slotColorOverrides?.[sideSlot];
+            return (
+              <button
+                key={sideSlot}
+                type="button"
+                onClick={() => handleSetSlotColorOverride(sideSlot, ov ? null : { ...gacha.earColors })}
+                className="px-2 py-0.5 text-[10px] rounded border cursor-pointer"
+                style={{
+                  backgroundColor: ov ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                  borderColor: ov ? 'var(--cg-accent)' : 'var(--cg-border)',
+                  color: ov ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                }}
+              >
+                {ov ? `${sideLabel}: Cor Própria (Reset)` : `+ Cor ${sideLabel}`}
+              </button>
+            );
+          })}
+        </div>
+        {gacha.slotColorOverrides?.earLeft ? (
+          <GachaColorEditor
+            label="Cor: Orelha Esq."
+            colors={gacha.slotColorOverrides.earLeft}
+            layers={THREE_LAYERS}
+            palette={SKIN_SWATCHES}
+            onChange={(c) => handleSetSlotColorOverride('earLeft', c)}
+          />
+        ) : null}
+        {gacha.slotColorOverrides?.earRight ? (
+          <GachaColorEditor
+            label="Cor: Orelha Dir."
+            colors={gacha.slotColorOverrides.earRight}
+            layers={THREE_LAYERS}
+            palette={SKIN_SWATCHES}
+            onChange={(c) => handleSetSlotColorOverride('earRight', c)}
+          />
+        ) : null}
         <GachaAssetGrid
           category="ears"
           label="Orelhas"
@@ -2036,6 +2685,7 @@ export function CharacterStudioView({
       key: string;
       cat: GachaPartCategoryKey;
       slot: GachaAdjustableSlotId;
+      rightSlot?: GachaAdjustableSlotId;
       label: string;
       val: number;
       fallback: number;
@@ -2047,15 +2697,15 @@ export function CharacterStudioView({
       { key: 'cloth:shirtExtra', cat: 'shirtExtra', slot: 'shirtExtra', label: 'Camisa 2', val: gacha.shirtExtra, fallback: 309, colors: gacha.shirtExtraColors, setVal: (shirtExtra) => updateGacha({ shirtExtra }), setCol: (shirtExtraColors) => updateGacha({ shirtExtraColors }) },
       { key: 'cloth:jacket', cat: 'jacket', slot: 'jacket', label: 'Jaqueta', val: gacha.jacket, fallback: 151, colors: gacha.jacketColors, setVal: (jacket) => updateGacha({ jacket }), setCol: (jacketColors) => updateGacha({ jacketColors }) },
       { key: 'cloth:shirtLogo', cat: 'shirtLogo', slot: 'shirtLogo', label: 'Estampa', val: gacha.shirtLogo, fallback: 94, colors: gacha.shirtLogoColors, setVal: (shirtLogo) => updateGacha({ shirtLogo }), setCol: (shirtLogoColors) => updateGacha({ shirtLogoColors }) },
-      { key: 'cloth:sleeves', cat: 'sleevesUpper', slot: 'sleevesLeft', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
-      { key: 'cloth:shoulder', cat: 'shoulder', slot: 'shoulderLeft', label: 'Ombreiras', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
-      { key: 'cloth:wrist', cat: 'wrist', slot: 'wristLeft', label: 'Pulsos', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
-      { key: 'cloth:gloves', cat: 'gloves', slot: 'glovesLeft', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
-      { key: 'cloth:pants', cat: 'pantsThigh', slot: 'pantsThighLeft', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
-      { key: 'cloth:socks', cat: 'socksLeg', slot: 'socksLegLeft', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
-      { key: 'cloth:thighAcc', cat: 'thighAcc', slot: 'thighAccLeft', label: 'Acessório Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
-      { key: 'cloth:knee', cat: 'knee', slot: 'kneeLeft', label: 'Joelheiras', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
-      { key: 'cloth:shoes', cat: 'shoes', slot: 'shoeLeft', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
+      { key: 'cloth:sleeves', cat: 'sleevesUpper', slot: 'sleevesLeft', rightSlot: 'sleevesRight', label: 'Mangas', val: gacha.sleeves, fallback: 184, colors: gacha.sleevesColors, setVal: (sleeves) => updateGacha({ sleeves }), setCol: (sleevesColors) => updateGacha({ sleevesColors }) },
+      { key: 'cloth:shoulder', cat: 'shoulder', slot: 'shoulderLeft', rightSlot: 'shoulderRight', label: 'Ombreiras', val: gacha.shoulder, fallback: 42, colors: gacha.shoulderColors, setVal: (shoulder) => updateGacha({ shoulder }), setCol: (shoulderColors) => updateGacha({ shoulderColors }) },
+      { key: 'cloth:wrist', cat: 'wrist', slot: 'wristLeft', rightSlot: 'wristRight', label: 'Pulsos', val: gacha.wrist, fallback: 57, colors: gacha.wristColors, setVal: (wrist) => updateGacha({ wrist }), setCol: (wristColors) => updateGacha({ wristColors }) },
+      { key: 'cloth:gloves', cat: 'gloves', slot: 'glovesLeft', rightSlot: 'glovesRight', label: 'Luvas', val: gacha.gloves, fallback: 20, colors: gacha.glovesColors, setVal: (gloves) => updateGacha({ gloves }), setCol: (glovesColors) => updateGacha({ glovesColors }) },
+      { key: 'cloth:pants', cat: 'pantsThigh', slot: 'pantsThighLeft', rightSlot: 'pantsThighRight', label: 'Calças', val: gacha.pants, fallback: 90, colors: gacha.pantsColors, setVal: (pants) => updateGacha({ pants }), setCol: (pantsColors) => updateGacha({ pantsColors }) },
+      { key: 'cloth:socks', cat: 'socksLeg', slot: 'socksLegLeft', rightSlot: 'socksLegRight', label: 'Meias', val: gacha.socks, fallback: 170, colors: gacha.socksColors, setVal: (socks) => updateGacha({ socks }), setCol: (socksColors) => updateGacha({ socksColors }) },
+      { key: 'cloth:thighAcc', cat: 'thighAcc', slot: 'thighAccLeft', rightSlot: 'thighAccRight', label: 'Acessório Coxa', val: gacha.thighAcc, fallback: 24, colors: gacha.thighAccColors, setVal: (thighAcc) => updateGacha({ thighAcc }), setCol: (thighAccColors) => updateGacha({ thighAccColors }) },
+      { key: 'cloth:knee', cat: 'knee', slot: 'kneeLeft', rightSlot: 'kneeRight', label: 'Joelheiras', val: gacha.knee, fallback: 39, colors: gacha.kneeColors, setVal: (knee) => updateGacha({ knee }), setCol: (kneeColors) => updateGacha({ kneeColors }) },
+      { key: 'cloth:shoes', cat: 'shoes', slot: 'shoeLeft', rightSlot: 'shoeRight', label: 'Sapatos', val: gacha.shoes, fallback: 152, colors: gacha.shoesColors, setVal: (shoes) => updateGacha({ shoes }), setCol: (shoesColors) => updateGacha({ shoesColors }) },
     ];
 
     return (
@@ -2077,6 +2727,51 @@ export function CharacterStudioView({
               palette={OUTFIT_PALETTE}
               onChange={item.setCol}
             />
+            {item.rightSlot ? (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    [item.slot, `${item.label} Esq.`],
+                    [item.rightSlot, `${item.label} Dir.`],
+                  ] as const).map(([sideSlot, sideLabel]) => {
+                    const ov = gacha.slotColorOverrides?.[sideSlot];
+                    return (
+                      <button
+                        key={sideSlot}
+                        type="button"
+                        onClick={() => handleSetSlotColorOverride(sideSlot, ov ? null : { ...item.colors })}
+                        className="px-2 py-0.5 text-[10px] rounded border cursor-pointer"
+                        style={{
+                          backgroundColor: ov ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                          borderColor: ov ? 'var(--cg-accent)' : 'var(--cg-border)',
+                          color: ov ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                        }}
+                      >
+                        {ov ? `${sideLabel}: Cor Própria (Reset)` : `+ Cor ${sideLabel}`}
+                      </button>
+                    );
+                  })}
+                </div>
+                {gacha.slotColorOverrides?.[item.slot] ? (
+                  <GachaColorEditor
+                    label={`Cor: ${item.label} Esq.`}
+                    colors={gacha.slotColorOverrides[item.slot]!}
+                    layers={THREE_LAYERS}
+                    palette={OUTFIT_PALETTE}
+                    onChange={(c) => handleSetSlotColorOverride(item.slot, c)}
+                  />
+                ) : null}
+                {gacha.slotColorOverrides?.[item.rightSlot] ? (
+                  <GachaColorEditor
+                    label={`Cor: ${item.label} Dir.`}
+                    colors={gacha.slotColorOverrides[item.rightSlot]!}
+                    layers={THREE_LAYERS}
+                    palette={OUTFIT_PALETTE}
+                    onChange={(c) => handleSetSlotColorOverride(item.rightSlot!, c)}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             <GachaAdjustPanel
               slotId={item.slot}
               slotLabel={item.label}
@@ -2127,8 +2822,28 @@ export function CharacterStudioView({
     return (
       <div className="space-y-2">
         <StudioSection
-          title="Acessibilidade & Anéis (Cadeira, Próteses, Muletas, Auditivo)"
-          open={openSections['acc:accessibility'] ?? true}
+          title="Anéis"
+          valueBadge={inclusive.rings !== 'nenhum' ? inclusive.rings : '—'}
+          open={openSections['acc:rings'] ?? true}
+          onToggle={() => toggleSection('acc:rings')}
+          onClear={inclusive.rings !== 'nenhum' ? () => updateInclusive({ rings: 'nenhum' }) : undefined}
+        >
+          <GachaHandRingsControls
+            inclusive={inclusive}
+            onPatchInclusive={updateInclusive}
+            slotAdjust={{
+              adjustments: gacha.adjustments,
+              hiddenSlots: gacha.hiddenSlots,
+              onChange: updateAdjustment,
+              onToggleHidden: toggleSlotHidden,
+              onReset: resetAdjustment,
+            }}
+          />
+        </StudioSection>
+
+        <StudioSection
+          title="Acessibilidade (Cadeira, Próteses, Muletas, Auditivo)"
+          open={openSections['acc:accessibility'] ?? false}
           onToggle={() => toggleSection('acc:accessibility')}
         >
           <GachaAccessibilityControls
@@ -2233,11 +2948,128 @@ export function CharacterStudioView({
               />
             ) : null}
             {item.cat === 'wings' ? (
-              <GachaExtraFantasySelector
-                kind="wings"
-                value={inclusive.extraWings}
-                onChange={(v) => updateInclusive({ extraWings: v as GachaExtraWingsId })}
-              />
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
+                  <span className="text-[11px] font-medium text-[var(--cg-ink)]">
+                    Estado das Asas
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => updateGacha({ wingsState: 'aberta' })}
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer"
+                      style={{
+                        backgroundColor:
+                          (gacha.wingsState ?? 'aberta') === 'aberta'
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-surface)',
+                        borderColor:
+                          (gacha.wingsState ?? 'aberta') === 'aberta'
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-border)',
+                        color:
+                          (gacha.wingsState ?? 'aberta') === 'aberta'
+                            ? '#ffffff'
+                            : 'var(--cg-ink-muted)',
+                      }}
+                    >
+                      Aberta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateGacha({ wingsState: 'fechada' })}
+                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer"
+                      style={{
+                        backgroundColor:
+                          gacha.wingsState === 'fechada'
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-surface)',
+                        borderColor:
+                          gacha.wingsState === 'fechada'
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-border)',
+                        color:
+                          gacha.wingsState === 'fechada' ? '#ffffff' : 'var(--cg-ink-muted)',
+                      }}
+                    >
+                      Fechada
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddExtraLimb('wing')}
+                      className="px-2 py-1 text-[11px] font-medium rounded-md border inline-flex items-center gap-1 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--cg-surface)',
+                        borderColor: 'var(--cg-border)',
+                        color: 'var(--cg-ink)',
+                      }}
+                    >
+                      <Plus className="w-3 h-3 text-[var(--cg-accent)]" />
+                      <span>Extra</span>
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[10px] text-[var(--cg-ink-muted)]">
+                  Dica: clique em cada asa no palco para editar individualmente, ou segure Shift para editar as 2 juntas.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(['wingsLeft', 'wingsRight'] as const).map((sideSlot) => {
+                    const sideLabel = sideSlot === 'wingsLeft' ? 'Asa Esq.' : 'Asa Dir.';
+                    const ov = gacha.slotColorOverrides?.[sideSlot];
+                    return (
+                      <button
+                        key={sideSlot}
+                        type="button"
+                        onClick={() => handleSetSlotColorOverride(sideSlot, ov ? null : { ...gacha.wingsColors })}
+                        className="px-2 py-0.5 text-[10px] rounded border cursor-pointer"
+                        style={{
+                          backgroundColor: ov ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
+                          borderColor: ov ? 'var(--cg-accent)' : 'var(--cg-border)',
+                          color: ov ? 'var(--cg-accent-text)' : 'var(--cg-ink-muted)',
+                        }}
+                      >
+                        {ov ? `${sideLabel}: Cor Própria (Reset)` : `+ Cor ${sideLabel}`}
+                      </button>
+                    );
+                  })}
+                </div>
+                {gacha.slotColorOverrides?.wingsLeft ? (
+                  <GachaColorEditor
+                    label="Cor: Asa Esq."
+                    colors={gacha.slotColorOverrides.wingsLeft}
+                    layers={THREE_LAYERS}
+                    palette={OUTFIT_PALETTE}
+                    onChange={(c) => handleSetSlotColorOverride('wingsLeft', c)}
+                  />
+                ) : null}
+                {gacha.slotColorOverrides?.wingsRight ? (
+                  <GachaColorEditor
+                    label="Cor: Asa Dir."
+                    colors={gacha.slotColorOverrides.wingsRight}
+                    layers={THREE_LAYERS}
+                    palette={OUTFIT_PALETTE}
+                    onChange={(c) => handleSetSlotColorOverride('wingsRight', c)}
+                  />
+                ) : null}
+                <GachaAdjustPanel
+                  slotId="wingsLeft"
+                  slotLabel="Asa Esq."
+                  adjustment={getSlotAdjustment(gacha.adjustments, 'wingsLeft')}
+                  hidden={Boolean(gacha.hiddenSlots?.wingsLeft)}
+                  onChange={(adj) => updateAdjustment('wingsLeft', adj)}
+                  onToggleHidden={() => toggleSlotHidden('wingsLeft')}
+                  onReset={() => resetAdjustment('wingsLeft')}
+                />
+                <GachaAdjustPanel
+                  slotId="wingsRight"
+                  slotLabel="Asa Dir."
+                  adjustment={getSlotAdjustment(gacha.adjustments, 'wingsRight')}
+                  hidden={Boolean(gacha.hiddenSlots?.wingsRight)}
+                  onChange={(adj) => updateAdjustment('wingsRight', adj)}
+                  onToggleHidden={() => toggleSlotHidden('wingsRight')}
+                  onReset={() => resetAdjustment('wingsRight')}
+                />
+              </div>
             ) : item.cat === 'cape' ? (
               <GachaExtraFantasySelector
                 kind="cape"
@@ -2251,15 +3083,17 @@ export function CharacterStudioView({
                 onChange={(v) => updateInclusive({ extraTail: v as GachaExtraTailId })}
               />
             ) : null}
-            <GachaAdjustPanel
-              slotId={item.slot}
-              slotLabel={item.label}
-              adjustment={getSlotAdjustment(gacha.adjustments, item.slot)}
-              hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
-              onChange={(adj) => updateAdjustment(item.slot, adj)}
-              onToggleHidden={() => toggleSlotHidden(item.slot)}
-              onReset={() => resetAdjustment(item.slot)}
-            />
+            {item.cat !== 'wings' ? (
+              <GachaAdjustPanel
+                slotId={item.slot}
+                slotLabel={item.label}
+                adjustment={getSlotAdjustment(gacha.adjustments, item.slot)}
+                hidden={Boolean(gacha.hiddenSlots?.[item.slot])}
+                onChange={(adj) => updateAdjustment(item.slot, adj)}
+                onToggleHidden={() => toggleSlotHidden(item.slot)}
+                onReset={() => resetAdjustment(item.slot)}
+              />
+            ) : null}
             <GachaAssetGrid
               category={item.cat}
               label={item.label}
@@ -2268,7 +3102,11 @@ export function CharacterStudioView({
               compactHeader
               colors={item.colors}
               onChange={item.setVal}
-              onAddExtra={(idx) => handleAddExtraItem(item.cat, item.label, idx, item.colors)}
+              onAddExtra={(idx) =>
+                item.cat === 'wings'
+                  ? handleAddExtraLimb('wing', idx)
+                  : handleAddExtraItem(item.cat, item.label, idx, item.colors)
+              }
             />
           </StudioSection>
         ))}
@@ -2276,108 +3114,94 @@ export function CharacterStudioView({
     );
   };
 
-  const renderSceneTab = () => (
-    <div className="space-y-2.5">
-      <div className="space-y-1.5">
+  const renderPosesTab = () => (
+    <div className="space-y-3">
+      <div className="space-y-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-          Fundo do Palco
+          Poses Rápidas
         </span>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-          {BACKDROP_SWATCHES.map((bg) => {
-            const active =
-              bg.id === 'transparente'
-                ? config.backdrop === 'transparente'
-                : config.backdrop !== 'transparente' &&
-                  config.backdropColorA === bg.a &&
-                  config.backdropColorB === bg.b;
-            return (
-              <button
-                key={bg.id}
-                type="button"
-                onClick={() =>
-                  commitConfig((prev) => ({
-                    ...prev,
-                    backdrop: bg.id,
-                    backdropColorA: bg.a,
-                    backdropColorB: bg.b,
-                  }))
-                }
-                className="flex items-center gap-2 px-2 py-1.5 rounded-lg border text-xs cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--cg-surface-soft)',
-                  borderColor: active ? 'var(--cg-accent)' : 'var(--cg-border)',
-                  color: 'var(--cg-ink)',
-                }}
-              >
-                <span
-                  className="w-4 h-4 rounded-sm shrink-0 border border-white/15"
-                  style={{
-                    background:
-                      bg.id === 'transparente'
-                        ? 'repeating-conic-gradient(#64748b 0% 25%, #1e293b 0% 50%) 50%/8px 8px'
-                        : `linear-gradient(180deg, ${bg.a}, ${bg.b})`,
-                  }}
-                />
-                <span className="truncate">{bg.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <p className="text-[11px] text-[var(--cg-ink-muted)]">
+          Aplique a Pose Padrão ou T-Pose, ou salve a pose atual do rig para reutilizar rapidamente.
+        </p>
       </div>
 
-      <GachaColorEditor
-        label="Cores do Gradiente de Fundo"
-        colors={{
-          c1: config.backdropColorA || '#141925',
-          c2: config.backdropColorB || '#0B0E16',
-          c3: config.backdropColorA || '#141925',
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const label = quickPoseDraftName.trim() || `Pose #${quickPoses.filter((p) => !p.builtIn).length + 1}`;
+          const created = createQuickPose(label, gacha.poseIndex, gacha.rigOverrides);
+          const next = [...quickPoses, created];
+          setQuickPoses(next);
+          saveQuickPoses(next);
+          setQuickPoseDraftName('');
+          onNotify(`Pose rápida "${label}" salva.`);
         }}
-        layers={[
-          { key: 'c1', label: 'Topo' },
-          { key: 'c2', label: 'Base' },
-        ]}
-        onChange={(next) =>
-          commitConfig((prev) => ({
-            ...prev,
-            backdrop: 'solido',
-            backdropColorA: next.c1,
-            backdropColorB: next.c2,
-          }))
-        }
-      />
-
-      {characterNotes.length > 0 ? (
-        <div
-          className="p-2.5 rounded-lg border space-y-1.5"
-          style={{ backgroundColor: 'var(--cg-surface-soft)', borderColor: 'var(--cg-border)' }}
+        className="flex items-center gap-1.5"
+      >
+        <input
+          type="text"
+          value={quickPoseDraftName}
+          onChange={(e) => setQuickPoseDraftName(e.target.value)}
+          placeholder="Nome da pose atual..."
+          aria-label="Nome da pose rápida"
+          className="flex-1 h-8 px-2.5 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-bg)] text-xs text-[var(--cg-ink)]"
+        />
+        <button
+          type="submit"
+          className="h-8 px-3 rounded-lg inline-flex items-center gap-1 text-xs font-medium cursor-pointer shrink-0"
+          style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
         >
-          <label
-            htmlFor="gacha-link-note"
-            className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--cg-ink-muted)]"
+          <Plus className="w-3.5 h-3.5" />
+          <span>Salvar Pose</span>
+        </button>
+      </form>
+
+      <div className="grid grid-cols-2 gap-1.5">
+        {quickPoses.map((pose) => (
+          <div
+            key={pose.id}
+            className="flex items-center justify-between gap-1.5 p-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]"
           >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>Vincular à Ficha de Personagem</span>
-          </label>
-          <select
-            id="gacha-link-note"
-            value={linkedNoteId}
-            onChange={(e) => setLinkedNoteId(e.target.value)}
-            className="w-full h-8 px-2 text-xs rounded-md border outline-none"
-            style={{
-              backgroundColor: 'var(--cg-surface)',
-              borderColor: 'var(--cg-border)',
-              color: 'var(--cg-ink)',
-            }}
-          >
-            <option value="">Sem vínculo</option>
-            {characterNotes.map((n) => (
-              <option key={n.id} value={n.id}>
-                {n.title || 'Sem título'}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                updateGacha(
+                  {
+                    poseIndex: pose.poseIndex,
+                    rigOverrides: { ...pose.rigOverrides },
+                  },
+                  true
+                );
+                onNotify(`Pose aplicada: ${pose.name}`);
+              }}
+              className="flex-1 min-w-0 text-left cursor-pointer"
+            >
+              <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
+                {pose.name}
+              </div>
+              <div className="text-[10px] text-[var(--cg-ink-muted)]">
+                {pose.builtIn ? 'Base' : `${Object.keys(pose.rigOverrides).length} ossos`}
+              </div>
+            </button>
+            {!pose.builtIn ? (
+              <AccessibleTooltip content={`Excluir pose ${pose.name}`}>
+                <button
+                  type="button"
+                  aria-label={`Excluir pose ${pose.name}`}
+                  onClick={() => {
+                    const next = quickPoses.filter((p) => p.id !== pose.id);
+                    setQuickPoses(next);
+                    saveQuickPoses(next);
+                  }}
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-red-400 cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            ) : null}
+          </div>
+        ))}
+      </div>
     </div>
   );
 
@@ -2388,10 +3212,10 @@ export function CharacterStudioView({
       className="w-full h-full flex flex-col overflow-hidden"
       style={{ backgroundColor: 'var(--cg-bg)', color: 'var(--cg-ink)' }}
     >
-      {/* Compact single-line header */}
+      {/* Compact single-line header with 3 main tabs: Salvos | Estúdio | Exportação */}
       <header
         data-testid="char-studio-topbar"
-        className="h-11 shrink-0 px-2.5 border-b flex items-center justify-between gap-2 flex-nowrap"
+        className="h-11 shrink-0 px-2 border-b flex items-center justify-between gap-1.5 flex-nowrap"
         style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -2415,13 +3239,53 @@ export function CharacterStudioView({
             onChange={(e) => setName(e.target.value)}
             aria-label="Nome do personagem"
             placeholder="Nome do personagem"
-            className="h-8 px-2.5 text-xs font-medium rounded-md border outline-none min-w-0 w-full max-w-[220px]"
+            className="h-8 px-2 text-xs font-medium rounded-md border outline-none min-w-0 w-full max-w-[160px] sm:max-w-[200px]"
             style={{
               backgroundColor: 'var(--cg-surface-soft)',
               borderColor: 'var(--cg-border)',
               color: 'var(--cg-ink)',
             }}
           />
+
+          {/* 3 Main Studio Tabs: Salvos | Estúdio | Exportação (icon-only on mobile, compact on desktop) */}
+          <nav
+            aria-label="Abas principais do Estúdio de Personagens"
+            role="tablist"
+            className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border shrink-0"
+            style={{
+              backgroundColor: 'var(--cg-surface-soft)',
+              borderColor: 'var(--cg-border)',
+            }}
+          >
+            {(
+              [
+                { id: 'salvos', label: `Salvos (${universeAvatars.length})`, short: 'Salvos', icon: <Users className="w-3.5 h-3.5" /> },
+                { id: 'estudio', label: 'Estúdio', short: 'Estúdio', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+                { id: 'exportacao', label: 'Exportação', short: 'Exportar', icon: <Download className="w-3.5 h-3.5" /> },
+              ] as const
+            ).map((tab) => {
+              const active = mainMode === tab.id;
+              return (
+                <AccessibleTooltip key={tab.id} content={tab.label} side="bottom">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={tab.label}
+                    onClick={() => setMainMode(tab.id)}
+                    className="h-7 px-2 rounded-md inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
+                      color: active ? '#ffffff' : 'var(--cg-ink-muted)',
+                    }}
+                  >
+                    {tab.icon}
+                    <span className="hidden md:inline">{tab.short}</span>
+                  </button>
+                </AccessibleTooltip>
+              );
+            })}
+          </nav>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
@@ -2451,223 +3315,29 @@ export function CharacterStudioView({
             </button>
           </AccessibleTooltip>
 
+          <AccessibleTooltip content="Abrir janela flutuante de imagem de referência">
+            <button
+              type="button"
+              aria-label="Imagem de referência"
+              onClick={() => setRefSpawnSignal((s) => s + 1)}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+              style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
+            >
+              <PictureInPicture2 className="w-[15px] h-[15px]" />
+            </button>
+          </AccessibleTooltip>
+
           <AccessibleTooltip content="Resetar personagem">
             <button
               type="button"
               aria-label="Resetar personagem"
               onClick={() => updateGacha(createDefaultGachaNebulaConfig())}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
+              className="w-8 h-8 hidden sm:inline-flex items-center justify-center rounded-md border cursor-pointer"
               style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
             >
               <RotateCcw className="w-[15px] h-[15px]" />
             </button>
           </AccessibleTooltip>
-
-          {/* Modular Wardrobe button */}
-          <AccessibleTooltip content="Guarda-Roupa Modular (Outfits, Penteados e Paletas)">
-            <button
-              type="button"
-              aria-label="Guarda-Roupa Modular"
-              aria-expanded={wardrobeOpen}
-              onClick={() => {
-                setWardrobeOpen((v) => !v);
-                setSavedOpen(false);
-                setExportOpen(false);
-              }}
-              className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
-              style={{
-                backgroundColor: wardrobeOpen ? 'var(--cg-accent-soft)' : 'transparent',
-                borderColor: wardrobeOpen ? 'var(--cg-accent)' : 'var(--cg-border)',
-                color: wardrobeOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-              }}
-            >
-              <Shirt className="w-[15px] h-[15px]" />
-            </button>
-          </AccessibleTooltip>
-
-          {/* Saved avatars popover */}
-          <div className="relative">
-            <AccessibleTooltip content={`Personagens salvos (${universeAvatars.length})`}>
-              <button
-                type="button"
-                aria-label="Personagens salvos"
-                aria-expanded={savedOpen}
-                onClick={() => {
-                  setSavedOpen((v) => !v);
-                  setExportOpen(false);
-                }}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
-                style={{
-                  backgroundColor: savedOpen ? 'var(--cg-accent-soft)' : 'transparent',
-                  borderColor: 'var(--cg-border)',
-                  color: savedOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-                }}
-              >
-                <Users className="w-[15px] h-[15px]" />
-              </button>
-            </AccessibleTooltip>
-
-            {savedOpen ? (
-              <div
-                className="absolute right-0 top-10 z-30 w-72 max-h-80 overflow-y-auto rounded-xl border p-2 shadow-2xl space-y-1.5"
-                style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
-              >
-                <div
-                  className="flex items-center justify-between px-1 pb-1 border-b"
-                  style={{ borderColor: 'var(--cg-border)' }}
-                >
-                  <span className="text-xs font-semibold">Salvos ({universeAvatars.length})</span>
-                  <AccessibleTooltip content="Novo personagem">
-                    <button
-                      type="button"
-                      aria-label="Novo personagem"
-                      onClick={handleNewCharacter}
-                      className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
-                      style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </AccessibleTooltip>
-                </div>
-                {universeAvatars.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-[var(--cg-ink-muted)]">
-                    Nenhum personagem salvo
-                  </div>
-                ) : (
-                  universeAvatars.map((av) => (
-                    <div
-                      key={av.id}
-                      className="group flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer"
-                      style={{
-                        backgroundColor:
-                          av.id === editingId ? 'var(--cg-accent-soft)' : 'var(--cg-surface-soft)',
-                        borderColor: av.id === editingId ? 'var(--cg-accent)' : 'var(--cg-border)',
-                      }}
-                      onClick={() => handleLoadSaved(av)}
-                    >
-                      <div className="w-9 h-9 rounded-md overflow-hidden shrink-0 bg-black/20">
-                        {av.previewDataUrl ? (
-                          <img
-                            src={av.previewDataUrl}
-                            alt={av.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <AvatarSvg config={av.config} name={av.name} className="w-full h-full" />
-                        )}
-                      </div>
-                      <span className="text-xs font-medium truncate flex-1">{av.name}</span>
-                      <AccessibleTooltip content="Excluir personagem">
-                        <button
-                          type="button"
-                          aria-label={`Excluir ${av.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteAvatar(av.id);
-                            if (editingId === av.id) setEditingId(null);
-                          }}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-md opacity-100 md:opacity-0 md:group-hover:opacity-100 text-red-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </AccessibleTooltip>
-                    </div>
-                  ))
-                )}
-              </div>
-            ) : null}
-          </div>
-
-          {/* Export / Import popover */}
-          <div className="relative">
-            <AccessibleTooltip content="Exportar / Importar">
-              <button
-                type="button"
-                aria-label="Exportar e importar"
-                aria-expanded={exportOpen}
-                onClick={() => {
-                  setExportOpen((v) => !v);
-                  setSavedOpen(false);
-                }}
-                className="w-8 h-8 inline-flex items-center justify-center rounded-md border cursor-pointer"
-                style={{
-                  backgroundColor: exportOpen ? 'var(--cg-accent-soft)' : 'transparent',
-                  borderColor: 'var(--cg-border)',
-                  color: exportOpen ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-                }}
-              >
-                <Download className="w-[15px] h-[15px]" />
-              </button>
-            </AccessibleTooltip>
-
-            {exportOpen ? (
-              <div
-                className="absolute right-0 top-10 z-30 w-52 rounded-xl border p-1.5 shadow-2xl flex flex-col gap-0.5"
-                style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
-              >
-                <button
-                  type="button"
-                  onClick={() => void handleExportWebp()}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>Baixar WebP (1024px)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportSvg()}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <FileCode2 className="w-3.5 h-3.5" />
-                  <span>Baixar SVG</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleOpenPartsModal()}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <FolderArchive className="w-3.5 h-3.5" />
-                  <span>Exportar Partes (.zip)</span>
-                </button>
-                <div className="my-1 border-t" style={{ borderColor: 'var(--cg-border)' }} />
-                <button
-                  type="button"
-                  onClick={handleExportJson}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Exportar JSON</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyJson()}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copiar JSON</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExportOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md text-left hover:bg-white/5 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Importar JSON</span>
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={handleImportJsonFile}
-          />
 
           <AccessibleTooltip content="Salvar personagem (Ctrl+S)">
             <button
@@ -2688,208 +3358,166 @@ export function CharacterStudioView({
         </div>
       </header>
 
-      {/* Main Split Workspace */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden pb-20 lg:pb-0">
-        {/* Left: Interactive Gacha Nebula Stage */}
-        <section
-          className="w-full lg:w-[46%] xl:w-[48%] h-[320px] sm:h-[380px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r"
-          style={{ borderColor: 'var(--cg-border)' }}
-        >
-          <GachaNebulaStage
-            svgRef={svgRef}
-            config={config}
-            name={name}
-            transparent={transparentExport}
-            canvasMode={canvasMode}
-            selectedSlot={selectedSlot}
-            selectedExtraId={selectedExtraId}
-            selectedRigPart={selectedRigPart}
-            onChangeCanvasMode={(nextMode) => {
-              setCanvasMode(nextMode);
-              if (nextMode !== 'editar') {
-                setSelectedSlot(null);
-                setSelectedExtraId(null);
-              }
-              if (nextMode !== 'posar') setSelectedRigPart(null);
-            }}
-            onSelectSlot={setSelectedSlot}
-            onSelectExtra={setSelectedExtraId}
-            onSelectRigPart={setSelectedRigPart}
-            onPatchGacha={updateGacha}
-            onToggleTransparent={() => setTransparentExport((v) => !v)}
-            onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
-            onSendToStudio={onSendToStudio ? (t) => void handleSendToStudio(t) : undefined}
-          />
-        </section>
-
-        {/* Right: Organized Category Tabs & Inspector */}
-        <section
-          className="flex-1 min-h-0 flex flex-col"
-          style={{ backgroundColor: 'var(--cg-surface)' }}
-        >
-          <nav
-            aria-label="Categorias do criador"
-            className="shrink-0 px-2 py-1.5 border-b flex items-center gap-1 overflow-x-auto"
-            style={{ borderColor: 'var(--cg-border)' }}
-            role="tablist"
-          >
-            {MAIN_TABS.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
-                  className="px-2.5 h-8 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium shrink-0 transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
-                    color: active ? '#ffffff' : 'var(--cg-ink-muted)',
-                  }}
-                >
-                  {tab.renderIcon('w-[15px] h-[15px]')}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5">
-            {renderExtraItemsBar()}
-            {activeTab === 'base' ? renderBaseTab() : null}
-            {activeTab === 'cabelo' ? renderHairTab() : null}
-            {activeTab === 'rosto' ? renderFaceTab() : null}
-            {activeTab === 'roupas' ? renderClothesTab() : null}
-            {activeTab === 'acessorios' ? renderAccessoriesTab() : null}
-            {activeTab === 'extras' ? renderExtrasTab() : null}
-            {activeTab === 'cena' ? renderSceneTab() : null}
-          </div>
-        </section>
-      </div>
-
-      {/* Modular Parts Export Modal */}
-      {partsModalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
-          onClick={() => setPartsModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[82vh] flex flex-col rounded-xl border shadow-2xl overflow-hidden"
-            style={{ backgroundColor: 'var(--cg-surface)', borderColor: 'var(--cg-border)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div
-              className="px-3.5 py-2.5 border-b flex items-center justify-between gap-2"
-              style={{ borderColor: 'var(--cg-border)' }}
-            >
-              <span className="text-xs font-semibold">
-                Exportar Partes Modulares ({selectedPartIds.size}/{availableParts.length})
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPartFraming((f) => (f === 'tight' ? 'full' : 'tight'))}
-                  className="px-2 py-1 text-[11px] rounded border cursor-pointer"
-                  style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
-                >
-                  {partFraming === 'tight' ? 'Recorte justo' : 'Canvas inteiro'}
-                </button>
-                <AccessibleTooltip content="Fechar">
-                  <button
-                    type="button"
-                    aria-label="Fechar modal"
-                    onClick={() => setPartsModalOpen(false)}
-                    className="w-7 h-7 inline-flex items-center justify-center rounded-md cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </AccessibleTooltip>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-3 space-y-3">
-              {MODULAR_PART_CATEGORY_ORDER.map((cat) => {
-                const items = availableParts.filter((p) => p.category === cat);
-                if (items.length === 0) return null;
-                return (
-                  <div key={cat} className="space-y-1">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-                      {MODULAR_PART_CATEGORY_LABELS[cat]}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {items.map((part) => {
-                        const checked = selectedPartIds.has(part.id);
-                        return (
-                          <button
-                            key={part.id}
-                            type="button"
-                            onClick={() =>
-                              setSelectedPartIds((prev) => {
-                                const next = new Set(prev);
-                                if (next.has(part.id)) next.delete(part.id);
-                                else next.add(part.id);
-                                return next;
-                              })
-                            }
-                            className="px-2 py-1 text-xs rounded-md border inline-flex items-center gap-1 cursor-pointer"
-                            style={{
-                              backgroundColor: checked
-                                ? 'var(--cg-accent-soft)'
-                                : 'var(--cg-surface-soft)',
-                              borderColor: checked ? 'var(--cg-accent)' : 'var(--cg-border)',
-                              color: checked ? 'var(--cg-accent-text)' : 'var(--cg-ink)',
-                            }}
-                          >
-                            {checked ? <Check className="w-3 h-3" /> : null}
-                            <span>{part.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div
-              className="px-3.5 py-2.5 border-t flex items-center justify-end gap-2"
-              style={{ borderColor: 'var(--cg-border)' }}
-            >
-              {onSendToStudio ? (
-                <button
-                  type="button"
-                  disabled={selectedPartIds.size === 0}
-                  onClick={() => void handleSendPartToVector()}
-                  className="px-3 h-8 text-xs font-medium rounded-md border disabled:opacity-40 cursor-pointer"
-                  style={{ borderColor: 'var(--cg-border)', color: 'var(--cg-ink)' }}
-                >
-                  Enviar ao VectorCraft
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={selectedPartIds.size === 0}
-                onClick={() => void handleDownloadPartsZip()}
-                className="px-3 h-8 text-xs font-medium rounded-md disabled:opacity-40 cursor-pointer"
-                style={{ backgroundColor: 'var(--cg-accent)', color: '#ffffff' }}
-              >
-                Baixar ZIP
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {wardrobeOpen ? (
-        <GachaWardrobePanel
-          gacha={gacha}
-          onApplyGacha={(nextGacha, label) => {
-            updateGacha(nextGacha, true);
-            onNotify(`Aplicado do Guarda-Roupa: ${label}`);
+      {/* Main Mode 1: Salvos */}
+      {mainMode === 'salvos' ? (
+        <CharacterSavedTab
+          svgRef={svgRef}
+          avatars={universeAvatars}
+          activeAvatarId={editingId}
+          currentName={name}
+          currentConfig={config}
+          currentLinkedNoteId={linkedNoteId}
+          characterNotes={characterNotes}
+          onSelectForStudio={handleLoadSaved}
+          onNewCharacter={handleNewCharacter}
+          onDeleteAvatar={(id) => {
+            onDeleteAvatar(id);
+            if (editingId === id) setEditingId(null);
           }}
-          onClose={() => setWardrobeOpen(false)}
+          onDuplicateVariant={handleDuplicateVariant}
+          onLinkNote={(av, noteId) => void handleLinkNote(av, noteId)}
+          onApplyGachaToCurrent={(nextGacha, label, newName) => {
+            if (newName) setName(newName);
+            updateGacha(nextGacha, true);
+            onNotify(`Aplicado: ${label}`);
+          }}
+          onNotify={onNotify}
         />
       ) : null}
+
+      {/* Main Mode 2: Estúdio */}
+      {mainMode === 'estudio' ? (
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+          {/* Left: Interactive Gacha Nebula Stage */}
+          <section
+            className="w-full lg:w-[46%] xl:w-[48%] h-[320px] sm:h-[380px] lg:h-full shrink-0 border-b lg:border-b-0 lg:border-r"
+            style={{ borderColor: 'var(--cg-border)' }}
+          >
+            <GachaNebulaStage
+              svgRef={svgRef}
+              config={config}
+              name={name}
+              transparent={transparentExport}
+              canvasMode={canvasMode}
+              selectedSlot={selectedSlot}
+              selectedExtraId={selectedExtraId}
+              selectedRigPart={selectedRigPart}
+              onChangeCanvasMode={(nextMode) => {
+                setCanvasMode(nextMode);
+                if (nextMode !== 'editar') {
+                  setSelectedSlot(null);
+                  setSelectedExtraId(null);
+                }
+                if (nextMode !== 'posar') setSelectedRigPart(null);
+              }}
+              onSelectSlot={setSelectedSlot}
+              onSelectExtra={setSelectedExtraId}
+              onSelectRigPart={setSelectedRigPart}
+              onPatchGacha={updateGacha}
+              onToggleTransparent={() => setTransparentExport((v) => !v)}
+              onToggleFlipX={() => updateGacha({ flipX: !gacha.flipX })}
+              onSendToStudio={onSendToStudio ? (t) => void handleSendToStudio(t, 'layered_group') : undefined}
+            />
+          </section>
+
+          {/* Right: Icon-only Category Tabs & Inspector (mobile-safe without black scrollbar bar) */}
+          <section
+            className="flex-1 lg:min-h-0 flex flex-col"
+            style={{ backgroundColor: 'var(--cg-surface)' }}
+          >
+            <nav
+              aria-label="Categorias do criador"
+              className="shrink-0 px-2 py-1.5 border-b flex items-center justify-around sm:justify-start gap-1 overflow-x-auto no-scrollbar"
+              style={{
+                borderColor: 'var(--cg-border)',
+                backgroundColor: 'var(--cg-surface)',
+              }}
+              role="tablist"
+            >
+              {MAIN_TABS.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <AccessibleTooltip key={tab.id} content={tab.label} side="bottom">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={tab.label}
+                      onClick={() => setActiveTab(tab.id)}
+                      className="w-9 h-8 rounded-lg inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      style={{
+                        backgroundColor: active ? 'var(--cg-accent)' : 'transparent',
+                        color: active ? '#ffffff' : 'var(--cg-ink-muted)',
+                      }}
+                    >
+                      {tab.renderIcon('w-[16px] h-[16px]')}
+                    </button>
+                  </AccessibleTooltip>
+                );
+              })}
+            </nav>
+
+            <div className="flex-1 lg:min-h-0 lg:overflow-y-auto p-2.5 pb-16 lg:pb-4">
+              {renderExtraItemsBar()}
+              {activeTab === 'base' ? renderBaseTab() : null}
+              {activeTab === 'cabelo' ? renderHairTab() : null}
+              {activeTab === 'rosto' ? renderFaceTab() : null}
+              {activeTab === 'roupas' ? renderClothesTab() : null}
+              {activeTab === 'acessorios' ? renderAccessoriesTab() : null}
+              {activeTab === 'extras' ? renderExtrasTab() : null}
+              {activeTab === 'poses' ? renderPosesTab() : null}
+            </div>
+          </section>
+        </div>
+      ) : null}
+
+      {/* Main Mode 3: Exportação */}
+      {mainMode === 'exportacao' ? (
+        <CharacterExportTab
+          svgRef={svgRef}
+          name={name}
+          config={config}
+          transparentExport={transparentExport}
+          onToggleTransparent={() => setTransparentExport((v) => !v)}
+          onPatchConfig={commitConfig}
+          availableParts={availableParts}
+          selectedPartIds={selectedPartIds}
+          onTogglePartId={(id) =>
+            setSelectedPartIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            })
+          }
+          onSelectAllParts={() => setSelectedPartIds(new Set(availableParts.map((p) => p.id)))}
+          onClearAllParts={() => setSelectedPartIds(new Set())}
+          onRefreshParts={() => void handleRefreshAvailableParts()}
+          partFraming={partFraming}
+          onChangeFraming={setPartFraming}
+          onExportWebp={() => void handleExportWebp()}
+          onExportSvg={() => void handleExportSvg()}
+          onDownloadPartsZip={() => void handleDownloadPartsZip()}
+          onExportJson={handleExportJson}
+          onCopyJson={() => void handleCopyJson()}
+          onImportJsonFile={handleImportJsonFile}
+          onSendToStudio={
+            onSendToStudio
+              ? (target, mode) => void handleSendToStudio(target, mode)
+              : undefined
+          }
+          onApplyImportedCode={(nextGacha, importedName) => {
+            if (importedName) setName(importedName);
+            updateGacha(nextGacha, true);
+            setMainMode('estudio');
+          }}
+          onAddCustomVectorAsset={handleAddCustomVectorAsset}
+          onNotify={onNotify}
+        />
+      ) : null}
+
+      {/* Floating Reference Image Popup (Task 19) */}
+      <ReferenceImagePopup spawnSignal={refSpawnSignal} galleryItems={galleryItems} />
     </div>
   );
 }

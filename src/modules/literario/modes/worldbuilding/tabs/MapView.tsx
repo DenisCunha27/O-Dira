@@ -21,11 +21,13 @@ import {
   Download,
   Eraser,
   Flame,
+  Globe,
   Grid,
   Home,
   Image as ImageIcon,
   Landmark,
   Layers,
+  Map as MapIcon,
   MapPin as MapPinIcon,
   Maximize,
   Mountain,
@@ -72,6 +74,7 @@ import {
 } from '../../../../../shared/utils/literaryLogic';
 import { triggerFileDownload } from '../../../../../core/store/vaultDb';
 import { MapArtworkSvg } from './MapArtworkSvg';
+import { MapGlobe3D } from './MapGlobe3D';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { useTouchPinchPan } from '../../../../../core/hooks/useTouchPinchPan';
 import { AccessibleTooltip } from '../../../../../shared/ui';
@@ -247,11 +250,15 @@ export function MapView({
   const [routeKind, setRouteKind] = useState<MapRoute['kind']>('maritima');
 
   // New map modal & mobile inspector
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>(() =>
+    maps[0]?.isWorldMap || maps[0]?.preset === 'world' ? '3d' : '2d'
+  );
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [newMapOpen, setNewMapOpen] = useState(false);
   const [newMapName, setNewMapName] = useState('');
   const [newMapSub, setNewMapSub] = useState('');
   const [newMapPreset, setNewMapPreset] = useState<MapPreset>('blank');
+  const [newMapIsWorld, setNewMapIsWorld] = useState(false);
   const [newMapPalette, setNewMapPalette] = useState<MapPalette>('noturno');
   const defaultUnit =
     !settings.maps.defaultScaleUnit || /^l[eé]guas?$/i.test(settings.maps.defaultScaleUnit.trim())
@@ -740,13 +747,17 @@ export function MapView({
       setMapError('Informe o nome do mapa.');
       return;
     }
+    const effectiveIsWorld = newMapIsWorld || newMapPreset === 'world';
     const created: WorldMap = {
       id: generateId('map'),
       universeId,
       parentMapId: newMapParentMapId,
       name: newMapName.trim(),
-      subtitle: newMapSub.trim() || 'Carta personalizada do universo',
-      preset: newMapImage ? 'custom' : newMapPreset,
+      subtitle:
+        newMapSub.trim() ||
+        (effectiveIsWorld ? 'Globo 3D do universo' : 'Carta personalizada do universo'),
+      preset: newMapImage ? (effectiveIsWorld ? 'world' : 'custom') : newMapPreset,
+      isWorldMap: effectiveIsWorld,
       imageUrl: newMapImage,
       drawing: { palette: newMapPalette, shapes: [], stamps: [], labels: [] },
       scaleUnit: newMapUnit.trim() || defaultUnit || 'Km',
@@ -766,18 +777,22 @@ export function MapView({
       }));
     }
     setActiveMapId(created.id);
+    setViewMode(effectiveIsWorld ? '3d' : '2d');
     setNewMapParentMapId(null);
     setNewMapParentPinId(null);
     setSelectedPinId(null);
     setDrawUndo([]);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    if (created.preset === 'blank' && settings.maps.enableVisualCreator) {
+    if (!effectiveIsWorld && created.preset === 'blank' && settings.maps.enableVisualCreator) {
       setTool('draw');
+    } else {
+      setTool('explore');
     }
     setNewMapName('');
     setNewMapSub('');
     setNewMapImage(undefined);
+    setNewMapIsWorld(false);
     setMapError('');
     setNewMapOpen(false);
   };
@@ -1477,7 +1492,9 @@ export function MapView({
                   value={activeMap?.id || ''}
                   aria-label="Selecionar mapa"
                   onChange={(e) => {
+                    const nextMap = maps.find((m) => m.id === e.target.value);
                     setActiveMapId(e.target.value);
+                    setViewMode(nextMap?.isWorldMap || nextMap?.preset === 'world' ? '3d' : '2d');
                     setSelectedPinId(null);
                     setMeasurePoints([]);
                     setDrawUndo([]);
@@ -1514,6 +1531,29 @@ export function MapView({
 
         <div className="flex items-center gap-1.5 shrink-0">
           {activeMap && (
+            <div className="flex items-center gap-0.5 p-0.5 bg-[var(--wb-input-bg)] rounded-xl border border-[var(--wb-border-hairline)]">
+              <WbToolbarIconBtn
+                label="Modo 2D (editar)"
+                active={viewMode === '2d'}
+                onClick={() => setViewMode('2d')}
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+              <WbToolbarIconBtn
+                label="Modo Globo 3D (somente visualização)"
+                active={viewMode === '3d'}
+                onClick={() => {
+                  setTool('explore');
+                  setMeasurePoints([]);
+                  setViewMode('3d');
+                }}
+              >
+                <Globe className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
+            </div>
+          )}
+
+          {activeMap && viewMode === '2d' && (
             <div className="flex items-center gap-0.5 p-0.5 bg-[var(--wb-input-bg)] rounded-xl border border-[var(--wb-border-hairline)]">
               <WbToolbarIconBtn
                 label="Explorar mapa"
@@ -1899,6 +1939,32 @@ export function MapView({
                   </button>
                 </>
               }
+            />
+          </div>
+        ) : viewMode === '3d' ? (
+          <div className="relative flex-1 overflow-hidden bg-[var(--bg-app)]">
+            <MapGlobe3D
+              map={activeMap}
+              pins={visiblePins.map((pin) => ({
+                pin,
+                displayLabel: pin.label,
+                color: pin.color || PIN_COLORS[pin.category] || '#1D4ED8',
+                isChildMap: Boolean(pin.childMapId),
+              }))}
+              selectedPinId={selectedPinId}
+              darkMode={darkMode}
+              showGrid={showGrid}
+              showLabels={showLabels}
+              showRoutes={showRoutes}
+              filteredDrawing={filteredDrawing}
+              visibleRoutes={visibleRoutes}
+              onSelectPin={(pinId) => {
+                setSelectedPinId(pinId);
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setMobileInspectorOpen(true);
+                }
+              }}
+              onSwitchTo2D={() => setViewMode('2d')}
             />
           </div>
         ) : (
@@ -2588,9 +2654,16 @@ export function MapView({
                 <select
                   id="nm-preset"
                   value={newMapPreset}
-                  onChange={(e) => setNewMapPreset(e.target.value as MapPreset)}
+                  onChange={(e) => {
+                    const next = e.target.value as MapPreset;
+                    setNewMapPreset(next);
+                    setNewMapIsWorld(next === 'world');
+                  }}
                   className="wb-input-tonal w-full px-2.5 py-2 text-xs rounded-xl"
                 >
+                  <option value="world" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                    Mapa-Múndi (Globo 3D)
+                  </option>
                   <option value="blank" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                     Folha em branco (desenhar)
                   </option>

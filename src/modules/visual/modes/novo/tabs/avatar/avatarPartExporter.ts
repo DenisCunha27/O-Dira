@@ -91,7 +91,13 @@ const hasId = (id: string) => {
 
 export const AVATAR_MODULAR_PARTS: readonly ModularAvatarPartDef[] = [
   // 1. Cabeça e Rosto
-  { id: 'head_base', label: 'Cabeça', category: 'cabeca_rosto', matchesNode: hasExportPart('head_base') },
+  {
+    id: 'head_base',
+    label: 'Cabeça',
+    category: 'cabeca_rosto',
+    matchesNode: (n) =>
+      hasExportPart('head_base')(n) || hasExportPart('face')(n),
+  },
   { id: 'ears', label: 'Orelhas', category: 'cabeca_rosto', matchesNode: hasExportPart('ears') },
   { id: 'eyes', label: 'Olhos', category: 'cabeca_rosto', matchesNode: hasExportPart('eyes') },
   { id: 'eyebrows', label: 'Sobrancelhas', category: 'cabeca_rosto', matchesNode: hasExportPart('eyebrows') },
@@ -224,7 +230,11 @@ export const AVATAR_MODULAR_PARTS: readonly ModularAvatarPartDef[] = [
     id: 'extra_parts',
     label: 'Peças Extras',
     category: 'roupas_acessorios',
-    matchesNode: (n) => Boolean(n.attrs['data-export-part']?.startsWith('extra_parts_')),
+    matchesNode: (n) =>
+      Boolean(
+        n.attrs['data-export-part']?.startsWith('extra_parts_') ||
+          n.attrs['data-export-part']?.startsWith('extra_')
+      ),
   },
   { id: 'effect', label: 'Efeitos', category: 'roupas_acessorios', matchesNode: hasExportPart('effect') },
   { id: 'frame', label: 'Moldura', category: 'roupas_acessorios', matchesNode: hasExportPart('frame') },
@@ -235,7 +245,7 @@ const PART_BY_ID = new Map<string, ModularAvatarPartDef>(
   AVATAR_MODULAR_PARTS.map((p) => [p.id, p])
 );
 
-const RENDERABLE_TAGS = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'text']);
+const RENDERABLE_TAGS = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'text', 'image']);
 const UI_OVERLAY_ATTRS = ['data-sculpt-ui', 'data-pose-handle', 'data-acc-gizmo'];
 
 function isUiOverlay(node: SvgNode): boolean {
@@ -540,5 +550,80 @@ export async function buildAvatarPartsZip(
     blob,
     fileName: `${charSlug}-partes-${framing}.zip`,
     manifest,
+  };
+}
+
+export interface LayeredAvatarExportPart {
+  id: string;
+  label: string;
+  category: ModularPartCategoryId;
+  svg: string;
+  viewBox: string;
+}
+
+export interface LayeredAvatarExportBundle {
+  groupName: string;
+  groupedSvg: string;
+  viewBox: string;
+  parts: LayeredAvatarExportPart[];
+}
+
+/**
+ * Extracts selected parts in their exact full-canvas coordinates and packs them
+ * both as individual aligned SVGs (for Pixel/Vector multi-layer creation) and as
+ * a single grouped SVG whose top-level `<g>` layer group is named after the character.
+ */
+export function buildLayeredCharacterExport(
+  svgSource: string | SVGSVGElement,
+  characterName: string,
+  partIds: readonly string[],
+  options?: { size?: number; resolveGradients?: boolean }
+): LayeredAvatarExportBundle {
+  const rawSvg = svgSourceToString(svgSource);
+  const parsedRoot = parseSvgXml(rawSvg);
+  const fullViewBox =
+    parsedRoot?.attrs.viewBox ||
+    `0 0 ${parsedRoot?.attrs.width || 320} ${parsedRoot?.attrs.height || 640}`;
+  const groupName = characterName.trim() || 'Personagem';
+  const charSlug = slugify(groupName);
+  const parts: LayeredAvatarExportPart[] = [];
+  const innerGroups: string[] = [];
+
+  for (const partId of partIds) {
+    const def = PART_BY_ID.get(partId);
+    if (!def) continue;
+    const extracted = extractAvatarPartsSvg(rawSvg, [partId], {
+      framing: 'full',
+      size: options?.size ?? 1024,
+      resolveGradients: options?.resolveGradients,
+    });
+    if (!extracted) continue;
+    parts.push({
+      id: def.id,
+      label: def.label,
+      category: def.category,
+      svg: extracted.svg,
+      viewBox: extracted.viewBox,
+    });
+    const innerMatch = extracted.svg.match(/<svg[^>]*>([\s\S]*?)<\/svg>/i);
+    if (innerMatch?.[1]) {
+      const safeLabel = def.label.replace(/"/g, '&quot;');
+      innerGroups.push(
+        `<g id="${charSlug}-${def.id}" data-layer-group="${groupName.replace(/"/g, '&quot;')}" data-layer-name="${safeLabel}" data-export-part="${def.id}">${innerMatch[1]}</g>`
+      );
+    }
+  }
+
+  const safeGroupName = groupName.replace(/"/g, '&quot;');
+  const groupedSvg =
+    innerGroups.length > 0
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fullViewBox}" width="640" height="1280"><g id="group-${charSlug}" data-layer-group-root="true" data-layer-name="${safeGroupName}">${innerGroups.join('')}</g></svg>`
+      : rawSvg;
+
+  return {
+    groupName,
+    groupedSvg,
+    viewBox: fullViewBox,
+    parts,
   };
 }

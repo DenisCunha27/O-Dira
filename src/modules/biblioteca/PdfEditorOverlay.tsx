@@ -6,10 +6,13 @@ import {
   Copy,
   Download,
   Eraser,
+  FileOutput,
   FilePlus2,
   Highlighter,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   MousePointer2,
   PenTool,
   Redo2,
@@ -26,6 +29,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { PdfOverlayItem } from '../../core/types/vault';
 import {
   applyPdfEditsAndSave,
+  extractPdfPages,
   mergePdfBlobs,
   type PdfPagePlanItem,
 } from '../../shared/utils/pdfEditor';
@@ -62,6 +66,9 @@ interface PdfEditorOverlayProps {
   pdfDoc: PDFDocumentProxy;
   initialPage: number;
   initialOverlays: PdfOverlayItem[];
+  embedded?: boolean;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
   onClose: () => void;
   onSaveDraftOverlays: (overlays: PdfOverlayItem[]) => void;
   onSaveBakedPdf: (newBlob: Blob, newPageCount: number) => Promise<void>;
@@ -81,6 +88,9 @@ export function PdfEditorOverlay({
   pdfDoc,
   initialPage,
   initialOverlays,
+  embedded = false,
+  isExpanded = false,
+  onToggleExpand,
   onClose,
   onSaveDraftOverlays,
   onSaveBakedPdf,
@@ -471,6 +481,30 @@ export function PdfEditorOverlay({
     }
   };
 
+  const handleExtractCurrentPage = async () => {
+    setSaving(true);
+    try {
+      const baked = await applyPdfEditsAndSave(workingBlob, {
+        pagePlan,
+        overlays,
+        metadata: { title: bookTitle, author: bookAuthor },
+      });
+      const extracted = await extractPdfPages(baked.blob, [currentPageNumber], {
+        title: `${bookTitle} - Pág. ${currentPageNumber}`,
+        author: bookAuthor,
+      });
+      const outName = fileName.toLowerCase().endsWith('.pdf')
+        ? fileName.replace(/\.pdf$/i, `-pag-${currentPageNumber}.pdf`)
+        : `${bookTitle || 'documento'}-pag-${currentPageNumber}.pdf`;
+      onDownloadBlob(extracted.blob, outName);
+      onNotify(`Página ${currentPageNumber} extraída.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao extrair página.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleBakeAndSave = async (alsoDownload: boolean) => {
     setSaving(true);
     try {
@@ -509,23 +543,46 @@ export function PdfEditorOverlay({
     { id: 'erase', label: 'Apagar anotação', icon: Eraser },
   ];
 
+  const containerClass =
+    embedded && !isExpanded
+      ? 'h-full w-full flex flex-col bg-[var(--bg-app)] text-[var(--cg-ink)] overflow-hidden'
+      : 'fixed inset-0 z-50 flex flex-col bg-[var(--bg-app)] text-[var(--cg-ink)]';
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#080a0f] text-[var(--cg-ink)]">
+    <div className={containerClass}>
       {/* Top Toolbar */}
       <div className="h-12 px-2.5 sm:px-3 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-        <AccessibleTooltip content="Voltar ao leitor (mantém rascunho)" side="bottom">
-          <button
-            type="button"
-            onClick={() => {
-              onSaveDraftOverlays(overlays);
-              onClose();
-            }}
-            aria-label="Voltar ao leitor"
-            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] shrink-0 cursor-pointer"
+        {!embedded && (
+          <AccessibleTooltip content="Fechar editor (mantém rascunho)" side="bottom">
+            <button
+              type="button"
+              onClick={() => {
+                onSaveDraftOverlays(overlays);
+                onClose();
+              }}
+              aria-label="Fechar editor"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] shrink-0 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+        )}
+
+        {onToggleExpand && (
+          <AccessibleTooltip
+            content={isExpanded ? 'Restaurar visualização na aba' : 'Expandir editor em tela cheia'}
+            side="bottom"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </AccessibleTooltip>
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              aria-label={isExpanded ? 'Restaurar visualização' : 'Expandir editor'}
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--cg-surface-soft)] shrink-0 cursor-pointer"
+            >
+              {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          </AccessibleTooltip>
+        )}
 
         <span className="hidden sm:inline text-xs font-semibold truncate max-w-[160px]">
           Editor de PDF · {bookTitle}
@@ -680,6 +737,18 @@ export function PdfEditorOverlay({
               e.target.value = '';
             }}
           />
+          <AccessibleTooltip content="Extrair página atual como novo PDF" side="bottom">
+            <button
+              type="button"
+              onClick={() => void handleExtractCurrentPage()}
+              disabled={saving}
+              aria-label="Extrair página atual"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] hover:border-[var(--cg-accent)] disabled:opacity-45 cursor-pointer shrink-0"
+            >
+              <FileOutput className="w-3.5 h-3.5" />
+            </button>
+          </AccessibleTooltip>
+
           <AccessibleTooltip content="Mesclar outro PDF ao final" side="bottom">
             <button
               type="button"

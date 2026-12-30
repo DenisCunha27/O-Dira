@@ -23,6 +23,7 @@ import {
   Move,
   Pause,
   PersonStanding,
+  PictureInPicture2,
   Play,
   Plus,
   RefreshCw,
@@ -39,7 +40,9 @@ import {
   Video,
 } from 'lucide-react';
 import type {
+  GalleryMediaItem,
   MannequinDeform,
+  MannequinFingerCurl,
   Scene3DData,
   Scene3DModelInstance,
 } from '../../../../core/types/vault';
@@ -76,6 +79,7 @@ import { generateId } from '../../../../shared/utils/vaultLogic';
 import { AccessibleTooltip, CollapsibleInspectorPanel } from '../../../../shared/ui';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import { ReferenceImagePopup } from '../../shared/ReferenceImagePopup';
 import { pickSupportedWebmMimeType } from '../../shared/visualModuleHelpers';
 import {
   DEFAULT_MANNEQUIN_GLB_URL,
@@ -108,11 +112,44 @@ interface Visual3DViewProps {
     scene3dData: Scene3DData;
   }) => Promise<void>;
   onNotify: (msg: string) => void;
+  galleryItems?: GalleryMediaItem[];
 }
 
-type StudioMode = 'pose' | 'deformar' | 'animacao';
+type StudioMode = 'pose' | 'mover' | 'deformar' | 'animacao';
 type InspectorTab = 'pose' | 'massa' | 'luz' | 'animacao';
 type TechnicalExportKind = 'png' | 'openpose' | 'depth' | 'normal' | 'canny';
+
+interface MannequinAnimState {
+  activeClipPreset: AnimationPreset3DId | null;
+  keyframes: AnimationKeyframe3D[];
+  selectedKfId: string | null;
+  playing: boolean;
+  loop: boolean;
+  pingPong: boolean;
+  speed: number;
+  duration: number;
+  time: number;
+  dir: 1 | -1;
+  rootY: number;
+  rootYaw: number;
+}
+
+function createDefaultAnimState(): MannequinAnimState {
+  return {
+    activeClipPreset: null,
+    keyframes: bakeProceduralPresetToKeyframes('idle', 5),
+    selectedKfId: null,
+    playing: false,
+    loop: true,
+    pingPong: false,
+    speed: 1,
+    duration: 2.4,
+    time: 0,
+    dir: 1,
+    rootY: 0,
+    rootYaw: 0,
+  };
+}
 
 interface SavedCameraSlot {
   id: string;
@@ -189,6 +226,16 @@ const EASING_OPTIONS: Array<{ id: AnimationEasing3D; label: string; path: string
 ];
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2] as const;
+
+const KELVIN_TO_CELSIUS_OFFSET = 273.15;
+
+function kelvinToCelsius(kelvin: number): number {
+  return Math.round(kelvin - KELVIN_TO_CELSIUS_OFFSET);
+}
+
+function celsiusToKelvin(celsius: number): number {
+  return Math.round(celsius + KELVIN_TO_CELSIUS_OFFSET);
+}
 
 /** Convert Kelvin color temperature (2700K–9500K) to sRGB hex string */
 function kelvinToHex(kelvin: number): string {
@@ -393,16 +440,26 @@ export function Visual3DView({
   onUpdateScene,
   onSaveToGallery,
   onNotify,
+  galleryItems = [],
 }: Visual3DViewProps) {
-  // Single hero mannequin only (multi-mannequin feature removed as requested)
   const mannequinModels = useMemo(
     () =>
-      sceneData.models
-        .filter((m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand')
-        .slice(0, 1),
+      sceneData.models.filter(
+        (m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand'
+      ),
     [sceneData.models]
   );
-  const heroModel = mannequinModels[0] || null;
+  const [selectedModelId, setSelectedModelId] = useState<string>(() => mannequinModels[0]?.id || '');
+  const heroModel = useMemo(
+    () => mannequinModels.find((m) => m.id === selectedModelId) || mannequinModels[0] || null,
+    [mannequinModels, selectedModelId]
+  );
+
+  useEffect(() => {
+    if (mannequinModels.length > 0 && !mannequinModels.some((m) => m.id === selectedModelId)) {
+      setSelectedModelId(mannequinModels[0].id);
+    }
+  }, [mannequinModels, selectedModelId]);
 
   const [studioMode, setStudioMode] = useState<StudioMode>('pose');
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('pose');
@@ -419,39 +476,165 @@ export function Visual3DView({
   const [savedCameras, setSavedCameras] = useState<SavedCameraSlot[]>([]);
   const [refPlaneUrl, setRefPlaneUrl] = useState<string | null>(null);
   const [refPlaneOpacity, setRefPlaneOpacity] = useState(0.85);
+  const [refSpawnSignal, setRefSpawnSignal] = useState(0);
+  const [refOpenCount, setRefOpenCount] = useState(0);
   const [exportKind, setExportKind] = useState<TechnicalExportKind>('png');
-  const [customGlbUrl, setCustomGlbUrl] = useState<string | null>(null);
-  const [customGlbName, setCustomGlbName] = useState<string>('mannequin.glb');
+  const [customGlbUrls, setCustomGlbUrls] = useState<Record<string, { url: string; name: string }>>({});
   const [glbLoading, setGlbLoading] = useState<boolean>(false);
   const [glbLoadError, setGlbLoadError] = useState<string | null>(null);
   const [mappedBoneCount, setMappedBoneCount] = useState<number>(0);
 
-  // Dedicated 3D Animation Studio State
-  const [activeClipPreset, setActiveClipPreset] = useState<AnimationPreset3DId | null>(null);
-  const [animKeyframes, setAnimKeyframes] = useState<AnimationKeyframe3D[]>(() =>
-    bakeProceduralPresetToKeyframes('idle', 5)
+  const customGlbUrl = heroModel ? customGlbUrls[heroModel.id]?.url ?? null : null;
+  const customGlbName = heroModel ? customGlbUrls[heroModel.id]?.name ?? 'mannequin.glb' : 'mannequin.glb';
+
+  // Per-mannequin independent 3D Animation Studio State
+  const [animStates, setAnimStates] = useState<Record<string, MannequinAnimState>>({});
+  const animStatesRef = useRef<Record<string, MannequinAnimState>>({});
+  animStatesRef.current = animStates;
+
+  const getAnimState = useCallback((modelId: string): MannequinAnimState => {
+    return animStatesRef.current[modelId] ?? createDefaultAnimState();
+  }, []);
+
+  const updateAnimStateFor = useCallback(
+    (modelId: string, updater: (prev: MannequinAnimState) => MannequinAnimState) => {
+      if (!modelId) return;
+      setAnimStates((prev) => {
+        const cur = prev[modelId] ?? createDefaultAnimState();
+        const next = updater(cur);
+        const updated = { ...prev, [modelId]: next };
+        animStatesRef.current = updated;
+        return updated;
+      });
+    },
+    []
   );
-  const [selectedKfId, setSelectedKfId] = useState<string | null>(null);
+
+  const curHeroAnim = heroModel ? animStates[heroModel.id] ?? createDefaultAnimState() : createDefaultAnimState();
+  const activeClipPreset = curHeroAnim.activeClipPreset;
+  const animKeyframes = curHeroAnim.keyframes;
+  const selectedKfId = curHeroAnim.selectedKfId;
+  const animPlaying = curHeroAnim.playing;
+  const animLoop = curHeroAnim.loop;
+  const animPingPong = curHeroAnim.pingPong;
+  const animSpeed = curHeroAnim.speed;
+  const animDuration = curHeroAnim.duration;
+  const animTime = curHeroAnim.time;
+  const currentRootY = curHeroAnim.rootY;
+  const currentRootYaw = curHeroAnim.rootYaw;
+
+  const setActiveClipPreset = useCallback(
+    (val: AnimationPreset3DId | null) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, activeClipPreset: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimKeyframes = useCallback(
+    (updater: AnimationKeyframe3D[] | ((prev: AnimationKeyframe3D[]) => AnimationKeyframe3D[])) => {
+      const id = heroModelIdRef.current;
+      if (id) {
+        updateAnimStateFor(id, (s) => ({
+          ...s,
+          keyframes: typeof updater === 'function' ? updater(s.keyframes) : updater,
+        }));
+      }
+    },
+    [updateAnimStateFor]
+  );
+  const setSelectedKfId = useCallback(
+    (val: string | null) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, selectedKfId: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimPlaying = useCallback(
+    (val: boolean | ((prev: boolean) => boolean)) => {
+      const id = heroModelIdRef.current;
+      if (id) {
+        updateAnimStateFor(id, (s) => ({
+          ...s,
+          playing: typeof val === 'function' ? val(s.playing) : val,
+        }));
+      }
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimLoop = useCallback(
+    (val: boolean | ((prev: boolean) => boolean)) => {
+      const id = heroModelIdRef.current;
+      if (id) {
+        updateAnimStateFor(id, (s) => ({
+          ...s,
+          loop: typeof val === 'function' ? val(s.loop) : val,
+        }));
+      }
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimPingPong = useCallback(
+    (val: boolean | ((prev: boolean) => boolean)) => {
+      const id = heroModelIdRef.current;
+      if (id) {
+        updateAnimStateFor(id, (s) => ({
+          ...s,
+          pingPong: typeof val === 'function' ? val(s.pingPong) : val,
+        }));
+      }
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimSpeed = useCallback(
+    (val: number) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, speed: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimDuration = useCallback(
+    (val: number) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, duration: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setAnimTime = useCallback(
+    (val: number) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, time: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setCurrentRootY = useCallback(
+    (val: number) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, rootY: val }));
+    },
+    [updateAnimStateFor]
+  );
+  const setCurrentRootYaw = useCallback(
+    (val: number) => {
+      const id = heroModelIdRef.current;
+      if (id) updateAnimStateFor(id, (s) => ({ ...s, rootYaw: val }));
+    },
+    [updateAnimStateFor]
+  );
+
   const custom = useCustomization();
   const threeDQuality = custom?.settings.visual?.threeDQuality || 'equilibrado';
   const threeDShadows = custom?.settings.visual?.threeDShadows !== false;
   const shadowFloorRef = useRef<THREE.Mesh | null>(null);
   const isSoftwareRef = useRef(false);
-
-  const [animPlaying, setAnimPlaying] = useState(false);
-  const [animLoop, setAnimLoop] = useState(true);
-  const [animPingPong, setAnimPingPong] = useState(false);
-  const [animSpeed, setAnimSpeed] = useState<number>(1);
-  const [animDuration, setAnimDuration] = useState<number>(2.4);
-  const [animTime, setAnimTime] = useState<number>(0);
   const [animRecording, setAnimRecording] = useState(false);
-  const [currentRootY, setCurrentRootY] = useState<number>(0);
-  const [currentRootYaw, setCurrentRootYaw] = useState<number>(0);
 
   const [activeJointKey, setActiveJointKey] = useState<string | null>(null);
   const [hoveredJoint, setHoveredJoint] = useState<{ key: string; label: string } | null>(null);
   const [isDraggingJoint, setIsDraggingJoint] = useState(false);
+  const [isDraggingMove, setIsDraggingMove] = useState(false);
   const [activeDeformZone, setActiveDeformZone] = useState<DeformZoneId>('torso');
+  const [individualDeform, setIndividualDeform] = useState(false);
+  const [deformLimbSide, setDeformLimbSide] = useState<'left' | 'right'>('left');
   const [isDraggingDeform, setIsDraggingDeform] = useState(false);
   const dragJointRef = useRef<{
     jointKey: string;
@@ -465,9 +648,19 @@ export function Visual3DView({
     parentStartRot?: [number, number, number];
     parentCurrentRot?: [number, number, number];
   } | null>(null);
+  const dragMoveRef = useRef<{
+    modelId: string;
+    startX: number;
+    startY: number;
+    startPos: [number, number, number];
+    currentPos: [number, number, number];
+    rightVec: THREE.Vector3;
+    fwdVec: THREE.Vector3;
+  } | null>(null);
   const dragDeformRef = useRef<{
     modelId: string;
     zone: DeformZoneId;
+    limbSide: 'left' | 'right' | 'both';
     startX: number;
     startY: number;
     startDeform: MannequinDeform;
@@ -502,7 +695,7 @@ export function Visual3DView({
     Map<string, { obj: THREE.Object3D; rig: LoadedMannequinRig; sig: string; deform: MannequinDeform }>
   >(new Map());
   const glbRigRef = useRef<LoadedMannequinRig | null>(null);
-  const expressionSigRef = useRef<string>('');
+  const expressionSigMapRef = useRef<Map<string, string>>(new Map());
   const jointPivotMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
   const hoveredJointRef = useRef<{ key: string; label: string } | null>(null);
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
@@ -519,12 +712,19 @@ export function Visual3DView({
   const gizmoVisibleRef = useRef(gizmoVisible);
   const studioModeRef = useRef(studioMode);
   const animTimeRef = useRef(animTime);
-  const animDirRef = useRef<1 | -1>(1);
+  const resetAnimDir = useCallback(() => {
+    const id = heroModelIdRef.current;
+    if (id) updateAnimStateFor(id, (s) => ({ ...s, dir: 1 }));
+  }, [updateAnimStateFor]);
   const refPlaneOpacityRef = useRef(refPlaneOpacity);
   refPlaneOpacityRef.current = refPlaneOpacity;
   const webmTimerRef = useRef<number | null>(null);
   const webmStreamRef = useRef<MediaStream | null>(null);
   const hasHeroModel = Boolean(heroModel);
+  const anyAnimPlaying = useMemo(
+    () => Object.values(animStates).some((s) => s.playing),
+    [animStates]
+  );
 
   useEffect(() => {
     sceneDataRef.current = sceneData;
@@ -537,6 +737,11 @@ export function Visual3DView({
   }, [activeJointKey]);
   useEffect(() => {
     heroModelIdRef.current = heroModel?.id || '';
+    const entry = heroModel ? modelEntriesRef.current.get(heroModel.id) : undefined;
+    glbRigRef.current = entry?.rig ?? null;
+    if (entry) {
+      setMappedBoneCount(entry.rig.mappedBoneCount);
+    }
   }, [heroModel?.id]);
   useEffect(() => {
     gizmoVisibleRef.current = gizmoVisible;
@@ -548,24 +753,16 @@ export function Visual3DView({
     animTimeRef.current = animTime;
   }, [animTime]);
 
-  // Ensure strictly 1 hero mannequin in sceneData
+  // Ensure at least 1 mannequin exists in sceneData (preserving multiple mannequins!)
   useEffect(() => {
-    const needsNormalize =
-      sceneData.models.length !== 1 ||
-      sceneData.models[0]?.kind !== 'mannequin' ||
-      (sceneData.models[0]?.usdzPreset as string | undefined) === 'puppet_hand';
-    if (needsNormalize) {
-      const nextModels =
-        mannequinModels.length > 0
-          ? [mannequinModels[0]]
-          : [createMannequinInstance('Manequim', 'procedural')];
+    if (mannequinModels.length === 0) {
       onUpdateSceneRef.current({
         ...sceneData,
-        models: nextModels,
+        models: [createMannequinInstance('Manequim 1', 'procedural')],
         updatedAt: new Date().toISOString(),
       });
     }
-  }, [sceneData, mannequinModels]);
+  }, [sceneData, mannequinModels.length]);
 
   useEffect(() => {
     if (typeof sceneData.cameraFov === 'number') {
@@ -616,7 +813,14 @@ export function Visual3DView({
     const jKey = activeJointKeyRef.current;
     const mId = heroModelIdRef.current;
     if (!gizmo || !grp) return;
-    if (!gizmoVisibleRef.current || animPlayingRef.current || studioModeRef.current === 'deformar' || !jKey || !mId) {
+    if (
+      !gizmoVisibleRef.current ||
+      animPlayingRef.current ||
+      studioModeRef.current === 'deformar' ||
+      studioModeRef.current === 'mover' ||
+      !jKey ||
+      !mId
+    ) {
       gizmo.visible = false;
       return;
     }
@@ -645,10 +849,33 @@ export function Visual3DView({
     }
   }, []);
 
-  /** Apply a SampledPose3D directly to GLB skeleton bones (60fps, zero React re-renders, zero mesh rebuilds) */
+  const getDurationForState = useCallback((st: MannequinAnimState): number => {
+    if (st.activeClipPreset) {
+      return ANIMATION_PRESETS_3D.find((p) => p.id === st.activeClipPreset)?.duration ?? 1.6;
+    }
+    const maxKfTime = st.keyframes.reduce((acc, kf) => Math.max(acc, kf.time), 0);
+    return Math.max(0.6, st.duration, maxKfTime);
+  }, []);
+
+  const sampleForModelAtTime = useCallback(
+    (modelId: string, st: MannequinAnimState, timeSec: number): SampledPose3D | null => {
+      if (st.activeClipPreset) {
+        const meta = ANIMATION_PRESETS_3D.find((p) => p.id === st.activeClipPreset);
+        const dur = meta?.duration || 1.6;
+        const phase = ((timeSec / dur) % 1 + 1) % 1;
+        return sampleProceduralClip3D(st.activeClipPreset, phase);
+      }
+      const inst = sceneDataRef.current.models.find((m) => m.id === modelId);
+      return evaluateKeyframes3D(st.keyframes, timeSec, inst ? resolveMannequinDeform(inst) : undefined);
+    },
+    []
+  );
+
+  /** Apply a SampledPose3D directly to a mannequin's GLB skeleton bones (60fps) */
   const applySampledPoseDirect = useCallback(
-    (pose: SampledPose3D) => {
-      const rig = glbRigRef.current;
+    (pose: SampledPose3D, targetModelId?: string) => {
+      const mId = targetModelId || heroModelIdRef.current;
+      const rig = (mId ? modelEntriesRef.current.get(mId)?.rig : null) || glbRigRef.current;
       if (!rig) return;
 
       if (pose.deform) {
@@ -663,26 +890,18 @@ export function Visual3DView({
     [syncGizmoToActiveJoint]
   );
 
-  const effectiveDuration = useMemo(() => {
-    if (activeClipPreset) {
-      return ANIMATION_PRESETS_3D.find((p) => p.id === activeClipPreset)?.duration ?? 1.6;
-    }
-    const maxKfTime = animKeyframes.reduce((acc, kf) => Math.max(acc, kf.time), 0);
-    return Math.max(0.6, animDuration, maxKfTime);
-  }, [activeClipPreset, animDuration, animKeyframes]);
+  const effectiveDuration = useMemo(
+    () => getDurationForState(curHeroAnim),
+    [curHeroAnim, getDurationForState]
+  );
 
   const sampleAtTime = useCallback(
     (timeSec: number): SampledPose3D | null => {
-      if (activeClipPreset) {
-        const meta = ANIMATION_PRESETS_3D.find((p) => p.id === activeClipPreset);
-        const dur = meta?.duration || 1.6;
-        const phase = ((timeSec / dur) % 1 + 1) % 1;
-        return sampleProceduralClip3D(activeClipPreset, phase);
-      }
-      const curHero = sceneDataRef.current.models[0];
-      return evaluateKeyframes3D(animKeyframes, timeSec, curHero ? resolveMannequinDeform(curHero) : undefined);
+      const mId = heroModelIdRef.current;
+      if (!mId) return null;
+      return sampleForModelAtTime(mId, getAnimState(mId), timeSec);
     },
-    [activeClipPreset, animKeyframes]
+    [getAnimState, sampleForModelAtTime]
   );
 
   const updateModel = useCallback(
@@ -697,96 +916,118 @@ export function Visual3DView({
     []
   );
 
-  // Smooth 60fps Animation Playback Loop (drives both procedural clips & keyframe tracks + rootY + rootYaw + deform)
+  // Smooth 60fps Multi-Mannequin Independent Animation Playback Loop
   useEffect(() => {
-    if (!animPlaying || !hasHeroModel) return;
-    if (!activeClipPreset && animKeyframes.length < 2) {
-      setAnimPlaying(false);
-      return;
-    }
+    if (!anyAnimPlaying || !hasHeroModel) return;
 
     let rafId = 0;
     let lastTs = performance.now();
-    let curr = animTimeRef.current;
-    let lastPose: SampledPose3D | null = null;
-    const dur = effectiveDuration;
+    const lastPoses = new Map<string, SampledPose3D>();
 
     const tick = (now: number) => {
-      const dt = Math.min(0.08, (now - lastTs) / 1000) * animSpeed;
+      const rawDt = Math.min(0.08, (now - lastTs) / 1000);
       lastTs = now;
 
-      curr += dt * animDirRef.current;
-      if (curr >= dur) {
-        if (animPingPong) {
-          curr = dur;
-          animDirRef.current = -1;
-        } else if (animLoop) {
-          curr = curr % dur;
-        } else {
-          curr = dur;
-          const endPose = sampleAtTime(curr);
-          if (endPose) {
-            lastPose = endPose;
-            applySampledPoseDirect(endPose);
-          }
-          animTimeRef.current = curr;
-          setAnimTime(curr);
-          setAnimPlaying(false);
-          return;
+      let stillPlayingAny = false;
+      const nextStates: Record<string, MannequinAnimState> = { ...animStatesRef.current };
+      const finishedCommits: Array<{ id: string; pose: SampledPose3D }> = [];
+
+      for (const [mId, st] of Object.entries(nextStates)) {
+        if (!st.playing) continue;
+        if (!st.activeClipPreset && st.keyframes.length < 2) {
+          nextStates[mId] = { ...st, playing: false };
+          continue;
         }
-      } else if (curr <= 0 && animDirRef.current === -1) {
-        curr = 0;
-        animDirRef.current = 1;
-        if (!animLoop) {
-          const startPose = sampleAtTime(0);
-          if (startPose) {
-            lastPose = startPose;
-            applySampledPoseDirect(startPose);
-          }
-          animTimeRef.current = 0;
-          setAnimTime(0);
-          setAnimPlaying(false);
-          return;
+        const rig = modelEntriesRef.current.get(mId)?.rig;
+        if (!rig) {
+          stillPlayingAny = true;
+          continue;
         }
+
+        const dur = getDurationForState(st);
+        const dt = rawDt * st.speed;
+        let curr = st.time + dt * st.dir;
+        let dir = st.dir;
+        let playing = true;
+
+        if (curr >= dur) {
+          if (st.pingPong) {
+            curr = dur;
+            dir = -1;
+          } else if (st.loop) {
+            curr = curr % dur;
+          } else {
+            curr = dur;
+            playing = false;
+          }
+        } else if (curr <= 0 && dir === -1) {
+          curr = 0;
+          dir = 1;
+          if (!st.loop) {
+            playing = false;
+          }
+        }
+
+        const pose = sampleForModelAtTime(mId, st, curr);
+        if (pose) {
+          lastPoses.set(mId, pose);
+          if (pose.deform) applyDeformToGlbRig(rig, pose.deform);
+          applyPoseToGlbRig(rig, pose.joints, pose.rootY, pose.rootYaw);
+          if (!playing) {
+            finishedCommits.push({ id: mId, pose });
+          }
+        }
+
+        nextStates[mId] = {
+          ...st,
+          time: curr,
+          dir,
+          playing,
+          rootY: pose?.rootY ?? st.rootY,
+          rootYaw: pose?.rootYaw ?? st.rootYaw,
+        };
+        if (playing) stillPlayingAny = true;
       }
 
-      animTimeRef.current = curr;
-      setAnimTime(curr);
-      const pose = sampleAtTime(curr);
-      if (pose) {
-        lastPose = pose;
-        applySampledPoseDirect(pose);
+      animStatesRef.current = nextStates;
+      setAnimStates(nextStates);
+      syncGizmoToActiveJoint();
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
       }
-      rafId = requestAnimationFrame(tick);
+
+      for (const { id, pose } of finishedCommits) {
+        updateModel(id, (m) => ({
+          ...m,
+          joints: { ...(m.joints || {}), ...pose.joints },
+          ...(pose.deform ? { deform: pose.deform, mass: deformToLegacyMass(pose.deform) } : {}),
+        }));
+      }
+
+      if (stillPlayingAny) {
+        rafId = requestAnimationFrame(tick);
+      }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      if (lastPose && heroModelIdRef.current) {
-        setCurrentRootY(lastPose.rootY);
-        setCurrentRootYaw(lastPose.rootYaw);
-        const targetId = heroModelIdRef.current;
-        const finalJoints = lastPose.joints;
-        const finalDeform = lastPose.deform;
-        updateModel(targetId, (m) => ({
+      for (const [mId, pose] of lastPoses.entries()) {
+        const st = animStatesRef.current[mId];
+        if (st && !st.playing) continue;
+        updateModel(mId, (m) => ({
           ...m,
-          joints: { ...(m.joints || {}), ...finalJoints },
-          ...(finalDeform ? { deform: finalDeform, mass: deformToLegacyMass(finalDeform) } : {}),
+          joints: { ...(m.joints || {}), ...pose.joints },
+          ...(pose.deform ? { deform: pose.deform, mass: deformToLegacyMass(pose.deform) } : {}),
         }));
       }
     };
   }, [
-    animPlaying,
-    activeClipPreset,
-    animKeyframes,
-    animLoop,
-    animPingPong,
-    animSpeed,
-    effectiveDuration,
+    anyAnimPlaying,
     hasHeroModel,
-    sampleAtTime,
-    applySampledPoseDirect,
+    getDurationForState,
+    sampleForModelAtTime,
+    syncGizmoToActiveJoint,
     updateModel,
   ]);
 
@@ -991,7 +1232,7 @@ export function Visual3DView({
       modelEntriesRef.current.clear();
       jointPivotMapRef.current.clear();
       glbRigRef.current = null;
-      expressionSigRef.current = '';
+      expressionSigMapRef.current.clear();
       disposeSharedGltfLoader();
 
       envTex.dispose();
@@ -1022,81 +1263,108 @@ export function Visual3DView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Revoke local custom GLB object URL on change/unmount
+  // Revoke local custom GLB object URLs on unmount
+  const customGlbUrlsRef = useRef(customGlbUrls);
+  customGlbUrlsRef.current = customGlbUrls;
   useEffect(() => {
     return () => {
-      if (customGlbUrl) {
-        URL.revokeObjectURL(customGlbUrl);
-      }
+      Object.values(customGlbUrlsRef.current).forEach((entry) => URL.revokeObjectURL(entry.url));
     };
-  }, [customGlbUrl]);
+  }, []);
 
-  // Load real rigged GLB mannequin asynchronously (default public/models/mannequin.glb or local user .glb)
-  const heroModelId = heroModel?.id ?? '';
+  // Load & sync GLB rigs for all mannequins in the scene independently
+  const modelSigKey = useMemo(
+    () => mannequinModels.map((m) => `${m.id}:${customGlbUrls[m.id]?.url || DEFAULT_MANNEQUIN_GLB_URL}`).join('|'),
+    [mannequinModels, customGlbUrls]
+  );
   useEffect(() => {
     const grp = modelGroupRef.current;
-    const inst = sceneDataRef.current.models.find((m) => m.id === heroModelId) || sceneDataRef.current.models[0];
-    if (!grp || !inst) return;
+    if (!grp) return;
 
     let cancelled = false;
-    const targetUrl = customGlbUrl || DEFAULT_MANNEQUIN_GLB_URL;
-    const targetLabel = customGlbUrl ? customGlbName : 'mannequin.glb';
+    const activeIds = new Set(mannequinModels.map((m) => m.id));
+
+    // Remove mannequins that are no longer in sceneData
+    for (const [id, entry] of Array.from(modelEntriesRef.current.entries())) {
+      const expectedUrl = customGlbUrls[id]?.url || DEFAULT_MANNEQUIN_GLB_URL;
+      if (!activeIds.has(id) || entry.sig !== expectedUrl) {
+        grp.remove(entry.obj);
+        disposeThreeObject(entry.obj);
+        modelEntriesRef.current.delete(id);
+        expressionSigMapRef.current.delete(id);
+        Array.from(jointPivotMapRef.current.keys()).forEach((k) => {
+          if (k.startsWith(`${id}:`)) jointPivotMapRef.current.delete(k);
+        });
+      }
+    }
+
+    const toLoad = mannequinModels.filter((m) => !modelEntriesRef.current.has(m.id));
+    if (toLoad.length === 0) {
+      const activeEntry = heroModelIdRef.current ? modelEntriesRef.current.get(heroModelIdRef.current) : undefined;
+      glbRigRef.current = activeEntry?.rig ?? null;
+      if (activeEntry) setMappedBoneCount(activeEntry.rig.mappedBoneCount);
+      syncGizmoToActiveJoint();
+      requestRender();
+      return;
+    }
 
     setGlbLoading(true);
     setGlbLoadError(null);
 
-    loadGlbMannequin(targetUrl, inst, targetLabel)
-      .then((rig) => {
+    Promise.all(
+      toLoad.map(async (inst) => {
+        const targetUrl = customGlbUrls[inst.id]?.url || DEFAULT_MANNEQUIN_GLB_URL;
+        const targetLabel = customGlbUrls[inst.id]?.name || 'mannequin.glb';
+        const rig = await loadGlbMannequin(targetUrl, inst, targetLabel);
+        return { inst, rig, targetUrl };
+      })
+    )
+      .then((loaded) => {
         if (cancelled) {
-          disposeThreeObject(rig.root);
+          loaded.forEach(({ rig }) => disposeThreeObject(rig.root));
           return;
         }
+        for (const { inst, rig, targetUrl } of loaded) {
+          const liveInst = sceneDataRef.current.models.find((m) => m.id === inst.id) || inst;
+          const st = getAnimState(liveInst.id);
+          rig.root.position.set(...liveInst.position);
+          rig.root.rotation.set(...liveInst.rotation);
+          rig.root.scale.set(...liveInst.scale);
+          grp.add(rig.root);
 
-        // Remove any previously mounted mannequin
-        modelEntriesRef.current.forEach((entry) => {
-          grp.remove(entry.obj);
-          disposeThreeObject(entry.obj);
-        });
-        modelEntriesRef.current.clear();
-        jointPivotMapRef.current.clear();
-
-        const liveInst =
-          sceneDataRef.current.models.find((m) => m.id === inst.id) || inst;
-        rig.root.position.set(...liveInst.position);
-        rig.root.rotation.set(...liveInst.rotation);
-        rig.root.scale.set(...liveInst.scale);
-        grp.add(rig.root);
-
-        glbRigRef.current = rig;
-        indexJointPivotsFromRig(liveInst.id, rig);
-
-        applyClayMaterialColor(rig, liveInst.color || '#DFD7C8');
-        applyDeformToGlbRig(rig, resolveMannequinDeform(liveInst));
-        applyPoseToGlbRig(
-          rig,
-          liveInst.joints || MANNEQUIN_BODY_PRESETS.neutro,
-          currentRootY,
-          currentRootYaw
-        );
-        applyFingerCurlsToGlbRig(rig, liveInst.leftFingers, liveInst.rightFingers);
-
-        applyExpressionToGlbRig(
-          rig,
-          liveInst.expression ?? 'neutro',
-          liveInst.showFacePoints !== false
-        );
-        expressionSigRef.current = JSON.stringify({
-          expr: liveInst.expression ?? 'neutro',
-          show: liveInst.showFacePoints !== false,
-        });
-
-        modelEntriesRef.current.set(liveInst.id, {
-          obj: rig.root,
-          rig,
-          sig: targetUrl,
-          deform: resolveMannequinDeform(liveInst),
-        });
-        setMappedBoneCount(rig.mappedBoneCount);
+          indexJointPivotsFromRig(liveInst.id, rig);
+          applyClayMaterialColor(rig, liveInst.color || '#DFD7C8');
+          applyDeformToGlbRig(rig, resolveMannequinDeform(liveInst));
+          applyPoseToGlbRig(
+            rig,
+            liveInst.joints || MANNEQUIN_BODY_PRESETS.neutro,
+            st.rootY,
+            st.rootYaw
+          );
+          applyFingerCurlsToGlbRig(rig, liveInst.leftFingers, liveInst.rightFingers);
+          applyExpressionToGlbRig(
+            rig,
+            liveInst.expression ?? 'neutro',
+            liveInst.showFacePoints !== false
+          );
+          expressionSigMapRef.current.set(
+            liveInst.id,
+            JSON.stringify({
+              expr: liveInst.expression ?? 'neutro',
+              show: liveInst.showFacePoints !== false,
+            })
+          );
+          modelEntriesRef.current.set(liveInst.id, {
+            obj: rig.root,
+            rig,
+            sig: targetUrl,
+            deform: resolveMannequinDeform(liveInst),
+          });
+          if (liveInst.id === heroModelIdRef.current) {
+            glbRigRef.current = rig;
+            setMappedBoneCount(rig.mappedBoneCount);
+          }
+        }
         setGlbLoading(false);
         syncGizmoToActiveJoint();
         requestRender();
@@ -1112,7 +1380,7 @@ export function Visual3DView({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heroModelId, customGlbUrl, indexJointPivotsFromRig, syncGizmoToActiveJoint, requestRender]);
+  }, [modelSigKey, indexJointPivotsFromRig, syncGizmoToActiveJoint, requestRender]);
 
   // Sync Scene Lighting, Light Source Reference Orb, Background, Hero Mannequin Rig, and Gizmo
   useEffect(() => {
@@ -1190,30 +1458,36 @@ export function Visual3DView({
       rimLight.color.set(kelvinToHex(sceneData.rimLightTemp ?? 8000));
     }
 
-    const inst = mannequinModels[0];
-    const rig = glbRigRef.current;
-    if (inst && rig) {
+    for (const inst of mannequinModels) {
+      const rig = modelEntriesRef.current.get(inst.id)?.rig;
+      if (!rig) continue;
+      const st = animStatesRef.current[inst.id];
+      const mRootY = st?.rootY ?? 0;
+      const mRootYaw = st?.rootYaw ?? 0;
+
       rig.root.position.set(...inst.position);
       rig.root.rotation.set(...inst.rotation);
       rig.root.scale.set(...inst.scale);
 
       applyClayMaterialColor(rig, inst.color || '#DFD7C8');
       applyDeformToGlbRig(rig, resolveMannequinDeform(inst));
-      applyPoseToGlbRig(
-        rig,
-        inst.joints || MANNEQUIN_BODY_PRESETS.neutro,
-        currentRootY,
-        currentRootYaw
-      );
+      if (!st?.playing) {
+        applyPoseToGlbRig(
+          rig,
+          inst.joints || MANNEQUIN_BODY_PRESETS.neutro,
+          mRootY,
+          mRootYaw
+        );
+      }
       applyFingerCurlsToGlbRig(rig, inst.leftFingers, inst.rightFingers);
 
       const nextExprSig = JSON.stringify({
         expr: inst.expression ?? 'neutro',
         show: inst.showFacePoints !== false,
       });
-      if (expressionSigRef.current !== nextExprSig) {
+      if (expressionSigMapRef.current.get(inst.id) !== nextExprSig) {
         applyExpressionToGlbRig(rig, inst.expression ?? 'neutro', inst.showFacePoints !== false);
-        expressionSigRef.current = nextExprSig;
+        expressionSigMapRef.current.set(inst.id, nextExprSig);
       }
     }
 
@@ -1338,7 +1612,10 @@ export function Visual3DView({
 
   const mirrorSelectedPose = useCallback(
     (mode: 'swap' | 'leftToRight' = 'swap') => {
-      const curModel = sceneDataRef.current.models[0] || null;
+      const curModel =
+        sceneDataRef.current.models.find((m) => m.id === heroModelIdRef.current) ||
+        sceneDataRef.current.models[0] ||
+        null;
       if (!curModel || curModel.kind !== 'mannequin') return;
       setAnimPlaying(false);
       setActiveClipPreset(null);
@@ -1533,7 +1810,7 @@ export function Visual3DView({
 
   const handleSelectClipPreset = (presetId: AnimationPreset3DId, bakeImmediately = false) => {
     const meta = ANIMATION_PRESETS_3D.find((p) => p.id === presetId) || ANIMATION_PRESETS_3D[0];
-    animDirRef.current = 1;
+    resetAnimDir();
     animTimeRef.current = 0;
     setAnimTime(0);
     setAnimDuration(meta.duration);
@@ -1588,28 +1865,114 @@ export function Visual3DView({
   const handleLocalGlbFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || !heroModel) return;
     if (!/\.(glb|gltf)$/i.test(file.name)) {
       onNotify('Selecione um arquivo .glb ou .gltf válido.');
       return;
     }
     const nextUrl = URL.createObjectURL(file);
-    setCustomGlbName(file.name);
-    setCustomGlbUrl(nextUrl);
+    setCustomGlbUrls((prev) => {
+      if (prev[heroModel.id]?.url) URL.revokeObjectURL(prev[heroModel.id].url);
+      return { ...prev, [heroModel.id]: { url: nextUrl, name: file.name } };
+    });
     onNotify(`Carregando manequim local: ${file.name}`);
   };
 
   const handleRestoreDefaultGlb = () => {
-    setCustomGlbUrl(null);
-    setCustomGlbName('mannequin.glb');
+    if (!heroModel) return;
+    setCustomGlbUrls((prev) => {
+      const existing = prev[heroModel.id];
+      if (existing?.url) URL.revokeObjectURL(existing.url);
+      const next = { ...prev };
+      delete next[heroModel.id];
+      return next;
+    });
     onNotify('Manequim anatômico padrão restaurado.');
   };
 
-  // Viewport Pointer Pose & Deform Interaction
+  const handleAddMannequin = useCallback(() => {
+    const cur = sceneDataRef.current;
+    const count = cur.models.filter((m) => m.kind === 'mannequin').length;
+    const side = count % 2 === 1 ? 1 : -1;
+    const tier = Math.ceil(count / 2);
+    const offsetX = count === 0 ? 0 : Number((side * tier * 0.85).toFixed(2));
+    const created = createMannequinInstance(`Manequim ${count + 1}`, 'procedural');
+    created.position = [offsetX, 0, 0];
+    onUpdateSceneRef.current({
+      ...cur,
+      models: [...cur.models, created],
+      updatedAt: new Date().toISOString(),
+    });
+    setSelectedModelId(created.id);
+    setActiveJointKey(null);
+    onNotify(`${created.name} adicionado à cena.`);
+  }, [onNotify]);
+
+  const handleDuplicateMannequin = useCallback(() => {
+    if (!heroModel) return;
+    const cur = sceneDataRef.current;
+    const count = cur.models.filter((m) => m.kind === 'mannequin').length;
+    const clone: Scene3DModelInstance = {
+      ...structuredClone(heroModel),
+      id: generateId('m3d'),
+      name: `${heroModel.name} (${count + 1})`,
+      position: [
+        Number((heroModel.position[0] + 0.75).toFixed(2)),
+        heroModel.position[1],
+        heroModel.position[2],
+      ],
+    };
+    onUpdateSceneRef.current({
+      ...cur,
+      models: [...cur.models, clone],
+      updatedAt: new Date().toISOString(),
+    });
+    setSelectedModelId(clone.id);
+    onNotify(`"${clone.name}" duplicado.`);
+  }, [heroModel, onNotify]);
+
+  const handleDeleteMannequin = useCallback(
+    (id: string) => {
+      const cur = sceneDataRef.current;
+      const mannequins = cur.models.filter(
+        (m) => m.kind === 'mannequin' && (m.usdzPreset as string | undefined) !== 'puppet_hand'
+      );
+      if (mannequins.length <= 1) return;
+      const remaining = cur.models.filter((m) => m.id !== id);
+      onUpdateSceneRef.current({
+        ...cur,
+        models: remaining,
+        updatedAt: new Date().toISOString(),
+      });
+      setAnimStates((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        animStatesRef.current = next;
+        return next;
+      });
+      if (selectedModelId === id) {
+        const nextM = remaining.find((m) => m.kind === 'mannequin');
+        if (nextM) setSelectedModelId(nextM.id);
+      }
+      setActiveJointKey(null);
+      onNotify('Manequim removido da cena.');
+    },
+    [selectedModelId, onNotify]
+  );
+
+  const getAllBodyMeshes = useCallback((): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    for (const entry of modelEntriesRef.current.values()) {
+      out.push(...entry.rig.bodyMeshes);
+    }
+    return out;
+  }, []);
+
+  // Viewport Pointer Pose, Move & Deform Interaction
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement | null)?.closest('[data-testid="reference-image-popup"]')) return;
     if (!mountRef.current || !modelGroupRef.current || !cameraRef.current) return;
-    if (studioMode !== 'deformar' && !directPoseActive) return;
-    if (animPlaying) setAnimPlaying(false);
+    if (studioMode !== 'deformar' && studioMode !== 'mover' && !directPoseActive) return;
 
     const rect = mountRef.current.getBoundingClientRect();
     pointerNdcRef.current.set(
@@ -1618,23 +1981,72 @@ export function Visual3DView({
     );
     raycasterRef.current.setFromCamera(pointerNdcRef.current, cameraRef.current);
 
-    // Deform mode: click & drag any body zone directly to stretch/thicken it
-    if (studioMode === 'deformar' && heroModel) {
-      const rig = glbRigRef.current;
-      const targets = rig ? rig.bodyMeshes : modelGroupRef.current.children;
-      const hits = raycasterRef.current.intersectObjects(targets, !rig);
+    // Move mode: click & drag any mannequin horizontally (X/Z) and vertically (Y)
+    if (studioMode === 'mover') {
+      const allMeshes = getAllBodyMeshes();
+      const hits = raycasterRef.current.intersectObjects(allMeshes, false);
       const hit = hits[0];
+      const hitModelId = hit ? String(hit.object.userData?.modelId || '') : '';
+      const targetModel = sceneDataRef.current.models.find((m) => m.id === hitModelId);
+      if (targetModel && e.button === 0) {
+        setSelectedModelId(targetModel.id);
+        const camFwd = new THREE.Vector3();
+        cameraRef.current.getWorldDirection(camFwd);
+        camFwd.y = 0;
+        if (camFwd.lengthSq() < 1e-4) camFwd.set(0, 0, -1);
+        camFwd.normalize();
+        const camRight = new THREE.Vector3().crossVectors(camFwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+        dragMoveRef.current = {
+          modelId: targetModel.id,
+          startX: e.clientX,
+          startY: e.clientY,
+          startPos: [...targetModel.position],
+          currentPos: [...targetModel.position],
+          rightVec: camRight,
+          fwdVec: camFwd,
+        };
+        setIsDraggingMove(true);
+        if (controlsRef.current) controlsRef.current.enabled = false;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      }
+      return;
+    }
+
+    // Deform mode: click & drag any body zone directly to stretch/thicken it
+    if (studioMode === 'deformar') {
+      const allMeshes = getAllBodyMeshes();
+      const hits = raycasterRef.current.intersectObjects(allMeshes, false);
+      const hit = hits[0];
+      const hitModelId = hit ? String(hit.object.userData?.modelId || '') : heroModelIdRef.current;
+      const targetModel = sceneDataRef.current.models.find((m) => m.id === hitModelId) || heroModel;
+      const rig = hitModelId ? modelEntriesRef.current.get(hitModelId)?.rig : glbRigRef.current;
       const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
-      if (resolved) {
+      if (resolved && targetModel) {
+        if (targetModel.id !== selectedModelId) setSelectedModelId(targetModel.id);
+        updateAnimStateFor(targetModel.id, (s) => ({ ...s, playing: false }));
         const zone = resolveDeformZoneFromPart(resolved.jointKey, resolved.partName);
         setActiveDeformZone(zone);
         setInspectorTab('massa');
 
+        let limbSide: 'left' | 'right' | 'both' = 'both';
+        if (individualDeform && (zone === 'arms' || zone === 'legs')) {
+          if (resolved.jointKey.startsWith('left')) {
+            limbSide = 'left';
+            setDeformLimbSide('left');
+          } else if (resolved.jointKey.startsWith('right')) {
+            limbSide = 'right';
+            setDeformLimbSide('right');
+          }
+        }
+
         if (e.button === 0) {
-          const startDeform = resolveMannequinDeform(heroModel);
+          const startDeform = resolveMannequinDeform(targetModel);
           dragDeformRef.current = {
-            modelId: heroModel.id,
+            modelId: targetModel.id,
             zone,
+            limbSide,
             startX: e.clientX,
             startY: e.clientY,
             startDeform,
@@ -1651,13 +2063,15 @@ export function Visual3DView({
 
     // 1. Check 3D Gizmo Rings first
     const gizmo = gizmoGroupRef.current;
-    const rig = glbRigRef.current;
+    const activeRig = heroModel ? modelEntriesRef.current.get(heroModel.id)?.rig ?? null : glbRigRef.current;
     if (e.button === 0 && gizmo && gizmo.visible && activeJointKey && heroModel) {
       const gizmoHits = raycasterRef.current.intersectObjects(gizmo.children, true);
       const ringHit = gizmoHits.find((h) => h.object.userData?.isGizmoRing);
       if (ringHit && ringHit.object.userData?.gizmoAxis) {
+        updateAnimStateFor(heroModel.id, (s) => ({ ...s, playing: false }));
         const axis = ringHit.object.userData.gizmoAxis as 'x' | 'y' | 'z';
-        const curJoint = rig?.currentJoints[activeJointKey] ?? heroModel.joints?.[activeJointKey] ?? [0, 0, 0];
+        const curJoint =
+          activeRig?.currentJoints[activeJointKey] ?? heroModel.joints?.[activeJointKey] ?? [0, 0, 0];
         const startRot: [number, number, number] = [curJoint[0], curJoint[1], curJoint[2]];
         dragJointRef.current = {
           jointKey: activeJointKey,
@@ -1676,19 +2090,24 @@ export function Visual3DView({
       }
     }
 
-    // 2. Raycast real GLB mannequin body meshes and resolve nearest skeleton bone
-    const bodyTargets = rig ? rig.bodyMeshes : modelGroupRef.current.children;
-    const hits = raycasterRef.current.intersectObjects(bodyTargets, !rig);
+    // 2. Raycast all GLB mannequin body meshes and resolve nearest skeleton bone on the hit mannequin
+    const bodyTargets = getAllBodyMeshes();
+    const hits = raycasterRef.current.intersectObjects(bodyTargets, false);
     const hit = hits[0];
-    const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
-    if (resolved && heroModel) {
+    const hitModelId = hit ? String(hit.object.userData?.modelId || '') : '';
+    const hitModel = sceneDataRef.current.models.find((m) => m.id === hitModelId) || heroModel;
+    const hitRig = hitModelId ? modelEntriesRef.current.get(hitModelId)?.rig : activeRig;
+    const resolved = hit && hitRig ? resolveNearestJointFromWorldPoint(hitRig, hit.point) : null;
+    if (resolved && hitModel && hitRig) {
       const jointKey = resolved.jointKey;
-      const modelId = heroModel.id;
+      const modelId = hitModel.id;
+      if (modelId !== selectedModelId) setSelectedModelId(modelId);
+      updateAnimStateFor(modelId, (s) => ({ ...s, playing: false }));
       setActiveJointKey(jointKey);
       if (studioMode === 'pose') setInspectorTab('pose');
 
       if (e.button === 0) {
-        const curJoint = rig?.currentJoints[jointKey] ?? heroModel.joints?.[jointKey] ?? [0, 0, 0];
+        const curJoint = hitRig.currentJoints[jointKey] ?? hitModel.joints?.[jointKey] ?? [0, 0, 0];
         const startRot: [number, number, number] = [curJoint[0], curJoint[1], curJoint[2]];
         const ikParentMap: Record<string, string> = {
           leftWrist: 'leftShoulder',
@@ -1702,7 +2121,7 @@ export function Visual3DView({
         };
         const parentKey = kinematicsMode === 'ik' ? ikParentMap[jointKey] : undefined;
         const parentCur = parentKey
-          ? rig?.currentJoints[parentKey] ?? heroModel.joints?.[parentKey] ?? [0, 0, 0]
+          ? hitRig.currentJoints[parentKey] ?? hitModel.joints?.[parentKey] ?? [0, 0, 0]
           : undefined;
         const parentStartRot: [number, number, number] | undefined = parentCur
           ? [parentCur[0], parentCur[1], parentCur[2]]
@@ -1727,11 +2146,47 @@ export function Visual3DView({
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const moveDrag = dragMoveRef.current;
+    if (moveDrag) {
+      const dx = e.clientX - moveDrag.startX;
+      const dy = e.clientY - moveDrag.startY;
+      const sens = 0.008;
+      const nextX =
+        moveDrag.startPos[0] +
+        moveDrag.rightVec.x * dx * sens +
+        (e.shiftKey ? moveDrag.fwdVec.x * -dy * sens : 0);
+      const nextY = e.shiftKey ? moveDrag.startPos[1] : moveDrag.startPos[1] - dy * sens;
+      const nextZ =
+        moveDrag.startPos[2] +
+        moveDrag.rightVec.z * dx * sens +
+        (e.shiftKey ? moveDrag.fwdVec.z * -dy * sens : 0);
+      const clampedPos: [number, number, number] = [
+        Number(Math.max(-6, Math.min(6, nextX)).toFixed(3)),
+        Number(Math.max(-2, Math.min(4, nextY)).toFixed(3)),
+        Number(Math.max(-6, Math.min(6, nextZ)).toFixed(3)),
+      ];
+      moveDrag.currentPos = clampedPos;
+      const rig = modelEntriesRef.current.get(moveDrag.modelId)?.rig;
+      if (rig) {
+        rig.root.position.set(...clampedPos);
+        syncGizmoToActiveJoint();
+        requestRender();
+      }
+      return;
+    }
+
     const deformDrag = dragDeformRef.current;
     if (deformDrag) {
       const dx = e.clientX - deformDrag.startX;
       const dy = e.clientY - deformDrag.startY;
-      deformDrag.currentDeform = applyDragDeformToZone(deformDrag.startDeform, deformDrag.zone, dx, dy);
+      deformDrag.currentDeform = applyDragDeformToZone(
+        deformDrag.startDeform,
+        deformDrag.zone,
+        dx,
+        dy,
+        0.0042,
+        deformDrag.limbSide
+      );
       if (deformFlushRafRef.current === null) {
         deformFlushRafRef.current = requestAnimationFrame(() => {
           deformFlushRafRef.current = null;
@@ -1768,7 +2223,7 @@ export function Visual3DView({
       const clamped = clampMannequinJoint(drag.jointKey, [rx, ry, rz]);
       drag.currentRot = clamped;
 
-      const rig = glbRigRef.current;
+      const rig = modelEntriesRef.current.get(drag.modelId)?.rig ?? glbRigRef.current;
       if (rig) {
         applySingleJointToGlbRig(rig, drag.jointKey, clamped);
       }
@@ -1791,7 +2246,7 @@ export function Visual3DView({
       return;
     }
 
-    if ((directPoseActive || studioMode === 'deformar') && mountRef.current && modelGroupRef.current && cameraRef.current) {
+    if ((directPoseActive || studioMode === 'deformar' || studioMode === 'mover') && mountRef.current && modelGroupRef.current && cameraRef.current) {
       const rect = mountRef.current.getBoundingClientRect();
       pointerNdcRef.current.set(
         ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -1806,11 +2261,28 @@ export function Visual3DView({
         setHoveredJoint(next);
       };
 
-      const rig = glbRigRef.current;
+      const allMeshes = getAllBodyMeshes();
+
+      if (studioMode === 'mover') {
+        const hits = raycasterRef.current.intersectObjects(allMeshes, false);
+        const hit = hits[0];
+        if (hit) {
+          const hitId = String(hit.object.userData?.modelId || '');
+          const m = sceneDataRef.current.models.find((item) => item.id === hitId);
+          updateHover({ key: hitId, label: `Mover ${m?.name || 'Manequim'} · ↔ / ↕` });
+          mountRef.current.style.cursor = 'move';
+        } else {
+          updateHover(null);
+          mountRef.current.style.cursor = 'default';
+        }
+        return;
+      }
 
       if (studioMode === 'deformar') {
-        const hits = rig ? raycasterRef.current.intersectObjects(rig.bodyMeshes, false) : [];
+        const hits = raycasterRef.current.intersectObjects(allMeshes, false);
         const hit = hits[0];
+        const hitId = hit ? String(hit.object.userData?.modelId || '') : '';
+        const rig = hitId ? modelEntriesRef.current.get(hitId)?.rig : null;
         const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
         if (resolved) {
           const zone = resolveDeformZoneFromPart(resolved.jointKey, resolved.partName);
@@ -1841,8 +2313,10 @@ export function Visual3DView({
         }
       }
 
-      const hits = rig ? raycasterRef.current.intersectObjects(rig.bodyMeshes, false) : [];
+      const hits = raycasterRef.current.intersectObjects(allMeshes, false);
       const hit = hits[0];
+      const hitId = hit ? String(hit.object.userData?.modelId || '') : '';
+      const rig = hitId ? modelEntriesRef.current.get(hitId)?.rig : null;
       const resolved = hit && rig ? resolveNearestJointFromWorldPoint(rig, hit.point) : null;
       if (resolved) {
         updateHover({
@@ -1858,6 +2332,23 @@ export function Visual3DView({
   };
 
   const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const moveDrag = dragMoveRef.current;
+    if (moveDrag) {
+      dragMoveRef.current = null;
+      setIsDraggingMove(false);
+      if (controlsRef.current) controlsRef.current.enabled = true;
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      updateModel(moveDrag.modelId, (m) => ({
+        ...m,
+        position: moveDrag.currentPos,
+      }));
+      return;
+    }
+
     const deformDrag = dragDeformRef.current;
     if (deformDrag) {
       if (deformFlushRafRef.current !== null) {
@@ -1901,7 +2392,7 @@ export function Visual3DView({
       if (!drag.gizmoAxis && drag.parentKey && drag.parentCurrentRot) {
         patchJoints[drag.parentKey] = drag.parentCurrentRot;
       }
-      setActiveClipPreset(null);
+      updateAnimStateFor(drag.modelId, (s) => ({ ...s, activeClipPreset: null }));
       updateModel(drag.modelId, (m) => ({
         ...m,
         joints: {
@@ -2009,20 +2500,7 @@ export function Visual3DView({
       if (!ctx) return null;
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, w, h);
-      const pts: Record<string, { x: number; y: number }> = {};
       const vec = new THREE.Vector3();
-      const mId = heroModelIdRef.current;
-      modelGroupRef.current?.updateMatrixWorld(true);
-      if (mId) {
-        for (const key of Object.keys(MANNEQUIN_JOINT_META)) {
-          const bone = jointPivotMapRef.current.get(`${mId}:${key}`);
-          if (bone) {
-            bone.getWorldPosition(vec);
-            vec.project(camera);
-            pts[key] = { x: (vec.x * 0.5 + 0.5) * w, y: (-vec.y * 0.5 + 0.5) * h };
-          }
-        }
-      }
       const bones: Array<[string, string, string]> = [
         ['neck', 'spine', '#FF5500'],
         ['neck', 'leftShoulder', '#FFAA00'],
@@ -2040,20 +2518,33 @@ export function Visual3DView({
       ];
       ctx.lineWidth = Math.max(4, Math.round(w / 140));
       ctx.lineCap = 'round';
-      for (const [a, b, col] of bones) {
-        if (pts[a] && pts[b]) {
-          ctx.strokeStyle = col;
-          ctx.beginPath();
-          ctx.moveTo(pts[a].x, pts[a].y);
-          ctx.lineTo(pts[b].x, pts[b].y);
-          ctx.stroke();
+      modelGroupRef.current?.updateMatrixWorld(true);
+      const targetModelIds = mannequinModels.map((m) => m.id);
+      for (const mId of targetModelIds) {
+        const pts: Record<string, { x: number; y: number }> = {};
+        for (const key of Object.keys(MANNEQUIN_JOINT_META)) {
+          const bone = jointPivotMapRef.current.get(`${mId}:${key}`);
+          if (bone) {
+            bone.getWorldPosition(vec);
+            vec.project(camera);
+            pts[key] = { x: (vec.x * 0.5 + 0.5) * w, y: (-vec.y * 0.5 + 0.5) * h };
+          }
         }
-      }
-      for (const p of Object.values(pts)) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, Math.max(4, w / 160), 0, Math.PI * 2);
-        ctx.fill();
+        for (const [a, b, col] of bones) {
+          if (pts[a] && pts[b]) {
+            ctx.strokeStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(pts[a].x, pts[a].y);
+            ctx.lineTo(pts[b].x, pts[b].y);
+            ctx.stroke();
+          }
+        }
+        for (const p of Object.values(pts)) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(4, w / 160), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       return await new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'));
     } finally {
@@ -2197,7 +2688,7 @@ export function Visual3DView({
       onNotify('Clipe .webm exportado do Estúdio 3D!');
     };
     setAnimRecording(true);
-    animDirRef.current = 1;
+    resetAnimDir();
     scrubToTime(0, false);
     setAnimPlaying(true);
     rec.start();
@@ -2286,27 +2777,39 @@ export function Visual3DView({
         <div className="flex items-center gap-1 min-w-0 flex-1">
           <MobileCompactToggleButton
             testId="mobile-3d-mode-toggle"
-            ariaLabel="Modo 3D (toque alterna Pose/Deformar/Animação · segure lista)"
-            title={studioMode === 'pose' ? 'Pose' : studioMode === 'deformar' ? 'Deformar' : 'Animação'}
+            ariaLabel="Modo 3D (toque alterna Pose/Mover/Deformar/Animação · segure lista)"
+            title={
+              studioMode === 'pose'
+                ? 'Pose'
+                : studioMode === 'mover'
+                  ? 'Mover'
+                  : studioMode === 'deformar'
+                    ? 'Deformar'
+                    : 'Animação'
+            }
             active
             activeStyle="soft"
             widthClass="w-8"
             heightClass="h-8"
             iconClassName="w-3.5 h-3.5"
             icon={
-              studioMode === 'deformar'
-                ? Maximize2
-                : studioMode === 'animacao'
-                  ? Clapperboard
-                  : PersonStanding
+              studioMode === 'mover'
+                ? Move
+                : studioMode === 'deformar'
+                  ? Maximize2
+                  : studioMode === 'animacao'
+                    ? Clapperboard
+                    : PersonStanding
             }
             onTap={() =>
               switchStudioMode(
                 studioMode === 'pose'
-                  ? 'deformar'
-                  : studioMode === 'deformar'
-                    ? 'animacao'
-                    : 'pose'
+                  ? 'mover'
+                  : studioMode === 'mover'
+                    ? 'deformar'
+                    : studioMode === 'deformar'
+                      ? 'animacao'
+                      : 'pose'
               )
             }
             options={[
@@ -2316,6 +2819,13 @@ export function Visual3DView({
                 icon: PersonStanding,
                 active: studioMode === 'pose',
                 onSelect: () => switchStudioMode('pose'),
+              },
+              {
+                id: 'mover',
+                label: 'Mover',
+                icon: Move,
+                active: studioMode === 'mover',
+                onSelect: () => switchStudioMode('mover'),
               },
               {
                 id: 'deformar',
@@ -2406,6 +2916,26 @@ export function Visual3DView({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            data-testid="mobile-3d-ref-btn"
+            onClick={() => setRefSpawnSignal((n) => n + 1)}
+            aria-label="Abrir imagem de referência"
+            aria-pressed={refOpenCount > 0}
+            className={`relative w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors ${
+              refOpenCount > 0
+                ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)]'
+            }`}
+          >
+            <PictureInPicture2 className="w-3.5 h-3.5" />
+            {refOpenCount > 1 && (
+              <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-black text-[9px] font-bold flex items-center justify-center leading-none">
+                {refOpenCount}
+              </span>
+            )}
+          </button>
+
           <MobileCompactToggleButton
             testId="mobile-3d-export-toggle"
             ariaLabel={`Baixar 3D (${exportKind.toUpperCase()}) · segure para escolher mapa`}
@@ -2476,7 +3006,7 @@ export function Visual3DView({
             className="w-32 px-2.5 py-1 text-xs font-semibold rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
           />
 
-          {/* Mode Switcher: Pose vs Deformar vs Animação */}
+          {/* Mode Switcher: Pose vs Mover vs Deformar vs Animação */}
           <div className="inline-flex rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-0.5">
             <AccessibleTooltip content="Modo Pose — articule juntas e gestos">
               <button
@@ -2492,6 +3022,22 @@ export function Visual3DView({
               >
                 <PersonStanding className="w-3.5 h-3.5" />
                 <span>Pose</span>
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Modo Mover — arraste o manequim horizontal ou verticalmente (Shift: profundidade)">
+              <button
+                type="button"
+                data-testid="mode-move-btn"
+                onClick={() => switchStudioMode('mover')}
+                aria-label="Modo Mover"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  studioMode === 'mover'
+                    ? 'bg-[var(--cg-accent)] text-black shadow-sm'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+                <span>Mover</span>
               </button>
             </AccessibleTooltip>
             <AccessibleTooltip content="Modo Deformar — arraste partes do manequim para esticar ou alargar">
@@ -2626,6 +3172,28 @@ export function Visual3DView({
 
         {/* Right Export & Save Icon Actions */}
         <div className="flex items-center gap-1.5">
+          <AccessibleTooltip content="Abrir janela flutuante de imagem de referência (pode abrir várias)">
+            <button
+              type="button"
+              data-testid="desktop-3d-ref-btn"
+              onClick={() => setRefSpawnSignal((n) => n + 1)}
+              aria-label="Abrir imagem de referência"
+              aria-pressed={refOpenCount > 0}
+              className={`relative p-1.5 rounded-lg border transition-colors ${
+                refOpenCount > 0
+                  ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                  : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
+              }`}
+            >
+              <PictureInPicture2 className="w-3.5 h-3.5" />
+              {refOpenCount > 1 && (
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--cg-accent)] text-black text-[9px] font-bold flex items-center justify-center leading-none">
+                  {refOpenCount}
+                </span>
+              )}
+            </button>
+          </AccessibleTooltip>
+
           <AccessibleTooltip content="Formato de exportação técnica">
             <select
               value={exportKind}
@@ -2687,8 +3255,23 @@ export function Visual3DView({
               <div ref={mountRef} className="w-full h-full" />
             )}
 
+            <ReferenceImagePopup
+              spawnSignal={refSpawnSignal}
+              onOpenCountChange={setRefOpenCount}
+              galleryItems={galleryItems}
+            />
+
             {/* Minimal Hover / Drag Feedback Badge (solid dark surface — zero backdrop-blur) */}
-            {isDraggingDeform && dragDeformRef.current && (
+            {isDraggingMove && dragMoveRef.current && (
+              <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#7C3AED] text-white font-medium text-[11px] flex items-center gap-1.5 shadow-lg border border-violet-400/40 pointer-events-none">
+                <Move className="w-3.5 h-3.5" />
+                <span>
+                  Posição: X {dragMoveRef.current.currentPos[0].toFixed(2)}m · Y {dragMoveRef.current.currentPos[1].toFixed(2)}m · Shift: Z
+                </span>
+              </div>
+            )}
+
+            {!isDraggingMove && isDraggingDeform && dragDeformRef.current && (
               <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-medium text-[11px] flex items-center gap-1.5 shadow-lg border border-teal-400/40 pointer-events-none">
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>
@@ -2768,7 +3351,7 @@ export function Visual3DView({
                     type="button"
                     onClick={() => {
                       setAnimPlaying(false);
-                      animDirRef.current = 1;
+                      resetAnimDir();
                       scrubToTime(0, true);
                     }}
                     aria-label="Voltar ao início"
@@ -2819,7 +3402,7 @@ export function Visual3DView({
                         active: false,
                         onSelect: () => {
                           setAnimPlaying(false);
-                          animDirRef.current = 1;
+                          resetAnimDir();
                           scrubToTime(0, true);
                         },
                       },
@@ -2927,7 +3510,7 @@ export function Visual3DView({
                       type="button"
                       onClick={() => {
                         setAnimPlaying(false);
-                        animDirRef.current = 1;
+                        resetAnimDir();
                         scrubToTime(0, true);
                       }}
                       aria-label="Voltar ao início"
@@ -2966,7 +3549,7 @@ export function Visual3DView({
                       type="button"
                       onClick={() => {
                         setAnimPlaying(false);
-                        animDirRef.current = 1;
+                        resetAnimDir();
                         scrubToTime(0, true);
                       }}
                       aria-label="Parar animação"
@@ -3218,19 +3801,20 @@ export function Visual3DView({
           onMobileOpenChange={setMobileInspectorOpen}
         >
           <div className="flex flex-col h-full text-[11px] md:text-xs">
-            {/* Visual Icon Tabs with Tooltips */}
+            {/* Visual Icon Tabs with Tooltips (Animação por último, após Luz) */}
             <div className="grid grid-cols-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
               {(
                 [
                   { id: 'pose', label: 'Pose & Juntas', icon: PersonStanding },
-                  { id: 'animacao', label: 'Animação & Clipes', icon: Film },
                   { id: 'massa', label: 'Deformar & Proporções', icon: SlidersHorizontal },
                   { id: 'luz', label: 'Luz, Câmera & Fundo', icon: Sun },
+                  { id: 'animacao', label: 'Animação & Clipes', icon: Film },
                 ] as const
               ).map(({ id, label, icon: Icon }) => (
                 <AccessibleTooltip key={id} content={label}>
                   <button
                     type="button"
+                    data-testid={`inspector-tab-${id}`}
                     onClick={() => {
                       setInspectorTab(id);
                       if (id === 'animacao' && studioMode !== 'animacao') {
@@ -3248,6 +3832,79 @@ export function Visual3DView({
                   </button>
                 </AccessibleTooltip>
               ))}
+            </div>
+
+            {/* Multi-Mannequin Scene Roster Bar */}
+            <div
+              data-testid="mannequin-roster-bar"
+              className="px-2.5 py-1.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface-soft)]/50 flex items-center gap-1"
+            >
+              <div className="flex-1 flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
+                {mannequinModels.map((m, idx) => {
+                  const isSel = heroModel?.id === m.id;
+                  const isPlaying = Boolean(animStates[m.id]?.playing);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`mannequin-chip-${idx}`}
+                      onClick={() => {
+                        setSelectedModelId(m.id);
+                        setActiveJointKey(null);
+                      }}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-medium shrink-0 inline-flex items-center gap-1 transition-colors ${
+                        isSel
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      <span className="truncate max-w-[74px]">{m.name || `Manequim ${idx + 1}`}</span>
+                      {isPlaying && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <AccessibleTooltip content="Adicionar novo manequim na cena">
+                  <button
+                    type="button"
+                    data-testid="add-mannequin-btn"
+                    onClick={handleAddMannequin}
+                    aria-label="Adicionar manequim na cena"
+                    className="p-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent)] hover:border-[var(--cg-accent)]"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Duplicar manequim selecionado">
+                  <button
+                    type="button"
+                    data-testid="dup-mannequin-btn"
+                    disabled={!heroModel}
+                    onClick={handleDuplicateMannequin}
+                    aria-label="Duplicar manequim selecionado"
+                    className="p-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-40"
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Remover manequim selecionado">
+                  <button
+                    type="button"
+                    data-testid="del-mannequin-btn"
+                    disabled={!heroModel || mannequinModels.length <= 1}
+                    onClick={() => {
+                      if (heroModel) handleDeleteMannequin(heroModel.id);
+                    }}
+                    aria-label="Remover manequim selecionado"
+                    className="p-1 rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] disabled:opacity-35"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </AccessibleTooltip>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-3 space-y-3">
@@ -3308,23 +3965,39 @@ export function Visual3DView({
                                   joints: { ...(m.joints || {}), [activeJointKey]: clamped },
                                 }));
                               }}
-                              className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                              className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)] cursor-pointer"
                             />
-                            <span className="w-8 font-mono text-[10px] text-right text-[var(--cg-ink-muted)] tabular-nums">
+                            <span className="w-8 font-mono text-[10px] text-right text-[var(--cg-ink-muted)] tabular-nums shrink-0">
                               {radToDeg(rot[ai])}°
                             </span>
                           </div>
                         );
                       })}
 
-                      {/* Articulated Hand Fingers when Wrist is selected */}
+                      {/* Articulated Hand Fingers when Wrist is selected (only fingers that exist in rig) */}
                       {(activeJointKey === 'leftWrist' || activeJointKey === 'rightWrist') && (() => {
-                        const fSideKey = activeJointKey === 'leftWrist' ? 'leftFingers' : 'rightFingers';
+                        const side = activeJointKey === 'leftWrist' ? 'left' : 'right';
+                        const fSideKey = side === 'left' ? 'leftFingers' : 'rightFingers';
                         const curFingers = heroModel[fSideKey] || HAND_FINGER_PRESETS.relaxada;
+                        const activeRig = modelEntriesRef.current.get(heroModel.id)?.rig;
+                        const allFingerMeta: Array<[keyof MannequinFingerCurl, string]> = [
+                          ['polegar', 'Pol'],
+                          ['indicador', 'Ind'],
+                          ['medio', 'Méd'],
+                          ['anelar', 'Ane'],
+                          ['minimo', 'Mín'],
+                        ];
+                        const availableFingers = activeRig
+                          ? allFingerMeta.filter(([fk]) => activeRig.fingerBones[side][fk].length > 0)
+                          : allFingerMeta.slice(0, 2);
+                        const hasMiddle = availableFingers.some(([fk]) => fk === 'medio');
+                        const fingerPresets = (
+                          Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>
+                        ).filter((hp) => hasMiddle || hp !== 'vitoria');
                         return (
                           <div className="pt-1.5 mt-1 border-t border-[var(--cg-border)] space-y-1">
                             <div className="flex flex-wrap gap-1">
-                              {(Object.keys(HAND_FINGER_PRESETS) as Array<keyof typeof HAND_FINGER_PRESETS>).map((hp) => (
+                              {fingerPresets.map((hp) => (
                                 <button
                                   key={hp}
                                   type="button"
@@ -3340,15 +4013,7 @@ export function Visual3DView({
                                 </button>
                               ))}
                             </div>
-                            {(
-                              [
-                                ['polegar', 'Pol'],
-                                ['indicador', 'Ind'],
-                                ['medio', 'Méd'],
-                                ['anelar', 'Ane'],
-                                ['minimo', 'Mín'],
-                              ] as const
-                            ).map(([fk, fl]) => (
+                            {availableFingers.map(([fk, fl]) => (
                               <div key={fk} className="flex items-center gap-1.5 h-4 text-[10px] text-[var(--cg-ink-muted)]">
                                 <span className="w-7 font-medium">{fl}</span>
                                 <input
@@ -3357,6 +4022,7 @@ export function Visual3DView({
                                   max={fk === 'polegar' ? 95 : 105}
                                   step={1}
                                   value={curFingers[fk] ?? 15}
+                                  aria-label={`Dedo ${fl}`}
                                   onChange={(e) => {
                                     const val = Math.max(0, Math.min(fk === 'polegar' ? 95 : 105, Number(e.target.value)));
                                     updateModel(heroModel.id, (m) => ({
@@ -3364,7 +4030,7 @@ export function Visual3DView({
                                       [fSideKey]: { ...curFingers, [fk]: val },
                                     }));
                                   }}
-                                  className="flex-1 h-1 accent-[var(--cg-accent)]"
+                                  className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                                 />
                                 <span className="w-7 font-mono text-right tabular-nums">{curFingers[fk] ?? 15}°</span>
                               </div>
@@ -3374,6 +4040,96 @@ export function Visual3DView({
                       })()}
                     </div>
                   )}
+
+                  {/* Scene Position (Horizontal X/Z, Vertical Y, Rotation Y) */}
+                  <div className="space-y-1.5 pb-2 border-b border-[var(--cg-border)]" data-testid="mannequin-position-controls">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)] flex items-center gap-1">
+                        <Move className="w-3 h-3 text-[var(--cg-accent)]" />
+                        Posição na Cena
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {studioMode !== 'mover' && (
+                          <button
+                            type="button"
+                            onClick={() => switchStudioMode('mover')}
+                            className="text-[10px] text-[var(--cg-accent)] hover:underline"
+                          >
+                            Arrastar
+                          </button>
+                        )}
+                        <AccessibleTooltip content="Centralizar posição do manequim (0, 0, 0)">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateModel(heroModel.id, (m) => ({
+                                ...m,
+                                position: [0, 0, 0],
+                                rotation: [0, 0, 0],
+                              }))
+                            }
+                            aria-label="Zerar posição do manequim"
+                            className="p-0.5 rounded border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+                    </div>
+                    {(
+                      [
+                        { label: 'Horiz. X', idx: 0, min: -4, max: 4, color: 'text-red-400' },
+                        { label: 'Vert. Y', idx: 1, min: -1.5, max: 3, color: 'text-emerald-400' },
+                        { label: 'Prof. Z', idx: 2, min: -4, max: 4, color: 'text-blue-400' },
+                      ] as const
+                    ).map(({ label, idx, min, max, color }) => (
+                      <div key={label} className="flex items-center gap-1.5 h-5">
+                        <span className={`w-12 text-[10px] font-medium shrink-0 ${color}`}>{label}</span>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={0.05}
+                          value={heroModel.position[idx]}
+                          aria-label={`Posição ${label} do manequim`}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            updateModel(heroModel.id, (m) => {
+                              const nextPos: [number, number, number] = [...m.position];
+                              nextPos[idx] = val;
+                              return { ...m, position: nextPos };
+                            });
+                          }}
+                          className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                        />
+                        <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                          {heroModel.position[idx].toFixed(2)}m
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-1.5 h-5">
+                      <span className="w-12 text-[10px] font-medium text-[var(--cg-ink-muted)] shrink-0">Giro Y</span>
+                      <input
+                        type="range"
+                        min={-Math.PI}
+                        max={Math.PI}
+                        step={0.05}
+                        value={heroModel.rotation[1]}
+                        aria-label="Rotação horizontal do manequim"
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateModel(heroModel.id, (m) => ({
+                            ...m,
+                            rotation: [m.rotation[0], val, m.rotation[2]],
+                          }));
+                        }}
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                      />
+                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                        {radToDeg(heroModel.rotation[1])}°
+                      </span>
+                    </div>
+                  </div>
 
                   {/* Quick Static Poses */}
                   <div className="space-y-1.5">
@@ -3544,13 +4300,14 @@ export function Visual3DView({
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Altura Y</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Altura Y</span>
                       <input
                         type="range"
                         min={-0.45}
                         max={0.6}
                         step={0.01}
                         value={currentRootY}
+                        aria-label="Altura vertical da animação"
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           setCurrentRootY(val);
@@ -3560,21 +4317,22 @@ export function Visual3DView({
                             );
                           }
                         }}
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {currentRootY.toFixed(2)}m
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Giro 360°</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Giro 360°</span>
                       <input
                         type="range"
                         min={-Math.PI}
                         max={Math.PI}
                         step={0.05}
                         value={currentRootYaw}
+                        aria-label="Rotação 360 da animação"
                         onChange={(e) => {
                           const val = Number(e.target.value);
                           setCurrentRootYaw(val);
@@ -3584,26 +4342,27 @@ export function Visual3DView({
                             );
                           }
                         }}
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {radToDeg(currentRootYaw)}°
                       </span>
                     </div>
 
                     {!activeClipPreset && (
                       <div className="flex items-center gap-2 h-5">
-                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Duração</span>
+                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Duração</span>
                         <input
                           type="range"
                           min={0.6}
                           max={6.0}
                           step={0.1}
                           value={animDuration}
+                          aria-label="Duração da animação em segundos"
                           onChange={(e) => setAnimDuration(Number(e.target.value))}
-                          className="flex-1 h-1 accent-[var(--cg-accent)]"
+                          className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                         />
-                        <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        <span className="w-10 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                           {animDuration.toFixed(1)}s
                         </span>
                       </div>
@@ -3710,35 +4469,96 @@ export function Visual3DView({
                 const facePointsOn = heroModel.showFacePoints !== false;
 
                 const updateDeformField = (field: keyof MannequinDeform, value: number) => {
-                  applyDeformUpdate(heroModel.id, { ...curDeform, [field]: value });
+                  const next: MannequinDeform = { ...curDeform, [field]: value };
+                  // Editing symmetric sliders clears per-side overrides so symmetry stays responsive
+                  if (!individualDeform) {
+                    if (field === 'armsThickness') {
+                      delete next.leftArmThickness;
+                      delete next.rightArmThickness;
+                    } else if (field === 'armsLength') {
+                      delete next.leftArmLength;
+                      delete next.rightArmLength;
+                    } else if (field === 'handsScale') {
+                      delete next.leftHandScale;
+                      delete next.rightHandScale;
+                    } else if (field === 'legsThickness') {
+                      delete next.leftLegThickness;
+                      delete next.rightLegThickness;
+                    } else if (field === 'legsLength') {
+                      delete next.leftLegLength;
+                      delete next.rightLegLength;
+                    } else if (field === 'feetScale') {
+                      delete next.leftFootScale;
+                      delete next.rightFootScale;
+                    }
+                  }
+                  applyDeformUpdate(heroModel.id, next);
                 };
+
+                const armControls: Array<{ field: keyof MannequinDeform; label: string; min: number; max: number; fallback: number }> =
+                  individualDeform
+                    ? deformLimbSide === 'left'
+                      ? [
+                          { field: 'leftArmThickness', label: 'Braço E', min: 0.55, max: 1.65, fallback: curDeform.armsThickness },
+                          { field: 'leftForearmThickness', label: 'Antebr. E', min: 0.55, max: 1.65, fallback: curDeform.armsThickness },
+                          { field: 'leftArmLength', label: 'Comprim. E', min: 0.65, max: 1.45, fallback: curDeform.armsLength },
+                          { field: 'leftHandScale', label: 'Mão E', min: 0.6, max: 1.65, fallback: curDeform.handsScale ?? 1 },
+                        ]
+                      : [
+                          { field: 'rightArmThickness', label: 'Braço D', min: 0.55, max: 1.65, fallback: curDeform.armsThickness },
+                          { field: 'rightForearmThickness', label: 'Antebr. D', min: 0.55, max: 1.65, fallback: curDeform.armsThickness },
+                          { field: 'rightArmLength', label: 'Comprim. D', min: 0.65, max: 1.45, fallback: curDeform.armsLength },
+                          { field: 'rightHandScale', label: 'Mão D', min: 0.6, max: 1.65, fallback: curDeform.handsScale ?? 1 },
+                        ]
+                    : [
+                        { field: 'armsThickness', label: 'Volume', min: 0.55, max: 1.65, fallback: 1 },
+                        { field: 'armsLength', label: 'Comprim.', min: 0.65, max: 1.45, fallback: 1 },
+                        { field: 'handsScale', label: 'Mãos', min: 0.6, max: 1.65, fallback: 1 },
+                      ];
+
+                const legControls: Array<{ field: keyof MannequinDeform; label: string; min: number; max: number; fallback: number }> =
+                  individualDeform
+                    ? deformLimbSide === 'left'
+                      ? [
+                          { field: 'leftLegThickness', label: 'Coxa E', min: 0.55, max: 1.65, fallback: curDeform.legsThickness },
+                          { field: 'leftShinThickness', label: 'Pantur. E', min: 0.55, max: 1.65, fallback: curDeform.legsThickness },
+                          { field: 'leftLegLength', label: 'Comprim. E', min: 0.65, max: 1.45, fallback: curDeform.legsLength },
+                          { field: 'leftFootScale', label: 'Pé E', min: 0.6, max: 1.65, fallback: curDeform.feetScale ?? 1 },
+                        ]
+                      : [
+                          { field: 'rightLegThickness', label: 'Coxa D', min: 0.55, max: 1.65, fallback: curDeform.legsThickness },
+                          { field: 'rightShinThickness', label: 'Pantur. D', min: 0.55, max: 1.65, fallback: curDeform.legsThickness },
+                          { field: 'rightLegLength', label: 'Comprim. D', min: 0.65, max: 1.45, fallback: curDeform.legsLength },
+                          { field: 'rightFootScale', label: 'Pé D', min: 0.6, max: 1.65, fallback: curDeform.feetScale ?? 1 },
+                        ]
+                    : [
+                        { field: 'legsThickness', label: 'Volume', min: 0.55, max: 1.65, fallback: 1 },
+                        { field: 'legsLength', label: 'Comprim.', min: 0.65, max: 1.45, fallback: 1 },
+                        { field: 'feetScale', label: 'Pés', min: 0.6, max: 1.65, fallback: 1 },
+                      ];
 
                 const zoneSliders: Record<
                   DeformZoneId,
-                  Array<{ field: keyof MannequinDeform; label: string; min: number; max: number }>
+                  Array<{ field: keyof MannequinDeform; label: string; min: number; max: number; fallback?: number }>
                 > = {
                   head: [
                     { field: 'headWidth', label: 'Largura', min: 0.55, max: 1.65 },
                     { field: 'headHeight', label: 'Altura', min: 0.55, max: 1.65 },
+                    { field: 'neckLength', label: 'Pescoço', min: 0.6, max: 1.6, fallback: 1 },
                   ],
                   shoulders: [{ field: 'shoulders', label: 'Largura', min: 0.6, max: 1.6 }],
                   torso: [
                     { field: 'torsoWidth', label: 'Largura', min: 0.6, max: 1.6 },
+                    { field: 'torsoDepth', label: 'Profund.', min: 0.6, max: 1.6, fallback: 1 },
                     { field: 'torsoLength', label: 'Altura', min: 0.7, max: 1.45 },
                     { field: 'waist', label: 'Cintura', min: 0.6, max: 1.55 },
                   ],
-                  arms: [
-                    { field: 'armsThickness', label: 'Volume', min: 0.55, max: 1.65 },
-                    { field: 'armsLength', label: 'Comprim.', min: 0.65, max: 1.45 },
-                  ],
+                  arms: armControls,
                   hips: [
                     { field: 'hips', label: 'Largura', min: 0.6, max: 1.6 },
                     { field: 'waist', label: 'Cintura', min: 0.6, max: 1.55 },
                   ],
-                  legs: [
-                    { field: 'legsThickness', label: 'Volume', min: 0.55, max: 1.65 },
-                    { field: 'legsLength', label: 'Comprim.', min: 0.65, max: 1.45 },
-                  ],
+                  legs: legControls,
                 };
 
                 return (
@@ -3778,19 +4598,23 @@ export function Visual3DView({
 
                     {/* Zone Selector (synced when clicking/dragging on the 3D mannequin) */}
                     <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
                           Parte do Corpo
                         </span>
-                        {studioMode !== 'deformar' && (
-                          <button
-                            type="button"
-                            onClick={() => switchStudioMode('deformar')}
-                            className="text-[10px] text-[var(--cg-accent)] hover:underline"
-                          >
-                            Arrastar no 3D
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          data-testid="toggle-individual-deform-btn"
+                          onClick={() => setIndividualDeform((v) => !v)}
+                          aria-pressed={individualDeform}
+                          className={`px-1.5 py-0.5 rounded border text-[9px] font-semibold transition-colors ${
+                            individualDeform
+                              ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)] text-[var(--cg-accent)]'
+                              : 'bg-[var(--cg-surface-soft)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                          }`}
+                        >
+                          {individualDeform ? 'Individual: ON' : 'Simétrico'}
+                        </button>
                       </div>
                       <div className="grid grid-cols-3 gap-1">
                         {(Object.keys(DEFORM_ZONE_LABELS) as DeformZoneId[]).map((zoneId) => {
@@ -3813,16 +4637,37 @@ export function Visual3DView({
                         })}
                       </div>
 
-                      {/* Focused Active Zone Sliders (1-3 sliders max) */}
+                      {/* Focused Active Zone Sliders */}
                       <div className="p-2.5 rounded-lg border border-[var(--cg-accent)]/50 bg-[var(--cg-accent-soft)] space-y-1.5">
-                        <div className="text-[11px] font-semibold text-[var(--cg-accent)]">
-                          {DEFORM_ZONE_LABELS[activeDeformZone]}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[var(--cg-accent)]">
+                            {DEFORM_ZONE_LABELS[activeDeformZone]}
+                          </span>
+                          {individualDeform && (activeDeformZone === 'arms' || activeDeformZone === 'legs') && (
+                            <div className="inline-flex rounded border border-[var(--cg-border)] bg-[var(--cg-surface)] p-0.5">
+                              {(['left', 'right'] as const).map((side) => (
+                                <button
+                                  key={side}
+                                  type="button"
+                                  data-testid={`deform-side-${side}`}
+                                  onClick={() => setDeformLimbSide(side)}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                    deformLimbSide === side
+                                      ? 'bg-[var(--cg-accent)] text-black'
+                                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                                  }`}
+                                >
+                                  {side === 'left' ? 'Esq.' : 'Dir.'}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         {zoneSliders[activeDeformZone].map((ctrl) => {
-                          const val = curDeform[ctrl.field];
+                          const val = curDeform[ctrl.field] ?? ctrl.fallback ?? 1;
                           return (
                             <div key={ctrl.field} className="flex items-center gap-2 h-5">
-                              <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">{ctrl.label}</span>
+                              <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">{ctrl.label}</span>
                               <input
                                 type="range"
                                 min={ctrl.min}
@@ -3831,9 +4676,9 @@ export function Visual3DView({
                                 value={val}
                                 aria-label={`${DEFORM_ZONE_LABELS[activeDeformZone]} ${ctrl.label}`}
                                 onChange={(e) => updateDeformField(ctrl.field, Number(e.target.value))}
-                                className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                                className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)] cursor-pointer"
                               />
-                              <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                              <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                                 {Math.round(val * 100)}%
                               </span>
                             </div>
@@ -3845,7 +4690,7 @@ export function Visual3DView({
                     {/* Global Height & Clay Color */}
                     <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
                       <div className="flex items-center gap-2 h-5">
-                        <span className="w-14 text-[11px] text-[var(--cg-ink-muted)]">Estatura</span>
+                        <span className="w-14 text-[11px] text-[var(--cg-ink-muted)] shrink-0">Estatura</span>
                         <input
                           type="range"
                           min={0.65}
@@ -3854,9 +4699,9 @@ export function Visual3DView({
                           value={curDeform.height}
                           aria-label="Estatura geral do manequim"
                           onChange={(e) => updateDeformField('height', Number(e.target.value))}
-                          className="flex-1 h-1 accent-[var(--cg-accent)] cursor-pointer"
+                          className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)] cursor-pointer"
                         />
-                        <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                        <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                           {Math.round(curDeform.height * 100)}%
                         </span>
                       </div>
@@ -3896,7 +4741,7 @@ export function Visual3DView({
                       {/* Local GLB Model Swap */}
                       <div className="pt-1.5 border-t border-[var(--cg-border)]/60 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] text-[var(--cg-ink-muted)] truncate" title={customGlbName}>
+                          <span className="text-[10px] text-[var(--cg-ink-muted)] truncate">
                             Modelo: <strong className="text-[var(--cg-ink)]">{customGlbName}</strong>
                           </span>
                           {mappedBoneCount > 0 && (
@@ -3989,134 +4834,162 @@ export function Visual3DView({
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Azimute</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Azimute</span>
                       <input
                         type="range"
                         min={-180}
                         max={180}
                         value={sceneData.lightAzimuth}
+                        aria-label="Azimute da luz principal"
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, lightAzimuth: Number(e.target.value) })
                         }
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {sceneData.lightAzimuth}°
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Elevação</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Elevação</span>
                       <input
                         type="range"
                         min={5}
                         max={89}
                         value={sceneData.lightElevation}
+                        aria-label="Elevação da luz principal"
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, lightElevation: Number(e.target.value) })
                         }
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {sceneData.lightElevation}°
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Força</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Força</span>
                       <input
                         type="range"
                         min={0.2}
                         max={3.0}
                         step={0.1}
                         value={sceneData.lightIntensity}
+                        aria-label="Intensidade da luz principal"
                         onChange={(e) =>
                           onUpdateScene({ ...sceneData, lightIntensity: Number(e.target.value) })
                         }
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {sceneData.lightIntensity.toFixed(1)}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Kelvin</span>
+                      <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Temp. °C</span>
                       <input
                         type="range"
-                        min={2700}
-                        max={9500}
+                        min={kelvinToCelsius(2700)}
+                        max={kelvinToCelsius(9500)}
                         step={100}
-                        value={sceneData.keyLightTemp ?? 5500}
+                        value={kelvinToCelsius(sceneData.keyLightTemp ?? 5500)}
+                        aria-label="Temperatura em Celsius da luz principal"
                         onChange={(e) =>
-                          onUpdateScene({ ...sceneData, keyLightTemp: Number(e.target.value) })
+                          onUpdateScene({
+                            ...sceneData,
+                            keyLightTemp: celsiusToKelvin(Number(e.target.value)),
+                          })
                         }
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-9 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
-                        {sceneData.keyLightTemp ?? 5500}K
+                      <span className="w-12 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
+                        {kelvinToCelsius(sceneData.keyLightTemp ?? 5500)}°C
                       </span>
                     </div>
                   </div>
 
-                  {/* Fill & Rim Compact Controls */}
-                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-1.5">
+                  {/* Fill & Rim Compact Controls (min-w-0 prevents right-slider overflow in narrow/mobile panels) */}
+                  <div className="pt-2 border-t border-[var(--cg-border)] space-y-2">
                     <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--cg-ink-muted)]">
                       Fill & Contraluz
                     </div>
-                    <div className="flex items-center gap-2 h-5">
-                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">Fill</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={2}
-                        step={0.05}
-                        value={sceneData.fillLightIntensity ?? 0.55}
-                        onChange={(e) =>
-                          onUpdateScene({ ...sceneData, fillLightIntensity: Number(e.target.value) })
-                        }
-                        aria-label="Intensidade Fill"
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
-                      />
-                      <input
-                        type="range"
-                        min={2700}
-                        max={9500}
-                        step={100}
-                        value={sceneData.fillLightTemp ?? 6500}
-                        onChange={(e) =>
-                          onUpdateScene({ ...sceneData, fillLightTemp: Number(e.target.value) })
-                        }
-                        aria-label="Kelvin Fill"
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
-                      />
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)]">
+                        <span>Fill (Preenchimento)</span>
+                        <span className="font-mono tabular-nums">
+                          {(sceneData.fillLightIntensity ?? 0.55).toFixed(2)} · {kelvinToCelsius(sceneData.fillLightTemp ?? 6500)}°C
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="range"
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          value={sceneData.fillLightIntensity ?? 0.55}
+                          onChange={(e) =>
+                            onUpdateScene({ ...sceneData, fillLightIntensity: Number(e.target.value) })
+                          }
+                          aria-label="Intensidade Fill"
+                          className="w-full min-w-0 h-1 accent-[var(--cg-accent)]"
+                        />
+                        <input
+                          type="range"
+                          min={kelvinToCelsius(2700)}
+                          max={kelvinToCelsius(9500)}
+                          step={100}
+                          value={kelvinToCelsius(sceneData.fillLightTemp ?? 6500)}
+                          onChange={(e) =>
+                            onUpdateScene({
+                              ...sceneData,
+                              fillLightTemp: celsiusToKelvin(Number(e.target.value)),
+                            })
+                          }
+                          aria-label="Temperatura em Celsius Fill"
+                          className="w-full min-w-0 h-1 accent-[var(--cg-accent)]"
+                        />
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 h-5">
-                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">Rim</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={2.4}
-                        step={0.05}
-                        value={sceneData.rimLightIntensity ?? 0.72}
-                        onChange={(e) =>
-                          onUpdateScene({ ...sceneData, rimLightIntensity: Number(e.target.value) })
-                        }
-                        aria-label="Intensidade Rim"
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
-                      />
-                      <input
-                        type="range"
-                        min={2700}
-                        max={9500}
-                        step={100}
-                        value={sceneData.rimLightTemp ?? 8000}
-                        onChange={(e) =>
-                          onUpdateScene({ ...sceneData, rimLightTemp: Number(e.target.value) })
-                        }
-                        aria-label="Kelvin Rim"
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
-                      />
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-[var(--cg-ink-muted)]">
+                        <span>Rim (Contraluz)</span>
+                        <span className="font-mono tabular-nums">
+                          {(sceneData.rimLightIntensity ?? 0.72).toFixed(2)} · {kelvinToCelsius(sceneData.rimLightTemp ?? 8000)}°C
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="range"
+                          min={0}
+                          max={2.4}
+                          step={0.05}
+                          value={sceneData.rimLightIntensity ?? 0.72}
+                          onChange={(e) =>
+                            onUpdateScene({ ...sceneData, rimLightIntensity: Number(e.target.value) })
+                          }
+                          aria-label="Intensidade Rim"
+                          className="w-full min-w-0 h-1 accent-[var(--cg-accent)]"
+                        />
+                        <input
+                          type="range"
+                          min={kelvinToCelsius(2700)}
+                          max={kelvinToCelsius(9500)}
+                          step={100}
+                          value={kelvinToCelsius(sceneData.rimLightTemp ?? 8000)}
+                          onChange={(e) =>
+                            onUpdateScene({
+                              ...sceneData,
+                              rimLightTemp: celsiusToKelvin(Number(e.target.value)),
+                            })
+                          }
+                          aria-label="Temperatura em Celsius Rim"
+                          className="w-full min-w-0 h-1 accent-[var(--cg-accent)]"
+                        />
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
@@ -4176,16 +5049,17 @@ export function Visual3DView({
                       ))}
                     </div>
                     <div className="flex items-center gap-2 h-5">
-                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)]">FOV</span>
+                      <span className="w-10 text-[10px] text-[var(--cg-ink-muted)] shrink-0">FOV</span>
                       <input
                         type="range"
                         min={20}
                         max={90}
                         value={cameraFov}
+                        aria-label="Campo de visão da câmera (FOV)"
                         onChange={(e) => setCameraFov(Number(e.target.value))}
-                        className="flex-1 h-1 accent-[var(--cg-accent)]"
+                        className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                       />
-                      <span className="w-8 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)]">
+                      <span className="w-8 font-mono text-[10px] text-right tabular-nums text-[var(--cg-ink-muted)] shrink-0">
                         {cameraFov}°
                       </span>
                     </div>
@@ -4264,15 +5138,16 @@ export function Visual3DView({
                     />
                     {refPlaneUrl && (
                       <div className="flex items-center gap-2 h-5">
-                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)]">Opacidade</span>
+                        <span className="w-14 text-[10px] text-[var(--cg-ink-muted)] shrink-0">Opacidade</span>
                         <input
                           type="range"
                           min={0.15}
                           max={1}
                           step={0.05}
                           value={refPlaneOpacity}
+                          aria-label="Opacidade do plano de referência 2D"
                           onChange={(e) => setRefPlaneOpacity(Number(e.target.value))}
-                          className="flex-1 h-1 accent-[var(--cg-accent)]"
+                          className="flex-1 min-w-0 h-1 accent-[var(--cg-accent)]"
                         />
                       </div>
                     )}

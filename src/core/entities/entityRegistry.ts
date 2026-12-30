@@ -24,10 +24,10 @@ export const BUILTIN_ENTITY_CATEGORIES: EntityCategoryMeta[] = [
   { id: 'entidade', label: 'Entidade', accent: '#C084FC', builtIn: true },
   { id: 'local', label: 'Local', accent: '#10B981', builtIn: true },
   { id: 'faccao', label: 'Facção', accent: '#3B82F6', builtIn: true },
-  { id: 'item', label: 'Item / Artefato', accent: '#06B6D4', builtIn: true },
-  { id: 'regra', label: 'Regra / Sistema', accent: '#A855F7', builtIn: true },
-  { id: 'criatura', label: 'Criatura / Bestiário', accent: '#EF4444', builtIn: true },
-  { id: 'cultura', label: 'Cultura / Religião', accent: '#EC4899', builtIn: true },
+  { id: 'item', label: 'Objeto', accent: '#06B6D4', builtIn: true },
+  { id: 'regra', label: 'Regra', accent: '#A855F7', builtIn: true },
+  { id: 'criatura', label: 'Criatura', accent: '#EF4444', builtIn: true },
+  { id: 'cultura', label: 'Cultura', accent: '#EC4899', builtIn: true },
   { id: 'evento', label: 'Evento / Marco', accent: '#F97316', builtIn: true },
 ];
 
@@ -586,8 +586,8 @@ export function createEntityByType(
       aliases: [],
       status: 'Imortal',
       summary: '',
-      tags: ['deidade'],
-      fields: { cosmicTier: '5' },
+      tags: ['deidade', 'celestial'],
+      fields: { cosmicTier: '5', paletteColor: '#C084FC', paletteSecondary: '#818CF8', paletteAccent: '#F59E0B' },
       blocks: [
         {
           id: generateId('blk'),
@@ -630,6 +630,188 @@ export function createEntityByType(
         },
       ],
       states: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  if (type === 'regra') {
+    return {
+      id: generateId('ent'),
+      universeId,
+      type: 'regra',
+      name: name?.trim() || 'Nova Regra / Mecânica',
+      aliases: [],
+      status: 'Ativa',
+      summary: '',
+      tags: ['regra', 'sistema'],
+      fields: { paletteColor: '#A855F7' },
+      blocks: [
+        {
+          id: generateId('blk'),
+          kind: 'attributes',
+          title: 'Mecânica & Leis do Sistema',
+          items: [
+            { id: generateId('attr'), key: 'Princípio / Fonte', value: '' },
+            { id: generateId('attr'), key: 'Gatilho / Condição', value: '' },
+            { id: generateId('attr'), key: 'Mecânica / Funcionamento', value: '' },
+            { id: generateId('attr'), key: 'Custo / Desgaste', value: '' },
+            { id: generateId('attr'), key: 'Limites & Exceções', value: '' },
+            { id: generateId('attr'), key: 'Impacto Narrativo', value: '' },
+          ],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'text',
+          title: 'Descrição & Aplicações Práticas',
+          content: '',
+        },
+        {
+          id: generateId('blk'),
+          kind: 'toggle',
+          title: 'Brechas & Casos Raros',
+          collapsed: true,
+          content: '',
+        },
+      ],
+      states: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  if (type === 'item') {
+    return {
+      id: generateId('ent'),
+      universeId,
+      type: 'item',
+      name: name?.trim() || 'Novo Objeto',
+      aliases: [],
+      status: 'Íntegro',
+      summary: '',
+      tags: ['objeto'],
+      fields: { paletteColor: '#06B6D4' },
+      blocks: [
+        {
+          id: generateId('blk'),
+          kind: 'attributes',
+          title: 'Propriedades Físicas & Materiais',
+          items: [
+            { id: generateId('attr'), key: 'Material', value: '' },
+            { id: generateId('attr'), key: 'Cor / Acabamento', value: '' },
+            { id: generateId('attr'), key: 'Densidade', value: '' },
+            { id: generateId('attr'), key: 'Peso', value: '' },
+            { id: generateId('attr'), key: 'Dimensões', value: '' },
+            { id: generateId('attr'), key: 'Origem / Portador', value: '' },
+          ],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'text',
+          title: 'Descrição, Uso & História',
+          content: '',
+        },
+        {
+          id: generateId('blk'),
+          kind: 'gallery',
+          title: 'Referências Visuais',
+          images: [],
+        },
+      ],
+      states: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  if (type === 'cultura') {
+    return {
+      id: generateId('ent'),
+      universeId,
+      type: 'cultura',
+      name: name?.trim() || 'Nova Cultura',
+      aliases: [],
+      status: 'Ativa',
+      summary: '',
+      tags: ['cultura'],
+      fields: { paletteColor: '#EC4899' },
+      blocks: [
+        {
+          id: generateId('blk'),
+          kind: 'attributes',
+          title: 'Aspectos Culturais Essenciais',
+          items: [
+            { id: generateId('attr'), key: 'Idioma & Comunicação', value: '' },
+            { id: generateId('attr'), key: 'Religião & Crenças', value: '' },
+            { id: generateId('attr'), key: 'Estrutura Social', value: '' },
+            { id: generateId('attr'), key: 'Costumes & Vestuário', value: '' },
+            { id: generateId('attr'), key: 'Gastronomia', value: '' },
+            { id: generateId('attr'), key: 'Ritos & Cerimônias', value: '' },
+            { id: generateId('attr'), key: 'Arte & Expressão', value: '' },
+            { id: generateId('attr'), key: 'Economia Cultural', value: '' },
+          ],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'text',
+          title: 'História, Valores & Visão de Mundo',
+          content: '',
+        },
+        {
+          id: generateId('blk'),
+          kind: 'toggle',
+          title: 'Tabus & Tradições Secretas',
+          collapsed: true,
+          content: '',
+        },
+      ],
+      states: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  if (type === 'criatura') {
+    return {
+      id: generateId('ent'),
+      universeId,
+      type: 'criatura',
+      name: name?.trim() || 'Nova Criatura',
+      aliases: [],
+      status: 'Selvagem',
+      summary: '',
+      tags: ['criatura', 'bestiario'],
+      fields: { paletteColor: '#EF4444' },
+      blocks: [
+        {
+          id: generateId('blk'),
+          kind: 'attributes',
+          title: 'Biologia & Ecologia',
+          items: [
+            { id: generateId('attr'), key: 'Habitat Natural', value: '' },
+            { id: generateId('attr'), key: 'Nível de Ameaça', value: '' },
+            { id: generateId('attr'), key: 'Dieta / Nicho', value: '' },
+            { id: generateId('attr'), key: 'Anatomia & Sentidos', value: '' },
+            { id: generateId('attr'), key: 'Vulnerabilidades', value: '' },
+          ],
+        },
+        {
+          id: generateId('blk'),
+          kind: 'text',
+          title: 'Comportamento & Ciclo de Vida',
+          content: '',
+        },
+        {
+          id: generateId('blk'),
+          kind: 'gallery',
+          title: 'Referências & Variações',
+          images: [],
+        },
+      ],
+      states: [
+        { id: generateId('st'), label: 'Juvenil / Larval', status: 'Em desenvolvimento', order: 1 },
+        { id: generateId('st'), label: 'Adulto', status: 'Maturidade', order: 2 },
+      ],
       createdAt: now,
       updatedAt: now,
     };

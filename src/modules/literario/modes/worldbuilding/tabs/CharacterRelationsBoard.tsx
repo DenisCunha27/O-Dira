@@ -1,21 +1,29 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
   Compass,
+  Crosshair,
+  Crown,
   GitBranch,
   Heart,
+  Link2,
   List,
   Network,
   Plus,
+  Shield,
+  Skull,
   Sparkles,
+  Swords,
   Trash2,
   User,
+  Users,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import type {
   CharacterAvatar,
+  CharacterRelationIconKind,
   CharacterRelationItem,
   GenealogyMember,
   GenealogyRelation,
@@ -35,6 +43,45 @@ const RELATION_KINDS: Array<{ label: string; color: string }> = [
   { label: 'Rival', color: '#F59E0B' },
   { label: 'Inimigo', color: '#EF4444' },
 ];
+
+export const RELATION_ICON_OPTIONS: Array<{
+  id: CharacterRelationIconKind;
+  label: string;
+  Icon: typeof Heart;
+}> = [
+  { id: 'heart', label: 'Afeto', Icon: Heart },
+  { id: 'swords', label: 'Conflito', Icon: Swords },
+  { id: 'shield', label: 'Proteção', Icon: Shield },
+  { id: 'users', label: 'Aliança', Icon: Users },
+  { id: 'sparkles', label: 'Vínculo Mágico', Icon: Sparkles },
+  { id: 'crown', label: 'Lealdade', Icon: Crown },
+  { id: 'skull', label: 'Inimizade', Icon: Skull },
+  { id: 'link', label: 'Conexão', Icon: Link2 },
+];
+
+export const RELATION_COLOR_SWATCHES = [
+  '#10B981',
+  '#06B6D4',
+  '#3B82F6',
+  '#8B5CF6',
+  '#EC4899',
+  '#F59E0B',
+  '#EF4444',
+];
+
+export function renderRelationIcon(
+  icon?: CharacterRelationIconKind,
+  className = 'w-3.5 h-3.5'
+) {
+  const found = RELATION_ICON_OPTIONS.find((opt) => opt.id === icon);
+  const IconComp = found ? found.Icon : Heart;
+  return <IconComp className={className} aria-hidden="true" />;
+}
+
+export function getRelationColor(rel: Pick<CharacterRelationItem, 'kind' | 'affinity' | 'color'>): string {
+  if (rel.color && rel.color.trim()) return rel.color;
+  return getRelationKindColor(rel.kind, rel.affinity);
+}
 
 export function getRelationKindColor(kind: string, affinity = 0): string {
   const match = RELATION_KINDS.find(
@@ -85,15 +132,17 @@ export function CharacterRelationsBoard({
   onSelectCharacter: (charId: string) => void;
 }) {
   const [viewMode, setViewMode] = useState<'board' | 'tree' | 'list'>('board');
-  const [scopeMode, setScopeMode] = useState<'focus' | 'cast'>('focus');
   const [selectedRelId, setSelectedRelId] = useState<string | null>(
     active.characterProfile?.relations?.[0]?.id || null
   );
+  const [perspectiveCharId, setPerspectiveCharId] = useState<string>(active.id);
+  useEffect(() => {
+    setPerspectiveCharId(active.id);
+  }, [active.id]);
   const [zoom, setZoom] = useState(1);
-  const [castPositions, setCastPositions] = useState<Record<string, { x: number; y: number }>>({});
   const stageRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef<{
-    kind: 'focus_rel' | 'cast_char';
+    kind: 'focus_rel';
     id: string;
     startX: number;
     startY: number;
@@ -102,6 +151,25 @@ export function CharacterRelationsBoard({
   } | null>(null);
 
   const relations = active.characterProfile?.relations || [];
+
+  const centerCameraOnActive = useCallback(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const targetX = 430 * zoom - el.clientWidth / 2;
+    const targetY = 235 * zoom - el.clientHeight / 2;
+    el.scrollTo({
+      left: Math.max(0, targetX),
+      top: Math.max(0, targetY),
+      behavior: 'smooth',
+    });
+  }, [zoom]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    el.scrollLeft = Math.max(0, 430 * zoom - el.clientWidth / 2);
+    el.scrollTop = Math.max(0, 235 * zoom - el.clientHeight / 2);
+  }, [active.id, viewMode, zoom]);
 
   const resolveThumb = (ch?: VaultNote) => {
     if (!ch) return { url: undefined, av: undefined };
@@ -114,107 +182,101 @@ export function CharacterRelationsBoard({
     };
   };
 
-  // Compute spatial nodes & edges for Focus or Cast mode
+  // Compute singular focus nodes & unified single-cord edges centered on the selected character
   const { nodes, edges } = useMemo<{ nodes: BoardNode[]; edges: BoardEdge[] }>(() => {
     const centerX = 430;
     const centerY = 235;
 
-    if (scopeMode === 'focus') {
-      const list: BoardNode[] = [
-        {
-          key: `char_${active.id}`,
-          char: active,
-          name: active.title || 'Personagem',
-          subtitle: active.properties.papel || 'Centro',
-          x: centerX,
-          y: centerY,
-          isCenter: true,
-        },
-      ];
-      const edg: BoardEdge[] = [];
-      const count = Math.max(1, relations.length);
+    const list: BoardNode[] = [
+      {
+        key: `char_${active.id}`,
+        char: active,
+        name: active.title || 'Personagem',
+        subtitle: active.properties.papel || 'Centro',
+        x: centerX,
+        y: centerY,
+        isCenter: true,
+      },
+    ];
+    const edg: BoardEdge[] = [];
 
-      relations.forEach((rel, idx) => {
-        const targetChar = characters.find((c) => c.id === rel.targetNoteId);
-        const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
-        const radiusX = count <= 4 ? 235 : 270;
-        const radiusY = count <= 4 ? 155 : 175;
-        const defaultX = Math.round(centerX + Math.cos(angle) * radiusX);
-        const defaultY = Math.round(centerY + Math.sin(angle) * radiusY);
-        const nx = typeof rel.boardX === 'number' ? rel.boardX : defaultX;
-        const ny = typeof rel.boardY === 'number' ? rel.boardY : defaultY;
-        const nodeKey = `rel_${rel.id}`;
+    // Include outgoing relations from active, plus any incoming-only relations so we render ONE unified cord per pair
+    const outgoingTargetIds = new Set(
+      relations.map((r) => r.targetNoteId).filter(Boolean)
+    );
+    const incomingOnly: Array<{ sourceChar: VaultNote; rel: CharacterRelationItem }> = [];
+    characters.forEach((other) => {
+      if (other.id === active.id) return;
+      if (outgoingTargetIds.has(other.id)) return;
+      const inc = (other.characterProfile?.relations || []).find(
+        (r) => r.targetNoteId === active.id
+      );
+      if (inc) {
+        incomingOnly.push({ sourceChar: other, rel: inc });
+      }
+    });
 
-        list.push({
-          key: nodeKey,
-          char: targetChar,
-          name: targetChar?.title || rel.targetName || 'Personagem',
-          subtitle: targetChar?.properties.papel || rel.kind,
-          x: nx,
-          y: ny,
-          relation: rel,
-        });
-        edg.push({
-          id: rel.id,
-          sourceKey: `char_${active.id}`,
-          targetKey: nodeKey,
-          sourceCharId: active.id,
-          relation: rel,
-        });
-      });
+    const totalItems = relations.length + incomingOnly.length;
+    const count = Math.max(1, totalItems);
 
-      return { nodes: list, edges: edg };
-    }
-
-    // Cast Network scope: all characters + external custom targets
-    const charNodes: BoardNode[] = characters.map((ch, idx) => {
-      const saved = castPositions[ch.id];
-      const count = Math.max(1, characters.length);
+    relations.forEach((rel, idx) => {
+      const targetChar = characters.find((c) => c.id === rel.targetNoteId);
       const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
-      const r = characters.length <= 5 ? 165 : 210;
-      const x = saved?.x ?? Math.round(centerX + (characters.length === 1 ? 0 : Math.cos(angle) * r * 1.25));
-      const y = saved?.y ?? Math.round(centerY + (characters.length === 1 ? 0 : Math.sin(angle) * r));
-      return {
-        key: `char_${ch.id}`,
-        char: ch,
-        name: ch.title || 'Sem nome',
-        subtitle: ch.properties.papel,
-        x,
-        y,
-        isCenter: ch.id === active.id,
-      };
-    });
+      const radiusX = count <= 4 ? 235 : 270;
+      const radiusY = count <= 4 ? 155 : 175;
+      const defaultX = Math.round(centerX + Math.cos(angle) * radiusX);
+      const defaultY = Math.round(centerY + Math.sin(angle) * radiusY);
+      const nx = typeof rel.boardX === 'number' ? rel.boardX : defaultX;
+      const ny = typeof rel.boardY === 'number' ? rel.boardY : defaultY;
+      const nodeKey = `rel_${rel.id}`;
 
-    const nodeMap = new Map(charNodes.map((n) => [n.key, n]));
-    const allEdges: BoardEdge[] = [];
-
-    characters.forEach((ch) => {
-      (ch.characterProfile?.relations || []).forEach((rel) => {
-        let targetKey = rel.targetNoteId ? `char_${rel.targetNoteId}` : `ext_${rel.id}`;
-        if (!nodeMap.has(targetKey)) {
-          const src = nodeMap.get(`char_${ch.id}`);
-          const extNode: BoardNode = {
-            key: targetKey,
-            name: rel.targetName || 'Contato',
-            subtitle: rel.kind,
-            x: (src?.x || centerX) + 150,
-            y: (src?.y || centerY) + 70,
-          };
-          charNodes.push(extNode);
-          nodeMap.set(targetKey, extNode);
-        }
-        allEdges.push({
-          id: rel.id,
-          sourceKey: `char_${ch.id}`,
-          targetKey,
-          sourceCharId: ch.id,
-          relation: rel,
-        });
+      list.push({
+        key: nodeKey,
+        char: targetChar,
+        name: targetChar?.title || rel.targetName || 'Personagem',
+        subtitle: targetChar?.properties.papel || rel.kind,
+        x: nx,
+        y: ny,
+        relation: rel,
+      });
+      edg.push({
+        id: rel.id,
+        sourceKey: `char_${active.id}`,
+        targetKey: nodeKey,
+        sourceCharId: active.id,
+        relation: rel,
       });
     });
 
-    return { nodes: charNodes, edges: allEdges };
-  }, [active, characters, relations, scopeMode, castPositions]);
+    incomingOnly.forEach(({ sourceChar, rel }, offsetIdx) => {
+      const idx = relations.length + offsetIdx;
+      const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
+      const radiusX = count <= 4 ? 235 : 270;
+      const radiusY = count <= 4 ? 155 : 175;
+      const nx = Math.round(centerX + Math.cos(angle) * radiusX);
+      const ny = Math.round(centerY + Math.sin(angle) * radiusY);
+      const nodeKey = `inc_${sourceChar.id}`;
+
+      list.push({
+        key: nodeKey,
+        char: sourceChar,
+        name: sourceChar.title || 'Personagem',
+        subtitle: sourceChar.properties.papel || rel.kind,
+        x: nx,
+        y: ny,
+        relation: rel,
+      });
+      edg.push({
+        id: `inc_${sourceChar.id}_${rel.id}`,
+        sourceKey: `char_${active.id}`,
+        targetKey: nodeKey,
+        sourceCharId: sourceChar.id,
+        relation: rel,
+      });
+    });
+
+    return { nodes: list, edges: edg };
+  }, [active, characters, relations]);
 
   const nodeLookup = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes]);
 
@@ -224,30 +286,16 @@ export function CharacterRelationsBoard({
   );
 
   const handleAutoOrganize = () => {
-    if (scopeMode === 'focus') {
-      const count = Math.max(1, relations.length);
-      relations.forEach((rel, idx) => {
-        const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
-        const radiusX = count <= 4 ? 235 : 275;
-        const radiusY = count <= 4 ? 155 : 175;
-        onUpdateRelation(rel.id, {
-          boardX: Math.round(430 + Math.cos(angle) * radiusX),
-          boardY: Math.round(235 + Math.sin(angle) * radiusY),
-        });
+    const count = Math.max(1, relations.length);
+    relations.forEach((rel, idx) => {
+      const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
+      const radiusX = count <= 4 ? 235 : 275;
+      const radiusY = count <= 4 ? 155 : 175;
+      onUpdateRelation(rel.id, {
+        boardX: Math.round(430 + Math.cos(angle) * radiusX),
+        boardY: Math.round(235 + Math.sin(angle) * radiusY),
       });
-    } else {
-      const next: Record<string, { x: number; y: number }> = {};
-      const count = Math.max(1, characters.length);
-      characters.forEach((ch, idx) => {
-        const angle = (Math.PI * 2 * idx) / count - Math.PI / 2;
-        const r = count <= 5 ? 170 : 215;
-        next[ch.id] = {
-          x: Math.round(430 + (count === 1 ? 0 : Math.cos(angle) * r * 1.25)),
-          y: Math.round(235 + (count === 1 ? 0 : Math.sin(angle) * r)),
-        };
-      });
-      setCastPositions(next);
-    }
+    });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -259,8 +307,6 @@ export function CharacterRelationsBoard({
     const ny = Math.max(55, Math.min(430, Math.round(drag.origY + dy)));
     if (drag.kind === 'focus_rel') {
       onUpdateRelation(drag.id, { boardX: nx, boardY: ny });
-    } else {
-      setCastPositions((prev) => ({ ...prev, [drag.id]: { x: nx, y: ny } }));
     }
   };
 
@@ -323,38 +369,18 @@ export function CharacterRelationsBoard({
               <span>Lista ({relations.length})</span>
             </button>
           </div>
-
-          {viewMode === 'board' && (
-            <div className="inline-flex items-center rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setScopeMode('focus')}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                  scopeMode === 'focus'
-                    ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Foco
-              </button>
-              <button
-                type="button"
-                onClick={() => setScopeMode('cast')}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
-                  scopeMode === 'cast'
-                    ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Elenco
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="flex items-center gap-1.5">
           {viewMode === 'board' && (
             <>
+              <WbToolbarIconBtn
+                label="Centralizar câmera na personagem"
+                variant="secondary"
+                onClick={centerCameraOnActive}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+              </WbToolbarIconBtn>
               <WbToolbarIconBtn
                 label="Reorganizar nós em círculo"
                 variant="secondary"
@@ -456,66 +482,69 @@ export function CharacterRelationsBoard({
                   ))}
                 </defs>
 
-                {edges.map((edge, idx) => {
+                {edges.map((edge) => {
                   const src = nodeLookup.get(edge.sourceKey);
                   const dst = nodeLookup.get(edge.targetKey);
                   if (!src || !dst) return null;
 
-                  const color = getRelationKindColor(edge.relation.kind, edge.relation.affinity);
+                  // Single unified cord: switches color dynamically depending on which of the two characters is selected
+                  const targetChar = dst.char;
+                  const reciprocalRel =
+                    targetChar && perspectiveCharId === targetChar.id
+                      ? (targetChar.characterProfile?.relations || []).find(
+                          (r) => r.targetNoteId === active.id
+                        )
+                      : undefined;
+                  const activeEdgeRel = reciprocalRel || edge.relation;
+                  const color = getRelationColor(activeEdgeRel);
                   const isSelected = edge.id === selectedRelId;
                   const dx = dst.x - src.x;
                   const dy = dst.y - src.y;
                   const len = Math.hypot(dx, dy) || 1;
-                  // Subtle arc offset so opposing or overlapping links separate cleanly
-                  const curveSign = idx % 2 === 0 ? 1 : -1;
-                  const nx = (-dy / len) * 24 * curveSign;
-                  const ny = (dx / len) * 24 * curveSign;
-                  const cx = (src.x + dst.x) / 2 + nx;
-                  const cy = (src.y + dst.y) / 2 + ny;
-
-                  // Trim endpoint slightly from node circle
                   const trim = 34;
+                  const sx = src.x + (dx / len) * trim;
+                  const sy = src.y + (dy / len) * trim;
                   const ex = dst.x - (dx / len) * trim;
                   const ey = dst.y - (dy / len) * trim;
 
                   const strokeWidth = isSelected
-                    ? 3.2
-                    : Math.max(1.6, 1.5 + Math.abs(edge.relation.affinity) / 70);
+                    ? 3.4
+                    : Math.max(1.8, 1.6 + Math.abs(activeEdgeRel.affinity) / 65);
 
                   return (
                     <g key={`${edge.sourceCharId}_${edge.id}`}>
-                      <path
-                        d={`M ${src.x} ${src.y} Q ${cx} ${cy} ${ex} ${ey}`}
-                        fill="none"
+                      <line
+                        x1={sx}
+                        y1={sy}
+                        x2={ex}
+                        y2={ey}
                         stroke={color}
                         strokeWidth={strokeWidth}
-                        strokeOpacity={isSelected ? 0.95 : 0.65}
-                        strokeDasharray={edge.relation.affinity < -25 ? '6 4' : undefined}
+                        strokeOpacity={isSelected ? 0.96 : 0.72}
+                        strokeDasharray={activeEdgeRel.affinity < -25 ? '6 4' : undefined}
                       />
-                      <circle cx={ex} cy={ey} r={3.5} fill={color} />
+                      <circle cx={reciprocalRel ? sx : ex} cy={reciprocalRel ? sy : ey} r={3.5} fill={color} />
                     </g>
                   );
                 })}
               </svg>
 
               {/* Edge Clickable Pills */}
-              {edges.map((edge, idx) => {
+              {edges.map((edge) => {
                 const src = nodeLookup.get(edge.sourceKey);
                 const dst = nodeLookup.get(edge.targetKey);
                 if (!src || !dst) return null;
-                const dx = dst.x - src.x;
-                const dy = dst.y - src.y;
-                const len = Math.hypot(dx, dy) || 1;
-                const curveSign = idx % 2 === 0 ? 1 : -1;
-                const midX =
-                  0.25 * src.x +
-                  0.5 * ((src.x + dst.x) / 2 + (-dy / len) * 24 * curveSign) +
-                  0.25 * dst.x;
-                const midY =
-                  0.25 * src.y +
-                  0.5 * ((src.y + dst.y) / 2 + (dx / len) * 24 * curveSign) +
-                  0.25 * dst.y;
-                const color = getRelationKindColor(edge.relation.kind, edge.relation.affinity);
+                const midX = (src.x + dst.x) / 2;
+                const midY = (src.y + dst.y) / 2;
+                const targetChar = dst.char;
+                const reciprocalRel =
+                  targetChar && perspectiveCharId === targetChar.id
+                    ? (targetChar.characterProfile?.relations || []).find(
+                        (r) => r.targetNoteId === active.id
+                      )
+                    : undefined;
+                const activeEdgeRel = reciprocalRel || edge.relation;
+                const color = getRelationColor(activeEdgeRel);
                 const isSelected = edge.id === selectedRelId;
 
                 return (
@@ -525,8 +554,9 @@ export function CharacterRelationsBoard({
                     onClick={() => {
                       if (edge.sourceCharId !== active.id) {
                         onSelectCharacter(edge.sourceCharId);
+                      } else {
+                        setSelectedRelId(edge.id);
                       }
-                      setSelectedRelId(edge.id);
                     }}
                     style={{
                       left: midX,
@@ -539,12 +569,12 @@ export function CharacterRelationsBoard({
                         : 'border-[var(--wb-border-hairline)] text-[var(--text-secondary)] z-10'
                     }`}
                   >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: color }} />
-                    <span>{edge.relation.kind}</span>
+                    <span style={{ color }}>{renderRelationIcon(activeEdgeRel.icon, 'w-3 h-3')}</span>
+                    <span>{activeEdgeRel.kind}</span>
                     <span className="font-mono tabular-nums" style={{ color }}>
-                      {edge.relation.affinity > 0
-                        ? `+${edge.relation.affinity}`
-                        : edge.relation.affinity}
+                      {activeEdgeRel.affinity > 0
+                        ? `+${activeEdgeRel.affinity}`
+                        : activeEdgeRel.affinity}
                     </span>
                   </button>
                 );
@@ -553,32 +583,33 @@ export function CharacterRelationsBoard({
               {/* Character Portrait Nodes */}
               {nodes.map((node) => {
                 const rel = node.relation;
+                const isPerspectiveNode =
+                  (node.isCenter && perspectiveCharId === active.id) ||
+                  (node.char && perspectiveCharId === node.char.id);
                 const color = rel
-                  ? getRelationKindColor(rel.kind, rel.affinity)
+                  ? getRelationColor(rel)
                   : node.isCenter
                     ? 'var(--accent-primary)'
                     : 'var(--border-subtle)';
-                const isSelected = rel?.id === selectedRelId;
+                const isSelected = rel?.id === selectedRelId || Boolean(isPerspectiveNode);
 
                 return (
                   <div
                     key={node.key}
                     onPointerDown={(e) => {
                       e.stopPropagation();
-                      if (rel) setSelectedRelId(rel.id);
-                      if (scopeMode === 'focus' && rel) {
+                      if (node.isCenter) {
+                        setPerspectiveCharId(active.id);
+                      } else if (node.char) {
+                        setPerspectiveCharId((prev) =>
+                          prev === node.char?.id ? active.id : node.char?.id || active.id
+                        );
+                      }
+                      if (rel && node.key.startsWith('rel_')) setSelectedRelId(rel.id);
+                      if (rel && node.key.startsWith('rel_')) {
                         draggingRef.current = {
                           kind: 'focus_rel',
                           id: rel.id,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          origX: node.x,
-                          origY: node.y,
-                        };
-                      } else if (scopeMode === 'cast' && node.char) {
-                        draggingRef.current = {
-                          kind: 'cast_char',
-                          id: node.char.id,
                           startX: e.clientX,
                           startY: e.clientY,
                           origX: node.x,
@@ -622,10 +653,10 @@ export function CharacterRelationsBoard({
                 );
               })}
 
-              {relations.length === 0 && scopeMode === 'focus' && (
+              {edges.length === 0 && (
                 <div className="absolute bottom-6 inset-x-0 flex justify-center pointer-events-none">
                   <span className="px-3.5 py-1.5 rounded-full bg-[var(--bg-surface)]/95 border border-[var(--wb-border-hairline)] text-xs text-[var(--text-secondary)] shadow-sm">
-                    Clique em &ldquo;+ Nova Relação&rdquo; para conectar este personagem ao elenco.
+                    Clique em &ldquo;+ Nova Relação&rdquo; para conectar este personagem.
                   </span>
                 </div>
               )}
@@ -640,17 +671,11 @@ export function CharacterRelationsBoard({
                   <span
                     className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                     style={{
-                      backgroundColor: `${getRelationKindColor(
-                        selectedRelation.kind,
-                        selectedRelation.affinity
-                      )}1F`,
-                      color: getRelationKindColor(
-                        selectedRelation.kind,
-                        selectedRelation.affinity
-                      ),
+                      backgroundColor: `${getRelationColor(selectedRelation)}1F`,
+                      color: getRelationColor(selectedRelation),
                     }}
                   >
-                    <Heart className="w-4 h-4" />
+                    {renderRelationIcon(selectedRelation.icon, 'w-4 h-4')}
                   </span>
                   <select
                     aria-label="Personagem relacionado"
@@ -760,8 +785,66 @@ export function CharacterRelationsBoard({
                 />
               </div>
 
-              {/* Affinity & Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              {/* Icon & Color Customization */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)] mr-1">
+                    Ícone:
+                  </span>
+                  {RELATION_ICON_OPTIONS.map(({ id, label, Icon }) => {
+                    const activeIcon = (selectedRelation.icon || 'heart') === id;
+                    return (
+                      <AccessibleTooltip key={id} content={label} side="top">
+                        <button
+                          type="button"
+                          aria-label={`Ícone da relação: ${label}`}
+                          onClick={() => onUpdateRelation(selectedRelation.id, { icon: id })}
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-colors cursor-pointer ${
+                            activeIcon
+                              ? 'bg-[var(--wb-accent-soft)] border-[var(--wb-accent-ring)] text-[var(--accent-primary)]'
+                              : 'border-[var(--wb-border-hairline)] bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    Cor:
+                  </span>
+                  {RELATION_COLOR_SWATCHES.map((swatch) => {
+                    const activeColor = getRelationColor(selectedRelation) === swatch;
+                    return (
+                      <button
+                        key={swatch}
+                        type="button"
+                        aria-label={`Cor ${swatch}`}
+                        onClick={() => onUpdateRelation(selectedRelation.id, { color: swatch })}
+                        style={{ backgroundColor: swatch }}
+                        className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                          activeColor ? 'scale-110 ring-2 ring-[var(--text-primary)] border-white' : 'border-transparent opacity-80 hover:opacity-100'
+                        }`}
+                      />
+                    );
+                  })}
+                  <input
+                    type="color"
+                    aria-label="Cor personalizada da relação"
+                    value={getRelationColor(selectedRelation)}
+                    onChange={(e) =>
+                      onUpdateRelation(selectedRelation.id, { color: e.target.value })
+                    }
+                    className="w-6 h-6 rounded-md border border-[var(--wb-border-hairline)] bg-transparent cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Affinity & Full History Block */}
+              <div className="space-y-2.5">
                 <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--wb-input-bg)]">
                   <span className="text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
                     Afinidade
@@ -781,10 +864,7 @@ export function CharacterRelationsBoard({
                   <span
                     className="w-10 text-right font-mono text-xs font-bold tabular-nums"
                     style={{
-                      color: getRelationKindColor(
-                        selectedRelation.kind,
-                        selectedRelation.affinity
-                      ),
+                      color: getRelationColor(selectedRelation),
                     }}
                   >
                     {selectedRelation.affinity > 0
@@ -793,15 +873,20 @@ export function CharacterRelationsBoard({
                   </span>
                 </div>
 
-                <input
-                  type="text"
-                  value={selectedRelation.notes}
-                  onChange={(e) =>
-                    onUpdateRelation(selectedRelation.id, { notes: e.target.value })
-                  }
-                  placeholder="Histórico, tensões, acordos, segredos..."
-                  className="wb-input-tonal w-full px-3 py-2 text-xs rounded-xl"
-                />
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    Histórico & Dinâmica da Relação
+                  </span>
+                  <textarea
+                    rows={4}
+                    value={selectedRelation.notes}
+                    onChange={(e) =>
+                      onUpdateRelation(selectedRelation.id, { notes: e.target.value })
+                    }
+                    placeholder="Histórico completo, pontos de virada, tensões, acordos, segredos..."
+                    className="wb-input-tonal w-full px-3 py-2.5 text-xs leading-relaxed rounded-xl resize-y"
+                  />
+                </label>
               </div>
             </div>
           )}
@@ -980,7 +1065,7 @@ export function CharacterRelationsBoard({
           ) : (
             relations.map((rel) => {
               const targetChar = characters.find((c) => c.id === rel.targetNoteId);
-              const color = getRelationKindColor(rel.kind, rel.affinity);
+              const color = getRelationColor(rel);
               const affPct = Math.round(((rel.affinity + 100) / 200) * 100);
               return (
                 <div
@@ -1000,6 +1085,7 @@ export function CharacterRelationsBoard({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
+                        <span style={{ color }}>{renderRelationIcon(rel.icon, 'w-3.5 h-3.5')}</span>
                         <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                           {targetChar?.title || rel.targetName}
                         </span>

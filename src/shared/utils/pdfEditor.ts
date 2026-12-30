@@ -262,3 +262,46 @@ export async function mergePdfBlobs(
     pageCount: merged.getPageCount(),
   };
 }
+
+/**
+ * Extracts a specific list of 1-based page numbers into a standalone PDF Blob (PDFCraft split/extract workflow).
+ */
+export async function extractPdfPages(
+  sourceData: Blob | ArrayBuffer | Uint8Array,
+  oneBasedPages: number[],
+  metadata?: { title?: string; author?: string }
+): Promise<{ blob: Blob; pageCount: number }> {
+  const bytes =
+    sourceData instanceof Blob
+      ? new Uint8Array(await sourceData.arrayBuffer())
+      : sourceData instanceof Uint8Array
+        ? sourceData
+        : new Uint8Array(sourceData);
+  const { PDFDocument } = await import('pdf-lib');
+  const srcDoc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const total = srcDoc.getPageCount();
+  const validIndices = Array.from(
+    new Set(
+      oneBasedPages
+        .map((p) => Math.floor(p) - 1)
+        .filter((idx) => idx >= 0 && idx < total)
+    )
+  );
+  if (validIndices.length === 0) {
+    throw new Error('Nenhuma página válida selecionada para extração.');
+  }
+  const outDoc = await PDFDocument.create();
+  const copied = await outDoc.copyPages(srcDoc, validIndices);
+  copied.forEach((p) => outDoc.addPage(p));
+  if (metadata?.title) outDoc.setTitle(sanitizePdfText(metadata.title));
+  if (metadata?.author) outDoc.setAuthor(sanitizePdfText(metadata.author));
+  outDoc.setProducer('O-Dirã PDF');
+
+  const saved = await outDoc.save();
+  const safeCopy = new Uint8Array(saved.byteLength);
+  safeCopy.set(saved);
+  return {
+    blob: new Blob([safeCopy], { type: 'application/pdf' }),
+    pageCount: outDoc.getPageCount(),
+  };
+}

@@ -102,6 +102,8 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   shoeRight: 'Sapato Dir.',
   cape: 'Capa',
   wings: 'Asas',
+  wingsLeft: 'Asa Esq.',
+  wingsRight: 'Asa Dir.',
   tail: 'Cauda',
   weaponRight: 'Arma Dir.',
   weaponLeft: 'Arma Esq.',
@@ -318,6 +320,8 @@ export const GACHA_RIG_BONE_LINKS: ReadonlyArray<readonly [GachaRigPartName, Gac
 const MIRROR_SLOT_MAP: Partial<Record<GachaAdjustableSlotId, GachaAdjustableSlotId>> = {
   eyeLeft: 'eyeRight',
   eyeRight: 'eyeLeft',
+  wingsLeft: 'wingsRight',
+  wingsRight: 'wingsLeft',
   pupilLeft: 'pupilRight',
   pupilRight: 'pupilLeft',
   eyebrowLeft: 'eyebrowRight',

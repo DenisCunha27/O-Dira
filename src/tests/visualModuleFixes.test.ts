@@ -10,6 +10,14 @@ import {
   parseCategoriesInput,
   pickSupportedWebmMimeType,
 } from '../modules/visual/shared/visualModuleHelpers';
+import { computeColorizeMaskFill } from '../shared/utils/colorizeMask';
+import {
+  bakeArtRigRestPositions,
+  createHumanoidRigBones,
+  deformPixelLayersWithRig,
+  deformVectorShapesWithRig,
+  solveArtRigHierarchy,
+} from '../shared/utils/artRigLogic';
 
 const ROOT = resolve(process.cwd(), 'src/modules/visual');
 const readVisual = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -147,9 +155,8 @@ describe('Visual Module Bug Regression Checks (Phase 2 Fixes)', () => {
     expect(newSrc).not.toMatch(/onCreatePaintProject\('pixel'[\s\S]{0,400}setFillLayers\(\(prev\) => \(\{ \.\.\.prev, \[targetLayerId\]: imgData \}\)\)/);
   });
 
-  it('P0-6 & P1-14: FilmCraftTab defers blob deletion for Undo, diffs blobIds without revoking kept URLs, waits for loadedmetadata on export; VfxMotionPanel syncs captionDraft', () => {
+  it('P0-6 & P1-14: FilmCraftTab defers blob deletion for Undo, diffs blobIds without revoking kept URLs, and waits for loadedmetadata on export', () => {
     const filmSrc = readVisual('modes/video/tabs/FilmCraftTab.tsx');
-    const vfxSrc = readVisual('modes/video/components/VfxMotionPanel.tsx');
 
     // removeClip does NOT call deleteBlob immediately
     const removeClipMatch = filmSrc.match(/const removeClip = useCallback\([\s\S]*?\[\s*commitClips\s*\]\s*\);/);
@@ -161,8 +168,8 @@ describe('Visual Module Bug Regression Checks (Phase 2 Fixes)', () => {
     expect(filmSrc).toContain('loadedmetadata');
     // Native non-passive wheel listener on timeline
     expect(filmSrc).toContain("addEventListener('wheel'");
-    // VfxMotionPanel syncs captionDraft when clip?.id changes
-    expect(vfxSrc).toMatch(/useEffect\(\(\) => \{\s*setCaptionDraft\(/);
+    // VfxMotionPanel removed
+    expect(existsSync(resolve(ROOT, 'modes/video/components/VfxMotionPanel.tsx'))).toBe(false);
   });
 
   it('P1-7, P1-8, P1-9: GalleryView buffers Lightbox categories, removes item.name from blob effect deps, adds activeGalleryId to ingestEntries deps, guards Escape blur, scopes folders', () => {
@@ -209,5 +216,110 @@ describe('Visual Module Bug Regression Checks (Phase 2 Fixes)', () => {
     const refPopupSrc = readVisual('shared/ReferenceImagePopup.tsx');
     expect(refPopupSrc).toContain('touch-none');
     expect(refPopupSrc).toContain('clampPopupPosition');
+  });
+
+  it('Colorize Mask fills separate regions enclosed by line art without leaking across borders', () => {
+    const w = 16;
+    const h = 16;
+    const lineArt = new Uint8ClampedArray(w * h * 4);
+    // Vertical black divider at x = 8 (splits left 0..7 and right 9..15)
+    for (let y = 0; y < h; y++) {
+      const off = (y * w + 8) * 4;
+      lineArt[off] = 0;
+      lineArt[off + 1] = 0;
+      lineArt[off + 2] = 0;
+      lineArt[off + 3] = 255;
+    }
+
+    const out = computeColorizeMaskFill({
+      width: w,
+      height: h,
+      lineArtData: lineArt,
+      gapClosePx: 0,
+      opaqueBackground: false,
+      guideStrokes: [
+        { id: 'g1', color: '#EF4444', size: 2, points: [{ x: 3, y: 8 }] },
+        { id: 'g2', color: '#3B82F6', size: 2, points: [{ x: 12, y: 8 }] },
+      ],
+    });
+
+    // Left pixel (2, 2) should be red #EF4444 (239, 68, 68, 255)
+    const leftOff = (2 * w + 2) * 4;
+    expect([out[leftOff], out[leftOff + 1], out[leftOff + 2], out[leftOff + 3]]).toEqual([
+      239, 68, 68, 255,
+    ]);
+    // Right pixel (13, 13) should be blue #3B82F6 (59, 130, 246, 255)
+    const rightOff = (13 * w + 13) * 4;
+    expect([out[rightOff], out[rightOff + 1], out[rightOff + 2], out[rightOff + 3]]).toEqual([
+      59, 130, 246, 255,
+    ]);
+  });
+
+  it('Art Rig FK hierarchy, Pixel stroke deformation, Vector shape deformation, and bake work cleanly', () => {
+    const bones = createHumanoidRigBones(200, 200);
+    expect(bones.length).toBeGreaterThanOrEqual(11);
+
+    // Rotate pelvis by 90 degrees and verify torso inherits rotation
+    const posed = bones.map((b) => (b.id === 'bone_pelvis' ? { ...b, angleDeg: 90 } : b));
+    const solved = solveArtRigHierarchy(posed);
+    expect(Math.round(((solved.get('bone_torso')?.deltaRad ?? 0) * 180) / Math.PI)).toBe(90);
+
+    const layers = [
+      {
+        id: 'l1',
+        name: 'Line',
+        visible: true,
+        opacity: 1,
+        strokes: [
+          {
+            id: 's1',
+            tool: 'brush' as const,
+            color: '#000000',
+            size: 2,
+            opacity: 1,
+            points: [{ x: 100, y: 60 }],
+          },
+        ],
+      },
+    ];
+    const deformedLayers = deformPixelLayersWithRig(layers, posed);
+    expect(deformedLayers[0].strokes[0].points[0].x).not.toBe(100);
+
+    const shapes = [
+      {
+        id: 'sh1',
+        kind: 'rect' as const,
+        name: 'Caixa',
+        x: 90,
+        y: 50,
+        width: 20,
+        height: 20,
+        fill: '#EF4444',
+        stroke: '#000000',
+        strokeWidth: 1,
+        opacity: 1,
+        rotation: 0,
+        visible: true,
+        locked: false,
+      },
+    ];
+    const deformedShapes = deformVectorShapesWithRig(shapes, posed);
+    expect(deformedShapes[0].rotation).toBe(90);
+
+    const baked = bakeArtRigRestPositions(posed);
+    expect(baked.every((b) => b.angleDeg === 0)).toBe(true);
+  });
+
+  it('Shell mobile bottom nav is removed and Pinterest collector auto-scrolls virtualized boards', () => {
+    expect(existsSync(resolve(process.cwd(), 'src/shared/layout/MobileBottomNav.tsx'))).toBe(false);
+    const appSrc = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    expect(appSrc).not.toContain('MobileBottomNav');
+
+    const importSrc = readFileSync(
+      resolve(process.cwd(), 'src/shared/components/MediaImportModal.tsx'),
+      'utf8'
+    );
+    expect(importSrc).toContain('window.scrollBy');
+    expect(importSrc).toContain('Parar e copiar');
   });
 });

@@ -20,6 +20,7 @@ import {
   AVATAR_HAIR_FRONT,
   AVATAR_HAIR_SIDE,
 } from '../../../../../../shared/utils/avatarCatalog';
+import { GachaInlineColorButton } from './GachaInlineColorButton';
 
 const LIBRARY_STORAGE_KEY = 'odira_custom_hairstyles_v1';
 
@@ -335,7 +336,6 @@ export function AvatarHairCreatorPanel({
                   </button>
                   <button
                     type="button"
-                    title="Espelhar horizontalmente"
                     aria-label="Espelhar camada extra horizontalmente"
                     onClick={() => updateExtra(ex.id, { flipX: !ex.flipX })}
                     className={`p-1 rounded-md border cursor-pointer ${
@@ -346,16 +346,15 @@ export function AvatarHairCreatorPanel({
                   >
                     <FlipHorizontal2 className="w-3 h-3" />
                   </button>
-                  <input
-                    type="color"
-                    title="Cor própria da camada extra"
+                  <GachaInlineColorButton
                     value={ex.color || config.hairColor}
-                    onChange={(e) => updateExtra(ex.id, { color: e.target.value })}
-                    className="w-6 h-6 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                    onChange={(hex) => updateExtra(ex.id, { color: hex })}
+                    ariaLabel="Cor própria da camada extra"
+                    tooltip="Cor própria da camada extra"
+                    size="md"
                   />
                   <button
                     type="button"
-                    title="Remover camada extra"
                     aria-label="Remover camada extra"
                     onClick={() => removeExtra(ex.id)}
                     className="p-1 rounded-md text-red-400 hover:bg-red-500/15 cursor-pointer"
@@ -480,15 +479,15 @@ export function AvatarHairCreatorPanel({
                 className="w-full accent-[#EF4444]"
               />
             </label>
-            <label className="flex flex-col items-center gap-0.5 text-[10px] text-[var(--cg-ink-muted)]">
+            <div className="flex flex-col items-center gap-0.5 text-[10px] text-[var(--cg-ink-muted)]">
               <span>Cor</span>
-              <input
-                type="color"
+              <GachaInlineColorButton
                 value={drawSettings.color || config.hairColor}
-                onChange={(e) => onChangeDrawSettings({ ...drawSettings, color: e.target.value })}
-                className="w-7 h-6 rounded border border-[var(--cg-border)] bg-transparent cursor-pointer"
+                onChange={(hex) => onChangeDrawSettings({ ...drawSettings, color: hex })}
+                ariaLabel="Cor do traço do cabelo"
+                size="md"
               />
-            </label>
+            </div>
           </div>
 
           {/* Stamp Hair Modules */}

@@ -1,8 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FileDown,
   FilePlus2,
   FileText,
+  Folder,
+  FolderOpen,
   GripVertical,
   LayoutGrid,
   PanelLeftClose,
@@ -47,7 +52,6 @@ interface DocumentsViewProps {
   entities?: WorldEntity[];
   maps?: WorldMap[];
   visualBoard?: VisualBoardData;
-  dailyWordGoal?: number;
   onSelectNote: (id: string) => void;
   onCreateDocument: (folderId?: string | null) => void;
   onCreateManuscriptItem?: (
@@ -85,7 +89,7 @@ const STATUS_META: Array<{ value: EditorialStatus; label: string; color: string 
 const ARC_COLORS = ['#3B82F6', '#F59E0B', '#10B981', '#EC4899', '#8B5CF6', '#EF4444'];
 
 const KIND_LABELS: Record<'parte' | 'capitulo' | 'cena', string> = {
-  parte: 'Parte',
+  parte: 'Obra',
   capitulo: 'Capítulo',
   cena: 'Cena',
 };
@@ -97,7 +101,6 @@ export function DocumentsView({
   entities = [],
   maps = [],
   visualBoard,
-  dailyWordGoal = 1000,
   onSelectNote,
   onCreateDocument,
   onCreateManuscriptItem,
@@ -119,7 +122,33 @@ export function DocumentsView({
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [draggedDocId, setDraggedDocId] = useState<string | null>(null);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
+  const [editingTitleValue, setEditingTitleValue] = useState('');
+  const [selectedObraId, setSelectedObraId] = useState<string | null>(null);
   const insertMentionRef = useRef<((entity: WorldEntity) => void) | null>(null);
+
+  const toggleCollapse = (id: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const startEditingTitle = (doc: VaultNote) => {
+    setEditingTitleId(doc.id);
+    setEditingTitleValue(doc.title || '');
+  };
+
+  const commitEditingTitle = (docId: string) => {
+    const trimmed = editingTitleValue.trim();
+    if (trimmed) {
+      onUpdateNote(docId, { title: trimmed });
+    }
+    setEditingTitleId(null);
+  };
 
   const docs = useMemo(
     () =>
@@ -143,21 +172,67 @@ export function DocumentsView({
     });
   }, [docs, query, statusFilter]);
 
-  const activeDoc = useMemo(
-    () => docs.find((d) => d.id === activeNoteId) || docs[0] || null,
-    [docs, activeNoteId]
-  );
+  const activeDoc = useMemo(() => {
+    const candidate = docs.find((d) => d.id === activeNoteId);
+    if (candidate && candidate.manuscriptKind !== 'parte') return candidate;
+    return docs.find((d) => d.manuscriptKind !== 'parte') || null;
+  }, [docs, activeNoteId]);
 
-  const handleCreateKind = (kind: 'parte' | 'capitulo' | 'cena') => {
+  const binderTree = useMemo(() => {
+    const byId = new Map(docs.map((d) => [d.id, d]));
+    const childrenMap = new Map<string, VaultNote[]>();
+    const roots: VaultNote[] = [];
+
+    for (const d of filteredDocs) {
+      const pid = d.parentDocId;
+      if (pid && byId.has(pid)) {
+        const list = childrenMap.get(pid) || [];
+        list.push(d);
+        childrenMap.set(pid, list);
+      } else {
+        roots.push(d);
+      }
+    }
+    return { roots, childrenMap };
+  }, [docs, filteredDocs]);
+
+  const handleCreateKind = (
+    kind: 'parte' | 'capitulo' | 'cena',
+    explicitParentId?: string | null
+  ) => {
     if (onCreateManuscriptItem) {
+      const selectedObra = selectedObraId
+        ? docs.find((d) => d.id === selectedObraId && d.manuscriptKind === 'parte')
+        : null;
       const parentId =
-        kind === 'cena' && activeDoc && (activeDoc.manuscriptKind || 'capitulo') === 'capitulo'
-          ? activeDoc.id
-          : kind === 'capitulo' && activeDoc?.manuscriptKind === 'parte'
-            ? activeDoc.id
-            : null;
+        explicitParentId !== undefined
+          ? explicitParentId
+          : kind === 'cena'
+            ? activeDoc && (activeDoc.manuscriptKind || 'capitulo') === 'capitulo'
+              ? activeDoc.id
+              : activeDoc?.manuscriptKind === 'cena'
+                ? activeDoc.parentDocId || null
+                : null
+            : kind === 'capitulo'
+              ? selectedObra?.id ??
+                (activeDoc?.manuscriptKind === 'capitulo' ? activeDoc.parentDocId || null : null)
+              : null;
       const created = onCreateManuscriptItem(kind, parentId);
-      onSelectNote(created.id);
+      if (kind === 'parte' && created.title.startsWith('Parte ')) {
+        onUpdateNote(created.id, { title: created.title.replace(/^Parte\b/, 'Obra') });
+      }
+      if (parentId) {
+        setCollapsedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(parentId);
+          return next;
+        });
+      }
+      if (kind === 'parte') {
+        setSelectedObraId(created.id);
+      } else {
+        onSelectNote(created.id);
+      }
       onNotify(`${KIND_LABELS[kind]} criado no Binder.`);
     } else {
       onCreateDocument();
@@ -201,12 +276,12 @@ export function DocumentsView({
   };
 
   return (
-    <div className="h-full w-full flex min-h-0 overflow-hidden bg-transparent">
-      {/* Book Binder (Parts -> Chapters -> Scenes) with Drag-and-Drop */}
+    <div className="h-full w-full flex flex-col md:flex-row min-h-0 overflow-hidden bg-transparent">
+      {/* Book Binder (Obra -> Capítulo -> Cena) with Drag-and-Drop and collapsible hierarchy */}
       {!focusMode && !sidebarCollapsed && (
         <aside
           aria-label="Árvore do Livro (Binder)"
-          className="w-[260px] lg:w-[285px] shrink-0 h-full border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col min-h-0"
+          className="w-full md:w-[265px] lg:w-[290px] max-h-[38vh] md:max-h-none shrink-0 md:h-full border-b md:border-b-0 md:border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col min-h-0"
         >
           <div className="shrink-0 p-2.5 border-b border-[var(--border-subtle)] space-y-2">
             <div className="flex items-center justify-between gap-1">
@@ -235,7 +310,7 @@ export function DocumentsView({
             <div className="grid grid-cols-3 gap-1">
               <Button size="xs" variant="secondary" onClick={() => handleCreateKind('parte')}>
                 <Plus className="w-3 h-3" />
-                <span>Parte</span>
+                <span>Obra</span>
               </Button>
               <Button size="xs" variant="primary" onClick={() => handleCreateKind('capitulo')}>
                 <Plus className="w-3 h-3" />
@@ -262,68 +337,163 @@ export function DocumentsView({
                 Nenhum item no Binder.
               </div>
             ) : (
-              filteredDocs.map((doc) => {
-                const kind = doc.manuscriptKind || 'capitulo';
-                const indentClass =
-                  kind === 'cena' ? 'pl-6' : kind === 'capitulo' ? 'pl-3' : 'pl-1.5';
-                const selected = activeDoc?.id === doc.id;
-                const words = countNoteWords(doc);
-                return (
-                  <div
-                    key={doc.id}
-                    draggable
-                    onDragStart={() => setDraggedDocId(doc.id)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => {
-                      if (draggedDocId && draggedDocId !== doc.id) {
-                        onReorderManuscript?.(draggedDocId, doc.id);
-                      }
-                      setDraggedDocId(null);
-                    }}
-                    onClick={() => {
-                      onSelectNote(doc.id);
-                      setViewMode('editor');
-                    }}
-                    className={`group flex items-center gap-1.5 pr-1.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${indentClass} ${
-                      selected
-                        ? 'bg-[var(--cg-accent-soft)] border-[var(--accent-primary)]/45 text-[var(--text-primary)]'
-                        : 'border-transparent hover:bg-[var(--hover-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <GripVertical className="w-3 h-3 opacity-40 group-hover:opacity-80 shrink-0 cursor-grab" />
-                    <span
-                      className="w-1.5 h-4 rounded-full shrink-0"
-                      style={{ backgroundColor: doc.arcColor || 'var(--accent-primary)' }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1">
-                        {kind === 'parte' && (
-                          <span className="text-[9px] uppercase font-bold text-[var(--accent-primary)]">
-                            PT
-                          </span>
+              (() => {
+                const renderBinderNode = (doc: VaultNote, depth: number): React.ReactNode => {
+                  const kind = doc.manuscriptKind || 'capitulo';
+                  const isObra = kind === 'parte';
+                  const children = binderTree.childrenMap.get(doc.id) || [];
+                  const hasChildren = children.length > 0;
+                  const isCollapsed = query.trim() ? false : collapsedIds.has(doc.id);
+                  const selected = isObra ? selectedObraId === doc.id : activeDoc?.id === doc.id;
+                  const words = countNoteWords(doc);
+                  const isEditing = editingTitleId === doc.id;
+
+                  return (
+                    <div key={doc.id} className="space-y-0.5">
+                      <div
+                        draggable={!isEditing}
+                        onDragStart={() => setDraggedDocId(doc.id)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (draggedDocId && draggedDocId !== doc.id) {
+                            onReorderManuscript?.(draggedDocId, doc.id);
+                          }
+                          setDraggedDocId(null);
+                        }}
+                        onClick={() => {
+                          if (isObra) {
+                            setSelectedObraId(doc.id);
+                            toggleCollapse(doc.id);
+                          } else {
+                            onSelectNote(doc.id);
+                            setViewMode('editor');
+                          }
+                        }}
+                        style={{ paddingLeft: `${6 + depth * 14}px` }}
+                        className={`group flex items-center gap-1 pr-1.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-[var(--cg-accent-soft)] border-[var(--accent-primary)]/45 text-[var(--text-primary)]'
+                            : 'border-transparent hover:bg-[var(--hover-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <GripVertical className="w-3 h-3 opacity-35 group-hover:opacity-75 shrink-0 cursor-grab" />
+                        {hasChildren || isObra ? (
+                          <button
+                            type="button"
+                            aria-label={isCollapsed ? `Expandir ${doc.title}` : `Recolher ${doc.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleCollapse(doc.id);
+                            }}
+                            className="p-0.5 rounded hover:bg-[var(--hover-tint)] shrink-0 cursor-pointer"
+                          >
+                            {isCollapsed ? (
+                              <ChevronRight className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="w-4 shrink-0" />
                         )}
-                        <span className="truncate font-medium">
-                          {doc.title || 'Sem título'}
-                        </span>
+
+                        {isObra ? (
+                          isCollapsed ? (
+                            <Folder className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                          ) : (
+                            <FolderOpen className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                          )
+                        ) : (
+                          <span
+                            className="w-1.5 h-4 rounded-full shrink-0"
+                            style={{ backgroundColor: doc.arcColor || 'var(--accent-primary)' }}
+                          />
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingTitleValue}
+                              aria-label="Editar título no Binder"
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingTitleValue(e.target.value)}
+                              onBlur={() => commitEditingTitle(doc.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitEditingTitle(doc.id);
+                                if (e.key === 'Escape') setEditingTitleId(null);
+                              }}
+                              className="w-full px-1.5 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--accent-primary)] text-xs text-[var(--text-primary)] focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Editar título de ${doc.title || 'Sem título'}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!isObra && !selected) {
+                                  onSelectNote(doc.id);
+                                  setViewMode('editor');
+                                }
+                                startEditingTitle(doc);
+                              }}
+                              className="block max-w-full text-left truncate font-medium hover:underline decoration-dotted underline-offset-2 cursor-text"
+                            >
+                              {doc.title || 'Sem título'}
+                            </button>
+                          )}
+                          <div className="text-[10px] opacity-65 font-mono tabular-nums truncate">
+                            {isObra
+                              ? `Obra · ${children.length} ${children.length === 1 ? 'cap.' : 'caps.'}`
+                              : kind === 'capitulo' && children.length > 0
+                                ? `Capítulo · ${children.length} ${children.length === 1 ? 'cena' : 'cenas'} · ${words}p`
+                                : `${KIND_LABELS[kind]} · ${words}p`}
+                          </div>
+                        </div>
+
+                        {(isObra || kind === 'capitulo') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCreateKind(isObra ? 'capitulo' : 'cena', doc.id);
+                            }}
+                            aria-label={
+                              isObra
+                                ? `Adicionar capítulo em ${doc.title}`
+                                : `Adicionar cena em ${doc.title}`
+                            }
+                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded hover:bg-[var(--hover-tint)] text-[var(--accent-primary)] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteNote(doc.id);
+                          }}
+                          aria-label={`Excluir ${doc.title}`}
+                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded hover:bg-rose-500/20 text-rose-400 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
                       </div>
-                      <div className="text-[10px] opacity-65 font-mono tabular-nums truncate">
-                        {KIND_LABELS[kind]} · {words}p
-                      </div>
+
+                      {hasChildren && !isCollapsed && (
+                        <div className="space-y-0.5">
+                          {children.map((child) => renderBinderNode(child, depth + 1))}
+                        </div>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteNote(doc.id);
-                      }}
-                      aria-label={`Excluir ${doc.title}`}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-rose-500/20 text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                );
-              })
+                  );
+                };
+
+                return binderTree.roots.map((root) => renderBinderNode(root, 0));
+              })()
             )}
           </div>
         </aside>
@@ -374,6 +544,10 @@ export function DocumentsView({
                 <Button size="xs" variant="primary" onClick={() => handleCreateKind('cena')}>
                   <FilePlus2 className="w-3.5 h-3.5" />
                   <span>Nova Cena</span>
+                </Button>
+                <Button size="xs" variant="secondary" onClick={() => setExportOpen(true)}>
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>Exportar</span>
                 </Button>
                 <Button size="xs" variant="secondary" onClick={() => setViewMode('editor')}>
                   <FileText className="w-3.5 h-3.5" />
@@ -479,19 +653,14 @@ export function DocumentsView({
           <TipTapManuscriptEditor
             noteId={activeDoc.id}
             universeId={activeDoc.universeId}
-            title={activeDoc.title}
             richHtml={activeDoc.richHtml}
             blocks={activeDoc.blocks}
             entities={entities}
             conlangDictionaries={conlangDictionaries}
             customCategories={universe?.customCategories}
-            dailyWordGoal={dailyWordGoal}
-            wordGoal={activeDoc.wordGoal}
-            goalDeadline={activeDoc.goalDeadline}
             focusMode={focusMode}
             splitOpen={splitLoreOpen}
             snapshotCount={(activeDoc.snapshots || []).length}
-            onChangeTitle={(nextTitle) => onUpdateNote(activeDoc.id, { title: nextTitle })}
             onCommitContent={(nextHtml: string, nextBlocks: NoteBlock[]) =>
               onUpdateNote(activeDoc.id, { richHtml: nextHtml, blocks: nextBlocks })
             }
@@ -501,9 +670,6 @@ export function DocumentsView({
             onToggleSplit={() => setSplitLoreOpen((v) => !v)}
             onOpenSnapshots={() => setSnapshotsOpen(true)}
             onOpenExport={() => setExportOpen(true)}
-            onUpdateGoal={(wordGoal, goalDeadline) =>
-              onUpdateNote(activeDoc.id, { wordGoal, goalDeadline })
-            }
             insertMentionRef={insertMentionRef}
           />
         ) : (
@@ -548,8 +714,9 @@ export function DocumentsView({
       {universe && (
         <ExportModal
           open={exportOpen}
+          mode="manuscrito"
           universe={universe}
-          chapters={docs}
+          chapters={docs.filter((d) => d.manuscriptKind !== 'parte')}
           entities={entities}
           maps={maps}
           events={events}

@@ -15,6 +15,20 @@
   --odira-mention-border: color-mix(in srgb, var(--accent-primary) 42%, transparent);
   --odira-mention-text: var(--cg-accent-text, var(--accent-primary));
 
+  /* Biblioteca Classic Wooden Bookcase Tokens (procedural wood grain) */
+  --lib-wood-frame: #4b2f1c;
+  --lib-wood-back-top: #261810;
+  --lib-wood-back-bottom: #19100a;
+  --lib-wood-plank-highlight: #8f5e39;
+  --lib-wood-plank-top: #7b4c2b;
+  --lib-wood-plank-mid: #5d381e;
+  --lib-wood-plank-edge: #3d2312;
+  --lib-wood-label: #f3dfc6;
+  --lib-wood-label-muted: rgba(243, 223, 198, 0.56);
+  --lib-spine-trim: rgba(251, 232, 196, 0.34);
+  --lib-spine-progress: rgba(251, 232, 196, 0.9);
+  --lib-bookcase-shadow: 0 22px 48px -16px rgba(0, 0, 0, 0.72);
+
   /* Editorial Print Defaults (configured dynamically before window.print) */
   --odira-print-page-w: 140mm;
   --odira-print-page-h: 210mm;
@@ -144,6 +158,64 @@
 }
 
 /* ============================================================================
+ * Manuscript Page Surfaces (Claro, Escuro, Invisível) & A4 Finite Mode
+ * ========================================================================== */
+.odira-page-claro {
+  --page-bg: #faf8f5;
+  --page-ink: #1c1917;
+  --page-ink-muted: #57534e;
+  --page-border: #d6d3d1;
+  --text-primary: var(--page-ink);
+  --text-secondary: var(--page-ink-muted);
+  --border-subtle: var(--page-border);
+  background-color: var(--page-bg);
+  color: var(--page-ink);
+  border-color: var(--page-border);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.35);
+}
+
+.odira-page-escuro {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+  box-shadow: 0 10px 28px -14px rgba(0, 0, 0, 0.45);
+}
+
+.odira-page-invisivel {
+  background-color: transparent;
+  color: var(--text-primary);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.odira-page-a4 {
+  width: 100%;
+  max-width: 794px;
+  min-height: 1123px;
+  position: relative;
+}
+
+.odira-page-infinita {
+  width: 100%;
+  min-height: 62vh;
+  position: relative;
+}
+
+.odira-a4-break-guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 24px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px dashed color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--border-subtle) 85%, transparent);
+  background: color-mix(in srgb, var(--bg-app) 82%, transparent);
+}
+
+/* ============================================================================
  * Reduced Motion Guarantee (GPU-only transitions)
  * ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -206,5 +278,64 @@
   .odira-print-chapter blockquote {
     widows: 2;
     orphans: 2;
+  }
+}
+
+/* ============================================================================
+ * Biblioteca: Classic Procedural Wooden Bookcase & GPU-only Spine Hover
+ * ========================================================================== */
+.odira-wooden-bookcase {
+  border: 6px solid var(--lib-wood-frame);
+  box-shadow: var(--lib-bookcase-shadow), inset 0 0 28px rgba(0, 0, 0, 0.55);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 2px,
+      transparent 2px,
+      transparent 14px
+    ),
+    linear-gradient(180deg, var(--lib-wood-back-top) 0%, var(--lib-wood-back-bottom) 100%);
+}
+
+.odira-wooden-plank {
+  height: 16px;
+  width: 100%;
+  border-top: 1px solid var(--lib-wood-plank-highlight);
+  box-shadow: 0 7px 14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.06) 0px,
+      rgba(0, 0, 0, 0.06) 3px,
+      transparent 3px,
+      transparent 19px
+    ),
+    linear-gradient(
+      180deg,
+      var(--lib-wood-plank-top) 0%,
+      var(--lib-wood-plank-mid) 56%,
+      var(--lib-wood-plank-edge) 100%
+    );
+}
+
+.odira-book-spine {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.odira-book-spine:hover,
+.odira-book-spine:focus-visible {
+  transform: translate3d(0, -10px, 0) scale(1.03);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odira-book-spine {
+    transition: none;
+  }
+  .odira-book-spine:hover,
+  .odira-book-spine:focus-visible {
+    transform: none;
   }
 }

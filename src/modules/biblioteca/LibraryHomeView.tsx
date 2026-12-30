@@ -6,6 +6,7 @@ import {
   Check,
   Clock,
   Copy,
+  FilePenLine,
   FilePlus2,
   Highlighter,
   Library,
@@ -148,6 +149,18 @@ export function LibraryHomeView({
               >
                 <Highlighter className="w-3.5 h-3.5 text-[#F59E0B]" />
                 <span className="hidden sm:inline">Destaques</span>
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip content="Abrir Editor PDF dedicado" side="bottom">
+              <button
+                type="button"
+                onClick={() => onSelectTool('editor_pdf')}
+                aria-label="Abrir Editor PDF"
+                className="h-9 px-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[var(--accent-primary)] text-xs font-medium text-[var(--cg-ink)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <FilePenLine className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span className="hidden sm:inline">Editor PDF</span>
               </button>
             </AccessibleTooltip>
 

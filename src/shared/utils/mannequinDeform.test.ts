@@ -8,6 +8,7 @@ import {
   deformToLegacyMass,
   DEFORM_MAX,
   DEFORM_MIN,
+  interpolateMannequinDeform,
   MANNEQUIN_DEFORM_PRESETS,
   resolveDeformZoneFromPart,
   resolveMannequinDeform,
@@ -96,4 +97,35 @@ test('resolveDeformZoneFromPart maps joint keys and mesh labels to intuitive def
   assert.equal(resolveDeformZoneFromPart('spine', 'Pélvis'), 'hips');
   assert.equal(resolveDeformZoneFromPart('rightKnee', 'Canela Direito'), 'legs');
   assert.ok(MANNEQUIN_DEFORM_PRESETS.length >= 4);
+});
+
+test('supports optional individual per-limb and extended deformation overrides', () => {
+  const leftOnly = applyDragDeformToZone(DEFAULT_MANNEQUIN_DEFORM, 'arms', 60, 40, 0.0042, 'left');
+  assert.ok((leftOnly.leftArmThickness ?? 1) > 1);
+  assert.ok((leftOnly.leftArmLength ?? 1) > 1);
+  assert.equal(leftOnly.rightArmThickness, undefined);
+  assert.equal(leftOnly.armsThickness, 1);
+
+  const rightLeg = applyDragDeformToZone(DEFAULT_MANNEQUIN_DEFORM, 'legs', 50, -50, 0.0042, 'right');
+  assert.ok((rightLeg.rightLegThickness ?? 1) > 1);
+  assert.ok((rightLeg.rightLegLength ?? 1) > 1);
+  assert.equal(rightLeg.leftLegThickness, undefined);
+
+  const resolved = resolveMannequinDeform({
+    deform: {
+      ...DEFAULT_MANNEQUIN_DEFORM,
+      neckLength: 1.3,
+      torsoDepth: 1.25,
+      leftHandScale: 1.4,
+      rightFootScale: 0.75,
+    },
+  });
+  assert.equal(resolved.neckLength, 1.3);
+  assert.equal(resolved.torsoDepth, 1.25);
+  assert.equal(resolved.leftHandScale, 1.4);
+  assert.equal(resolved.rightFootScale, 0.75);
+
+  const mid = interpolateMannequinDeform(DEFAULT_MANNEQUIN_DEFORM, resolved, 0.5);
+  assert.equal(mid.neckLength, 1.15);
+  assert.equal(mid.leftHandScale, 1.2);
 });

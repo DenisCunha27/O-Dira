@@ -15,6 +15,7 @@ interface MapArtworkSvgProps {
   scaleFactor: number;
   showCompass?: boolean;
   showScaleBar?: boolean;
+  forGlobeTexture?: boolean;
   drawing?: MapDrawing;
   liveShape?: { kind: MapTerrainKind; points: Array<{ x: number; y: number }>; closed: boolean } | null;
   eraserActive?: boolean;
@@ -241,6 +242,7 @@ export function MapArtworkSvg({
   scaleFactor,
   showCompass = true,
   showScaleBar = true,
+  forGlobeTexture = false,
   drawing,
   liveShape,
   eraserActive = false,
@@ -478,6 +480,124 @@ export function MapArtworkSvg({
         </g>
       )}
 
+      {preset === 'world' && (
+        <g pointerEvents="none">
+          {/* Equator & Tropics subtle reference */}
+          <line x1="0" y1="380" x2="1200" y2="380" stroke={t.gridColor} strokeWidth="1.2" strokeDasharray="8 6" />
+          <line x1="0" y1="225" x2="1200" y2="225" stroke={t.gridColor} strokeWidth="0.8" strokeDasharray="4 8" />
+          <line x1="0" y1="535" x2="1200" y2="535" stroke={t.gridColor} strokeWidth="0.8" strokeDasharray="4 8" />
+
+          {/* Polar ice caps (seamless across X=0..1200) */}
+          <path
+            d="M0,0 L1200,0 L1200,54 Q1050,74 900,50 Q750,34 600,58 Q450,76 300,48 Q150,32 0,54 Z"
+            fill={t.snow}
+            stroke={t.contour}
+            strokeWidth="1.2"
+            opacity="0.92"
+          />
+          <path
+            d="M0,760 L1200,760 L1200,706 Q1050,688 900,712 Q750,726 600,698 Q450,682 300,710 Q150,728 0,706 Z"
+            fill={t.snow}
+            stroke={t.contour}
+            strokeWidth="1.2"
+            opacity="0.92"
+          />
+
+          {/* Western Continent (North & South) */}
+          <path
+            d="M95,145 C175,98 295,108 355,175 C405,232 372,315 305,342 C275,356 262,385 288,418 C345,455 375,542 325,612 C282,668 210,645 190,565 C172,492 182,425 142,372 C85,320 55,212 95,145 Z"
+            fill={t.shelf}
+            opacity="0.6"
+          />
+          <path
+            d="M118,162 L195,124 L288,136 L342,192 L322,265 L268,318 L242,366 L265,412 L328,468 L345,548 L296,625 L235,612 L212,525 L196,422 L152,354 L102,272 Z"
+            fill={t.land}
+            stroke={t.coast}
+            strokeWidth="2"
+          />
+          <path
+            d="M162,185 L232,162 L286,204 L256,265 L182,258 Z"
+            fill={t.forest}
+            opacity="0.68"
+          />
+          <path
+            d="M150,210 L172,182 L194,212 M186,225 L208,195 L230,226 M252,475 L274,448 L296,478 M276,515 L298,488 L318,518"
+            fill="none"
+            stroke={t.coast}
+            strokeWidth="1.3"
+          />
+          <path
+            d="M235,442 C255,478 272,518 258,568"
+            fill="none"
+            stroke={t.river}
+            strokeWidth="2"
+          />
+
+          {/* Central & Eastern Supercontinent */}
+          <path
+            d="M465,135 C595,88 785,95 925,152 C1048,202 1085,335 1025,432 C972,515 860,545 775,495 C725,465 695,492 652,542 C585,592 482,562 455,468 C432,385 415,210 465,135 Z"
+            fill={t.shelf}
+            opacity="0.6"
+          />
+          <path
+            d="M495,158 L625,118 L772,126 L908,176 L1015,268 L1002,382 L918,468 L815,475 L735,425 L665,455 L615,532 L528,518 L482,425 L478,285 Z"
+            fill={t.land}
+            stroke={t.coast}
+            strokeWidth="2.1"
+          />
+          <path
+            d="M555,215 L685,185 L815,222 L862,315 L745,358 L585,335 L535,265 Z"
+            fill={t.landHigh}
+            stroke={t.contour}
+            strokeWidth="1"
+          />
+          <path
+            d="M695,285 C748,275 812,302 848,348 C812,385 735,392 688,358 Z"
+            fill={t.desert}
+            opacity="0.72"
+          />
+          <path
+            d="M555,175 C605,152 678,158 725,192 C692,228 605,232 555,198 Z"
+            fill={t.forest}
+            opacity="0.65"
+          />
+          <path
+            d="M615,248 L642,216 L668,250 M662,254 L692,220 L720,256 M715,260 L744,228 L772,262"
+            fill="none"
+            stroke={t.coast}
+            strokeWidth="1.4"
+          />
+          <path
+            d="M652,258 C668,312 642,375 598,425 C568,458 552,485 546,512"
+            fill="none"
+            stroke={t.river}
+            strokeWidth="2.2"
+          />
+          <path
+            d="M785,265 C835,295 885,335 928,395"
+            fill="none"
+            stroke={t.river}
+            strokeWidth="1.9"
+          />
+
+          {/* Southern Archipelago / Island Continent */}
+          <path
+            d="M845,545 C925,512 1035,532 1075,595 C1102,638 1052,682 965,672 C882,662 812,592 845,545 Z"
+            fill={t.shelf}
+            opacity="0.6"
+          />
+          <path
+            d="M875,565 L958,542 L1042,575 L1052,628 L985,654 L902,642 L864,602 Z"
+            fill={t.land}
+            stroke={t.coast}
+            strokeWidth="1.8"
+          />
+          <ellipse cx="412" cy="488" rx="22" ry="12" fill={t.land} stroke={t.coast} strokeWidth="1.3" />
+          <ellipse cx="1125" cy="412" rx="20" ry="11" fill={t.land} stroke={t.coast} strokeWidth="1.3" />
+          <ellipse cx="48" cy="412" rx="18" ry="10" fill={t.land} stroke={t.coast} strokeWidth="1.3" />
+        </g>
+      )}
+
       {/* User Visual Map Creator Layer: Drawn Terrain Shapes & Paths */}
       {drawing?.shapes.map((shape) => {
         const st = shapeStyle(shape);
@@ -585,31 +705,35 @@ export function MapArtworkSvg({
       })}
 
       {/* Decorative Archival Double Border Neatline */}
-      <rect
-        x="16"
-        y="16"
-        width="1168"
-        height="728"
-        fill="none"
-        stroke={t.coast}
-        strokeWidth="1.6"
-        opacity="0.65"
-        pointerEvents="none"
-      />
-      <rect
-        x="22"
-        y="22"
-        width="1156"
-        height="716"
-        fill="none"
-        stroke={t.coast}
-        strokeWidth="0.7"
-        opacity="0.5"
-        pointerEvents="none"
-      />
+      {!forGlobeTexture && (
+        <>
+          <rect
+            x="16"
+            y="16"
+            width="1168"
+            height="728"
+            fill="none"
+            stroke={t.coast}
+            strokeWidth="1.6"
+            opacity="0.65"
+            pointerEvents="none"
+          />
+          <rect
+            x="22"
+            y="22"
+            width="1156"
+            height="716"
+            fill="none"
+            stroke={t.coast}
+            strokeWidth="0.7"
+            opacity="0.5"
+            pointerEvents="none"
+          />
+        </>
+      )}
 
       {/* Compass Rose (Bottom Right) */}
-      {showCompass && (
+      {showCompass && !forGlobeTexture && (
         <g transform="translate(1085, 640)" opacity="0.82" pointerEvents="none">
           <circle r="38" fill="none" stroke={t.coast} strokeWidth="0.9" />
           <circle r="31" fill="none" stroke={t.coast} strokeWidth="0.6" strokeDasharray="2 3" />
@@ -633,7 +757,7 @@ export function MapArtworkSvg({
       )}
 
       {/* Scale Bar (Bottom Left) */}
-      {showScaleBar && (
+      {showScaleBar && !forGlobeTexture && (
         <g transform="translate(52, 690)" opacity="0.85" pointerEvents="none">
           <line x1="0" y1="0" x2="180" y2="0" stroke={t.coast} strokeWidth="2" />
           <line x1="0" y1="-5" x2="0" y2="5" stroke={t.coast} strokeWidth="1.5" />

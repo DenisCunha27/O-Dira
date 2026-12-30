@@ -3,6 +3,7 @@ import { ART_MODULES, getArtModuleMeta } from '../core/registry/workspaceFormats
 import {
   LIBRARY_MODES,
   LITERARY_MODES,
+  VISUAL_MODES,
   type PrimaryLiteraryModeId,
 } from '../core/registry/moduleModesRegistry';
 import {
@@ -33,8 +34,8 @@ describe('Navigation & Registry Reorganization (Biblioteca + 8 Literary Modes)',
     expect(bibMeta.icon).toBeTruthy();
   });
 
-  it('registers LIBRARY_MODES with inicio, estante, and anotacoes', () => {
-    expect(LIBRARY_MODES.map((m) => m.id)).toEqual(['inicio', 'estante', 'anotacoes']);
+  it('registers LIBRARY_MODES with inicio, estante, anotacoes, and editor_pdf', () => {
+    expect(LIBRARY_MODES.map((m) => m.id)).toEqual(['inicio', 'estante', 'anotacoes', 'editor_pdf']);
     for (const mode of LIBRARY_MODES) {
       expect(mode.label.trim().length).toBeGreaterThan(0);
       expect(mode.icon).toBeTruthy();
@@ -247,5 +248,15 @@ describe('Navigation & Registry Reorganization (Biblioteca + 8 Literary Modes)',
     expect(assets).toHaveLength(1);
     expect(assets[0].module).toBe('biblioteca');
     expect(assets[0].kind).toBe('book');
+  });
+
+  it('registers Visual modes with Desenho and standalone Estúdio de Personagens', () => {
+    const ids = VISUAL_MODES.map((m) => m.id);
+    expect(ids).toContain('novo');
+    expect(ids).toContain('personagem');
+    const desenho = VISUAL_MODES.find((m) => m.id === 'novo');
+    const personagem = VISUAL_MODES.find((m) => m.id === 'personagem');
+    expect(desenho?.label).toBe('Desenho');
+    expect(personagem?.label).toBe('Estúdio de Personagens');
   });
 });

@@ -3,9 +3,14 @@ import JSZip from 'jszip';
 import {
   collectUnifiedBacklinks,
   computeLineDiff,
+  createEntityByType,
   createQuickCaptureEntity,
   upsertEntityInVault,
 } from '../core/entities/entityRegistry';
+import {
+  buildBibleGoogleDocHtml,
+  buildManuscriptGoogleDocHtml,
+} from '../services/googleDocsExportService';
 import {
   getPresetTheme,
   isSafeBackgroundUrl,
@@ -200,5 +205,54 @@ describe('O-Dirã Editorial & Worldbuilding Upgrade', () => {
     expect(uZip.file('dados/entidades.json')).toBeTruthy();
     expect(uZip.file('manuscrito/001-prologo.md')).toBeTruthy();
     expect(uZip.file('README.md')).toBeTruthy();
+  });
+
+  it('builds formatted Google Docs HTML for manuscript and alphabetically-grouped World Bible', () => {
+    const entity = createQuickCaptureEntity('u1', 'Lyra', 'personagem');
+    const entitiesById = new Map([[entity.id, entity]]);
+    const ch = makeChapter(
+      'ch_gdoc',
+      'Capítulo I',
+      `<p>Ela encontrou <em><span data-type="mention" data-id="${entity.id}">@Lyra</span></em>.<script>alert(1)</script></p>`
+    );
+
+    const manuscriptHtml = buildManuscriptGoogleDocHtml({
+      bookTitle: 'O Livro das Marés',
+      author: 'Autora',
+      includeToc: true,
+      chapters: [ch],
+      entitiesById,
+    });
+    expect(manuscriptHtml).toContain('O Livro das Marés');
+    expect(manuscriptHtml).toContain('Sumário');
+    expect(manuscriptHtml).toContain('<strong>Lyra</strong>');
+    expect(manuscriptHtml).not.toContain('<script>');
+
+    const obj = createEntityByType('u1', 'item', 'Astrolábio');
+    const rule = createEntityByType('u1', 'regra', 'Lei do Éter');
+    const cult = createEntityByType('u1', 'cultura', 'Povo do Sol');
+    const beast = createEntityByType('u1', 'criatura', 'Serpe Lunar');
+    const cosmic = createEntityByType('u1', 'entidade', 'Solarius');
+
+    // Verify category defaults & paletteColor across all categories
+    expect(obj.fields?.paletteColor).toBeTruthy();
+    expect(rule.fields?.paletteColor).toBeTruthy();
+    expect(cult.fields?.paletteColor).toBeTruthy();
+    expect(beast.fields?.paletteColor).toBeTruthy();
+    expect(cosmic.fields?.paletteColor).toBeTruthy();
+    expect(beast.states.length).toBeGreaterThanOrEqual(2);
+
+    const cultAttrs = cult.blocks.find((b) => b.kind === 'attributes');
+    expect(cultAttrs && cultAttrs.kind === 'attributes' ? cultAttrs.items.length : 0).toBeGreaterThanOrEqual(8);
+
+    const bibleHtml = buildBibleGoogleDocHtml({
+      universeName: 'Aethelgard',
+      entities: [rule, obj, cult, beast, cosmic],
+    });
+    // Sorted alphabetically by category label: Criatura < Cultura < Entidade < Objeto < Regra
+    expect(bibleHtml.indexOf('Serpe Lunar')).toBeLessThan(bibleHtml.indexOf('Povo do Sol'));
+    expect(bibleHtml.indexOf('Povo do Sol')).toBeLessThan(bibleHtml.indexOf('Solarius'));
+    expect(bibleHtml.indexOf('Solarius')).toBeLessThan(bibleHtml.indexOf('Astrolábio'));
+    expect(bibleHtml.indexOf('Astrolábio')).toBeLessThan(bibleHtml.indexOf('Lei do Éter'));
   });
 });

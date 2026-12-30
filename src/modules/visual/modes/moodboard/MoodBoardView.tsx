@@ -210,9 +210,39 @@ export function MoodBoardView({
   const [tool, setTool] = useState<ToolMode>('select');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 40, y: 40 });
-  const { touchHandlers: pinchPanHandlers } = useTouchPinchPan({
-    onPinchZoom: (ratio) => setZoom((z) => Math.max(0.35, Math.min(2, +(z * ratio).toFixed(3)))),
-    onPan: (dx, dy) => setPan((p) => ({ x: p.x + dx, y: p.y + dy })),
+  const { touchHandlers: pinchPanHandlers, isMultiTouch } = useTouchPinchPan({
+    onPinchZoom: (ratio, centerX, centerY) => {
+      const curZoom = zoomRef.current;
+      const curPan = panRef.current;
+      const nextZoom = Math.max(0.25, Math.min(3, Number((curZoom * ratio).toFixed(4))));
+      if (nextZoom === curZoom) return;
+      const rect = stageRef.current?.getBoundingClientRect();
+      if (rect) {
+        const localX = centerX - rect.left;
+        const localY = centerY - rect.top;
+        const worldX = (localX - curPan.x) / curZoom;
+        const worldY = (localY - curPan.y) / curZoom;
+        const nextPan = {
+          x: Math.round(localX - worldX * nextZoom),
+          y: Math.round(localY - worldY * nextZoom),
+        };
+        zoomRef.current = nextZoom;
+        panRef.current = nextPan;
+        setZoom(nextZoom);
+        setPan(nextPan);
+      } else {
+        zoomRef.current = nextZoom;
+        setZoom(nextZoom);
+      }
+    },
+    onPan: (dx, dy) => {
+      const nextPan = {
+        x: panRef.current.x + dx,
+        y: panRef.current.y + dy,
+      };
+      panRef.current = nextPan;
+      setPan(nextPan);
+    },
   });
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
@@ -1337,6 +1367,13 @@ export function MoodBoardView({
   };
 
   const handleStagePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' && isMultiTouch()) {
+      clearLongPressTimer();
+      dragRef.current = null;
+      setMarquee(null);
+      setLiveStroke(null);
+      return;
+    }
     const target = e.target as HTMLElement;
     if (target.closest('[data-quick-add-ui]')) return;
     if (target.closest('[data-color-popover]')) return;
@@ -1445,6 +1482,13 @@ export function MoodBoardView({
   };
 
   const handleStagePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' && isMultiTouch()) {
+      clearLongPressTimer();
+      dragRef.current = null;
+      setMarquee(null);
+      setLiveStroke(null);
+      return;
+    }
     if (longPressOriginRef.current) {
       const dist = Math.hypot(
         e.clientX - longPressOriginRef.current.x,

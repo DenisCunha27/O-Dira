@@ -653,14 +653,22 @@ export function applyDeformToGlbRig(
 
   // Overall height scale on normalized container
   const heightScale = d.height;
+  const torsoDepth = d.torsoDepth ?? 1;
   rig.modelContainer.scale.set(
     rig.normScale * (0.65 + 0.35 * d.torsoWidth),
     rig.normScale * heightScale,
-    rig.normScale * (0.7 + 0.3 * d.torsoWidth)
+    rig.normScale * (0.7 + 0.3 * d.torsoWidth) * (0.65 + 0.35 * torsoDepth)
   );
   rig.modelContainer.position.y = rig.baseOffsetY * heightScale + rig.currentRootY;
 
-  // Subtle bone-level proportion overrides (clamped to keep skinning clean)
+  // Bone-level proportion overrides (including optional individual per-limb scales)
+  if (b.neck && typeof d.neckLength === 'number') {
+    b.neck.bone.scale.set(
+      b.neck.restLocalScale.x,
+      b.neck.restLocalScale.y * d.neckLength,
+      b.neck.restLocalScale.z
+    );
+  }
   if (b.head) {
     b.head.bone.scale.set(
       b.head.restLocalScale.x * d.headWidth,
@@ -672,7 +680,14 @@ export function applyDeformToGlbRig(
     b.spine2.bone.scale.set(
       b.spine2.restLocalScale.x * (0.55 + 0.45 * d.shoulders),
       b.spine2.restLocalScale.y * (0.7 + 0.3 * d.torsoLength),
-      b.spine2.restLocalScale.z * (0.75 + 0.25 * d.torsoWidth)
+      b.spine2.restLocalScale.z * (0.75 + 0.25 * d.torsoWidth) * (0.6 + 0.4 * torsoDepth)
+    );
+  }
+  if (b.spine) {
+    b.spine.bone.scale.set(
+      b.spine.restLocalScale.x * (0.65 + 0.35 * d.waist),
+      b.spine.restLocalScale.y * (0.8 + 0.2 * d.torsoLength),
+      b.spine.restLocalScale.z * (0.7 + 0.3 * d.waist)
     );
   }
   if (b.hips) {
@@ -682,23 +697,91 @@ export function applyDeformToGlbRig(
       b.hips.restLocalScale.z * (0.75 + 0.25 * d.hips)
     );
   }
-  for (const armBone of [b.leftArm, b.rightArm]) {
-    if (armBone) {
-      armBone.bone.scale.set(
-        armBone.restLocalScale.x * (0.7 + 0.3 * d.armsThickness),
-        armBone.restLocalScale.y * (0.75 + 0.25 * d.armsLength),
-        armBone.restLocalScale.z * (0.7 + 0.3 * d.armsThickness)
-      );
-    }
+
+  const leftArmT = d.leftArmThickness ?? d.armsThickness;
+  const leftArmL = d.leftArmLength ?? d.armsLength;
+  const rightArmT = d.rightArmThickness ?? d.armsThickness;
+  const rightArmL = d.rightArmLength ?? d.armsLength;
+  if (b.leftArm) {
+    b.leftArm.bone.scale.set(
+      b.leftArm.restLocalScale.x * (0.7 + 0.3 * leftArmT),
+      b.leftArm.restLocalScale.y * (0.75 + 0.25 * leftArmL),
+      b.leftArm.restLocalScale.z * (0.7 + 0.3 * leftArmT)
+    );
   }
-  for (const legBone of [b.leftUpLeg, b.rightUpLeg]) {
-    if (legBone) {
-      legBone.bone.scale.set(
-        legBone.restLocalScale.x * (0.7 + 0.3 * d.legsThickness),
-        legBone.restLocalScale.y * (0.75 + 0.25 * d.legsLength),
-        legBone.restLocalScale.z * (0.7 + 0.3 * d.legsThickness)
-      );
-    }
+  if (b.rightArm) {
+    b.rightArm.bone.scale.set(
+      b.rightArm.restLocalScale.x * (0.7 + 0.3 * rightArmT),
+      b.rightArm.restLocalScale.y * (0.75 + 0.25 * rightArmL),
+      b.rightArm.restLocalScale.z * (0.7 + 0.3 * rightArmT)
+    );
+  }
+  if (b.leftForeArm && typeof d.leftForearmThickness === 'number') {
+    const f = 0.65 + 0.35 * d.leftForearmThickness;
+    b.leftForeArm.bone.scale.set(
+      b.leftForeArm.restLocalScale.x * f,
+      b.leftForeArm.restLocalScale.y,
+      b.leftForeArm.restLocalScale.z * f
+    );
+  }
+  if (b.rightForeArm && typeof d.rightForearmThickness === 'number') {
+    const f = 0.65 + 0.35 * d.rightForearmThickness;
+    b.rightForeArm.bone.scale.set(
+      b.rightForeArm.restLocalScale.x * f,
+      b.rightForeArm.restLocalScale.y,
+      b.rightForeArm.restLocalScale.z * f
+    );
+  }
+  const leftHandS = d.leftHandScale ?? d.handsScale;
+  const rightHandS = d.rightHandScale ?? d.handsScale;
+  if (b.leftHand && typeof leftHandS === 'number') {
+    b.leftHand.bone.scale.copy(b.leftHand.restLocalScale).multiplyScalar(leftHandS);
+  }
+  if (b.rightHand && typeof rightHandS === 'number') {
+    b.rightHand.bone.scale.copy(b.rightHand.restLocalScale).multiplyScalar(rightHandS);
+  }
+
+  const leftLegT = d.leftLegThickness ?? d.legsThickness;
+  const leftLegL = d.leftLegLength ?? d.legsLength;
+  const rightLegT = d.rightLegThickness ?? d.legsThickness;
+  const rightLegL = d.rightLegLength ?? d.legsLength;
+  if (b.leftUpLeg) {
+    b.leftUpLeg.bone.scale.set(
+      b.leftUpLeg.restLocalScale.x * (0.7 + 0.3 * leftLegT),
+      b.leftUpLeg.restLocalScale.y * (0.75 + 0.25 * leftLegL),
+      b.leftUpLeg.restLocalScale.z * (0.7 + 0.3 * leftLegT)
+    );
+  }
+  if (b.rightUpLeg) {
+    b.rightUpLeg.bone.scale.set(
+      b.rightUpLeg.restLocalScale.x * (0.7 + 0.3 * rightLegT),
+      b.rightUpLeg.restLocalScale.y * (0.75 + 0.25 * rightLegL),
+      b.rightUpLeg.restLocalScale.z * (0.7 + 0.3 * rightLegT)
+    );
+  }
+  if (b.leftLeg && typeof d.leftShinThickness === 'number') {
+    const s = 0.65 + 0.35 * d.leftShinThickness;
+    b.leftLeg.bone.scale.set(
+      b.leftLeg.restLocalScale.x * s,
+      b.leftLeg.restLocalScale.y,
+      b.leftLeg.restLocalScale.z * s
+    );
+  }
+  if (b.rightLeg && typeof d.rightShinThickness === 'number') {
+    const s = 0.65 + 0.35 * d.rightShinThickness;
+    b.rightLeg.bone.scale.set(
+      b.rightLeg.restLocalScale.x * s,
+      b.rightLeg.restLocalScale.y,
+      b.rightLeg.restLocalScale.z * s
+    );
+  }
+  const leftFootS = d.leftFootScale ?? d.feetScale;
+  const rightFootS = d.rightFootScale ?? d.feetScale;
+  if (b.leftFoot && typeof leftFootS === 'number') {
+    b.leftFoot.bone.scale.copy(b.leftFoot.restLocalScale).multiplyScalar(leftFootS);
+  }
+  if (b.rightFoot && typeof rightFootS === 'number') {
+    b.rightFoot.bone.scale.copy(b.rightFoot.restLocalScale).multiplyScalar(rightFootS);
   }
 }
 

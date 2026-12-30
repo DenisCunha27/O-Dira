@@ -54,7 +54,10 @@ import {
   IPA_DIACRITICS_BAR,
   insertIpaCharAtSelection,
 } from '../../../literaryStudioHelpers';
-import { syncUniverseConlangFonts } from '../../../../../shared/utils/ttfFontBuilder';
+import {
+  hasDrawnGlyphs,
+  syncUniverseConlangFonts,
+} from '../../../../../shared/utils/ttfFontBuilder';
 import { ConlangPhonotacticsDrawer } from './ConlangPhonotacticsDrawer';
 import { ConlangAlphabetStudioDrawer } from './ConlangAlphabetStudioDrawer';
 
@@ -124,6 +127,11 @@ export function ConlangDictionaryView({
   const [renamingDict, setRenamingDict] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [newColLabel, setNewColLabel] = useState('');
+  const [posCreatorOpen, setPosCreatorOpen] = useState(false);
+  const [newPosLabel, setNewPosLabel] = useState('');
+  const [pendingPosTarget, setPendingPosTarget] = useState<
+    'none' | 'gen' | { entryId: string }
+  >('none');
   const lastFocusedInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -219,6 +227,60 @@ export function ConlangDictionaryView({
       return;
     }
     commitDictImmediate((cur) => updater(cur));
+  };
+
+  const activeWordFontFamily = useMemo(() => {
+    const font = active?.alphabetFont;
+    if (!font?.applyGlobally || !hasDrawnGlyphs(font)) return undefined;
+    return `"${font.fontFamily}", var(--font-editorial, serif)`;
+  }, [active?.alphabetFont]);
+
+  const allPosOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const pushUnique = (val: string) => {
+      const trimmed = val.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(trimmed);
+    };
+    POS_OPTIONS.forEach(pushUnique);
+    (active?.customPosOptions || []).forEach(pushUnique);
+    (active?.entries || []).forEach((e) => {
+      if (e.pos) pushUnique(e.pos);
+    });
+    return list;
+  }, [active?.customPosOptions, active?.entries]);
+
+  const handleAddCustomPos = () => {
+    const label = newPosLabel.trim();
+    if (!label || !active) return;
+    const exists = allPosOptions.some((p) => p.toLowerCase() === label.toLowerCase());
+    if (!exists) {
+      updateActive((cur) => ({
+        ...cur,
+        customPosOptions: [...(cur.customPosOptions || []), label],
+      }));
+    }
+    if (pendingPosTarget === 'gen') {
+      setGenPos(label);
+    } else if (typeof pendingPosTarget === 'object' && pendingPosTarget.entryId) {
+      handleUpdateEntry(pendingPosTarget.entryId, { pos: label });
+    }
+    setNewPosLabel('');
+    setPendingPosTarget('none');
+    setPosCreatorOpen(false);
+    onNotify?.(`Classe gramatical "${label}" adicionada.`);
+  };
+
+  const handleRemoveCustomPos = (label: string) => {
+    if (!active) return;
+    updateActive((cur) => ({
+      ...cur,
+      customPosOptions: (cur.customPosOptions || []).filter((p) => p !== label),
+    }));
   };
 
   const handleCreateDictionary = () => {
@@ -701,14 +763,25 @@ export function ConlangDictionaryView({
             <div className="grid grid-cols-2 gap-1.5">
               <select
                 value={genPos}
-                onChange={(e) => setGenPos(e.target.value)}
+                onChange={(e) => {
+                  if (e.target.value === '__create_new__') {
+                    setPendingPosTarget('gen');
+                    setPosCreatorOpen(true);
+                    return;
+                  }
+                  setGenPos(e.target.value);
+                }}
+                aria-label="Classe gramatical da palavra combinada"
                 className="wb-input-tonal px-2 py-1 text-[11px] rounded-lg text-[var(--text-primary)]"
               >
-                {POS_OPTIONS.map((p) => (
+                {allPosOptions.map((p) => (
                   <option key={p} value={p} className="bg-[var(--bg-surface)]">
                     {p}
                   </option>
                 ))}
+                <option value="__create_new__" className="bg-[var(--bg-surface)]">
+                  + Novo tipo de palavra...
+                </option>
               </select>
               <input
                 type="text"
@@ -944,21 +1017,40 @@ export function ConlangDictionaryView({
               />
             </div>
 
-            <select
-              aria-label="Filtrar por classe gramatical"
-              value={posFilter}
-              onChange={(e) => setPosFilter(e.target.value)}
-              className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl text-[var(--text-primary)] max-w-[130px]"
-            >
-              <option value="all" className="bg-[var(--bg-surface)]">
-                Todas classes
-              </option>
-              {POS_OPTIONS.map((p) => (
-                <option key={p} value={p} className="bg-[var(--bg-surface)]">
-                  {p}
+            <div className="flex items-center gap-1">
+              <select
+                aria-label="Filtrar por classe gramatical"
+                value={posFilter}
+                onChange={(e) => setPosFilter(e.target.value)}
+                className="wb-input-tonal px-2.5 py-1.5 text-xs rounded-xl text-[var(--text-primary)] max-w-[130px]"
+              >
+                <option value="all" className="bg-[var(--bg-surface)]">
+                  Todas classes
                 </option>
-              ))}
-            </select>
+                {allPosOptions.map((p) => (
+                  <option key={p} value={p} className="bg-[var(--bg-surface)]">
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <AccessibleTooltip content="Gerenciar ou criar tipos de palavras" side="bottom">
+                <button
+                  type="button"
+                  aria-label="Criar novo tipo de palavra"
+                  onClick={() => {
+                    setPendingPosTarget('none');
+                    setPosCreatorOpen((v) => !v);
+                  }}
+                  className={`w-7 h-7 inline-flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                    posCreatorOpen
+                      ? 'border-[var(--accent-primary)] bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                      : 'border-[var(--wb-border-hairline)] bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
+            </div>
 
             {/* Icon-First Segmented Mode Toggle: Tabela / Páginas */}
             <div
@@ -1238,7 +1330,10 @@ export function ConlangDictionaryView({
                           className="group/entry py-4 first:pt-1 last:pb-1 space-y-1.5"
                         >
                           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                            <h3 className="font-editorial text-xl font-bold text-[var(--text-primary)] tracking-tight">
+                            <h3
+                              className="font-editorial text-xl font-bold text-[var(--text-primary)] tracking-tight"
+                              style={activeWordFontFamily ? { fontFamily: activeWordFontFamily } : undefined}
+                            >
                               {entry.word || '(Sem termo)'}
                             </h3>
                             {entry.ipa && (
@@ -1541,6 +1636,7 @@ export function ConlangDictionaryView({
                             value={entry.word}
                             onChange={(e) => handleUpdateEntry(entry.id, { word: e.target.value })}
                             placeholder="termo"
+                            style={activeWordFontFamily ? { fontFamily: activeWordFontFamily } : undefined}
                             className="w-full px-2 py-1 rounded-md bg-transparent focus:bg-[var(--bg-app)] border border-transparent focus:border-[var(--accent-primary)] font-semibold text-[var(--text-primary)] focus:outline-none"
                           />
                         </td>
@@ -1560,15 +1656,25 @@ export function ConlangDictionaryView({
                         <td className="p-1">
                           <select
                             value={entry.pos}
-                            onChange={(e) => handleUpdateEntry(entry.id, { pos: e.target.value })}
+                            onChange={(e) => {
+                              if (e.target.value === '__create_new__') {
+                                setPendingPosTarget({ entryId: entry.id });
+                                setPosCreatorOpen(true);
+                                return;
+                              }
+                              handleUpdateEntry(entry.id, { pos: e.target.value });
+                            }}
                             aria-label={`Classe gramatical de ${entry.word || 'palavra'}`}
                             className="w-full px-1.5 py-1 rounded-md bg-transparent focus:bg-[var(--bg-surface)] border border-transparent focus:border-[var(--accent-primary)] text-[var(--text-primary)] focus:outline-none"
                           >
-                            {POS_OPTIONS.map((p) => (
+                            {allPosOptions.map((p) => (
                               <option key={p} value={p} className="bg-[var(--bg-surface)]">
                                 {p}
                               </option>
                             ))}
+                            <option value="__create_new__" className="bg-[var(--bg-surface)]">
+                              + Novo tipo de palavra...
+                            </option>
                           </select>
                         </td>
                       )}
@@ -1756,9 +1862,73 @@ export function ConlangDictionaryView({
             open={phonotacticsDrawerOpen}
             onClose={() => setPhonotacticsDrawerOpen(false)}
             dictionary={active}
+            posOptions={allPosOptions}
             onUpdateDictionary={updateActive}
             onNotify={onNotify}
           />
+          <WbBottomSheet
+            open={posCreatorOpen}
+            onClose={() => {
+              setPosCreatorOpen(false);
+              setPendingPosTarget('none');
+            }}
+            title="Tipos de Palavras (Classes Gramaticais)"
+            subtitle={`Crie classes personalizadas para ${active.name} (ex: Honorífico, Classificador, Ideofone).`}
+          >
+            <div className="space-y-4">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newPosLabel}
+                  onChange={(e) => setNewPosLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddCustomPos();
+                  }}
+                  placeholder="Nome da nova classe gramatical..."
+                  aria-label="Nome da nova classe gramatical"
+                  autoFocus
+                  className="wb-input-tonal flex-1 px-3 py-2 rounded-xl text-xs text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomPos}
+                  disabled={!newPosLabel.trim()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-contrast)] text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar</span>
+                </button>
+              </div>
+
+              {(active.customPosOptions || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Classes personalizadas deste idioma
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(active.customPosOptions || []).map((pos) => (
+                      <span
+                        key={pos}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--wb-border-hairline)] bg-[var(--bg-app)] text-xs text-[var(--text-primary)]"
+                      >
+                        <span>{pos}</span>
+                        <AccessibleTooltip content={`Remover "${pos}"`}>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomPos(pos)}
+                            aria-label={`Remover classe ${pos}`}
+                            className="text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </AccessibleTooltip>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </WbBottomSheet>
           <ConlangAlphabetStudioDrawer
             open={alphabetDrawerOpen}
             onClose={() => setAlphabetDrawerOpen(false)}

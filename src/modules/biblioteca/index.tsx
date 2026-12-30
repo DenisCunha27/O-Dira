@@ -7,6 +7,9 @@ import { LibraryHighlightsView } from './LibraryHighlightsView';
 const LibraryView = lazy(() =>
   import('./LibraryView').then((m) => ({ default: m.LibraryView }))
 );
+const PdfEditorTab = lazy(() =>
+  import('./PdfEditorTab').then((m) => ({ default: m.PdfEditorTab }))
+);
 
 export interface LibraryModuleViewProps {
   libraryData: LibraryWorkspaceData;
@@ -44,6 +47,7 @@ export function LibraryModuleView({
 }: LibraryModuleViewProps) {
   const [uploadSignal, setUploadSignal] = useState(0);
   const [focusPage, setFocusPage] = useState<number | null>(null);
+  const [pdfEditorBookId, setPdfEditorBookId] = useState<string | null>(null);
 
   const handleOpenBook = useCallback(
     (bookId: string, page?: number) => {
@@ -75,6 +79,15 @@ export function LibraryModuleView({
     setUploadSignal((n) => n + 1);
   }, [onSelectBook, onSelectTool]);
 
+  const handleOpenInPdfEditor = useCallback(
+    (bookId: string) => {
+      setPdfEditorBookId(bookId);
+      onSelectBook(null);
+      onSelectTool('editor_pdf');
+    },
+    [onSelectBook, onSelectTool]
+  );
+
   const effectiveTool: LibrarySubTool =
     activeBookId ? 'estante' : activeTool || 'inicio';
 
@@ -103,6 +116,24 @@ export function LibraryModuleView({
           />
         )}
 
+        {effectiveTool === 'editor_pdf' && (
+          <Suspense
+            fallback={
+              <div className="h-full flex items-center justify-center text-xs text-[var(--cg-ink-muted)]">
+                Carregando Editor PDF...
+              </div>
+            }
+          >
+            <PdfEditorTab
+              data={libraryData}
+              initialBookId={pdfEditorBookId}
+              onUpdateData={onUpdateData}
+              onNotify={onNotify}
+              onMajorChange={onMajorChange}
+            />
+          </Suspense>
+        )}
+
         {effectiveTool === 'estante' && (
           <Suspense
             fallback={
@@ -124,6 +155,7 @@ export function LibraryModuleView({
               firebaseUid={firebaseUid}
               onExtractExcerptToNote={onExtractExcerptToNote}
               onSaveWordToDictionary={onSaveWordToDictionary}
+              onOpenInPdfEditor={handleOpenInPdfEditor}
             />
           </Suspense>
         )}

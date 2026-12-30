@@ -42,8 +42,8 @@ describe('Core Registry Contracts (Biblioteca + 8 Literary Modes)', () => {
     expect(getArtModuleMeta('biblioteca').accentColor).toBe('#818CF8');
   });
 
-  it('registers LIBRARY_MODES (inicio, estante, anotacoes) and 8 first-class LITERARY_MODES', () => {
-    expect(LIBRARY_MODES.map((m) => m.id)).toEqual(['inicio', 'estante', 'anotacoes']);
+  it('registers LIBRARY_MODES (inicio, estante, anotacoes, editor_pdf) and 8 first-class LITERARY_MODES', () => {
+    expect(LIBRARY_MODES.map((m) => m.id)).toEqual(['inicio', 'estante', 'anotacoes', 'editor_pdf']);
     expect(LITERARY_MODES.map((m) => m.id)).toEqual([
       'inicio',
       'documentos',

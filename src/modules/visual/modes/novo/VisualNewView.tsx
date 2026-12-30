@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUp,
+  Bone,
   Brush,
   Check,
   ChevronDown,
@@ -25,6 +26,7 @@ import {
   FolderPlus,
   Frame,
   Grid2x2,
+  Grid3X3,
   Hand,
   Lasso,
   Layers,
@@ -32,6 +34,7 @@ import {
   Maximize2,
   Move,
   PaintBucket,
+  Palette,
   PanelRightClose,
   Pause,
   PenTool,
@@ -43,6 +46,7 @@ import {
   Repeat,
   RotateCcw,
   RotateCw,
+  Ruler,
   Save,
   SlidersHorizontal,
   Sparkles,
@@ -56,6 +60,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type {
+  ArtRigBone,
   CharacterAvatar,
   GalleryMediaItem,
   KritaBrushPresetId,
@@ -64,7 +69,6 @@ import type {
   VisualPaintLayer,
   VisualPaintProject,
 } from '../../../../core/types/vault';
-import { countTotalAvatarOptions } from '../../../../shared/utils/avatarCatalog';
 import { createStudioProject, serializeVectorShapesToSvg } from '../../../../shared/utils/craftLogic';
 import {
   buildNonDestructiveFilterCss,
@@ -107,7 +111,6 @@ import {
   type TransformHandleId,
 } from '../../../../shared/utils/pixelTransform';
 import {
-  cycleCreationMode,
   cycleMobileGuideMode,
   isNearPolygonStart,
   MOBILE_PAINT_TOOLS,
@@ -119,26 +122,42 @@ import {
   type MobilePaintToolId,
   type MobileSelectToolId,
 } from '../../../../shared/utils/pixelStudioHelpers';
+import {
+  computeColorizeMaskFill,
+  type ColorizeGuideStroke,
+} from '../../../../shared/utils/colorizeMask';
+import {
+  bakeArtRigRestPositions,
+  createHumanoidRigBones,
+  deformPixelLayersWithRig,
+  hasActiveRigPose,
+} from '../../../../shared/utils/artRigLogic';
 import { VectorCraftTab } from './tabs/VectorCraftTab';
-import { CharacterStudioView } from './tabs/avatar/CharacterStudioView';
 import { ReferenceImagePopup } from '../../shared/ReferenceImagePopup';
 import { MobileCompactToggleButton } from '../../shared/MobileCompactToggleButton';
+import {
+  SimpleArtRigCanvasSvg,
+  SimpleArtRigToolbar,
+  type RigInteractionMode,
+} from '../../shared/SimpleArtRigOverlay';
 import {
   InspectorSiblingTabsHeader,
   StudioAdjustmentsPanel,
   type StudioInspectorTab,
 } from '../../shared/StudioAdjustmentsPanel';
 
-type NewCreationMode = 'pixel' | 'vector' | 'personagem';
+type NewCreationMode = 'pixel' | 'vector';
 type PixelTool =
   | 'brush'
   | 'eraser'
   | 'pipette'
   | 'fill'
+  | 'colorize'
   | 'lasso'
   | 'wand'
   | 'transform'
   | 'pan';
+type PixelGridMode = 'off' | 'ruler' | 'pixel';
 type SymmetryMode = 'none' | 'mirrorX' | 'mirrorXY' | 'radial6';
 type AssistantMode = 'none' | 'persp1' | 'persp2' | 'parallel' | 'ellipse';
 
@@ -427,11 +446,8 @@ function FrameThumb({
 }
 
 export function VisualNewView({
-  universeId,
   paintProjects,
   activePaintProjectId,
-  avatars,
-  characterNotes,
   galleryItems = [],
   initialVectorGalleryItem = null,
   onConsumedVectorGalleryItem,
@@ -441,11 +457,7 @@ export function VisualNewView({
   onCreatePaintProject,
   onSelectPaintProject,
   onDeletePaintProject,
-  onSaveAvatar,
-  onDeleteAvatar,
-  onApplyToCharacterNote,
   onSaveImageToGallery,
-  onSendCharacterToVideo,
   onNotify,
 }: VisualNewViewProps) {
   const activeProj = useMemo(
@@ -456,11 +468,22 @@ export function VisualNewView({
   const [mode, setMode] = useState<NewCreationMode>(
     activeProj?.mode === 'vector' ? 'vector' : 'pixel'
   );
+  const [pixelGridMode, setPixelGridMode] = useState<PixelGridMode>('off');
+  const [colorizeGuides, setColorizeGuides] = useState<ColorizeGuideStroke[]>([]);
+  const [colorizeGapClose, setColorizeGapClose] = useState(1);
+  const [colorizeTransparentMode, setColorizeTransparentMode] = useState(false);
+  const [rigOpen, setRigOpen] = useState(false);
+  const [rigMode, setRigMode] = useState<RigInteractionMode>('pose');
+  const [selectedBoneId, setSelectedBoneId] = useState<string | null>(null);
   const [confirmDeleteProj, setConfirmDeleteProj] = useState(false);
 
   useEffect(() => {
     setConfirmDeleteProj(false);
-  }, [activeProj?.id]);
+    setColorizeGuides([]);
+    if (activeProj?.mode) {
+      setMode(activeProj.mode);
+    }
+  }, [activeProj?.id, activeProj?.mode]);
 
   useEffect(() => {
     if (!confirmDeleteProj) return;
@@ -551,7 +574,7 @@ export function VisualNewView({
   const [onionOpacity, setOnionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>('loop');
-  const [animFps, setAnimFps] = useState<4 | 6 | 8 | 12 | 16 | 24>(12);
+  const [animFps, setAnimFps] = useState<number>(12);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
     activeProj?.layers.find((l) => !l.isGroup)?.id || activeProj?.layers[0]?.id || 'layer_1'
@@ -565,12 +588,13 @@ export function VisualNewView({
   const [createOpen, setCreateOpen] = useState(false);
   const [newMode, setNewMode] = useState<'pixel' | 'vector'>('pixel');
   const [newName, setNewName] = useState('Nova Arte');
-  const [presetIdx, setPresetIdx] = useState(0);
+  const [presetIdx, setPresetIdx] = useState<number>(0);
+  const [customCanvasW, setCustomCanvasW] = useState<number>(CANVAS_PRESETS[0].w);
+  const [customCanvasH, setCustomCanvasH] = useState<number>(CANVAS_PRESETS[0].h);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pixelStageRef = useRef<HTMLDivElement>(null);
   const brushImportRef = useRef<HTMLInputElement>(null);
-  const totalAvatarOpts = useMemo(() => countTotalAvatarOptions(), []);
 
   const [pixelHostSize, setPixelHostSize] = useState<{ w: number; h: number }>({ w: 820, h: 620 });
   const [pixelZoom, setPixelZoom] = useState(1);
@@ -1561,11 +1585,60 @@ export function VisualNewView({
         }
       }
 
-      drawLayerStack(ctx, activeProj.layers, canvas.width, canvas.height, {
-        includeLive: !skipGuides,
+      const effectiveLayers =
+        !skipGuides && rigOpen && activeProj.rigBones && hasActiveRigPose(activeProj.rigBones)
+          ? deformPixelLayersWithRig(activeProj.layers, activeProj.rigBones)
+          : activeProj.layers;
+
+      drawLayerStack(ctx, effectiveLayers, canvas.width, canvas.height, {
+        includeLive: !skipGuides && pixelTool !== 'colorize',
       });
 
       if (skipGuides) return;
+
+      // Colorize Mask ("Preencher Line art") guide strokes overlay
+      if (pixelTool === 'colorize' || colorizeGuides.length > 0) {
+        const viewScale = Math.max(0.05, pixelFit.scale * pixelZoom);
+        const inv = 1 / viewScale;
+        ctx.save();
+        const drawGuide = (g: {
+          color: string;
+          isTransparent?: boolean;
+          size: number;
+          points: Array<{ x: number; y: number }>;
+        }) => {
+          if (g.points.length === 0) return;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.max(2 * inv, g.size);
+          ctx.strokeStyle = g.isTransparent ? 'rgba(148, 163, 184, 0.85)' : g.color;
+          ctx.globalAlpha = 0.78;
+          ctx.setLineDash(g.isTransparent ? [4 * inv, 4 * inv] : []);
+          ctx.beginPath();
+          if (g.points.length === 1) {
+            ctx.arc(g.points[0].x, g.points[0].y, Math.max(1.5 * inv, g.size / 2), 0, Math.PI * 2);
+            ctx.fillStyle = g.isTransparent ? 'rgba(148, 163, 184, 0.85)' : g.color;
+            ctx.fill();
+          } else {
+            ctx.moveTo(g.points[0].x, g.points[0].y);
+            for (let i = 1; i < g.points.length; i++) {
+              ctx.lineTo(g.points[i].x, g.points[i].y);
+            }
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        };
+        for (const g of colorizeGuides) drawGuide(g);
+        if (pixelTool === 'colorize' && livePoints && livePoints.length > 0) {
+          drawGuide({
+            color,
+            isTransparent: colorizeTransparentMode,
+            size: Math.max(2, brushSize),
+            points: livePoints,
+          });
+        }
+        ctx.restore();
+      }
 
       // Active Selection or Polygonal Lasso Draft Overlay
       const activeSel = liveSelectionDraft || selection;
@@ -1806,21 +1879,166 @@ export function VisualNewView({
       animFrames,
       animPlaying,
       assistantMode,
+      brushSize,
+      color,
+      colorizeGuides,
+      colorizeTransparentMode,
       drawLayerStack,
       hoveredTransformHandle,
       lassoHoverPt,
+      livePoints,
       liveSelectionDraft,
       onionOpacity,
       onionSkin,
       pixelFit.scale,
       pixelTool,
       pixelZoom,
+      rigOpen,
       selection,
       symmetryMode,
       timelineOpen,
       transformState,
     ]
   );
+
+  const applyColorizeMaskFill = useCallback(async () => {
+    if (!activeProj || colorizeGuides.length === 0) {
+      onNotify('Pinte ao menos um traço de cor guia antes de aplicar.');
+      return;
+    }
+    const { width, height } = activeProj;
+    const off = document.createElement('canvas');
+    off.width = width;
+    off.height = height;
+    const octx = off.getContext('2d');
+    if (!octx) return;
+
+    const existingColorizeLayer = activeProj.layers.find((l) => l.name === 'Cor (Line Art)');
+    const lineArtLayers = activeProj.layers.filter((l) => l.id !== existingColorizeLayer?.id);
+    drawLayerStack(octx, lineArtLayers, width, height, { includeLive: false });
+    const lineImg = octx.getImageData(0, 0, width, height);
+
+    // Detect if the rendered line art is an opaque raster (e.g. imported JPG/PNG with white bg)
+    const sampleCornerAlpha =
+      (lineImg.data[3] +
+        lineImg.data[(width - 1) * 4 + 3] +
+        lineImg.data[(height - 1) * width * 4 + 3] +
+        lineImg.data[(width * height - 1) * 4 + 3]) /
+      4;
+    const opaqueBackground = sampleCornerAlpha > 200;
+
+    const filledRgba = computeColorizeMaskFill({
+      width,
+      height,
+      lineArtData: lineImg.data,
+      guideStrokes: colorizeGuides,
+      gapClosePx: colorizeGapClose,
+      opaqueBackground,
+    });
+    const outImgData = new ImageData(new Uint8ClampedArray(filledRgba), width, height);
+
+    // Persist fill as PNG raster blob on a dedicated layer below line art
+    const fillCanvas = document.createElement('canvas');
+    fillCanvas.width = width;
+    fillCanvas.height = height;
+    const fctx = fillCanvas.getContext('2d');
+    if (!fctx) return;
+    fctx.putImageData(outImgData, 0, 0);
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      fillCanvas.toBlob((b) => resolve(b), 'image/png')
+    );
+
+    const targetLayerId = existingColorizeLayer?.id ?? generateId('lyr');
+    let rasterBlobId: string | undefined;
+    if (pngBlob) {
+      rasterBlobId = `pxr_col_${activeProj.id}_${Date.now().toString(36)}`;
+      try {
+        await saveBlob(rasterBlobId, pngBlob, {
+          name: `${activeProj.name}_colorize.png`,
+          type: 'image/png',
+        });
+      } catch {
+        rasterBlobId = undefined;
+      }
+    }
+
+    setHistory((h) => [...h.slice(-24), structuredClone(activeProj.layers)]);
+    setFuture([]);
+    setFillLayers((prev) => ({ ...prev, [targetLayerId]: outImgData }));
+
+    onUpdatePaintProject(activeProj.id, (p) => {
+      const hasExisting = p.layers.some((l) => l.id === targetLayerId);
+      if (hasExisting) {
+        return {
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === targetLayerId ? { ...l, visible: true, rasterBlobId } : l
+          ),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      const colorLayer: VisualPaintLayer = {
+        id: targetLayerId,
+        name: 'Cor (Line Art)',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'source-over',
+        rasterBlobId,
+        strokes: [],
+      };
+      // Insert below the line-art layers (index 0 renders underneath subsequent layers)
+      return {
+        ...p,
+        layers: [colorLayer, ...p.layers],
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
+    onNotify('Preenchimento de Line art aplicado abaixo do traço!');
+  }, [activeProj, colorizeGapClose, colorizeGuides, drawLayerStack, onNotify, onUpdatePaintProject]);
+
+  const handleUpdateRigBones = useCallback(
+    (nextBones: ArtRigBone[]) => {
+      if (!activeProj) return;
+      onUpdatePaintProject(activeProj.id, (p) => ({
+        ...p,
+        rigBones: nextBones,
+        updatedAt: new Date().toISOString(),
+      }));
+    },
+    [activeProj, onUpdatePaintProject]
+  );
+
+  const togglePixelRig = useCallback(() => {
+    if (!activeProj) return;
+    setRigOpen((prev) => {
+      const next = !prev;
+      const existing = activeProj.rigBones ?? [];
+      if (next && existing.length === 0) {
+        const preset = createHumanoidRigBones(activeProj.width, activeProj.height);
+        handleUpdateRigBones(preset);
+        setSelectedBoneId(preset[0]?.id ?? null);
+      } else if (next && !selectedBoneId && existing.length > 0) {
+        setSelectedBoneId(existing[0].id);
+      }
+      return next;
+    });
+  }, [activeProj, handleUpdateRigBones, selectedBoneId]);
+
+  const handleBakePixelRig = useCallback(() => {
+    if (!activeProj || !activeProj.rigBones || !hasActiveRigPose(activeProj.rigBones)) return;
+    const bonesSnapshot = activeProj.rigBones;
+    setHistory((h) => [...h.slice(-24), structuredClone(activeProj.layers)]);
+    setFuture([]);
+    onUpdatePaintProject(activeProj.id, (p) => ({
+      ...p,
+      layers: deformPixelLayersWithRig(p.layers, bonesSnapshot),
+      rigBones: bakeArtRigRestPositions(bonesSnapshot),
+      updatedAt: new Date().toISOString(),
+    }));
+    onNotify('Pose do Rig aplicada definitivamente no desenho!');
+  }, [activeProj, onNotify, onUpdatePaintProject]);
 
   useEffect(() => {
     if (mode === 'pixel') renderPixelCanvas();
@@ -2141,6 +2359,19 @@ export function VisualNewView({
       setLivePoints(null);
       return;
     }
+    if (pixelTool === 'colorize') {
+      const guideStroke: ColorizeGuideStroke = {
+        id: generateId('cgz'),
+        color,
+        isTransparent: colorizeTransparentMode,
+        size: Math.max(2, brushSize),
+        points: livePoints,
+      };
+      setColorizeGuides((prev) => [...prev, guideStroke]);
+      setLivePoints(null);
+      return;
+    }
+
     pushHistory();
     const curLayer = activeProj.layers.find((l) => l.id === activeLayerId);
     const stTool: 'brush' | 'eraser' = pixelTool === 'eraser' ? 'eraser' : 'brush';
@@ -2810,38 +3041,30 @@ export function VisualNewView({
         className="px-2 sm:px-3.5 py-1.5 sm:py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-nowrap sm:flex-wrap items-center justify-between gap-1.5 sm:gap-2 shrink-0"
       >
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {/* Mobile: Single always-selected icon button that cycles Pixel -> Vetor -> Personagem */}
-          <button
-            type="button"
-            data-testid="mobile-mode-toggle"
-            onClick={() => setMode((prev) => cycleCreationMode(prev))}
-            aria-label={`Alternar modo (atual: ${
-              mode === 'pixel' ? 'Pixel' : mode === 'vector' ? 'Vetor' : 'Personagem'
-            })`}
-            aria-pressed={true}
-            title={`Modo: ${
-              mode === 'pixel' ? 'Pixel' : mode === 'vector' ? 'Vetor' : 'Personagem'
-            } — toque para alternar`}
-            className={`sm:hidden w-8 h-8 inline-flex items-center justify-center rounded-lg border transition cursor-pointer shrink-0 ${
-              mode === 'pixel'
-                ? 'bg-[#EF4444]/18 text-[#EF4444] border-[#EF4444]/45'
-                : mode === 'vector'
-                ? 'bg-[#10B981]/18 text-[#10B981] border-[#10B981]/45'
-                : 'bg-[#F59E0B]/18 text-[#F59E0B] border-[#F59E0B]/45'
-            }`}
+          {/* Mobile: Single always-selected icon button that toggles Pixel <-> Vetor */}
+          <AccessibleTooltip
+            content={`Modo: ${mode === 'pixel' ? 'Pixel' : 'Vetor'} — toque para alternar`}
+            side="bottom"
           >
-            {mode === 'pixel' ? (
-              <Brush className="w-4 h-4" />
-            ) : mode === 'vector' ? (
-              <PenTool className="w-4 h-4" />
-            ) : (
-              <Sparkles className="w-4 h-4" />
-            )}
-          </button>
+            <button
+              type="button"
+              data-testid="mobile-mode-toggle"
+              onClick={() => setMode((prev) => (prev === 'pixel' ? 'vector' : 'pixel'))}
+              aria-label={`Alternar modo de desenho (atual: ${mode === 'pixel' ? 'Pixel' : 'Vetor'})`}
+              aria-pressed={true}
+              className={`sm:hidden w-8 h-8 inline-flex items-center justify-center rounded-lg border transition cursor-pointer shrink-0 ${
+                mode === 'pixel'
+                  ? 'bg-[#EF4444]/18 text-[#EF4444] border-[#EF4444]/45'
+                  : 'bg-[#10B981]/18 text-[#10B981] border-[#10B981]/45'
+              }`}
+            >
+              {mode === 'pixel' ? <Brush className="w-4 h-4" /> : <PenTool className="w-4 h-4" />}
+            </button>
+          </AccessibleTooltip>
 
-          {/* Desktop / Tablet: Full segmented mode switcher */}
+          {/* Desktop / Tablet: Full segmented mode switcher (Pixel | Vetor) */}
           <div className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)]">
-            <AccessibleTooltip content="Pintura digital e animação quadro a quadro" side="bottom">
+            <AccessibleTooltip content="Pintura digital, Colorize Mask e animação quadro a quadro" side="bottom">
               <button
                 type="button"
                 onClick={() => setMode('pixel')}
@@ -2869,21 +3092,6 @@ export function VisualNewView({
               >
                 <PenTool className="w-3.5 h-3.5" />
                 <span className="cg-legend">Vetor</span>
-              </button>
-            </AccessibleTooltip>
-            <AccessibleTooltip content={`Criador de Personagem com escultura 2D (${totalAvatarOpts}+ opções)`} side="bottom">
-              <button
-                type="button"
-                onClick={() => setMode('personagem')}
-                aria-label="Criador de Personagem"
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                  mode === 'personagem'
-                    ? 'bg-[#F59E0B]/18 text-[#F59E0B] border border-[#F59E0B]/40'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-transparent'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="cg-legend">Personagem</span>
               </button>
             </AccessibleTooltip>
           </div>
@@ -2923,7 +3131,7 @@ export function VisualNewView({
           )}
         </div>
 
-        {mode !== 'personagem' && activeProj && (
+        {activeProj && (
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
             {/* Mobile: Compact canvas-icon select trigger */}
             <label
@@ -3184,6 +3392,13 @@ export function VisualNewView({
                           active: pixelTool === 'fill',
                           onSelect: () => selectPixelTool('fill'),
                         },
+                        {
+                          id: 'colorize',
+                          label: 'Preencher Line art',
+                          icon: Palette,
+                          active: pixelTool === 'colorize',
+                          onSelect: () => selectPixelTool('colorize'),
+                        },
                       ]}
                     />
 
@@ -3332,6 +3547,63 @@ export function VisualNewView({
                       ]}
                     />
 
+                    <AccessibleTooltip
+                      content={
+                        pixelGridMode === 'off'
+                          ? 'Grade: Desligada (toque para Régua / Pixels)'
+                          : pixelGridMode === 'ruler'
+                          ? 'Grade Régua ativa (toque para Grade de Pixels)'
+                          : 'Grade de Pixels ativa (toque para desligar)'
+                      }
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        data-testid="mobile-pixel-grid-btn"
+                        aria-label={`Alternar grade (atual: ${
+                          pixelGridMode === 'off'
+                            ? 'Desligada'
+                            : pixelGridMode === 'ruler'
+                            ? 'Régua'
+                            : 'Pixels'
+                        })`}
+                        aria-pressed={pixelGridMode !== 'off'}
+                        onClick={() =>
+                          setPixelGridMode((m) =>
+                            m === 'off' ? 'ruler' : m === 'ruler' ? 'pixel' : 'off'
+                          )
+                        }
+                        className={`w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                          pixelGridMode !== 'off'
+                            ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        {pixelGridMode === 'ruler' ? (
+                          <Ruler className="w-[18px] h-[18px]" />
+                        ) : (
+                          <Grid3X3 className="w-[18px] h-[18px]" />
+                        )}
+                      </button>
+                    </AccessibleTooltip>
+
+                    <AccessibleTooltip content="Rig com ossos simples (igual ao Estúdio de Personagens)" side="top">
+                      <button
+                        type="button"
+                        data-testid="mobile-pixel-rig-btn"
+                        aria-label="Rig de ossos simples"
+                        aria-pressed={rigOpen}
+                        onClick={togglePixelRig}
+                        className={`w-9 h-10 inline-flex items-center justify-center rounded-xl transition-colors shrink-0 cursor-pointer ${
+                          rigOpen
+                            ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                            : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        <Bone className="w-[18px] h-[18px]" />
+                      </button>
+                    </AccessibleTooltip>
+
                     <button
                       type="button"
                       aria-label="Animação por quadros"
@@ -3394,6 +3666,7 @@ export function VisualNewView({
                 { id: 'eraser' as const, icon: Eraser, label: 'Borracha (E)' },
                 { id: 'pipette' as const, icon: Pipette, label: 'Conta-gotas (P / Alt+Clique)' },
                 { id: 'fill' as const, icon: PaintBucket, label: 'Balde de tinta (F)' },
+                { id: 'colorize' as const, icon: Palette, label: 'Preencher Line art (Colorize Mask)' },
               ].map((t) => {
                 const Icon = t.icon;
                 return (
@@ -3511,6 +3784,63 @@ export function VisualNewView({
                   }`}
                 >
                   <Compass className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+
+              <AccessibleTooltip
+                content={
+                  pixelGridMode === 'off'
+                    ? 'Grade: Desligada (clique para Régua ou Grade de Pixels)'
+                    : pixelGridMode === 'ruler'
+                    ? 'Grade Régua ativa (clique para Grade de Pixels)'
+                    : 'Grade de Pixels ativa (clique para desligar)'
+                }
+                side="right"
+              >
+                <button
+                  type="button"
+                  data-testid="desktop-pixel-grid-btn"
+                  aria-label={`Alternar grade (atual: ${
+                    pixelGridMode === 'off'
+                      ? 'Desligada'
+                      : pixelGridMode === 'ruler'
+                      ? 'Régua'
+                      : 'Pixels'
+                  })`}
+                  aria-pressed={pixelGridMode !== 'off'}
+                  onClick={() =>
+                    setPixelGridMode((m) =>
+                      m === 'off' ? 'ruler' : m === 'ruler' ? 'pixel' : 'off'
+                    )
+                  }
+                  className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                    pixelGridMode !== 'off'
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  {pixelGridMode === 'ruler' ? (
+                    <Ruler className="w-4 h-4" />
+                  ) : (
+                    <Grid3X3 className="w-4 h-4" />
+                  )}
+                </button>
+              </AccessibleTooltip>
+
+              <AccessibleTooltip content="Rig com ossos simples (igual ao Estúdio de Personagens)" side="right">
+                <button
+                  type="button"
+                  data-testid="desktop-pixel-rig-btn"
+                  aria-label="Rig de ossos simples"
+                  aria-pressed={rigOpen}
+                  onClick={togglePixelRig}
+                  className={`p-2 rounded-xl shrink-0 cursor-pointer ${
+                    rigOpen
+                      ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <Bone className="w-4 h-4" />
                 </button>
               </AccessibleTooltip>
 
@@ -3919,6 +4249,100 @@ export function VisualNewView({
                 isPanActive ? 'cursor-grab active:cursor-grabbing' : ''
               }`}
             >
+              {/* Floating Colorize Mask ("Preencher Line art") Control Pill */}
+              {pixelTool === 'colorize' && !rigOpen && (
+                <div
+                  data-testid="colorize-mask-toolbar"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--cg-surface)]/95 border border-[var(--cg-border)] backdrop-blur-md shadow-xl text-xs max-w-[94vw] overflow-x-auto no-scrollbar"
+                >
+                  <Palette className="w-3.5 h-3.5 text-[var(--cg-accent)] shrink-0" />
+                  <span className="hidden sm:inline font-medium text-[var(--cg-ink)] whitespace-nowrap">
+                    Preencher Line art
+                  </span>
+                  <AccessibleTooltip content="Pintar traço guia transparente (delimita fundo vazio)" side="bottom">
+                    <button
+                      type="button"
+                      aria-label="Traço guia transparente"
+                      aria-pressed={colorizeTransparentMode}
+                      onClick={() => setColorizeTransparentMode((v) => !v)}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-medium shrink-0 cursor-pointer ${
+                        colorizeTransparentMode
+                          ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
+                          : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                      }`}
+                    >
+                      Fundo
+                    </button>
+                  </AccessibleTooltip>
+                  <label className="inline-flex items-center gap-1 text-[11px] text-[var(--cg-ink-muted)] shrink-0">
+                    <span>Fechar vãos</span>
+                    <select
+                      value={colorizeGapClose}
+                      onChange={(e) => setColorizeGapClose(Number(e.target.value))}
+                      aria-label="Fechamento de vãos da line art"
+                      className="px-1.5 py-0.5 rounded bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                    >
+                      {[0, 1, 2, 3].map((px) => (
+                        <option key={px} value={px}>
+                          {px}px
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <AccessibleTooltip content="Preencher regiões respeitando a line art (cria camada abaixo)" side="bottom">
+                    <button
+                      type="button"
+                      data-testid="colorize-apply-btn"
+                      aria-label="Aplicar Preenchimento de Line art"
+                      disabled={colorizeGuides.length === 0}
+                      onClick={() => void applyColorizeMaskFill()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--cg-accent)] text-white font-semibold disabled:opacity-40 shrink-0 cursor-pointer hover:brightness-110"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Aplicar</span>
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Limpar traços guia" side="bottom">
+                    <button
+                      type="button"
+                      aria-label="Limpar traços guia"
+                      disabled={colorizeGuides.length === 0}
+                      onClick={() => setColorizeGuides([])}
+                      className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 disabled:opacity-35 shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                  <AccessibleTooltip content="Voltar para Pincel" side="bottom">
+                    <button
+                      type="button"
+                      aria-label="Fechar Preencher Line art"
+                      onClick={() => selectPixelTool('brush')}
+                      className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              )}
+
+              {/* Simple Bone Rig Floating Toolbar */}
+              {rigOpen && (
+                <SimpleArtRigToolbar
+                  width={activeProj.width}
+                  height={activeProj.height}
+                  bones={activeProj.rigBones ?? []}
+                  rigMode={rigMode}
+                  selectedBoneId={selectedBoneId}
+                  onChangeRigMode={setRigMode}
+                  onSelectBone={setSelectedBoneId}
+                  onChangeBones={handleUpdateRigBones}
+                  onBakePose={handleBakePixelRig}
+                  onClose={() => setRigOpen(false)}
+                />
+              )}
+
               <div
                 data-testid="pixel-canvas-stage-frame"
                 style={{
@@ -3935,7 +4359,7 @@ export function VisualNewView({
                     ? CHECKERBOARD_STYLE
                     : { backgroundColor: activeProj.bgColor }),
                 }}
-                className="relative shrink-0 rounded-md overflow-hidden"
+                className={`relative shrink-0 rounded-md ${rigOpen ? 'overflow-visible' : 'overflow-hidden'}`}
               >
                 <canvas
                   ref={canvasRef}
@@ -4004,6 +4428,155 @@ export function VisualNewView({
                     isPanActive ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                 />
+                {pixelGridMode !== 'off' && (() => {
+                  const w = activeProj.width;
+                  const h = activeProj.height;
+                  const cellScreenPx = (pixelFit.width * pixelZoom) / Math.max(1, w);
+                  if (pixelGridMode === 'pixel') {
+                    const canRenderPixelCells = (w <= 256 && h <= 256) || cellScreenPx >= 4;
+                    if (!canRenderPixelCells) {
+                      return (
+                        <div
+                          data-testid="pixel-grid-zoom-hint"
+                          className="pointer-events-none absolute top-2 right-2 z-10 px-2 py-0.5 rounded bg-[var(--cg-surface)]/90 border border-[var(--cg-border)] text-[10px] text-[var(--cg-ink-muted)]"
+                        >
+                          Aproxime o zoom para ver a grade de pixels
+                        </div>
+                      );
+                    }
+                    return (
+                      <svg
+                        data-testid="pixel-grid-overlay"
+                        data-grid-mode="pixel"
+                        viewBox={`0 0 ${w} ${h}`}
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 w-full h-full z-10"
+                      >
+                        <defs>
+                          <pattern
+                            id={`px_cell_grid_${activeProj.id}`}
+                            width="1"
+                            height="1"
+                            patternUnits="userSpaceOnUse"
+                          >
+                            <path
+                              d="M 1 0 L 0 0 0 1"
+                              fill="none"
+                              stroke="rgba(148,163,184,0.48)"
+                              strokeWidth="0.9"
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </pattern>
+                        </defs>
+                        <rect
+                          x={0}
+                          y={0}
+                          width={w}
+                          height={h}
+                          fill={`url(#px_cell_grid_${activeProj.id})`}
+                        />
+                      </svg>
+                    );
+                  }
+
+                  // Grid Régua mode: major/minor grid + pixel coordinate ticks
+                  const step =
+                    Math.max(w, h) <= 32
+                      ? 4
+                      : Math.max(w, h) <= 64
+                      ? 8
+                      : Math.max(w, h) <= 160
+                      ? 16
+                      : Math.max(w, h) <= 512
+                      ? 32
+                      : 100;
+                  const majorEvery = step * 2;
+                  const xTicks: number[] = [];
+                  for (let x = 0; x <= w; x += step) xTicks.push(x);
+                  const yTicks: number[] = [];
+                  for (let y = 0; y <= h; y += step) yTicks.push(y);
+                  const labelFont = Math.max(2.2, Math.min(w, h) * 0.018);
+
+                  return (
+                    <svg
+                      data-testid="pixel-grid-overlay"
+                      data-grid-mode="ruler"
+                      viewBox={`0 0 ${w} ${h}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full z-10"
+                    >
+                      {xTicks.map((x) => {
+                        const isMajor = x % majorEvery === 0;
+                        return (
+                          <g key={`rx-${x}`}>
+                            <line
+                              x1={x}
+                              y1={0}
+                              x2={x}
+                              y2={h}
+                              stroke={isMajor ? 'rgba(56,189,248,0.42)' : 'rgba(148,163,184,0.22)'}
+                              strokeWidth={isMajor ? 1.1 : 0.7}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                            {isMajor && x > 0 && x < w && (
+                              <text
+                                x={x + labelFont * 0.25}
+                                y={labelFont * 1.1}
+                                fill="rgba(56,189,248,0.9)"
+                                fontSize={labelFont}
+                                fontFamily="monospace"
+                              >
+                                {x}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+                      {yTicks.map((y) => {
+                        const isMajor = y % majorEvery === 0;
+                        return (
+                          <g key={`ry-${y}`}>
+                            <line
+                              x1={0}
+                              y1={y}
+                              x2={w}
+                              y2={y}
+                              stroke={isMajor ? 'rgba(56,189,248,0.42)' : 'rgba(148,163,184,0.22)'}
+                              strokeWidth={isMajor ? 1.1 : 0.7}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                            {isMajor && y > 0 && y < h && (
+                              <text
+                                x={labelFont * 0.25}
+                                y={y - labelFont * 0.25}
+                                fill="rgba(56,189,248,0.9)"
+                                fontSize={labelFont}
+                                fontFamily="monospace"
+                              >
+                                {y}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  );
+                })()}
+
+                {rigOpen && (
+                  <SimpleArtRigCanvasSvg
+                    width={activeProj.width}
+                    height={activeProj.height}
+                    bones={activeProj.rigBones ?? []}
+                    rigMode={rigMode}
+                    selectedBoneId={selectedBoneId}
+                    onSelectBone={setSelectedBoneId}
+                    onChangeBones={handleUpdateRigBones}
+                  />
+                )}
+
                 {pixelStudioAdjust.vignette > 0 && !pixelStudioAdjust.compareOriginal && (
                   <div
                     aria-hidden="true"
@@ -4333,11 +4906,15 @@ export function VisualNewView({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <select
-                      value={animFps}
-                      onChange={(e) => setAnimFps(Number(e.target.value) as 4 | 6 | 8 | 12 | 16 | 24)}
-                      aria-label="FPS da animação"
+                      value={[4, 6, 8, 12, 16, 24].includes(animFps) ? String(animFps) : 'custom'}
+                      onChange={(e) => {
+                        if (e.target.value !== 'custom') {
+                          setAnimFps(Number(e.target.value));
+                        }
+                      }}
+                      aria-label="FPS predefinido da animação"
                       className="px-2 py-1 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] tabular-nums"
                     >
                       {[4, 6, 8, 12, 16, 24].map((fps) => (
@@ -4345,7 +4922,26 @@ export function VisualNewView({
                           {fps} FPS
                         </option>
                       ))}
+                      {![4, 6, 8, 12, 16, 24].includes(animFps) && (
+                        <option value="custom">Custom ({animFps} FPS)</option>
+                      )}
                     </select>
+                    <label className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
+                      <input
+                        type="number"
+                        data-testid="custom-fps-input"
+                        min={1}
+                        max={60}
+                        value={animFps}
+                        onChange={(e) => {
+                          const v = Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1)));
+                          setAnimFps(v);
+                        }}
+                        aria-label="FPS personalizado"
+                        className="w-11 bg-transparent text-[var(--cg-ink)] font-mono tabular-nums text-center focus:outline-none"
+                      />
+                      <span className="text-[10px]">fps</span>
+                    </label>
                     <AccessibleTooltip content="Exportar todos os quadros unidos em Sprite Sheet WebP" side="top">
                       <button
                         type="button"
@@ -5334,6 +5930,8 @@ export function VisualNewView({
           <VectorCraftTab
             key={activeProj.id}
             project={vectorProjectAdapter}
+            rigBones={activeProj.rigBones ?? []}
+            onUpdateRigBones={handleUpdateRigBones}
             galleryItems={galleryItems}
             artboardFilterCss={vecFilterCss}
             artboardStrokePx={vecLayerStroke}
@@ -5624,115 +6222,6 @@ export function VisualNewView({
           document.body
         )}
 
-      {mode === 'personagem' && (
-        <div className="w-full flex-1 min-h-0 flex flex-col">
-          <CharacterStudioView
-            universeId={universeId}
-            avatars={avatars}
-            characterNotes={characterNotes}
-            onSaveAvatar={(avatar, isNew) => {
-              onSaveAvatar(avatar, isNew);
-              if (avatar.previewDataUrl) {
-                fetch(avatar.previewDataUrl)
-                  .then((r) => r.blob())
-                  .then((blob) =>
-                    onSaveImageToGallery({
-                      name: `${avatar.name || 'Personagem'}.png`,
-                      blob,
-                      mimeType: 'image/png',
-                      categories: ['Personagem', 'Picrew / Gacha'],
-                    })
-                  )
-                  .catch(() => {});
-              }
-            }}
-            onDeleteAvatar={onDeleteAvatar}
-            onApplyToCharacterNote={onApplyToCharacterNote}
-            onSendToStudio={async ({ target, name, svgText, pngBlob }) => {
-              if (target === 'video') {
-                if (pngBlob && onSendCharacterToVideo) {
-                  await onSendCharacterToVideo({ name, pngBlob });
-                } else {
-                  onNotify('Estúdio de Vídeo indisponível.');
-                }
-                return;
-              }
-              if (target === 'vector') {
-                const existingVec =
-                  (activeProj?.mode === 'vector' ? activeProj : null) ??
-                  paintProjects.find((p) => p.mode === 'vector');
-                let targetId = existingVec?.id ?? '';
-                const targetW = existingVec?.width ?? 640;
-                const targetH = existingVec?.height ?? 1280;
-                if (!targetId) {
-                  targetId = onCreatePaintProject('vector', targetW, targetH, `${name} (Vetor)`);
-                }
-                onSelectPaintProject(targetId);
-                const parsed = parseSvgToVectorShapes(svgText, {
-                  width: targetW,
-                  height: targetH,
-                  fitRatio: 0.88,
-                });
-                if (parsed.shapes.length === 0) {
-                  onNotify('Nenhuma forma vetorial encontrada para enviar.');
-                  return;
-                }
-                onUpdatePaintProject(targetId, (p) => ({
-                  ...p,
-                  vectorShapes: [...(p.vectorShapes || []), ...parsed.shapes],
-                  updatedAt: new Date().toISOString(),
-                }));
-                setMode('vector');
-                onNotify(`"${name}" adicionado ao Estúdio Vetorial (${parsed.shapes.length} forma(s))!`);
-                return;
-              }
-              if (target === 'pixel_anim' && pngBlob) {
-                const existingPix =
-                  (activeProj?.mode === 'pixel' ? activeProj : null) ??
-                  paintProjects.find((p) => p.mode === 'pixel');
-                let targetId = existingPix?.id ?? '';
-                if (!targetId) {
-                  targetId = onCreatePaintProject('pixel', 640, 1280, `${name} (Animação 2D)`);
-                }
-                onSelectPaintProject(targetId);
-                const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
-                const newLayerId = generateId('lyr');
-                try {
-                  await saveBlob(rasterBlobId, pngBlob, {
-                    name: `${name || 'personagem'}.png`,
-                    type: 'image/png',
-                  });
-                  onUpdatePaintProject(targetId, (p) => ({
-                    ...p,
-                    layers: [
-                      ...p.layers,
-                      {
-                        id: newLayerId,
-                        name: name.trim() || 'Personagem',
-                        visible: true,
-                        locked: false,
-                        opacity: 1,
-                        blendMode: 'source-over',
-                        rasterBlobId,
-                        strokes: [],
-                      },
-                    ],
-                    updatedAt: new Date().toISOString(),
-                  }));
-                  setActiveLayerId(newLayerId);
-                  setMode('pixel');
-                  setTimelineOpen(true);
-                  onNotify(`"${name}" adicionado como nova camada na Animação 2D!`);
-                } catch {
-                  onNotify('Não foi possível enviar o personagem para a Animação 2D.');
-                }
-              }
-            }}
-            onNotify={onNotify}
-          />
-        </div>
-      )}
-
       {createOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
@@ -5742,11 +6231,12 @@ export function VisualNewView({
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
-              const preset = CANVAS_PRESETS[presetIdx] || CANVAS_PRESETS[0];
+              const finalW = Math.max(8, Math.min(4096, Math.round(customCanvasW) || 64));
+              const finalH = Math.max(8, Math.min(4096, Math.round(customCanvasH) || 64));
               const id = onCreatePaintProject(
                 newMode,
-                preset.w,
-                preset.h,
+                finalW,
+                finalH,
                 newName.trim() || 'Nova Arte'
               );
               onSelectPaintProject(id);
@@ -5769,7 +6259,7 @@ export function VisualNewView({
               <button
                 type="button"
                 onClick={() => setNewMode('pixel')}
-                className={`py-2 rounded-lg border font-medium ${
+                className={`py-2 rounded-lg border font-medium cursor-pointer ${
                   newMode === 'pixel'
                     ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
@@ -5780,7 +6270,7 @@ export function VisualNewView({
               <button
                 type="button"
                 onClick={() => setNewMode('vector')}
-                className={`py-2 rounded-lg border font-medium ${
+                className={`py-2 rounded-lg border font-medium cursor-pointer ${
                   newMode === 'vector'
                     ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)]'
                     : 'border-[var(--cg-border)] text-[var(--cg-ink-muted)]'
@@ -5789,11 +6279,19 @@ export function VisualNewView({
                 Vetor SVG
               </button>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-2">
               <label className="text-[var(--cg-ink-muted)] block">Dimensões</label>
               <select
                 value={presetIdx}
-                onChange={(e) => setPresetIdx(Number(e.target.value))}
+                onChange={(e) => {
+                  const idx = Number(e.target.value);
+                  setPresetIdx(idx);
+                  if (idx >= 0 && CANVAS_PRESETS[idx]) {
+                    setCustomCanvasW(CANVAS_PRESETS[idx].w);
+                    setCustomCanvasH(CANVAS_PRESETS[idx].h);
+                  }
+                }}
+                aria-label="Preset de dimensões"
                 className="w-full px-3 py-2 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               >
                 {CANVAS_PRESETS.map((p, i) => (
@@ -5801,19 +6299,59 @@ export function VisualNewView({
                     {p.label}
                   </option>
                 ))}
+                <option value={-1}>Personalizado ({customCanvasW}×{customCanvasH})</option>
               </select>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--cg-ink-muted)] block">Largura (px)</span>
+                  <input
+                    type="number"
+                    data-testid="custom-canvas-width"
+                    min={8}
+                    max={4096}
+                    value={customCanvasW}
+                    onChange={(e) => {
+                      const w = Number(e.target.value);
+                      setCustomCanvasW(w);
+                      const matchIdx = CANVAS_PRESETS.findIndex((p) => p.w === w && p.h === customCanvasH);
+                      setPresetIdx(matchIdx);
+                    }}
+                    aria-label="Largura personalizada em pixels"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] font-mono tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] text-[var(--cg-ink-muted)] block">Altura (px)</span>
+                  <input
+                    type="number"
+                    data-testid="custom-canvas-height"
+                    min={8}
+                    max={4096}
+                    value={customCanvasH}
+                    onChange={(e) => {
+                      const h = Number(e.target.value);
+                      setCustomCanvasH(h);
+                      const matchIdx = CANVAS_PRESETS.findIndex((p) => p.w === customCanvasW && p.h === h);
+                      setPresetIdx(matchIdx);
+                    }}
+                    aria-label="Altura personalizada em pixels"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] font-mono tabular-nums"
+                  />
+                </label>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="px-3 py-1.5 rounded-lg text-[var(--cg-ink-muted)]"
+                className="px-3 py-1.5 rounded-lg text-[var(--cg-ink-muted)] cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium"
+                className="px-4 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white font-medium cursor-pointer"
               >
                 Criar
               </button>

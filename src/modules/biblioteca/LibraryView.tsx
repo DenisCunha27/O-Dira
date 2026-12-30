@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import { useCustomization } from '../../core/contexts/CustomizationProvider';
 import {
   ArrowLeft,
@@ -24,7 +24,6 @@ import {
   Loader2,
   Maximize2,
   MessageSquarePlus,
-  Moon,
   PanelLeft,
   PanelRight,
   Pencil,
@@ -32,6 +31,7 @@ import {
   RotateCw,
   ScrollText,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
@@ -86,10 +86,13 @@ import { generateId } from '../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../shared/ui/ContextMenu';
 import { MediaImportModal } from '../../shared/components/MediaImportModal';
 import { AccessibleTooltip } from '../../shared/ui';
-import { estimateRemainingMinutes, formatRemainingTime } from './libraryHelpers';
-const PdfEditorOverlay = lazy(() =>
-  import('./PdfEditorOverlay').then((m) => ({ default: m.PdfEditorOverlay }))
-);
+import {
+  computeSpineDimensions,
+  estimateRemainingMinutes,
+  formatRemainingTime,
+  moveBookToShelf,
+  removeShelfPreserveBooks,
+} from './libraryHelpers';
 
 interface LibraryViewProps {
   data: LibraryWorkspaceData;
@@ -111,6 +114,7 @@ interface LibraryViewProps {
     root?: string;
     example?: string;
   }) => void;
+  onOpenInPdfEditor?: (bookId: string) => void;
 }
 
 const ANNOTATION_COLORS = ['#60A5FA', '#F59E0B', '#34D399', '#F472B6', '#A78BFA'];
@@ -144,6 +148,7 @@ export function LibraryView({
   firebaseUid = null,
   onExtractExcerptToNote,
   onSaveWordToDictionary,
+  onOpenInPdfEditor,
 }: LibraryViewProps) {
   const { openMenu } = useContextMenu();
   const settings = useCustomization()?.settings;
@@ -159,8 +164,10 @@ export function LibraryView({
   const [shelfNameDraft, setShelfNameDraft] = useState('');
   const [convertTarget, setConvertTarget] = useState<TargetBookFormat>('pdf');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = useState<'spines' | 'grid' | 'list'>('spines');
   const [dragActive, setDragActive] = useState(false);
+  const [draggedBookId, setDraggedBookId] = useState<string | null>(null);
+  const [dragOverShelfId, setDragOverShelfId] = useState<string | null | undefined>(undefined);
   const [importing, setImporting] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [syncProgress, setSyncProgress] = useState<Record<string, { done: number; total: number }>>({});
@@ -180,20 +187,30 @@ export function LibraryView({
       createdAt: new Date().toISOString(),
     };
     onUpdateData((prev) => ({ ...prev, shelves: [...(prev.shelves || []), created] }));
-    setActiveShelfId(created.id);
     setShelfNameDraft('');
     setCreatingShelf(false);
-    onNotify(`Estante "${clean}" criada.`);
+    onNotify(`Prateleira "${clean}" adicionada à estante.`);
   };
 
   const handleDeleteShelf = (shelfId: string) => {
-    onUpdateData((prev) => ({
-      ...prev,
-      shelves: (prev.shelves || []).filter((s) => s.id !== shelfId),
-      books: prev.books.map((b) => (b.shelfId === shelfId ? { ...b, shelfId: null } : b)),
-    }));
+    const shelfName = shelves.find((s) => s.id === shelfId)?.name || 'Prateleira';
+    onUpdateData((prev) => removeShelfPreserveBooks(prev, shelfId));
     if (activeShelfId === shelfId) setActiveShelfId('all');
+    onNotify(`"${shelfName}" removida. Livros movidos para a prateleira padrão.`);
   };
+
+  const handleDropBookOnShelf = useCallback(
+    (targetShelfId: string | null, beforeBookId?: string | null) => {
+      if (!draggedBookId) return;
+      onUpdateData((prev) => ({
+        ...prev,
+        books: moveBookToShelf(prev.books, draggedBookId, targetShelfId, beforeBookId),
+      }));
+      setDraggedBookId(null);
+      setDragOverShelfId(undefined);
+    },
+    [draggedBookId, onUpdateData]
+  );
 
   useEffect(() => {
     if (uploadSignal !== lastSignalRef.current) {
@@ -217,24 +234,18 @@ export function LibraryView({
 
   const filteredBooks = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return [...data.books]
-      .filter((b) => {
-        if (activeShelfId !== 'all' && (b.shelfId || '') !== activeShelfId) return false;
-        if (formatFilter !== 'all' && b.format !== formatFilter) return false;
-        if (statusFilter !== 'all' && b.status !== statusFilter) return false;
-        if (collectionFilter !== 'all' && (b.collection || '') !== collectionFilter) return false;
-        if (onlyFavorites && !b.favorite) return false;
-        if (q) {
-          const hay = `${b.title} ${b.author} ${b.collection} ${b.fileName}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        if (Boolean(a.favorite) !== Boolean(b.favorite)) return a.favorite ? -1 : 1;
-        return (b.lastReadAt || b.addedAt).localeCompare(a.lastReadAt || a.addedAt);
-      });
-  }, [data.books, activeShelfId, formatFilter, statusFilter, collectionFilter, onlyFavorites, query]);
+    return data.books.filter((b) => {
+      if (formatFilter !== 'all' && b.format !== formatFilter) return false;
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (collectionFilter !== 'all' && (b.collection || '') !== collectionFilter) return false;
+      if (onlyFavorites && !b.favorite) return false;
+      if (q) {
+        const hay = `${b.title} ${b.author} ${b.collection} ${b.fileName}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [data.books, formatFilter, statusFilter, collectionFilter, onlyFavorites, query]);
 
   const updateBook = useCallback(
     (bookId: string, updater: (book: LibraryBook) => LibraryBook) => {
@@ -624,9 +635,15 @@ export function LibraryView({
             },
             {
               id: 'lib_toggle_view',
-              label: viewMode === 'grid' ? 'Ver como lista' : 'Ver como grade',
+              label:
+                viewMode === 'spines'
+                  ? 'Ver como capas'
+                  : viewMode === 'grid'
+                    ? 'Ver como lista'
+                    : 'Ver como lombadas',
               icon: viewMode === 'grid' ? <List className="w-3.5 h-3.5" /> : <LayoutGrid className="w-3.5 h-3.5" />,
-              onSelect: () => setViewMode((v) => (v === 'grid' ? 'list' : 'grid')),
+              onSelect: () =>
+                setViewMode((v) => (v === 'spines' ? 'grid' : v === 'grid' ? 'list' : 'spines')),
             },
           ],
           'Biblioteca'
@@ -664,7 +681,6 @@ export function LibraryView({
           value={formatFilter}
           onChange={(e) => setFormatFilter(e.target.value as 'all' | LibraryFileFormat)}
           aria-label="Filtrar formato"
-          title="Formato"
           className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
         >
           <option value="all">Formato</option>
@@ -678,7 +694,6 @@ export function LibraryView({
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | LibraryReadStatus)}
           aria-label="Filtrar status"
-          title="Status de leitura"
           className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
         >
           <option value="all">Status</option>
@@ -692,7 +707,6 @@ export function LibraryView({
             value={collectionFilter}
             onChange={(e) => setCollectionFilter(e.target.value)}
             aria-label="Filtrar coleção"
-            title="Coleção"
             className="px-2.5 py-1.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
           >
             <option value="all">Coleções</option>
@@ -705,21 +719,20 @@ export function LibraryView({
         )}
 
         <div className="ml-auto flex items-center gap-1.5">
-          <div
-            className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]"
-            title="Formato de conversão automática para arquivos incompatíveis"
-          >
-            <span>Converter p/</span>
-            <select
-              aria-label="Formato de conversão"
-              value={convertTarget}
-              onChange={(e) => setConvertTarget(e.target.value as TargetBookFormat)}
-              className="bg-transparent font-mono font-semibold text-[var(--cg-ink)] focus:outline-none cursor-pointer"
-            >
-              <option value="pdf" className="bg-[#161B22]">PDF</option>
-              <option value="epub" className="bg-[#161B22]">EPUB</option>
-            </select>
-          </div>
+          <AccessibleTooltip content="Formato de conversão automática para arquivos incompatíveis" side="bottom">
+            <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
+              <span>Converter p/</span>
+              <select
+                aria-label="Formato de conversão"
+                value={convertTarget}
+                onChange={(e) => setConvertTarget(e.target.value as TargetBookFormat)}
+                className="bg-transparent font-mono font-semibold text-[var(--cg-ink)] focus:outline-none cursor-pointer"
+              >
+                <option value="pdf" className="bg-[var(--bg-surface)]">PDF</option>
+                <option value="epub" className="bg-[var(--bg-surface)]">EPUB</option>
+              </select>
+            </div>
+          </AccessibleTooltip>
           <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] mr-1">
             {filteredBooks.length}
           </span>
@@ -729,28 +742,62 @@ export function LibraryView({
               onClick={() => setOnlyFavorites((v) => !v)}
               aria-label="Filtrar favoritos"
               aria-pressed={onlyFavorites}
-              className={`p-1.5 rounded-lg border transition-colors ${
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                 onlyFavorites
                   ? 'border-[var(--cg-accent)] text-[#FBBF24] bg-[var(--cg-accent-soft)]'
-                  : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]'
+                  : 'border-transparent text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
               }`}
             >
               <Star className="w-4 h-4" fill={onlyFavorites ? 'currentColor' : 'none'} />
             </button>
           </AccessibleTooltip>
-          <AccessibleTooltip
-            content={viewMode === 'grid' ? 'Alternar para Lista' : 'Alternar para Grade'}
-            side="bottom"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
-              aria-label="Alternar visualização"
-              className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04]"
-            >
-              {viewMode === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
-            </button>
-          </AccessibleTooltip>
+          <div className="inline-flex items-center rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] p-0.5">
+            <AccessibleTooltip content="Lombadas na estante" side="bottom">
+              <button
+                type="button"
+                onClick={() => setViewMode('spines')}
+                aria-label="Visualizar como lombadas"
+                aria-pressed={viewMode === 'spines'}
+                className={`w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  viewMode === 'spines'
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <BookCopy className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Grade de capas" side="bottom">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="Visualizar como capas"
+                aria-pressed={viewMode === 'grid'}
+                className={`w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+            <AccessibleTooltip content="Lista compacta" side="bottom">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="Visualizar como lista"
+                aria-pressed={viewMode === 'list'}
+                className={`w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-[var(--cg-accent)] text-white'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+            </AccessibleTooltip>
+          </div>
           <AccessibleTooltip
             content="Enviar livro (PDF, EPUB ou outros convertidos automaticamente)"
             side="bottom"
@@ -769,46 +816,11 @@ export function LibraryView({
         </div>
       </div>
 
-      {/* Estantes (Bookshelves) Strip */}
-      <div className="px-4 sm:px-6 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/50 flex items-center gap-1.5 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveShelfId('all')}
-          className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-            activeShelfId === 'all'
-              ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
-              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
-          }`}
-        >
-          Todas as estantes ({data.books.length})
-        </button>
-        {shelves.map((shelf) => {
-          const count = data.books.filter((b) => b.shelfId === shelf.id).length;
-          const active = activeShelfId === shelf.id;
-          return (
-            <div key={shelf.id} className="inline-flex items-center group">
-              <button
-                type="button"
-                onClick={() => setActiveShelfId(shelf.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
-                }`}
-              >
-                {shelf.name} <span className="font-mono text-[10px] opacity-65">({count})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteShelf(shelf.id)}
-                title="Remover estante"
-                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          );
-        })}
+      {/* Bookcase Management Bar */}
+      <div className="px-4 sm:px-6 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/50 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)]">
+          Estante · {shelves.length + 1} {shelves.length + 1 === 1 ? 'prateleira' : 'prateleiras'}
+        </span>
         {creatingShelf ? (
           <input
             type="text"
@@ -823,23 +835,27 @@ export function LibraryView({
               }
             }}
             onBlur={handleCreateShelf}
-            placeholder="Nome da estante..."
-            className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none w-36"
+            placeholder="Nome da prateleira..."
+            aria-label="Nome da nova prateleira"
+            className="px-2.5 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none w-44"
           />
         ) : (
-          <button
-            type="button"
-            onClick={() => setCreatingShelf(true)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] whitespace-nowrap"
-          >
-            <Plus className="w-3 h-3" />
-            <span>Nova estante</span>
-          </button>
+          <AccessibleTooltip content="Adicionar nova prateleira à estante" side="bottom">
+            <button
+              type="button"
+              onClick={() => setCreatingShelf(true)}
+              aria-label="Nova prateleira"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Nova prateleira</span>
+            </button>
+          </AccessibleTooltip>
         )}
       </div>
 
-      {/* Main Shelf */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">
+      {/* Main Wooden Bookcase / List */}
+      <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4">
         {data.books.length === 0 ? (
           <div className="h-full min-h-[260px] flex items-center justify-center">
             <AccessibleTooltip
@@ -850,7 +866,7 @@ export function LibraryView({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Importar arquivos para a biblioteca"
-                className="group flex flex-col items-center justify-center gap-2.5 w-full max-w-xs py-8 px-5 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)]/60 transition-colors"
+                className="group flex flex-col items-center justify-center gap-2.5 w-full max-w-xs py-8 px-5 rounded-2xl border border-dashed border-[var(--cg-border)] hover:border-[var(--cg-accent)] bg-[var(--cg-surface)]/60 transition-colors cursor-pointer"
               >
                 <div className="w-10 h-10 rounded-xl bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] flex items-center justify-center">
                   <Upload className="w-5 h-5" />
@@ -863,247 +879,439 @@ export function LibraryView({
           </div>
         ) : filteredBooks.length === 0 ? (
           <div className="py-20 text-center text-xs text-[var(--cg-ink-muted)]">
-            Nenhum livro nesta biblioteca. Clique em &quot;+ Livro&quot; para adicionar.
+            Nenhum livro encontrado com os filtros atuais.
           </div>
-        ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {filteredBooks.map((book) => {
-              const pct =
-                book.status === 'quero_ler' && book.currentUnit <= 1
-                  ? 0
-                  : computeBookProgress(book);
-              const remMin = estimateRemainingMinutes(book);
-              const syncing = syncProgress[book.id];
-              const isSynced = Boolean(book.driveFileId);
+        ) : viewMode !== 'list' ? (
+          <div
+            data-testid="classic-wooden-bookcase"
+            className="odira-wooden-bookcase max-w-6xl mx-auto rounded-2xl overflow-hidden"
+          >
+            {[
+              ...shelves.map((s) => ({ id: s.id as string | null, name: s.name, custom: true })),
+              { id: null as string | null, name: 'Prateleira Padrão', custom: false },
+            ].map((shelfRow) => {
+              const shelfBooks = filteredBooks.filter(
+                (b) => (b.shelfId || null) === shelfRow.id
+              );
+              const isDropTarget = dragOverShelfId === shelfRow.id;
               return (
-                <div
-                  key={book.id}
-                  onContextMenu={(e) => {
+                <section
+                  key={shelfRow.id ?? '__default__'}
+                  data-shelf-id={shelfRow.id ?? 'default'}
+                  onDragOver={(e) => {
+                    if (!draggedBookId) return;
+                    e.preventDefault();
+                    if (dragOverShelfId !== shelfRow.id) setDragOverShelfId(shelfRow.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget === e.target) setDragOverShelfId(undefined);
+                  }}
+                  onDrop={(e) => {
+                    if (!draggedBookId) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    openMenu(
-                      e,
-                      [
-                        {
-                          id: 'open',
-                          label: 'Ler',
-                          icon: <BookOpen className="w-3.5 h-3.5" />,
-                          onSelect: () => {
-                            updateBook(book.id, (b) => ({
-                              ...b,
-                              lastReadAt: new Date().toISOString(),
-                              status: b.status === 'quero_ler' ? 'lendo' : b.status,
-                            }));
-                            onSelectBook(book.id);
-                          },
-                        },
-                        {
-                          id: 'edit',
-                          label: 'Capa e detalhes',
-                          icon: <ImagePlus className="w-3.5 h-3.5" />,
-                          onSelect: () => setEditingBook(book),
-                        },
-                        ...(firebaseUid
-                          ? [
-                              {
-                                id: 'cloud_sync',
-                                label: isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem',
-                                icon: <CloudUpload className="w-3.5 h-3.5" />,
-                                onSelect: () => void syncBookToCloud(book),
-                              },
-                            ]
-                          : []),
-                        {
-                          id: 'fav',
-                          label: book.favorite ? 'Remover favorito' : 'Favoritar',
-                          icon: <Star className="w-3.5 h-3.5" />,
-                          onSelect: () =>
-                            updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite })),
-                        },
-                        { type: 'divider', id: 'd_status' },
-                        ...(['quero_ler', 'lendo', 'lido'] as LibraryReadStatus[]).map((st) => ({
-                          id: `st_${st}`,
-                          label: LIBRARY_STATUS_LABELS[st],
-                          active: book.status === st,
-                          onSelect: () => updateBook(book.id, (b) => ({ ...b, status: st })),
-                        })),
-                        { type: 'divider', id: 'd_exp' },
-                        {
-                          id: 'notes',
-                          label: 'Exportar anotações (.md)',
-                          icon: <FileDown className="w-3.5 h-3.5" />,
-                          onSelect: () => handleExportBookNotes(book),
-                        },
-                        {
-                          id: 'dl',
-                          label: 'Baixar original',
-                          icon: <Download className="w-3.5 h-3.5" />,
-                          onSelect: () => void handleDownloadBook(book),
-                        },
-                        { type: 'divider', id: 'd_del' },
-                        {
-                          id: 'del',
-                          label: 'Remover',
-                          icon: <Trash2 className="w-3.5 h-3.5" />,
-                          danger: true,
-                          onSelect: () => void handleDeleteBook(book),
-                        },
-                      ],
-                      book.title
-                    );
+                    handleDropBookOnShelf(shelfRow.id);
                   }}
-                  className="group flex flex-col gap-2"
+                  className={`relative transition-colors ${
+                    isDropTarget ? 'ring-2 ring-inset ring-[var(--cg-accent)]/70 bg-white/[0.03]' : ''
+                  }`}
                 >
-                  <div
-                    onClick={() => {
-                      updateBook(book.id, (b) => ({
-                        ...b,
-                        lastReadAt: new Date().toISOString(),
-                        status: b.status === 'quero_ler' ? 'lendo' : b.status,
-                      }));
-                      onSelectBook(book.id);
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectBook(book.id);
-                      }
-                    }}
-                    className="relative aspect-[2/3] w-full rounded-xl overflow-hidden border border-[var(--cg-border)] hover:border-[var(--cg-accent)] cursor-pointer transition-all shadow-sm hover:shadow-lg bg-[#141820]"
-                  >
-                    {book.coverDataUrl ? (
-                      <img
-                        src={book.coverDataUrl}
-                        alt={book.title}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div
-                        className="w-full h-full p-3.5 flex flex-col justify-between relative"
-                        style={{
-                          background: `linear-gradient(155deg, ${book.coverColor} 0%, #0E1116 100%)`,
-                        }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-y-0 left-0 w-2 bg-black/25"
-                        />
-                        <div className="pl-1.5 text-[10px] font-mono uppercase tracking-wider text-white/55">
-                          {book.format}
-                        </div>
-                        <div className="pl-1.5 space-y-1">
-                          <div className="font-editorial text-sm font-semibold text-white/95 leading-snug line-clamp-4">
-                            {book.title}
-                          </div>
-                          {book.author && (
-                            <div className="text-[11px] text-white/65 truncate">{book.author}</div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {(isSynced || syncing) && (
-                      <div
-                        title={
-                          syncing
-                            ? 'Enviando para o Google Drive...'
-                            : 'Salvo no Google Drive'
-                        }
-                        className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-[#0E1116]/80 border border-white/15 text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1"
-                      >
-                        {syncing ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
-                        ) : (
-                          <CloudCheck className="w-3 h-3 text-emerald-400" />
-                        )}
-                      </div>
-                    )}
-
-                    {/* Quick actions (accessible on touch & hover) */}
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                      {firebaseUid && (
-                        <AccessibleTooltip
-                          content={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
-                          side="bottom"
-                        >
-                          <button
-                            type="button"
-                            disabled={Boolean(syncing)}
-                            aria-label={`Sincronizar ${book.title} na nuvem`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void syncBookToCloud(book);
-                            }}
-                            className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 disabled:opacity-50 cursor-pointer"
-                          >
-                            <CloudUpload className="w-3 h-3" />
-                          </button>
-                        </AccessibleTooltip>
-                      )}
-                      <AccessibleTooltip content="Alterar capa e detalhes" side="bottom">
-                        <button
-                          type="button"
-                          aria-label={`Alterar capa de ${book.title}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setEditingBook(book);
-                          }}
-                          className="p-1.5 rounded-lg bg-[#0E1116]/85 text-white/90 hover:text-white border border-white/15 cursor-pointer"
-                        >
-                          <ImagePlus className="w-3 h-3" />
-                        </button>
-                      </AccessibleTooltip>
+                  {/* Shelf Label Strip */}
+                  <div className="px-4 pt-3 pb-1 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[11px] font-semibold tracking-wide uppercase text-[var(--lib-wood-label)] truncate">
+                        {shelfRow.name}
+                      </span>
+                      <span className="text-[10px] font-mono tabular-nums text-[var(--lib-wood-label-muted)]">
+                        ({shelfBooks.length})
+                      </span>
+                    </div>
+                    {shelfRow.custom && shelfRow.id && (
                       <AccessibleTooltip
-                        content={book.favorite ? 'Remover favorito' : 'Favoritar'}
-                        side="bottom"
+                        content="Remover prateleira (os livros vão para a prateleira padrão)"
+                        side="left"
                       >
                         <button
                           type="button"
-                          aria-label={`Favoritar ${book.title}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite }));
-                          }}
-                          className={`p-1.5 rounded-lg bg-[#0E1116]/85 border border-white/15 cursor-pointer ${
-                            book.favorite ? 'text-[#FBBF24]' : 'text-white/80 hover:text-white'
-                          }`}
+                          onClick={() => handleDeleteShelf(shelfRow.id!)}
+                          aria-label={`Remover prateleira ${shelfRow.name}`}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[var(--lib-wood-label-muted)] hover:text-rose-300 hover:bg-black/25 transition-colors cursor-pointer"
                         >
-                          <Star className="w-3 h-3" fill={book.favorite ? 'currentColor' : 'none'} />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </AccessibleTooltip>
-                    </div>
-
-                    {/* Apple Books-style Bottom Progress Scrim + Estimated Time Pill */}
-                    <div className="absolute inset-x-0 bottom-0 pt-6 pb-1.5 px-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none">
-                      <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-white/85 mb-1">
-                        <span>{pct}%</span>
-                        {remMin !== null && (
-                          <span className="truncate opacity-85">
-                            {formatRemainingTime(remMin)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="h-1 w-full rounded-full bg-white/20 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#818CF8] transition-[width] duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
-                  <div className="px-0.5 min-w-0">
-                    <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                      {book.title}
+                  {/* Books on this wooden shelf */}
+                  {viewMode === 'spines' ? (
+                    <div className="px-3 sm:px-5 pt-3 pb-0 flex items-end flex-wrap gap-1.5 sm:gap-2 min-h-[218px]">
+                      {shelfBooks.length === 0 ? (
+                        <div className="w-full py-12 text-center text-[11px] text-[var(--lib-wood-label-muted)] select-none">
+                          Arraste livros para esta prateleira
+                        </div>
+                      ) : (
+                        shelfBooks.map((book) => {
+                          const { heightPx, widthPx } = computeSpineDimensions(book);
+                          const pct =
+                            book.status === 'quero_ler' && book.currentUnit <= 1
+                              ? 0
+                              : computeBookProgress(book);
+                          const isSynced = Boolean(book.driveFileId);
+                          return (
+                            <div
+                              key={book.id}
+                              draggable
+                              onDragStart={(e) => {
+                                setDraggedBookId(book.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', book.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedBookId(null);
+                                setDragOverShelfId(undefined);
+                              }}
+                              onDragOver={(e) => {
+                                if (!draggedBookId || draggedBookId === book.id) return;
+                                e.preventDefault();
+                              }}
+                              onDrop={(e) => {
+                                if (!draggedBookId || draggedBookId === book.id) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropBookOnShelf(shelfRow.id, book.id);
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                openMenu(
+                                  e,
+                                  [
+                                    {
+                                      id: 'open',
+                                      label: 'Ler',
+                                      icon: <BookOpen className="w-3.5 h-3.5" />,
+                                      onSelect: () => {
+                                        updateBook(book.id, (b) => ({
+                                          ...b,
+                                          lastReadAt: new Date().toISOString(),
+                                          status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                                        }));
+                                        onSelectBook(book.id);
+                                      },
+                                    },
+                                    ...(book.format === 'pdf' && onOpenInPdfEditor
+                                      ? [
+                                          {
+                                            id: 'pdf_edit',
+                                            label: 'Abrir no Editor PDF',
+                                            icon: <FilePenLine className="w-3.5 h-3.5" />,
+                                            onSelect: () => onOpenInPdfEditor(book.id),
+                                          },
+                                        ]
+                                      : []),
+                                    {
+                                      id: 'edit',
+                                      label: 'Capa e detalhes',
+                                      icon: <ImagePlus className="w-3.5 h-3.5" />,
+                                      onSelect: () => setEditingBook(book),
+                                    },
+                                    ...(firebaseUid
+                                      ? [
+                                          {
+                                            id: 'cloud_sync',
+                                            label: isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem',
+                                            icon: <CloudUpload className="w-3.5 h-3.5" />,
+                                            onSelect: () => void syncBookToCloud(book),
+                                          },
+                                        ]
+                                      : []),
+                                    {
+                                      id: 'fav',
+                                      label: book.favorite ? 'Remover favorito' : 'Favoritar',
+                                      icon: <Star className="w-3.5 h-3.5" />,
+                                      onSelect: () =>
+                                        updateBook(book.id, (b) => ({ ...b, favorite: !b.favorite })),
+                                    },
+                                    { type: 'divider', id: 'd_status' },
+                                    ...(['quero_ler', 'lendo', 'lido'] as LibraryReadStatus[]).map((st) => ({
+                                      id: `st_${st}`,
+                                      label: LIBRARY_STATUS_LABELS[st],
+                                      active: book.status === st,
+                                      onSelect: () => updateBook(book.id, (b) => ({ ...b, status: st })),
+                                    })),
+                                    { type: 'divider', id: 'd_exp' },
+                                    {
+                                      id: 'notes',
+                                      label: 'Exportar anotações (.md)',
+                                      icon: <FileDown className="w-3.5 h-3.5" />,
+                                      onSelect: () => handleExportBookNotes(book),
+                                    },
+                                    {
+                                      id: 'dl',
+                                      label: 'Baixar original',
+                                      icon: <Download className="w-3.5 h-3.5" />,
+                                      onSelect: () => void handleDownloadBook(book),
+                                    },
+                                    { type: 'divider', id: 'd_del' },
+                                    {
+                                      id: 'del',
+                                      label: 'Remover',
+                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      danger: true,
+                                      onSelect: () => void handleDeleteBook(book),
+                                    },
+                                  ],
+                                  book.title
+                                );
+                              }}
+                              className="relative group"
+                            >
+                              <AccessibleTooltip
+                                content={`${book.title}${book.author ? ` — ${book.author}` : ''} (${pct}%)`}
+                                side="top"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateBook(book.id, (b) => ({
+                                      ...b,
+                                      lastReadAt: new Date().toISOString(),
+                                      status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                                    }));
+                                    onSelectBook(book.id);
+                                  }}
+                                  aria-label={`Abrir ${book.title}${book.author ? ` de ${book.author}` : ''}`}
+                                  style={{
+                                    width: `${widthPx}px`,
+                                    height: `${heightPx}px`,
+                                    background: `linear-gradient(90deg, rgba(255,255,255,0.16) 0%, ${book.coverColor || 'var(--accent-primary)'} 16%, ${book.coverColor || 'var(--accent-primary)'} 84%, rgba(0,0,0,0.45) 100%)`,
+                                  }}
+                                  className="odira-book-spine relative rounded-t-[4px] border border-black/40 shadow-[2px_0_8px_rgba(0,0,0,0.55)] flex flex-col items-center justify-between py-2.5 px-1 text-white overflow-hidden cursor-pointer select-none"
+                                >
+                                  {/* Classic top & bottom spine bands */}
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-full h-1 rounded-full bg-[var(--lib-spine-trim)] shrink-0"
+                                  />
+                                  {/* Vertical Title + Author */}
+                                  <div
+                                    className="flex-1 min-h-0 flex items-center justify-center overflow-hidden py-1"
+                                    style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                                  >
+                                    <span className="font-editorial text-[11px] font-bold leading-tight tracking-wide text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.75)] line-clamp-2 max-h-full">
+                                      {book.title}
+                                    </span>
+                                  </div>
+                                  {book.author && (
+                                    <span
+                                      className="text-[8.5px] font-medium text-white/80 truncate max-h-14 overflow-hidden"
+                                      style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                                    >
+                                      {book.author}
+                                    </span>
+                                  )}
+                                  {/* Bottom progress & band */}
+                                  <div className="w-full space-y-1 shrink-0">
+                                    {pct > 0 && (
+                                      <div className="w-full h-1 rounded-full bg-black/35 overflow-hidden">
+                                        <div
+                                          className="h-full bg-[var(--lib-spine-progress)]"
+                                          style={{ width: `${pct}%` }}
+                                        />
+                                      </div>
+                                    )}
+                                    <span
+                                      aria-hidden="true"
+                                      className="block w-full h-1 rounded-full bg-[var(--lib-spine-trim)]"
+                                    />
+                                  </div>
+                                </button>
+                              </AccessibleTooltip>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] truncate">
-                      {book.format.toUpperCase()} · {book.currentUnit}/{book.totalUnits}
-                      {book.annotations.length > 0 ? ` · ${book.annotations.length} grifos` : ''}
+                  ) : (
+                    <div className="px-4 sm:px-5 pt-3 pb-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 min-h-[180px]">
+                      {shelfBooks.length === 0 ? (
+                        <div className="col-span-full py-10 text-center text-[11px] text-amber-100/40 select-none">
+                          Arraste livros para esta prateleira
+                        </div>
+                      ) : (
+                        shelfBooks.map((book) => {
+                          const pct =
+                            book.status === 'quero_ler' && book.currentUnit <= 1
+                              ? 0
+                              : computeBookProgress(book);
+                          const remMin = estimateRemainingMinutes(book);
+                          const syncing = syncProgress[book.id];
+                          const isSynced = Boolean(book.driveFileId);
+                          return (
+                            <div
+                              key={book.id}
+                              draggable
+                              onDragStart={(e) => {
+                                setDraggedBookId(book.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', book.id);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedBookId(null);
+                                setDragOverShelfId(undefined);
+                              }}
+                              onDragOver={(e) => {
+                                if (!draggedBookId || draggedBookId === book.id) return;
+                                e.preventDefault();
+                              }}
+                              onDrop={(e) => {
+                                if (!draggedBookId || draggedBookId === book.id) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                handleDropBookOnShelf(shelfRow.id, book.id);
+                              }}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                openMenu(
+                                  e,
+                                  [
+                                    {
+                                      id: 'open',
+                                      label: 'Ler',
+                                      icon: <BookOpen className="w-3.5 h-3.5" />,
+                                      onSelect: () => {
+                                        updateBook(book.id, (b) => ({
+                                          ...b,
+                                          lastReadAt: new Date().toISOString(),
+                                          status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                                        }));
+                                        onSelectBook(book.id);
+                                      },
+                                    },
+                                    ...(book.format === 'pdf' && onOpenInPdfEditor
+                                      ? [
+                                          {
+                                            id: 'pdf_edit',
+                                            label: 'Abrir no Editor PDF',
+                                            icon: <FilePenLine className="w-3.5 h-3.5" />,
+                                            onSelect: () => onOpenInPdfEditor(book.id),
+                                          },
+                                        ]
+                                      : []),
+                                    {
+                                      id: 'edit',
+                                      label: 'Capa e detalhes',
+                                      icon: <ImagePlus className="w-3.5 h-3.5" />,
+                                      onSelect: () => setEditingBook(book),
+                                    },
+                                    {
+                                      id: 'del',
+                                      label: 'Remover',
+                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      danger: true,
+                                      onSelect: () => void handleDeleteBook(book),
+                                    },
+                                  ],
+                                  book.title
+                                );
+                              }}
+                              className="group flex flex-col gap-1.5"
+                            >
+                              <div
+                                onClick={() => {
+                                  updateBook(book.id, (b) => ({
+                                    ...b,
+                                    lastReadAt: new Date().toISOString(),
+                                    status: b.status === 'quero_ler' ? 'lendo' : b.status,
+                                  }));
+                                  onSelectBook(book.id);
+                                }}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onSelectBook(book.id);
+                                  }
+                                }}
+                                className="relative aspect-[2/3] w-full rounded-xl overflow-hidden border border-white/15 hover:border-[var(--cg-accent)] cursor-pointer transition-transform duration-200 hover:-translate-y-1.5 shadow-md bg-[#141820]"
+                              >
+                                {book.coverDataUrl ? (
+                                  <img
+                                    src={book.coverDataUrl}
+                                    alt={book.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div
+                                    className="w-full h-full p-3 flex flex-col justify-between relative"
+                                    style={{
+                                      background: `linear-gradient(155deg, ${book.coverColor} 0%, #0E1116 100%)`,
+                                    }}
+                                  >
+                                    <div className="text-[10px] font-mono uppercase text-white/60">
+                                      {book.format}
+                                    </div>
+                                    <div className="space-y-1">
+                                      <div className="font-editorial text-xs font-semibold text-white line-clamp-4">
+                                        {book.title}
+                                      </div>
+                                      {book.author && (
+                                        <div className="text-[10px] text-white/70 truncate">
+                                          {book.author}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                                {(isSynced || syncing) && (
+                                  <div className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-[#0E1116]/80 border border-white/15 text-[10px] font-mono text-emerald-300 inline-flex items-center gap-1">
+                                    {syncing ? (
+                                      <Loader2 className="w-3 h-3 animate-spin text-sky-300" />
+                                    ) : (
+                                      <CloudCheck className="w-3 h-3 text-emerald-400" />
+                                    )}
+                                  </div>
+                                )}
+                                <div className="absolute inset-x-0 bottom-0 pt-5 pb-1.5 px-2 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none">
+                                  <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono tabular-nums text-white/85 mb-1">
+                                    <span>{pct}%</span>
+                                    {remMin !== null && (
+                                      <span className="truncate opacity-85">
+                                        {formatRemainingTime(remMin)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="h-1 w-full rounded-full bg-white/20 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[#818CF8]"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="px-0.5 min-w-0">
+                                <div className="text-xs font-medium text-amber-50/95 truncate">
+                                  {book.title}
+                                </div>
+                                {book.author && (
+                                  <div className="text-[10px] text-amber-100/60 truncate">
+                                    {book.author}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
-                  </div>
-                </div>
+                  )}
+
+                  {/* Classic Wooden Shelf Plank */}
+                  <div aria-hidden="true" className="odira-wooden-plank" />
+                </section>
               );
             })}
           </div>
@@ -1141,14 +1349,15 @@ export function LibraryView({
                         {book.title}
                       </span>
                       {isSynced && (
-                        <span
-                          title="Salvo no Google Drive"
-                          aria-label="Salvo no Google Drive"
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono shrink-0"
-                        >
-                          <CloudCheck className="w-3 h-3" />
-                          <span>Drive</span>
-                        </span>
+                        <AccessibleTooltip content="Salvo no Google Drive" side="top">
+                          <span
+                            aria-label="Salvo no Google Drive"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-mono shrink-0"
+                          >
+                            <CloudCheck className="w-3 h-3" />
+                            <span>Drive</span>
+                          </span>
+                        </AccessibleTooltip>
                       )}
                     </div>
                     <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
@@ -1166,58 +1375,64 @@ export function LibraryView({
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {firebaseUid && (
+                      <AccessibleTooltip
+                        content={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
+                        side="bottom"
+                      >
+                        <button
+                          type="button"
+                          disabled={Boolean(syncing)}
+                          aria-label="Sincronizar na nuvem"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void syncBookToCloud(book);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)] rounded-md disabled:opacity-50 cursor-pointer"
+                        >
+                          {syncing ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span className="font-mono">
+                                {syncing.done}/{syncing.total}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <CloudUpload className="w-3 h-3" />
+                              <span className="hidden md:inline">
+                                {isSynced ? 'Re-sinc.' : 'Nuvem'}
+                              </span>
+                            </>
+                          )}
+                        </button>
+                      </AccessibleTooltip>
+                    )}
+                    <AccessibleTooltip content="Capa e detalhes" side="bottom">
                       <button
                         type="button"
-                        disabled={Boolean(syncing)}
-                        title={isSynced ? 'Re-sincronizar na nuvem' : 'Sincronizar na nuvem'}
-                        aria-label="Sincronizar na nuvem"
+                        aria-label="Editar detalhes"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void syncBookToCloud(book);
+                          setEditingBook(book);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] border border-[var(--cg-border)] rounded-md disabled:opacity-50"
+                        className="w-8 h-8 inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded cursor-pointer"
                       >
-                        {syncing ? (
-                          <>
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            <span className="font-mono">
-                              {syncing.done}/{syncing.total}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <CloudUpload className="w-3 h-3" />
-                            <span className="hidden md:inline">
-                              {isSynced ? 'Re-sinc.' : 'Nuvem'}
-                            </span>
-                          </>
-                        )}
+                        <Pencil className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      title="Capa e detalhes"
-                      aria-label="Editar detalhes"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingBook(book);
-                      }}
-                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Remover"
-                      aria-label="Remover livro"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleDeleteBook(book);
-                      }}
-                      className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] rounded"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip content="Remover livro" side="bottom">
+                      <button
+                        type="button"
+                        aria-label="Remover livro"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteBook(book);
+                        }}
+                        className="w-8 h-8 inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
                   </div>
                 </div>
               );
@@ -1241,6 +1456,7 @@ export function LibraryView({
         <CoverEditModal
           book={editingBook}
           collections={allCollections}
+          shelves={shelves}
           onClose={() => setEditingBook(null)}
           onSave={(updated) => {
             updateBook(updated.id, () => updated);
@@ -1258,17 +1474,20 @@ export function LibraryView({
 function CoverEditModal({
   book,
   collections,
+  shelves,
   onClose,
   onSave,
 }: {
   book: LibraryBook;
   collections: string[];
+  shelves: LibraryBookshelf[];
   onClose: () => void;
   onSave: (updated: LibraryBook) => void;
 }) {
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author);
   const [collection, setCollection] = useState(book.collection);
+  const [shelfId, setShelfId] = useState<string>(book.shelfId || '');
   const [status, setStatus] = useState<LibraryReadStatus>(book.status);
   const [coverColor, setCoverColor] = useState(book.coverColor);
   const [coverDataUrl, setCoverDataUrl] = useState<string | undefined>(book.coverDataUrl);
@@ -1287,6 +1506,7 @@ function CoverEditModal({
       title: title.trim() || book.title,
       author: author.trim(),
       collection: collection.trim(),
+      shelfId: shelfId || null,
       status,
       coverColor,
       coverDataUrl,
@@ -1305,29 +1525,30 @@ function CoverEditModal({
         role="dialog"
         aria-modal="true"
         aria-label="Capa e detalhes"
-        className="w-full max-w-md bg-[#161B22] border border-[#2A313D] rounded-xl shadow-2xl p-5 space-y-4"
+        className="w-full max-w-md bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-[#F1F5F9]">Capa e detalhes</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Fechar"
-            aria-label="Fechar"
-            className="p-1 text-[#94A3B8] hover:text-white rounded"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Capa e detalhes</h2>
+          <AccessibleTooltip content="Fechar" side="left">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar"
+              className="w-8 h-8 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         <div className="flex gap-4 items-start">
-          <div className="w-24 aspect-[2/3] rounded-lg overflow-hidden border border-[#2A313D] shrink-0 relative">
+          <div className="w-24 aspect-[2/3] rounded-lg overflow-hidden border border-[var(--border-subtle)] shrink-0 relative">
             {coverDataUrl ? (
               <img src={coverDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
               <div
                 className="w-full h-full p-2 flex items-end"
-                style={{ background: `linear-gradient(155deg, ${coverColor} 0%, #0E1116 100%)` }}
+                style={{ background: `linear-gradient(155deg, ${coverColor} 0%, var(--bg-app) 100%)` }}
               >
                 <span className="font-editorial text-[10px] text-white/90 line-clamp-3 leading-tight">
                   {title || 'Capa'}
@@ -1340,29 +1561,32 @@ function CoverEditModal({
               <button
                 type="button"
                 onClick={() => imgRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[#1E2430] border border-[#2F3746] text-[#F1F5F9] hover:border-[var(--cg-accent)]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--cg-accent)] cursor-pointer"
               >
                 <ImagePlus className="w-3.5 h-3.5" />
                 <span>Capa</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setMediaModalOpen(true)}
-                title="Importar capa do Google Photos ou Pinterest"
-                className="inline-flex items-center gap-1 px-2 py-1.5 text-xs rounded-lg bg-[#1E2430] border border-[#2F3746] text-[#CBD5E1] hover:border-[var(--cg-accent)]"
-              >
-                <Cloud className="w-3.5 h-3.5" />
-              </button>
-              {coverDataUrl && (
+              <AccessibleTooltip content="Importar capa do Google Photos ou Pinterest" side="bottom">
                 <button
                   type="button"
-                  onClick={() => setCoverDataUrl(undefined)}
-                  title="Remover capa"
-                  aria-label="Remover capa"
-                  className="p-1.5 text-[#94A3B8] hover:text-[#FCA5A5] rounded-lg border border-[#2F3746]"
+                  onClick={() => setMediaModalOpen(true)}
+                  aria-label="Importar capa da nuvem"
+                  className="w-8 h-8 inline-flex items-center justify-center rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--cg-accent)] cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Cloud className="w-3.5 h-3.5" />
                 </button>
+              </AccessibleTooltip>
+              {coverDataUrl && (
+                <AccessibleTooltip content="Remover capa" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => setCoverDataUrl(undefined)}
+                    aria-label="Remover capa"
+                    className="w-8 h-8 inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-rose-400 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               )}
               <input
                 ref={imgRef}
@@ -1379,22 +1603,22 @@ function CoverEditModal({
 
             <div className="flex flex-wrap gap-1.5">
               {LIBRARY_COVER_PALETTE.map((c) => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  title={c.label}
-                  aria-label={c.label}
-                  onClick={() => {
-                    setCoverColor(c.hex);
-                    setCoverDataUrl(undefined);
-                  }}
-                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                    !coverDataUrl && coverColor === c.hex
-                      ? 'border-white scale-110'
-                      : 'border-transparent'
-                  }`}
-                  style={{ backgroundColor: c.hex }}
-                />
+                <AccessibleTooltip key={c.hex} content={c.label} side="top">
+                  <button
+                    type="button"
+                    aria-label={c.label}
+                    onClick={() => {
+                      setCoverColor(c.hex);
+                      setCoverDataUrl(undefined);
+                    }}
+                    className={`w-6 h-6 rounded-full border-2 transition-transform cursor-pointer ${
+                      !coverDataUrl && coverColor === c.hex
+                        ? 'border-white scale-110'
+                        : 'border-transparent'
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                </AccessibleTooltip>
               ))}
             </div>
           </div>
@@ -1407,16 +1631,29 @@ function CoverEditModal({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Título"
             aria-label="Título"
-            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+            className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
           />
           <input
             type="text"
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
-            placeholder="Autor"
+            placeholder="Autor / Criador"
             aria-label="Autor"
-            className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+            className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
           />
+          <select
+            value={shelfId}
+            onChange={(e) => setShelfId(e.target.value)}
+            aria-label="Prateleira"
+            className="w-full px-2.5 py-2 text-xs rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+          >
+            <option value="">Prateleira Padrão</option>
+            {shelves.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
           <div className="grid grid-cols-2 gap-2.5">
             <input
               type="text"
@@ -1425,7 +1662,7 @@ function CoverEditModal({
               onChange={(e) => setCollection(e.target.value)}
               placeholder="Coleção"
               aria-label="Coleção"
-              className="w-full px-3 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+              className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
             />
             <datalist id="lib-collections-list">
               {collections.map((c) => (
@@ -1436,7 +1673,7 @@ function CoverEditModal({
               value={status}
               onChange={(e) => setStatus(e.target.value as LibraryReadStatus)}
               aria-label="Status"
-              className="w-full px-2.5 py-2 text-xs rounded-lg bg-[#0E1116] border border-[#2F3746] text-[#F1F5F9]"
+              className="w-full px-2.5 py-2 text-xs rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
             >
               <option value="quero_ler">Quero ler</option>
               <option value="lendo">Lendo</option>
@@ -1445,17 +1682,17 @@ function CoverEditModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-[#2A313D]">
+        <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 text-xs text-[#CBD5E1] hover:bg-[#1E242E] rounded-lg"
+            className="px-3.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--hover-tint)] rounded-lg cursor-pointer"
           >
             Cancelar
           </button>
           <button
             type="submit"
-            className="px-3.5 py-1.5 text-xs font-medium text-white bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] rounded-lg"
+            className="px-3.5 py-1.5 text-xs font-medium text-[var(--accent-contrast)] bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] rounded-lg cursor-pointer"
           >
             Salvar
           </button>
@@ -1680,7 +1917,6 @@ function BookReaderView({
   onMajorChange?: () => void;
 }) {
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
-  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [chapters, setChapters] = useState<ParsedReaderChapter[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingFromCloud, setDownloadingFromCloud] = useState(false);
@@ -1689,13 +1925,13 @@ function BookReaderView({
   const [rotation, setRotation] = useState(0);
   const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchExecuted, setSearchExecuted] = useState(false);
   const [activeHitIndex, setActiveHitIndex] = useState(0);
   const [searchHits, setSearchHits] = useState<Array<{ unit: number; snippet: string }>>([]);
-  const [editorOpen, setEditorOpen] = useState(false);
   const [unitDraft, setUnitDraft] = useState(String(book.currentUnit || 1));
   const [noteText, setNoteText] = useState('');
   const [quoteText, setQuoteText] = useState('');
@@ -1795,7 +2031,6 @@ function BookReaderView({
         const doc = await loadPdfDocument(blob);
         loadedPdf = doc;
         if (!cancelled) {
-          setPdfBlob(blob);
           setPdfDoc(doc);
           if (doc.numPages && doc.numPages !== book.totalUnits) {
             onUpdateBook((b) => ({
@@ -2009,12 +2244,15 @@ function BookReaderView({
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (editorOpen) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setSearchOpen(true);
         setTimeout(() => searchInputRef.current?.focus(), 30);
         return;
+      }
+      if (e.key === 'Escape') {
+        setAppearanceOpen(false);
+        setBookmarkMenuOpen(false);
       }
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -2032,7 +2270,7 @@ function BookReaderView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [book.format, currentUnit, editorOpen, goToUnit, onChangeFontSize, pdfViewMode, readerFontSize]);
+  }, [book.format, currentUnit, goToUnit, onChangeFontSize, pdfViewMode, readerFontSize]);
 
   const currentBookmark = book.bookmarks.find((bm) => bm.unit === currentUnit) || null;
   const isBookmarked = Boolean(currentBookmark);
@@ -2109,12 +2347,6 @@ function BookReaderView({
         ? 'font-sans'
         : 'font-editorial';
 
-  const cycleTheme = () => {
-    const idx = READER_THEMES.findIndex((t) => t.id === readerTheme);
-    const next = READER_THEMES[(idx + 1) % READER_THEMES.length];
-    onChangeTheme(next.id);
-  };
-
   const cycleFontFamily = () => {
     const order: Array<'serif' | 'sans' | 'mono'> = ['serif', 'sans', 'mono'];
     const next = order[(order.indexOf(readerFontFamily) + 1) % order.length];
@@ -2136,55 +2368,57 @@ function BookReaderView({
             : 'bg-[#0B0E13]'
       }`}
     >
-      {/* Reader Toolbar */}
-      <div className="h-11 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 relative">
+      {/* Simplified, Distraction-Free Reader Toolbar */}
+      <div
+        data-testid="distraction-free-reader-header"
+        className="h-11 px-2.5 sm:px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex items-center justify-between gap-2 shrink-0 relative"
+      >
         <div className="flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            title="Voltar à estante"
-            aria-label="Voltar à estante"
-            className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setLeftOpen((v) => !v)}
-            title={book.format === 'pdf' ? 'Páginas' : 'Sumário'}
-            aria-label="Alternar sumário"
-            className={`p-1.5 rounded-lg ${
-              leftOpen
-                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onEditMeta}
-            title="Editar capa e detalhes"
-            className="text-xs font-medium text-[var(--cg-ink)] truncate max-w-[120px] sm:max-w-[200px] px-1 hover:text-[var(--cg-accent-text)]"
-          >
+          <AccessibleTooltip content="Voltar à estante" side="bottom">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Voltar à estante"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)] cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <AccessibleTooltip content={book.format === 'pdf' ? 'Páginas' : 'Sumário'} side="bottom">
+            <button
+              type="button"
+              onClick={() => setLeftOpen((v) => !v)}
+              aria-label="Alternar sumário"
+              aria-pressed={leftOpen}
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer shrink-0 ${
+                leftOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
+              }`}
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
+          <span className="text-xs font-medium text-[var(--cg-ink)] truncate max-w-[110px] sm:max-w-[220px] px-1">
             {book.title}
-          </button>
+          </span>
         </div>
 
-        {/* Unit navigator */}
+        {/* Clean Unit Navigator */}
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() =>
-              goToUnit(currentUnit - (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
-            }
-            disabled={currentUnit <= 1}
-            title="Anterior (←)"
-            aria-label="Página anterior"
-            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Página anterior" shortcut="←" side="bottom">
+            <button
+              type="button"
+              onClick={() =>
+                goToUnit(currentUnit - (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
+              }
+              disabled={currentUnit <= 1}
+              aria-label="Página anterior"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -2203,238 +2437,304 @@ function BookReaderView({
             />
             <span>/ {book.totalUnits}</span>
           </form>
-          <button
-            type="button"
-            onClick={() =>
-              goToUnit(currentUnit + (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
-            }
-            disabled={currentUnit >= book.totalUnits}
-            title="Próxima (→)"
-            aria-label="Próxima página"
-            className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Próxima página" shortcut="→" side="bottom">
+            <button
+              type="button"
+              onClick={() =>
+                goToUnit(currentUnit + (book.format === 'pdf' && pdfViewMode === 'spread' ? 2 : 1))
+              }
+              disabled={currentUnit >= book.totalUnits}
+              aria-label="Próxima página"
+              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] disabled:opacity-30 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
-        {/* Controls */}
-        <div className="flex items-center gap-0.5 shrink-0">
-          {book.format === 'pdf' ? (
-            <>
-              {pdfDoc && pdfBlob && (
-                <button
-                  type="button"
-                  onClick={() => setEditorOpen(true)}
-                  title="Editar PDF (texto, marca-texto, tarja, caneta, carimbos, páginas e mesclar)"
-                  aria-label="Editar PDF"
-                  className="inline-flex items-center gap-1 px-2 py-1 mr-1 rounded-lg bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white text-[11px] font-medium"
-                >
-                  <FilePenLine className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Editar PDF</span>
-                </button>
-              )}
-              <div className="hidden md:flex items-center bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] rounded-lg p-0.5 mr-1">
-                <button
-                  type="button"
-                  onClick={() => onChangePdfViewMode('single')}
-                  title="Página única"
-                  className={`p-1 rounded ${
-                    pdfViewMode === 'single'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  <BookCopy className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangePdfViewMode('scroll')}
-                  title="Rolagem contínua"
-                  className={`p-1 rounded ${
-                    pdfViewMode === 'scroll'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  <ScrollText className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangePdfViewMode('spread')}
-                  title="Páginas duplas"
-                  className={`p-1 rounded ${
-                    pdfViewMode === 'spread'
-                      ? 'bg-[var(--cg-accent)] text-white'
-                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-                  }`}
-                >
-                  <Columns2 className="w-3 h-3" />
-                </button>
+        {/* Minimal Essential Reading Controls */}
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="relative">
+            <AccessibleTooltip content="Ajustes de leitura e aparência" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setAppearanceOpen((v) => !v);
+                  setBookmarkMenuOpen(false);
+                }}
+                aria-label="Ajustes de leitura"
+                aria-expanded={appearanceOpen}
+                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                  appearanceOpen
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
+
+            {appearanceOpen && (
+              <div
+                role="dialog"
+                aria-label="Opções de leitura"
+                className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl p-3 space-y-3"
+              >
+                {book.format === 'pdf' ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                        Modo de página
+                      </span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {[
+                          { id: 'single' as const, label: 'Única', icon: BookCopy },
+                          { id: 'scroll' as const, label: 'Contínua', icon: ScrollText },
+                          { id: 'spread' as const, label: 'Dupla', icon: Columns2 },
+                        ].map((m) => {
+                          const Icon = m.icon;
+                          const active = pdfViewMode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => onChangePdfViewMode(m.id)}
+                              className={`py-1.5 px-2 rounded-lg text-[11px] inline-flex flex-col items-center gap-1 border transition-colors cursor-pointer ${
+                                active
+                                  ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                              <span>{m.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                        <span>Zoom</span>
+                        <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                          {Math.round(zoom * 100)}%
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <AccessibleTooltip content="Diminuir zoom" side="top">
+                          <button
+                            type="button"
+                            onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.15).toFixed(2)))}
+                            aria-label="Diminuir zoom"
+                            className="flex-1 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                          >
+                            <ZoomOut className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                        <AccessibleTooltip content="Ajustar à largura" side="top">
+                          <button
+                            type="button"
+                            onClick={() => void handleFitWidth()}
+                            aria-label="Ajustar à largura"
+                            className="flex-1 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                        <AccessibleTooltip content="Aumentar zoom" side="top">
+                          <button
+                            type="button"
+                            onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.15).toFixed(2)))}
+                            aria-label="Aumentar zoom"
+                            className="flex-1 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                        <AccessibleTooltip content="Girar 90°" side="top">
+                          <button
+                            type="button"
+                            onClick={() => setRotation((r) => (r + 90) % 360)}
+                            aria-label="Girar página"
+                            className="flex-1 h-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                        Tipografia
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={cycleFontFamily}
+                          aria-label="Alternar família da fonte"
+                          className="flex-1 h-8 px-2 rounded-lg border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] inline-flex items-center justify-center gap-1 hover:bg-[var(--hover-tint)] cursor-pointer"
+                        >
+                          <Type className="w-3.5 h-3.5" />
+                          <span className="capitalize">{readerFontFamily}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onChangeFontSize(readerFontSize - 1)}
+                          aria-label="Diminuir fonte"
+                          className="w-9 h-8 rounded-lg border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                        >
+                          A-
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onChangeFontSize(readerFontSize + 1)}
+                          aria-label="Aumentar fonte"
+                          className="w-9 h-8 rounded-lg border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                        >
+                          A+
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-[var(--text-secondary)]">Entrelinha</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeLineHeight(
+                              readerLineHeight >= 2.0 ? 1.45 : +(readerLineHeight + 0.25).toFixed(2)
+                            )
+                          }
+                          aria-label="Alternar entrelinha"
+                          className="px-2 py-0.5 text-[11px] font-mono tabular-nums rounded border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                        >
+                          {readerLineHeight.toFixed(2)}×
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                        Tema de leitura
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {READER_THEMES.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => onChangeTheme(t.id)}
+                            className={`px-2 py-1 rounded-md text-[11px] border transition-colors cursor-pointer ${
+                              readerTheme === t.id
+                                ? 'border-[var(--accent-primary)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] font-medium'
+                                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppearanceOpen(false);
+                      onEditMeta();
+                    }}
+                    className="flex-1 py-1.5 px-2 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Detalhes</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppearanceOpen(false);
+                      onDownload();
+                    }}
+                    className="flex-1 py-1.5 px-2 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Baixar</span>
+                  </button>
+                  {firebaseUid && onSyncToCloud && (
+                    <AccessibleTooltip content="Sincronizar na nuvem" side="top">
+                      <button
+                        type="button"
+                        disabled={Boolean(syncState)}
+                        onClick={onSyncToCloud}
+                        aria-label="Sincronizar livro na nuvem"
+                        className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                      >
+                        {syncState ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                        ) : book.cloudChunkCount ? (
+                          <CloudCheck className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <CloudUpload className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </AccessibleTooltip>
+                  )}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.45, +(z - 0.15).toFixed(2)))}
-                title="Diminuir zoom (-)"
-                aria-label="Diminuir zoom"
-                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <ZoomOut className="w-3.5 h-3.5" />
-              </button>
-              <span className="hidden xl:inline text-[11px] font-mono tabular-nums text-[var(--cg-ink-muted)] w-9 text-center">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(2.6, +(z + 0.15).toFixed(2)))}
-                title="Aumentar zoom (+)"
-                aria-label="Aumentar zoom"
-                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <ZoomIn className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleFitWidth()}
-                title="Ajustar à largura"
-                aria-label="Ajustar à largura"
-                className="hidden lg:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setRotation((r) => (r + 90) % 360)}
-                title="Girar 90°"
-                aria-label="Girar página"
-                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={cycleFontFamily}
-                title={`Fonte: ${readerFontFamily}`}
-                aria-label="Alternar família da fonte"
-                className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                <Type className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeLineHeight(readerLineHeight >= 2.0 ? 1.45 : +(readerLineHeight + 0.25).toFixed(2))
-                }
-                title={`Entrelinha: ${readerLineHeight}`}
-                className="hidden md:inline-flex px-1.5 py-1 text-[10px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                ↕{readerLineHeight.toFixed(1)}
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeFontSize(readerFontSize - 1)}
-                title="Menor fonte (-)"
-                aria-label="Diminuir fonte"
-                className="hidden sm:inline-flex px-1.5 py-1 text-[11px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                A-
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeFontSize(readerFontSize + 1)}
-                title="Maior fonte (+)"
-                aria-label="Aumentar fonte"
-                className="hidden sm:inline-flex px-1.5 py-1 text-[11px] font-mono rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-              >
-                A+
-              </button>
-            </>
-          )}
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setSearchOpen((v) => !v);
-              setTimeout(() => searchInputRef.current?.focus(), 30);
-            }}
-            title="Buscar no livro (Ctrl+F)"
-            aria-label="Buscar no livro"
-            className={`p-1.5 rounded ${
-              searchOpen
-                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <Search className="w-3.5 h-3.5" />
-          </button>
-
-          {book.format !== 'pdf' && (
+          <AccessibleTooltip content="Buscar no livro" shortcut="Ctrl+F" side="bottom">
             <button
               type="button"
-              onClick={cycleTheme}
-              title={`Filtro visual: ${READER_THEMES.find((t) => t.id === readerTheme)?.label || 'Noite'}`}
-              aria-label="Trocar filtro visual"
-              className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-            >
-              <Moon className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {firebaseUid && onSyncToCloud && (
-            <button
-              type="button"
-              disabled={Boolean(syncState)}
-              onClick={onSyncToCloud}
-              title={
-                syncState
-                  ? `Sincronizando ${syncState.done}/${syncState.total}...`
-                  : book.cloudChunkCount
-                  ? `Sincronizado na nuvem (${book.cloudChunkCount} blocos) — clique para re-sincronizar`
-                  : 'Sincronizar livro na nuvem'
-              }
-              aria-label="Sincronizar livro na nuvem"
-              className={`hidden sm:inline-flex items-center gap-1 p-1.5 rounded ${
-                book.cloudChunkCount
-                  ? 'text-emerald-400 hover:bg-white/[0.05]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                setTimeout(() => searchInputRef.current?.focus(), 30);
+              }}
+              aria-label="Buscar no livro"
+              aria-pressed={searchOpen}
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                searchOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
               }`}
             >
-              {syncState ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
-              ) : book.cloudChunkCount ? (
-                <CloudCheck className="w-3.5 h-3.5" />
-              ) : (
-                <CloudUpload className="w-3.5 h-3.5" />
-              )}
+              <Search className="w-4 h-4" />
             </button>
-          )}
+          </AccessibleTooltip>
 
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => setBookmarkMenuOpen((v) => !v)}
-              title={isBookmarked ? 'Editar cor ou remover marcador' : 'Marcar página com cor'}
-              aria-label="Marcar página"
-              aria-expanded={bookmarkMenuOpen}
-              style={isBookmarked ? { color: currentBookmark?.color || '#F59E0B' } : undefined}
-              className={`p-1.5 rounded ${
-                isBookmarked
-                  ? 'bg-white/[0.06]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-              }`}
+            <AccessibleTooltip
+              content={isBookmarked ? 'Editar ou remover marcador' : 'Marcar página'}
+              side="bottom"
             >
-              <Bookmark className="w-3.5 h-3.5" fill={isBookmarked ? 'currentColor' : 'none'} />
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBookmarkMenuOpen((v) => !v);
+                  setAppearanceOpen(false);
+                }}
+                aria-label="Marcar página"
+                aria-expanded={bookmarkMenuOpen}
+                style={isBookmarked ? { color: currentBookmark?.color || '#F59E0B' } : undefined}
+                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                  isBookmarked
+                    ? 'bg-[var(--hover-tint)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
+                }`}
+              >
+                <Bookmark className="w-4 h-4" fill={isBookmarked ? 'currentColor' : 'none'} />
+              </button>
+            </AccessibleTooltip>
 
             {bookmarkMenuOpen && (
               <div
                 role="menu"
                 aria-label="Cor do marcador"
-                className="absolute right-0 top-full mt-1.5 z-40 w-48 rounded-xl border border-[var(--cg-border)] bg-[#161B22] shadow-2xl p-2 space-y-2"
+                className="absolute right-0 top-full mt-1.5 z-40 w-48 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl p-2 space-y-2"
               >
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)] px-1">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] px-1">
                   {isBookmarked ? 'Cor do marcador' : 'Marcar com cor'}
                 </div>
                 <div className="space-y-0.5">
@@ -2445,10 +2745,10 @@ function BookReaderView({
                         key={bc.hex}
                         type="button"
                         onClick={() => upsertBookmarkWithColor(bc.hex)}
-                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors ${
+                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-left transition-colors cursor-pointer ${
                           activeColor
-                            ? 'bg-white/[0.08] text-white font-medium'
-                            : 'text-[var(--cg-ink)] hover:bg-white/[0.05]'
+                            ? 'bg-[var(--hover-tint)] text-[var(--text-primary)] font-medium'
+                            : 'text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
                         }`}
                       >
                         <span
@@ -2457,7 +2757,7 @@ function BookReaderView({
                         />
                         <span className="flex-1">{bc.name}</span>
                         {activeColor && (
-                          <span className="text-[10px] text-[var(--cg-ink-muted)]">ativo</span>
+                          <span className="text-[10px] text-[var(--text-secondary)]">ativo</span>
                         )}
                       </button>
                     );
@@ -2467,7 +2767,7 @@ function BookReaderView({
                   <button
                     type="button"
                     onClick={removeCurrentBookmark}
-                    className="w-full pt-1.5 mt-1 border-t border-[var(--cg-border)] text-[11px] text-rose-400 hover:text-rose-300 text-left px-2 py-1 rounded hover:bg-white/[0.04]"
+                    className="w-full pt-1.5 mt-1 border-t border-[var(--border-subtle)] text-[11px] text-rose-400 hover:text-rose-300 text-left px-2 py-1 rounded hover:bg-[var(--hover-tint)] cursor-pointer"
                   >
                     Remover marcador desta página
                   </button>
@@ -2476,35 +2776,27 @@ function BookReaderView({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onDownload}
-            title="Baixar arquivo"
-            aria-label="Baixar arquivo"
-            className="hidden sm:inline-flex p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setRightOpen((v) => !v)}
-            title="Marcadores e anotações"
-            aria-label="Painel de anotações"
-            className={`p-1.5 rounded-lg ${
-              rightOpen
-                ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
-            }`}
-          >
-            <PanelRight className="w-4 h-4" />
-          </button>
+          <AccessibleTooltip content="Marcadores e anotações" side="bottom">
+            <button
+              type="button"
+              onClick={() => setRightOpen((v) => !v)}
+              aria-label="Painel de anotações"
+              aria-pressed={rightOpen}
+              className={`w-8 h-8 inline-flex items-center justify-center rounded-lg cursor-pointer ${
+                rightOpen
+                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-[var(--hover-tint)]'
+              }`}
+            >
+              <PanelRight className="w-4 h-4" />
+            </button>
+          </AccessibleTooltip>
         </div>
 
         {/* Reading progress hairline */}
         <div className="absolute inset-x-0 bottom-0 h-[2px] bg-transparent pointer-events-none">
           <div
-            className="h-full bg-[var(--cg-accent)] transition-all"
+            className="h-full bg-[var(--cg-accent)] transition-[width] duration-200"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -2534,24 +2826,26 @@ function BookReaderView({
                 <span>
                   {activeHitIndex + 1}/{searchHits.length}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => jumpToHit(activeHitIndex - 1)}
-                  title="Ocorrência anterior"
-                  aria-label="Ocorrência anterior"
-                  className="p-1 rounded hover:bg-white/10 text-[var(--cg-ink)]"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => jumpToHit(activeHitIndex + 1)}
-                  title="Próxima ocorrência"
-                  aria-label="Próxima ocorrência"
-                  className="p-1 rounded hover:bg-white/10 text-[var(--cg-ink)]"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+                <AccessibleTooltip content="Ocorrência anterior" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => jumpToHit(activeHitIndex - 1)}
+                    aria-label="Ocorrência anterior"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-[var(--hover-tint)] text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip content="Próxima ocorrência" side="bottom">
+                  <button
+                    type="button"
+                    onClick={() => jumpToHit(activeHitIndex + 1)}
+                    aria-label="Próxima ocorrência"
+                    className="w-7 h-7 inline-flex items-center justify-center rounded hover:bg-[var(--hover-tint)] text-[var(--cg-ink)] cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
               </div>
             )}
             <button
@@ -2609,7 +2903,13 @@ function BookReaderView({
       {/* Reader Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden relative">
         {leftOpen && (
-          <aside className="w-56 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-2 space-y-0.5">
+          <>
+            <div
+              className="md:hidden fixed inset-0 z-20 bg-black/50"
+              onClick={() => setLeftOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="fixed inset-y-11 left-0 z-30 md:static w-60 md:w-56 shrink-0 border-r border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-y-auto p-2 space-y-0.5 shadow-2xl md:shadow-none">
             {book.format === 'pdf'
               ? Array.from({ length: book.totalUnits }, (_, i) => i + 1).map((p) => {
                   const pageBm = book.bookmarks.find((bm) => bm.unit === p);
@@ -2659,7 +2959,8 @@ function BookReaderView({
                     </button>
                   );
                 })}
-          </aside>
+            </aside>
+          </>
         )}
 
         {/* Center Viewport */}
@@ -2984,18 +3285,25 @@ function BookReaderView({
 
         {/* Right Bookmarks & Annotations */}
         {rightOpen && (
-          <aside className="w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden">
+          <>
+            <div
+              className="md:hidden fixed inset-0 z-20 bg-black/50"
+              onClick={() => setRightOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="fixed inset-y-11 right-0 z-30 md:static w-72 shrink-0 border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col overflow-hidden shadow-2xl md:shadow-none">
             <div className="px-3 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between">
               <span className="text-xs font-medium text-[var(--cg-ink)]">Anotações</span>
-              <button
-                type="button"
-                onClick={onExportNotes}
-                title="Exportar anotações (.md)"
-                aria-label="Exportar anotações"
-                className="p-1 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded"
-              >
-                <FileDown className="w-3.5 h-3.5" />
-              </button>
+              <AccessibleTooltip content="Exportar anotações (.md)" side="left">
+                <button
+                  type="button"
+                  onClick={onExportNotes}
+                  aria-label="Exportar anotações"
+                  className="w-7 h-7 inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] rounded cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                </button>
+              </AccessibleTooltip>
             </div>
 
             <form
@@ -3026,7 +3334,7 @@ function BookReaderView({
                       type="button"
                       onClick={() => setNoteColor(c)}
                       aria-label={`Cor ${c}`}
-                      className={`w-4 h-4 rounded-full border ${
+                      className={`w-4 h-4 rounded-full border cursor-pointer ${
                         noteColor === c ? 'border-white scale-110' : 'border-transparent'
                       }`}
                       style={{ backgroundColor: c }}
@@ -3035,29 +3343,32 @@ function BookReaderView({
                 </div>
                 <div className="flex items-center gap-1">
                   {onExtractExcerptToNote && quoteText.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const combined = noteText.trim()
-                          ? `${quoteText.trim()}\n\n${noteText.trim()}`
-                          : quoteText.trim();
-                        onExtractExcerptToNote(book.title, combined);
-                      }}
-                      title="Extrair trecho para nota"
-                      className="px-2 py-1 text-[11px] rounded-md border border-[var(--cg-accent)]/40 text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)]"
-                    >
-                      Nota
-                    </button>
+                    <AccessibleTooltip content="Extrair trecho para nota" side="top">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const combined = noteText.trim()
+                            ? `${quoteText.trim()}\n\n${noteText.trim()}`
+                            : quoteText.trim();
+                          onExtractExcerptToNote(book.title, combined);
+                        }}
+                        aria-label="Extrair trecho para nota"
+                        className="px-2 py-1 text-[11px] rounded-md border border-[var(--cg-accent)]/40 text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] cursor-pointer"
+                      >
+                        Nota
+                      </button>
+                    </AccessibleTooltip>
                   )}
-                  <button
-                    type="submit"
-                    title="Salvar anotação"
-                    aria-label="Salvar anotação"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-accent)] text-white"
-                  >
-                    <MessageSquarePlus className="w-3 h-3" />
-                    <span>Salvar</span>
-                  </button>
+                  <AccessibleTooltip content="Salvar anotação" side="top">
+                    <button
+                      type="submit"
+                      aria-label="Salvar anotação"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-[var(--cg-accent)] text-[var(--accent-contrast)] cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-3 h-3" />
+                      <span>Salvar</span>
+                    </button>
+                  </AccessibleTooltip>
                 </div>
               </div>
             </form>
@@ -3071,12 +3382,12 @@ function BookReaderView({
                   {book.bookmarks.map((bm) => (
                     <div
                       key={bm.id}
-                      className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded hover:bg-white/[0.04]"
+                      className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded hover:bg-[var(--hover-tint)]"
                     >
                       <button
                         type="button"
                         onClick={() => goToUnit(bm.unit)}
-                        className="flex items-center gap-2 min-w-0 truncate text-left text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)]"
+                        className="flex items-center gap-2 min-w-0 truncate text-left text-[var(--cg-ink)] hover:text-[var(--cg-accent-text)] cursor-pointer"
                       >
                         <span
                           className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -3093,7 +3404,7 @@ function BookReaderView({
                           }))
                         }
                         aria-label="Remover marcador"
-                        className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5] shrink-0"
+                        className="text-[var(--cg-ink-muted)] hover:text-rose-400 shrink-0 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -3115,7 +3426,7 @@ function BookReaderView({
                       <button
                         type="button"
                         onClick={() => goToUnit(ann.unit)}
-                        className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)]"
+                        className="flex items-center gap-1.5 text-[11px] font-mono text-[var(--cg-ink-muted)] hover:text-[var(--cg-accent-text)] cursor-pointer"
                       >
                         <span
                           className="w-2 h-2 rounded-full"
@@ -3127,30 +3438,33 @@ function BookReaderView({
                       </button>
                       <div className="flex items-center gap-1">
                         {onExtractExcerptToNote && (
+                          <AccessibleTooltip content="Extrair trecho para nota nos Documentos" side="top">
+                            <button
+                              type="button"
+                              onClick={() => onExtractExcerptToNote(book.title, excerptPayload)}
+                              aria-label="Extrair trecho para nota"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] transition-colors cursor-pointer"
+                            >
+                              <span>Extrair</span>
+                              <ArrowUpRight className="w-3 h-3" />
+                            </button>
+                          </AccessibleTooltip>
+                        )}
+                        <AccessibleTooltip content="Excluir anotação" side="top">
                           <button
                             type="button"
-                            onClick={() => onExtractExcerptToNote(book.title, excerptPayload)}
-                            title="Extrair trecho para nota nos Documentos"
-                            aria-label="Extrair trecho para nota"
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] transition-colors"
+                            onClick={() =>
+                              onUpdateBook((b) => ({
+                                ...b,
+                                annotations: b.annotations.filter((x) => x.id !== ann.id),
+                              }))
+                            }
+                            aria-label="Excluir anotação"
+                            className="text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
                           >
-                            <span>Extrair</span>
-                            <ArrowUpRight className="w-3 h-3" />
+                            <Trash2 className="w-3 h-3" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateBook((b) => ({
-                              ...b,
-                              annotations: b.annotations.filter((x) => x.id !== ann.id),
-                            }))
-                          }
-                          aria-label="Excluir anotação"
-                          className="text-[var(--cg-ink-muted)] hover:text-[#FCA5A5]"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        </AccessibleTooltip>
                       </div>
                     </div>
                     {ann.quote && (
@@ -3165,58 +3479,10 @@ function BookReaderView({
                 );
               })}
             </div>
-          </aside>
+            </aside>
+          </>
         )}
       </div>
-
-      {/* PdfCraft Interactive Binary Editor */}
-      {editorOpen && book.format === 'pdf' && pdfDoc && pdfBlob && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-              <div className="w-6 h-6 rounded-full border-2 border-[var(--cg-border)] border-t-[var(--cg-accent)] animate-spin" />
-            </div>
-          }
-        >
-          <PdfEditorOverlay
-          bookTitle={book.title}
-          bookAuthor={book.author}
-          fileName={book.fileName}
-          sourceBlob={pdfBlob}
-          pdfDoc={pdfDoc}
-          initialPage={currentUnit}
-          initialOverlays={book.pdfOverlays || []}
-          onClose={() => setEditorOpen(false)}
-          onSaveDraftOverlays={(overlays) => {
-            onUpdateBook((b) => ({ ...b, pdfOverlays: overlays }));
-          }}
-          onDownloadBlob={(blob, name) => {
-            triggerBlobDownload(name, blob);
-            onNotify('PDF editado baixado.');
-          }}
-          onNotify={onNotify}
-          onSaveBakedPdf={async (newBlob, newPageCount) => {
-            const blobId = book.blobId || `lib_${book.id}`;
-            await saveBlob(blobId, newBlob, {
-              name: book.fileName,
-              type: 'application/pdf',
-            });
-            onUpdateBook((b) => ({
-              ...b,
-              blobId,
-              fileSize: newBlob.size,
-              totalUnits: newPageCount,
-              currentUnit: Math.min(b.currentUnit, newPageCount),
-              pdfOverlays: [],
-            }));
-            setPdfBlob(newBlob);
-            setReloadTick((t) => t + 1);
-            onMajorChange?.();
-            onNotify('PDF salvo na biblioteca.');
-          }}
-        />
-        </Suspense>
-      )}
     </div>
   );
 }

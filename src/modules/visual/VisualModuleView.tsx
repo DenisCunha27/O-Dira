@@ -14,6 +14,7 @@ import type {
   Scene3DData,
   StudioWorkspaceData,
   VaultNote,
+  VisualPaintLayer,
   VisualPaintProject,
   VisualSubTool,
   VisualWorkspaceData,
@@ -21,6 +22,7 @@ import type {
 import { VISUAL_MODES } from '../../core/registry/moduleModesRegistry';
 import { cloneScene3D, detectVisualFormatMode, pushVisualRecentFile } from '../../shared/utils/visualLogic';
 import { createStudioProject } from '../../shared/utils/craftLogic';
+import { parseSvgToVectorShapes } from './shared/svgVectorImporter';
 import { generateId } from '../../shared/utils/vaultLogic';
 import { deleteBlobsByIds, saveBlob } from '../../core/store/blobDb';
 import { DynamicIcon } from '../../core/registry/IconRegistry';
@@ -37,6 +39,11 @@ const MoodBoardView = lazy(() =>
 );
 const VisualNewView = lazy(() =>
   import('./modes/novo/VisualNewView').then((m) => ({ default: m.VisualNewView }))
+);
+const CharacterStudioView = lazy(() =>
+  import('./modes/novo/tabs/avatar/CharacterStudioView').then((m) => ({
+    default: m.CharacterStudioView,
+  }))
 );
 const Visual3DView = lazy(() =>
   import('./modes/3d/Visual3DView').then((m) => ({ default: m.Visual3DView }))
@@ -334,8 +341,8 @@ export function VisualModuleView({
                 </div>
               </header>
 
-              {/* 5 Visual Tools Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4 items-stretch">
+              {/* 6 Visual Tools Grid */}
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4 items-stretch">
                 {orderedToolCards.map((card) => {
                   const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
                     label: card.label,
@@ -350,11 +357,13 @@ export function VisualModuleView({
                         ? `${visualData.moodboards.length}`
                         : card.id === 'novo'
                           ? `${visualData.paintProjects.length}`
-                          : card.id === 'video'
-                            ? `${studioData.projects.length}`
-                            : card.id === '3d'
-                              ? `${visualData.scenes3d.length}`
-                              : null;
+                          : card.id === 'personagem'
+                            ? `${avatars.length}`
+                            : card.id === 'video'
+                              ? `${studioData.projects.length}`
+                              : card.id === '3d'
+                                ? `${visualData.scenes3d.length}`
+                                : null;
 
                   const countUnit =
                     card.id === 'galeria'
@@ -363,9 +372,11 @@ export function VisualModuleView({
                         ? 'quadros'
                         : card.id === 'novo'
                           ? 'projetos'
-                          : card.id === 'video'
-                            ? 'vídeos'
-                            : 'cenas';
+                          : card.id === 'personagem'
+                            ? 'personagens'
+                            : card.id === 'video'
+                              ? 'vídeos'
+                              : 'cenas';
 
                   const galleryThumbs = galleryData.items
                     .filter((it) => Boolean(it.thumbDataUrl))
@@ -390,17 +401,23 @@ export function VisualModuleView({
                               badge: 'Ateliê',
                               accent: '#FB7185',
                             }
-                          : card.id === 'video'
+                          : card.id === 'personagem'
                             ? {
-                                glow: 'radial-gradient(circle at 22% 22%, rgba(244,114,182,0.24), transparent 58%), radial-gradient(circle at 82% 80%, rgba(239,68,68,0.18), transparent 55%)',
-                                badge: 'Timeline',
-                                accent: '#F472B6',
+                                glow: 'radial-gradient(circle at 50% 22%, rgba(245,158,11,0.26), transparent 58%), radial-gradient(circle at 82% 84%, rgba(239,68,68,0.18), transparent 55%)',
+                                badge: 'Personagens',
+                                accent: '#F59E0B',
                               }
-                            : {
-                                glow: 'radial-gradient(circle at 50% 22%, rgba(244,63,94,0.22), transparent 58%), radial-gradient(circle at 82% 85%, rgba(56,189,248,0.18), transparent 55%)',
-                                badge: 'Espacial',
-                                accent: '#F97316',
-                              };
+                            : card.id === 'video'
+                              ? {
+                                  glow: 'radial-gradient(circle at 22% 22%, rgba(244,114,182,0.24), transparent 58%), radial-gradient(circle at 82% 80%, rgba(239,68,68,0.18), transparent 55%)',
+                                  badge: 'Timeline',
+                                  accent: '#F472B6',
+                                }
+                              : {
+                                  glow: 'radial-gradient(circle at 50% 22%, rgba(244,63,94,0.22), transparent 58%), radial-gradient(circle at 82% 85%, rgba(56,189,248,0.18), transparent 55%)',
+                                  badge: 'Espacial',
+                                  accent: '#F97316',
+                                };
 
                   return (
                     <div
@@ -558,6 +575,17 @@ export function VisualModuleView({
                                     <stop offset="1" stopColor="#C084FC" />
                                   </linearGradient>
                                 </defs>
+                              </svg>
+                            )}
+
+                            {card.id === 'personagem' && (
+                              <svg viewBox="0 0 220 112" className="w-full h-full transition-transform duration-300 group-hover:scale-[1.03]" fill="none" aria-hidden="true">
+                                <circle cx="110" cy="36" r="16" fill="#F59E0B" fillOpacity="0.34" stroke="#FBBF24" strokeWidth="1.6" />
+                                <path d="M84 96 C84 68 96 58 110 58 C124 58 136 68 136 96" fill="#EF4444" fillOpacity="0.22" stroke="#FBBF24" strokeWidth="1.6" strokeLinecap="round" />
+                                <line x1="110" y1="52" x2="110" y2="88" stroke="#38BDF8" strokeWidth="1.4" strokeDasharray="3 2" />
+                                <circle cx="110" cy="58" r="3" fill="#38BDF8" />
+                                <circle cx="92" cy="74" r="2.6" fill="#FBBF24" />
+                                <circle cx="128" cy="74" r="2.6" fill="#FBBF24" />
                               </svg>
                             )}
 
@@ -719,7 +747,7 @@ export function VisualModuleView({
                             if (found?.scene3dData) handleOpenGalleryItemIn3D(found);
                             else setActiveTool('3d');
                           } else if (rf.tool === 'personagem') {
-                            setActiveTool('novo');
+                            setActiveTool('personagem');
                           } else {
                             setActiveTool(rf.tool);
                           }
@@ -913,10 +941,210 @@ export function VisualModuleView({
           />
         )}
 
+        {activeTool === 'personagem' && (
+          <div className="w-full h-full flex flex-col min-h-0">
+            <CharacterStudioView
+              universeId={universeId}
+              avatars={avatars}
+              characterNotes={characterNotes}
+              galleryItems={galleryData.items}
+              onSaveAvatar={(avatar, isNew) => {
+                onSaveAvatar(avatar, isNew);
+                if (avatar.previewDataUrl) {
+                  fetch(avatar.previewDataUrl)
+                    .then((r) => r.blob())
+                    .then((blob) =>
+                      saveImageToGallery({
+                        name: `${avatar.name || 'Personagem'}.png`,
+                        blob,
+                        mimeType: 'image/png',
+                        categories: ['Personagem', 'Picrew / Gacha'],
+                      })
+                    )
+                    .catch(() => {});
+                }
+              }}
+              onDeleteAvatar={onDeleteAvatar}
+              onApplyToCharacterNote={onApplyToCharacterNote}
+              onSendToStudio={async ({ target, name, svgText, pngBlob, exportMode, layeredParts }) => {
+                if (target === 'video') {
+                  if (pngBlob) {
+                    await handleSendCharacterToVideo({ name, pngBlob });
+                  } else {
+                    onNotify('Estúdio de Vídeo indisponível.');
+                  }
+                  return;
+                }
+                if (target === 'vector') {
+                  const existingVec = visualData.paintProjects.find((p) => p.mode === 'vector');
+                  const targetW = existingVec?.width ?? 640;
+                  const targetH = existingVec?.height ?? 1280;
+                  const parsed = parseSvgToVectorShapes(svgText, {
+                    width: targetW,
+                    height: targetH,
+                    fitRatio: 0.88,
+                  });
+                  if (parsed.shapes.length === 0) {
+                    onNotify('Nenhuma forma vetorial encontrada para enviar.');
+                    return;
+                  }
+                  const targetId = existingVec?.id ?? generateId('vpx');
+                  onUpdateVisual((prev) => {
+                    const hasExisting = prev.paintProjects.some((p) => p.id === targetId);
+                    const nextProjects = hasExisting
+                      ? prev.paintProjects.map((p) =>
+                          p.id === targetId
+                            ? {
+                                ...p,
+                                vectorShapes: [...(p.vectorShapes || []), ...parsed.shapes],
+                                updatedAt: new Date().toISOString(),
+                              }
+                            : p
+                        )
+                      : [
+                          {
+                            id: targetId,
+                            name: `${name} (Vetor)`,
+                            mode: 'vector' as const,
+                            width: targetW,
+                            height: targetH,
+                            bgColor: '#FFFFFF',
+                            layers: [
+                              {
+                                id: generateId('lyr'),
+                                name: 'Camada 1',
+                                visible: true,
+                                opacity: 1,
+                                strokes: [],
+                              },
+                            ],
+                            vectorShapes: parsed.shapes,
+                            updatedAt: new Date().toISOString(),
+                          },
+                          ...prev.paintProjects,
+                        ];
+                    return {
+                      ...prev,
+                      activeTool: 'novo',
+                      activePaintProjectId: targetId,
+                      paintProjects: nextProjects,
+                    };
+                  });
+                  onNotify(`"${name}" adicionado ao Desenho Vetorial (${parsed.shapes.length} forma(s))!`);
+                  return;
+                }
+                if (target === 'pixel_anim') {
+                  const existingPix = visualData.paintProjects.find((p) => p.mode === 'pixel');
+                  const targetId = existingPix?.id ?? generateId('vpx');
+                  const groupName = name.trim() || 'Personagem';
+                  try {
+                    const layersToAdd: VisualPaintLayer[] = [];
+                    if (exportMode === 'layered_group' && layeredParts && layeredParts.length > 0) {
+                      const groupId = generateId('grp');
+                      layersToAdd.push({
+                        id: groupId,
+                        name: groupName,
+                        visible: true,
+                        locked: false,
+                        opacity: 1,
+                        isGroup: true,
+                        collapsed: false,
+                        strokes: [],
+                      });
+                      for (let i = 0; i < layeredParts.length; i++) {
+                        const part = layeredParts[i];
+                        if (!part.pngBlob) continue;
+                        const partBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}_${i}`;
+                        await saveBlob(partBlobId, part.pngBlob, {
+                          name: `${groupName}-${part.id}.png`,
+                          type: 'image/png',
+                        });
+                        layersToAdd.push({
+                          id: generateId('lyr'),
+                          name: part.label,
+                          visible: true,
+                          locked: false,
+                          opacity: 1,
+                          blendMode: 'source-over' as const,
+                          groupId,
+                          rasterBlobId: partBlobId,
+                          strokes: [],
+                        });
+                      }
+                    } else if (pngBlob) {
+                      const rasterBlobId = `pxr_char_${targetId}_${Date.now().toString(36)}`;
+                      await saveBlob(rasterBlobId, pngBlob, {
+                        name: `${groupName}.png`,
+                        type: 'image/png',
+                      });
+                      layersToAdd.push({
+                        id: generateId('lyr'),
+                        name: groupName,
+                        visible: true,
+                        locked: false,
+                        opacity: 1,
+                        blendMode: 'source-over' as const,
+                        rasterBlobId,
+                        strokes: [],
+                      });
+                    }
+                    if (layersToAdd.length === 0) {
+                      onNotify('Nenhuma camada gerada para o Desenho Pixel.');
+                      return;
+                    }
+                    onUpdateVisual((prev) => {
+                      const hasExisting = prev.paintProjects.some((p) => p.id === targetId);
+                      const nextProjects = hasExisting
+                        ? prev.paintProjects.map((p) =>
+                            p.id === targetId
+                              ? {
+                                  ...p,
+                                  layers: [...p.layers, ...layersToAdd],
+                                  updatedAt: new Date().toISOString(),
+                                }
+                              : p
+                          )
+                        : [
+                            {
+                              id: targetId,
+                              name: `${groupName} (Pixel)`,
+                              mode: 'pixel' as const,
+                              width: 640,
+                              height: 1280,
+                              bgColor: '#FFFFFF',
+                              layers: layersToAdd,
+                              vectorShapes: [],
+                              updatedAt: new Date().toISOString(),
+                            },
+                            ...prev.paintProjects,
+                          ];
+                      return {
+                        ...prev,
+                        activeTool: 'novo',
+                        activePaintProjectId: targetId,
+                        paintProjects: nextProjects,
+                      };
+                    });
+                    onNotify(
+                      exportMode === 'layered_group'
+                        ? `Grupo "${groupName}" (${layersToAdd.length - 1} peças) enviado para o Desenho Pixel!`
+                        : `"${groupName}" adicionado como nova camada no Desenho Pixel!`
+                    );
+                  } catch {
+                    onNotify('Não foi possível enviar o personagem para o Desenho Pixel.');
+                  }
+                }
+              }}
+              onNotify={onNotify}
+            />
+          </div>
+        )}
+
         {activeTool === '3d' && activeScene && (
           <Visual3DView
             key={activeScene.id}
             sceneData={activeScene}
+            galleryItems={galleryData.items}
             onUpdateScene={(next) =>
               onUpdateVisual((prev) => ({
                 ...prev,

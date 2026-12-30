@@ -1,19 +1,24 @@
 import { useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import {
   AlignLeft,
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
+  Box,
   ChevronDown,
   ChevronRight,
   Clock,
   Crown,
   Flame,
   Gem,
+  GripVertical,
   ImagePlus,
   Link2,
   List,
   MapPin,
   Orbit,
+  Palette,
   Plus,
   Shield,
   Sparkles,
@@ -38,6 +43,7 @@ import {
 import { generateId } from '../../shared/utils/vaultLogic';
 import { AccessibleTooltip, Button, IconButton, Input, Select, Textarea, UiBadge } from '../ui';
 import { EntityCategoryIcon } from './EntityCard';
+import { Object3DPreview } from './Object3DPreview';
 
 export interface EntityFormProps {
   entity: WorldEntity;
@@ -84,6 +90,7 @@ export function EntityForm({
   onNotify,
 }: EntityFormProps) {
   const portraitInputRef = useRef<HTMLInputElement>(null);
+  const model3dInputRef = useRef<HTMLInputElement>(null);
   const [aliasInput, setAliasInput] = useState('');
   const [tagInput, setTagInput] = useState('');
   const [newStateLabel, setNewStateLabel] = useState('');
@@ -92,13 +99,21 @@ export function EntityForm({
   const [newStateEraId, setNewStateEraId] = useState(eras[0]?.id || '');
   const [newStateEventId, setNewStateEventId] = useState('');
   const [newStateChapterId, setNewStateChapterId] = useState('');
+  const [newStateImageUrl, setNewStateImageUrl] = useState<string>('');
+  const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
+  const [draggedAttr, setDraggedAttr] = useState<{ blockId: string; itemId: string } | null>(null);
 
   const categories = getAllCategories(customCategories).filter(
     (c) => !excludedTypes?.includes(c.id)
   );
   const activeCat = getCategoryMeta(entity.type, customCategories);
   const isCosmicEntity = entity.type === 'entidade';
+  const isObjectEntity = entity.type === 'item';
+  const isCreatureEntity = entity.type === 'criatura';
   const cosmicTier = Math.max(1, Math.min(5, Number(entity.fields?.cosmicTier || 5)));
+  const palettePrimary = entity.fields?.paletteColor || activeCat.accent;
+  const paletteSecondary = entity.fields?.paletteSecondary || '#94A3B8';
+  const paletteAccent = entity.fields?.paletteAccent || '#F59E0B';
 
   const patchEntity = (patch: Partial<WorldEntity>) => {
     onChange({
@@ -233,6 +248,96 @@ export function EntityForm({
     patchEntity({ blocks: entity.blocks.filter((b) => b.id !== blockId) });
   };
 
+  const reorderBlocks = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    const fromIdx = entity.blocks.findIndex((b) => b.id === fromId);
+    const toIdx = entity.blocks.findIndex((b) => b.id === toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const copy = [...entity.blocks];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    patchEntity({ blocks: copy });
+  };
+
+  const moveBlock = (blockId: string, delta: -1 | 1) => {
+    const idx = entity.blocks.findIndex((b) => b.id === blockId);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= entity.blocks.length) return;
+    const copy = [...entity.blocks];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    patchEntity({ blocks: copy });
+  };
+
+  const moveAttrItem = (blockId: string, itemId: string, delta: -1 | 1) => {
+    updateBlock(blockId, (b) => {
+      if (b.kind !== 'attributes') return b;
+      const idx = b.items.findIndex((i) => i.id === itemId);
+      const target = idx + delta;
+      if (idx < 0 || target < 0 || target >= b.items.length) return b;
+      const copy = [...b.items];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(target, 0, moved);
+      return { ...b, items: copy };
+    });
+  };
+
+  const reorderAttrItems = (blockId: string, fromItemId: string, toItemId: string) => {
+    if (fromItemId === toItemId) return;
+    updateBlock(blockId, (b) => {
+      if (b.kind !== 'attributes') return b;
+      const fromIdx = b.items.findIndex((i) => i.id === fromItemId);
+      const toIdx = b.items.findIndex((i) => i.id === toItemId);
+      if (fromIdx < 0 || toIdx < 0) return b;
+      const copy = [...b.items];
+      const [moved] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, moved);
+      return { ...b, items: copy };
+    });
+  };
+
+  const handleModel3DUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        patchEntity({
+          fields: {
+            ...(entity.fields || {}),
+            model3dUrl: reader.result,
+            model3dName: file.name,
+          },
+        });
+        onNotify?.(`Objeto 3D "${file.name}" carregado!`);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleStageImageUpload = (stateId: string | 'new', e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const dataUrl = reader.result;
+        if (stateId === 'new') {
+          setNewStateImageUrl(dataUrl);
+        } else {
+          patchEntity({
+            states: entity.states.map((st) =>
+              st.id === stateId ? { ...st, imageUrl: dataUrl } : st
+            ),
+          });
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleGalleryPaste = (blockId: string, e: ClipboardEvent<HTMLDivElement>) => {
     const items = Array.from(e.clipboardData?.items || []);
     const imgItem = items.find((it) => it.type.startsWith('image/'));
@@ -286,21 +391,23 @@ export function EntityForm({
   };
 
   const addStateMilestone = () => {
-    if (!newStateLabel.trim() && !newStateStatus.trim() && !newStateLocation.trim()) return;
+    if (!newStateLabel.trim() && !newStateStatus.trim() && !newStateLocation.trim() && !newStateImageUrl) return;
     const milestone: WorldEntityStateMilestone = {
       id: generateId('st'),
-      label: newStateLabel.trim() || 'Marco Temporal',
+      label: newStateLabel.trim() || (isCreatureEntity ? 'Estágio de Vida' : 'Marco Temporal'),
       eraId: newStateEraId || undefined,
       eventId: newStateEventId || undefined,
       chapterId: newStateChapterId || undefined,
       status: newStateStatus.trim() || undefined,
       location: newStateLocation.trim() || undefined,
+      imageUrl: newStateImageUrl || undefined,
       order: entity.states.length + 1,
     };
     patchEntity({ states: [...entity.states, milestone] });
     setNewStateLabel('');
     setNewStateStatus('');
     setNewStateLocation('');
+    setNewStateImageUrl('');
   };
 
   return (
@@ -311,13 +418,31 @@ export function EntityForm({
         className="wb-surface-card rounded-2xl border p-5 space-y-4 relative overflow-hidden shadow-[var(--surface-top-highlight)]"
         style={{
           borderColor: isCosmicEntity
-            ? `color-mix(in srgb, ${activeCat.accent} 45%, var(--wb-border-hairline))`
+            ? `color-mix(in srgb, ${palettePrimary} 48%, var(--wb-border-hairline))`
             : 'var(--wb-border-hairline)',
           background: isCosmicEntity
-            ? `radial-gradient(circle at 12% 10%, color-mix(in srgb, ${activeCat.accent} 22%, transparent), transparent 58%), var(--bg-surface)`
-            : `radial-gradient(circle at 10% 0%, color-mix(in srgb, ${activeCat.accent} 10%, transparent), transparent 50%), var(--bg-surface)`,
+            ? `radial-gradient(circle at 12% 10%, color-mix(in srgb, ${palettePrimary} 26%, transparent), transparent 58%), radial-gradient(circle at 88% 18%, color-mix(in srgb, ${paletteAccent} 16%, transparent), transparent 52%), var(--bg-surface)`
+            : `radial-gradient(circle at 10% 0%, color-mix(in srgb, ${palettePrimary} 11%, transparent), transparent 50%), var(--bg-surface)`,
         }}
       >
+        {isCosmicEntity && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 360 120"
+            className="pointer-events-none absolute top-0 right-0 w-64 h-24 opacity-30"
+            style={{ color: palettePrimary }}
+          >
+            <circle cx="290" cy="28" r="18" fill="none" stroke="currentColor" strokeWidth="0.8" strokeDasharray="3 3" />
+            <circle cx="290" cy="28" r="32" fill="none" stroke="currentColor" strokeWidth="0.5" opacity="0.6" />
+            <path d="M290 16 L293 25 L302 28 L293 31 L290 40 L287 31 L278 28 L287 25 Z" fill="currentColor" />
+            <circle cx="230" cy="48" r="1.8" fill="currentColor" />
+            <circle cx="256" cy="18" r="1.4" fill="currentColor" />
+            <circle cx="332" cy="56" r="1.6" fill="currentColor" />
+            <line x1="230" y1="48" x2="256" y2="18" stroke="currentColor" strokeWidth="0.5" opacity="0.5" />
+            <line x1="256" y1="18" x2="290" y2="28" stroke="currentColor" strokeWidth="0.5" opacity="0.5" />
+            <line x1="290" y1="28" x2="332" y2="56" stroke="currentColor" strokeWidth="0.5" opacity="0.5" />
+          </svg>
+        )}
         <div className="flex flex-col sm:flex-row gap-4 items-start">
           <div className="relative group shrink-0">
             <input
@@ -537,8 +662,122 @@ export function EntityForm({
                 )}
               </div>
             </div>
+
+            {/* Universal Cor / Paleta for ALL entry types */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-subtle)]/60">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                <Palette className="w-3.5 h-3.5" style={{ color: palettePrimary }} aria-hidden="true" />
+                <span>Cor / Paleta</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] cursor-pointer">
+                  <span>Primária</span>
+                  <input
+                    type="color"
+                    aria-label="Cor primária da paleta"
+                    value={palettePrimary}
+                    onChange={(e) =>
+                      patchEntity({
+                        fields: { ...(entity.fields || {}), paletteColor: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] cursor-pointer">
+                  <span>Secundária</span>
+                  <input
+                    type="color"
+                    aria-label="Cor secundária da paleta"
+                    value={paletteSecondary}
+                    onChange={(e) =>
+                      patchEntity({
+                        fields: { ...(entity.fields || {}), paletteSecondary: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] cursor-pointer">
+                  <span>Acento</span>
+                  <input
+                    type="color"
+                    aria-label="Cor de acento da paleta"
+                    value={paletteAccent}
+                    onChange={(e) =>
+                      patchEntity({
+                        fields: { ...(entity.fields || {}), paletteAccent: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded border border-[var(--border-subtle)] bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         </div>
+
+        {/* Visual 3D / Image Appearance for Objeto (item) */}
+        {isObjectEntity && (
+          <div className="pt-2 border-t border-[var(--border-subtle)]/70 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                <Box className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                <span>Aparência Visual (Imagem ou Objeto 3D)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={model3dInputRef}
+                  type="file"
+                  accept=".glb,.gltf,.obj"
+                  className="hidden"
+                  onChange={handleModel3DUpload}
+                />
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => portraitInputRef.current?.click()}
+                >
+                  <ImagePlus className="w-3 h-3" />
+                  <span>Imagem</span>
+                </Button>
+                <Button
+                  size="xs"
+                  variant="accent-soft"
+                  onClick={() => model3dInputRef.current?.click()}
+                >
+                  <Box className="w-3 h-3" />
+                  <span>Modelo 3D (.glb/.gltf/.obj)</span>
+                </Button>
+                {entity.fields?.model3dUrl && (
+                  <IconButton
+                    label="Remover modelo 3D"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      patchEntity({
+                        fields: {
+                          ...(entity.fields || {}),
+                          model3dUrl: '',
+                          model3dName: '',
+                        },
+                      })
+                    }
+                  >
+                    <X className="w-3 h-3 text-rose-400" />
+                  </IconButton>
+                )}
+              </div>
+            </div>
+            {entity.fields?.model3dUrl && (
+              <Object3DPreview
+                modelUrl={entity.fields.model3dUrl}
+                modelName={entity.fields.model3dName}
+                accentColor={palettePrimary}
+              />
+            )}
+          </div>
+        )}
 
         {/* Visual Aspect Grid uniting Domain + Location + Faction + Artifact + Rule for Entidade */}
         {isCosmicEntity && (
@@ -605,14 +844,38 @@ export function EntityForm({
           </div>
         </div>
 
-        {entity.blocks.map((blk) => (
+        {entity.blocks.map((blk, blkIdx) => (
           <div
             key={blk.id}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2.5"
+            draggable
+            onDragStart={(e) => {
+              e.stopPropagation();
+              setDraggedBlockId(blk.id);
+            }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (draggedBlockId && draggedBlockId !== blk.id) {
+                reorderBlocks(draggedBlockId, blk.id);
+              }
+              setDraggedBlockId(null);
+            }}
+            onDragEnd={() => setDraggedBlockId(null)}
+            className={`rounded-xl border bg-[var(--bg-surface)] p-3 space-y-2.5 transition-colors ${
+              draggedBlockId === blk.id
+                ? 'border-[var(--accent-primary)] opacity-75'
+                : 'border-[var(--border-subtle)]'
+            }`}
             onPaste={blk.kind === 'gallery' ? (e) => handleGalleryPaste(blk.id, e) : undefined}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <span
+                  aria-label="Arrastar para reordenar bloco"
+                  className="p-0.5 rounded text-[var(--text-secondary)] opacity-55 hover:opacity-100 cursor-grab shrink-0"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </span>
                 {blk.kind === 'toggle' && (
                   <button
                     type="button"
@@ -640,14 +903,34 @@ export function EntityForm({
                   className="bg-transparent text-xs font-semibold text-[var(--text-primary)] focus:outline-none w-full"
                 />
               </div>
-              <IconButton
-                label="Remover bloco"
-                size="xs"
-                variant="ghost"
-                onClick={() => removeBlock(blk.id)}
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-              </IconButton>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <IconButton
+                  label="Mover bloco para cima"
+                  size="xs"
+                  variant="ghost"
+                  disabled={blkIdx === 0}
+                  onClick={() => moveBlock(blk.id, -1)}
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </IconButton>
+                <IconButton
+                  label="Mover bloco para baixo"
+                  size="xs"
+                  variant="ghost"
+                  disabled={blkIdx === entity.blocks.length - 1}
+                  onClick={() => moveBlock(blk.id, 1)}
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </IconButton>
+                <IconButton
+                  label="Remover bloco"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => removeBlock(blk.id)}
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                </IconButton>
+              </div>
             </div>
 
             {blk.kind === 'text' && (
@@ -678,8 +961,32 @@ export function EntityForm({
 
             {blk.kind === 'attributes' && (
               <div className="space-y-1.5">
-                {blk.items.map((item) => (
-                  <div key={item.id} className="grid grid-cols-[1fr_1.4fr_auto] gap-1.5">
+                {blk.items.map((item, itemIdx) => (
+                  <div
+                    key={item.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.stopPropagation();
+                      setDraggedAttr({ blockId: blk.id, itemId: item.id });
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (draggedAttr && draggedAttr.blockId === blk.id) {
+                        reorderAttrItems(blk.id, draggedAttr.itemId, item.id);
+                      }
+                      setDraggedAttr(null);
+                    }}
+                    onDragEnd={() => setDraggedAttr(null)}
+                    className="grid grid-cols-[auto_1fr_1.4fr_auto] items-center gap-1.5"
+                  >
+                    <span
+                      aria-label="Arrastar para reordenar campo"
+                      className="p-0.5 text-[var(--text-secondary)] opacity-50 hover:opacity-100 cursor-grab"
+                    >
+                      <GripVertical className="w-3 h-3" />
+                    </span>
                     <Input
                       uiSize="xs"
                       value={item.key}
@@ -714,20 +1021,40 @@ export function EntityForm({
                       }
                       placeholder="Valor"
                     />
-                    <IconButton
-                      label="Remover linha"
-                      size="xs"
-                      variant="ghost"
-                      onClick={() =>
-                        updateBlock(blk.id, (b) =>
-                          b.kind === 'attributes'
-                            ? { ...b, items: b.items.filter((it) => it.id !== item.id) }
-                            : b
-                        )
-                      }
-                    >
-                      <X className="w-3 h-3" />
-                    </IconButton>
+                    <div className="flex items-center gap-0.5">
+                      <IconButton
+                        label="Subir campo"
+                        size="xs"
+                        variant="ghost"
+                        disabled={itemIdx === 0}
+                        onClick={() => moveAttrItem(blk.id, item.id, -1)}
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </IconButton>
+                      <IconButton
+                        label="Descer campo"
+                        size="xs"
+                        variant="ghost"
+                        disabled={itemIdx === blk.items.length - 1}
+                        onClick={() => moveAttrItem(blk.id, item.id, 1)}
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </IconButton>
+                      <IconButton
+                        label="Remover linha"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          updateBlock(blk.id, (b) =>
+                            b.kind === 'attributes'
+                              ? { ...b, items: b.items.filter((it) => it.id !== item.id) }
+                              : b
+                          )
+                        }
+                      >
+                        <X className="w-3 h-3" />
+                      </IconButton>
+                    </div>
                   </div>
                 ))}
                 <Button
@@ -929,11 +1256,15 @@ export function EntityForm({
         ))}
       </div>
 
-      {/* Marcos de Estado Temporal (Point-in-Time) */}
+      {/* Marcos de Estado Temporal / Estágios de Vida (Criatura) */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
           <Clock className="w-3.5 h-3.5" />
-          <span>Marcos Temporais ({entity.states.length})</span>
+          <span>
+            {isCreatureEntity
+              ? `Estágios de Vida & Desenvolvimento (${entity.states.length})`
+              : `Marcos Temporais (${entity.states.length})`}
+          </span>
         </div>
 
         {entity.states.length > 0 && (
@@ -945,9 +1276,22 @@ export function EntityForm({
               return (
                 <div
                   key={st.id}
-                  className="px-2.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/50 flex items-center justify-between gap-2 text-xs"
+                  className="px-2.5 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/50 flex items-center justify-between gap-2.5 text-xs"
                 >
-                  <div className="min-w-0 space-y-0.5">
+                  <label className="w-11 h-11 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden flex items-center justify-center shrink-0 cursor-pointer hover:border-[var(--accent-primary)]">
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleStageImageUpload(st.id, e)}
+                    />
+                    {st.imageUrl ? (
+                      <img src={st.imageUrl} alt={st.label} className="w-full h-full object-cover" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    )}
+                  </label>
+                  <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="font-semibold text-[var(--text-primary)] truncate">
                       {st.label}
                       {st.status ? ` · ${st.status}` : ''}
@@ -960,11 +1304,11 @@ export function EntityForm({
                         chName && `Cap.: ${chName}`,
                       ]
                         .filter(Boolean)
-                        .join(' · ') || 'Marco livre'}
+                        .join(' · ') || 'Estágio / Marco'}
                     </div>
                   </div>
                   <IconButton
-                    label="Remover marco"
+                    label="Remover estágio"
                     size="xs"
                     variant="ghost"
                     onClick={() =>
@@ -979,25 +1323,35 @@ export function EntityForm({
           </div>
         )}
 
-        <div className="grid sm:grid-cols-3 gap-1.5">
+        <div className="grid sm:grid-cols-4 gap-1.5 items-center">
           <Input
             uiSize="xs"
             value={newStateLabel}
             onChange={(e) => setNewStateLabel(e.target.value)}
-            placeholder="Marco (ex.: Era da Queda)"
+            placeholder={isCreatureEntity ? 'Estágio (ex.: Larva, Adulto)' : 'Marco (ex.: Era da Queda)'}
           />
           <Input
             uiSize="xs"
             value={newStateStatus}
             onChange={(e) => setNewStateStatus(e.target.value)}
-            placeholder="Novo status"
+            placeholder="Status / Porte"
           />
           <Input
             uiSize="xs"
             value={newStateLocation}
             onChange={(e) => setNewStateLocation(e.target.value)}
-            placeholder="Localização / Plano"
+            placeholder="Localização / Habitat"
           />
+          <label className="inline-flex items-center justify-center gap-1 h-[26px] px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer truncate">
+            <ImagePlus className="w-3 h-3 shrink-0" />
+            <span className="truncate">{newStateImageUrl ? 'Imagem ok' : 'Imagem do estágio'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => handleStageImageUpload('new', e)}
+            />
+          </label>
         </div>
         <div className="grid sm:grid-cols-4 gap-1.5">
           <Select uiSize="xs" value={newStateEraId} onChange={(e) => setNewStateEraId(e.target.value)}>

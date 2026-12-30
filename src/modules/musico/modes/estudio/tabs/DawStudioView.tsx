@@ -1738,12 +1738,12 @@ export function DawStudioView({
               {/* Loop Region */}
               {loopEnabled && (
                 <div
+                  aria-label={`Região de loop: batida ${loopStartBeat + 1} até ${loopEndBeat}`}
                   className="absolute top-0 h-2 bg-[var(--accent-primary)]/75 rounded-b-sm"
                   style={{
                     left: `${loopStartBeat * zoomX}px`,
                     width: `${Math.max(zoomX, (loopEndBeat - loopStartBeat) * zoomX)}px`,
                   }}
-                  title={`Loop: Beat ${loopStartBeat + 1} – ${loopEndBeat}`}
                 />
               )}
               {Array.from({ length: totalBeats }, (_, b) => {
@@ -2058,7 +2058,7 @@ export function DawStudioView({
                           backgroundColor: `${clip.color}cc`,
                           borderColor: clip.color,
                         }}
-                        title={`${clip.name} (${clip.lengthBeats} beats)`}
+                        aria-label={`Clipe ${clip.name} (${clip.lengthBeats} batidas)`}
                       >
                         <span className="truncate">{clip.name}</span>
                         <div className="flex items-center gap-0.5">

@@ -5,7 +5,9 @@ import {
   ArrowUp,
   BookMarked,
   CheckSquare,
+  ExternalLink,
   FileCode2,
+  FileSpreadsheet,
   FileText,
   Printer,
   Square,
@@ -27,12 +29,21 @@ import {
   printBrazilianEditorialPdf,
   type BrazilianPrintSize,
 } from '../../services/editorialExportService';
+import {
+  buildBibleGoogleDocHtml,
+  buildManuscriptGoogleDocHtml,
+  exportHtmlToGoogleDocs,
+} from '../../services/googleDocsExportService';
+import { getCategoryMeta } from '../../core/entities/entityRegistry';
 import { triggerBlobDownload } from '../../core/store/blobDb';
 import { triggerFileDownload } from '../../core/store/vaultDb';
 import { Button, Input, Modal, Select } from '../ui';
 
+export type ExportModalMode = 'literario' | 'manuscrito' | 'biblia';
+
 export interface ExportModalProps {
   open: boolean;
+  mode?: ExportModalMode;
   universe: Universe;
   chapters: VaultNote[];
   entities: WorldEntity[];
@@ -45,6 +56,7 @@ export interface ExportModalProps {
 
 export function ExportModal({
   open,
+  mode = 'manuscrito',
   universe,
   chapters,
   entities,
@@ -61,6 +73,8 @@ export function ExportModal({
   const [includeToc, setIncludeToc] = useState(true);
   const [printSize, setPrintSize] = useState<BrazilianPrintSize>('14x21');
   const [busy, setBusy] = useState<string | null>(null);
+  const [googleDocUrl, setGoogleDocUrl] = useState<string | null>(null);
+  const [googleDocNotice, setGoogleDocNotice] = useState<string | null>(null);
 
   const entitiesById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
 
@@ -118,12 +132,18 @@ export function ExportModal({
     });
   };
 
-  const runExport = async (kind: 'docx' | 'pdf' | 'epub' | 'md' | 'zip') => {
-    if (kind !== 'zip' && chosenChapters.length === 0) {
+  const runExport = async (
+    kind: 'docx' | 'pdf' | 'epub' | 'md' | 'zip' | 'gdocs' | 'bible_md' | 'bible_json' | 'bible_pdf'
+  ) => {
+    if (
+      (kind === 'docx' || kind === 'pdf' || kind === 'epub' || kind === 'md' || (kind === 'gdocs' && mode !== 'biblia')) &&
+      chosenChapters.length === 0
+    ) {
       onNotify('Selecione ao menos um capítulo para exportar.');
       return;
     }
     setBusy(kind);
+    setGoogleDocNotice(null);
     try {
       const opts = {
         bookTitle: bookTitle.trim() || universe.name || 'Obra Compilada',
@@ -132,7 +152,92 @@ export function ExportModal({
         chapters: chosenChapters,
         entitiesById,
       };
-      if (kind === 'docx') {
+      if (kind === 'gdocs') {
+        const isBible = mode === 'biblia';
+        const bibleList = entities.filter((e) => e.type !== 'personagem');
+        const html = isBible
+          ? buildBibleGoogleDocHtml({
+              universeName: universe.name,
+              entities: bibleList,
+              customCategories: universe.customCategories,
+            })
+          : buildManuscriptGoogleDocHtml(opts);
+        const docTitle = isBible ? `Bíblia do Mundo — ${universe.name}` : opts.bookTitle;
+        const outcome = await exportHtmlToGoogleDocs({ title: docTitle, htmlContent: html });
+        if (outcome.ok && outcome.result) {
+          setGoogleDocUrl(outcome.result.webViewLink);
+          setGoogleDocNotice(outcome.message);
+          onNotify(outcome.message);
+          window.open(outcome.result.webViewLink, '_blank', 'noopener,noreferrer');
+        } else {
+          if (outcome.fallbackHtml) {
+            triggerFileDownload(
+              `${safeSlug}${isBible ? '-biblia' : ''}-google-docs.html`,
+              outcome.fallbackHtml,
+              'text/html;charset=utf-8'
+            );
+          }
+          setGoogleDocUrl(null);
+          setGoogleDocNotice(outcome.message);
+          onNotify(outcome.message);
+        }
+      } else if (kind === 'bible_md') {
+        const bibleList = entities
+          .filter((e) => e.type !== 'personagem')
+          .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        const md = [
+          `# Bíblia do Mundo — ${universe.name}`,
+          '',
+          ...bibleList.map((ent) => {
+            const cat = getCategoryMeta(ent.type, universe.customCategories);
+            const parts = [
+              `## ${ent.name} (${cat.label})`,
+              ent.summary ? `> ${ent.summary}` : '',
+              ...ent.blocks.map((b) => {
+                if (b.kind === 'attributes') {
+                  return b.items
+                    .filter((i) => i.key || i.value)
+                    .map((i) => `- **${i.key}:** ${i.value || '—'}`)
+                    .join('\n');
+                }
+                if (b.kind === 'text' || b.kind === 'toggle') {
+                  return b.content ? `### ${b.title}\n${b.content}` : '';
+                }
+                return '';
+              }),
+            ].filter(Boolean);
+            return parts.join('\n\n');
+          }),
+        ].join('\n\n---\n\n');
+        triggerFileDownload(`${safeSlug}-biblia.md`, md, 'text/markdown;charset=utf-8');
+        onNotify(`Bíblia exportada em Markdown (${bibleList.length} verbetes).`);
+      } else if (kind === 'bible_pdf') {
+        const bibleList = entities.filter((e) => e.type !== 'personagem');
+        const html = buildBibleGoogleDocHtml({
+          universeName: universe.name,
+          entities: bibleList,
+          customCategories: universe.customCategories,
+        });
+        const win = window.open('', '_blank', 'noopener,noreferrer');
+        if (win) {
+          win.document.open();
+          win.document.write(html);
+          win.document.close();
+          setTimeout(() => win.print(), 250);
+          onNotify(`Livro da Bíblia pronto para impressão / PDF (${bibleList.length} verbetes).`);
+        } else {
+          triggerFileDownload(`${safeSlug}-biblia-livro.html`, html, 'text/html;charset=utf-8');
+          onNotify('Pop-up bloqueado — baixamos o Livro da Bíblia em HTML imprimível.');
+        }
+      } else if (kind === 'bible_json') {
+        const bibleList = entities.filter((e) => e.type !== 'personagem');
+        triggerFileDownload(
+          `${safeSlug}-biblia.json`,
+          JSON.stringify({ universe: universe.name, entities: bibleList }, null, 2),
+          'application/json;charset=utf-8'
+        );
+        onNotify(`Bíblia exportada em JSON (${bibleList.length} verbetes).`);
+      } else if (kind === 'docx') {
         const blob = await exportManuscriptToDocx(opts);
         triggerBlobDownload(`${safeSlug}.docx`, blob);
         onNotify(`DOCX pronto para revisão / KDP (${chosenChapters.length} capítulos).`);
@@ -166,15 +271,94 @@ export function ExportModal({
     }
   };
 
+  const modalTitle =
+    mode === 'biblia'
+      ? 'Exportação da Bíblia do Mundo'
+      : mode === 'literario'
+        ? 'Exportação do Estúdio Literário'
+        : 'Exportação Editorial BR & Backup Aberto';
+
+  const modalSubtitle =
+    mode === 'biblia'
+      ? 'Google Docs formatado, Dossiê Markdown, JSON aberto e Backup .ZIP'
+      : 'Google Docs, DOCX (KDP), PDF BR (UICLAP / Clube de Autores), EPUB 3 e Universo .ZIP';
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Exportação Editorial BR & Backup Aberto"
-      subtitle="DOCX (KDP), PDF pré-diagramado BR (UICLAP / Clube de Autores), EPUB 3 e Universo .ZIP"
+      title={modalTitle}
+      subtitle={modalSubtitle}
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
+        {googleDocNotice && (
+          <div className="rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10 px-3 py-2 text-xs flex items-center justify-between gap-2">
+            <span className="text-[var(--text-primary)]">{googleDocNotice}</span>
+            {googleDocUrl && (
+              <a
+                href={googleDocUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)] hover:underline shrink-0"
+              >
+                <span>Abrir Google Doc</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {mode === 'biblia' ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 p-3 text-xs text-[var(--text-secondary)]">
+              Serão exportados{' '}
+              <strong className="text-[var(--text-primary)]">
+                {entities.filter((e) => e.type !== 'personagem').length}
+              </strong>{' '}
+              verbetes da Bíblia do Mundo de <strong className="text-[var(--text-primary)]">{universe.name}</strong>, ordenados por categoria e nome.
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <Button
+                variant="primary"
+                size="md"
+                disabled={busy !== null}
+                onClick={() => void runExport('gdocs')}
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{busy === 'gdocs' ? 'Criando...' : 'Google Docs'}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={busy !== null}
+                onClick={() => void runExport('bible_pdf')}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Livro PDF</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={busy !== null}
+                onClick={() => void runExport('bible_md')}
+              >
+                <FileCode2 className="w-3.5 h-3.5" />
+                <span>Dossiê .MD</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={busy !== null}
+                onClick={() => void runExport('bible_json')}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>JSON Aberto</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
         <div className="grid sm:grid-cols-3 gap-2.5">
           <label className="space-y-1 text-xs">
             <span className="text-[11px] text-[var(--text-secondary)]">Título da Obra</span>
@@ -277,9 +461,18 @@ export function ExportModal({
         </div>
 
         {/* Export actions */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
           <Button
             variant="primary"
+            size="md"
+            disabled={busy !== null}
+            onClick={() => void runExport('gdocs')}
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{busy === 'gdocs' ? 'Criando...' : 'Google Docs'}</span>
+          </Button>
+          <Button
+            variant="secondary"
             size="md"
             disabled={busy !== null}
             onClick={() => void runExport('docx')}
@@ -315,6 +508,8 @@ export function ExportModal({
             <span>Markdown</span>
           </Button>
         </div>
+          </>
+        )}
 
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-[var(--text-secondary)]">

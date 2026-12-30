@@ -22,6 +22,7 @@ import {
   PenLine,
   Radio,
   SlidersHorizontal,
+  Sparkles,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -61,10 +62,18 @@ export const VISUAL_MODES: Array<ModuleModeItem<Exclude<VisualSubTool, 'edicao'>
   },
   {
     id: 'novo',
-    label: 'Novo',
-    desc: 'Pintura Pixel, Vetor SVG completo com ajustes e Personagem 2D.',
+    label: 'Desenho',
+    desc: 'Pintura Pixel, Colorize Mask, Vetor SVG completo com ajustes e rig 2D.',
     accent: '#DC2626',
     icon: PenLine,
+  },
+  {
+    id: 'personagem',
+    label: 'Estúdio de Personagens',
+    shortLabel: 'Personagens',
+    desc: 'Criador 2D de personagens, poses, expressões, guarda-roupas e exportação.',
+    accent: '#F59E0B',
+    icon: Sparkles,
   },
   {
     id: '3d',
@@ -114,6 +123,14 @@ export const LIBRARY_MODES: Array<ModuleModeItem<LibrarySubTool>> = [
     desc: 'Caderno unificado de citações, grifos e marcadores.',
     accent: '#A5B4FC',
     icon: Highlighter,
+  },
+  {
+    id: 'editor_pdf',
+    label: 'Editor PDF',
+    shortLabel: 'PDF',
+    desc: 'Editor interativo de páginas, marcações, mesclagem e extração de PDFs.',
+    accent: '#C4B5FD',
+    icon: FileText,
   },
 ];
 

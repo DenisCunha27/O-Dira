@@ -1,6 +1,7 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import {
+  ANIMATION_PRESETS_3D,
   applyEasing3D,
   bakeProceduralPresetToKeyframes,
   evaluateKeyframes3D,
@@ -81,5 +82,20 @@ describe('visual3dAnimation', () => {
   it('samples jump clip with positive air height at midpoint', () => {
     const midAir = sampleProceduralClip3D('jump', 0.5);
     assert.ok(midAir.rootY > 0.25);
+  });
+
+  it('names the 67 preset strictly "67" and drives alternating opposite-phase arms', () => {
+    const meta67 = ANIMATION_PRESETS_3D.find((p) => p.id === '67');
+    assert.ok(meta67);
+    assert.equal(meta67.label, '67');
+
+    const pQuarter = sampleProceduralClip3D('67', 0.25);
+    const pThreeQuarter = sampleProceduralClip3D('67', 0.75);
+    // At quarter phase (sin=+1), left arm rises higher (more negative rx) than right arm
+    assert.ok(pQuarter.joints.leftShoulder[0] < pQuarter.joints.rightShoulder[0]);
+    // At three-quarter phase (sin=-1), right arm rises higher than left arm
+    assert.ok(pThreeQuarter.joints.rightShoulder[0] < pThreeQuarter.joints.leftShoulder[0]);
+    // Wrists counter-bounce with palms angled inward/up
+    assert.ok(pQuarter.joints.leftWrist[0] > pQuarter.joints.rightWrist[0]);
   });
 });
