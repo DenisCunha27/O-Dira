@@ -1,0 +1,117 @@
+﻿{
+    "version":  1,
+    "source":  "RPG Maker MZ (Build 16562882) - newdata/img",
+    "tileSize":  48,
+    "totalFiles":  12,
+    "totalKB":  1245,
+    "assets":  [
+                   {
+                       "id":  "Inside_A5",
+                       "category":  "tilesets",
+                       "file":  "Inside_A5.png",
+                       "path":  "/assets/quime/tilesets/Inside_A5.png",
+                       "width":  384,
+                       "height":  768,
+                       "bytes":  111846
+                   },
+                   {
+                       "id":  "Inside_B",
+                       "category":  "tilesets",
+                       "file":  "Inside_B.png",
+                       "path":  "/assets/quime/tilesets/Inside_B.png",
+                       "width":  768,
+                       "height":  768,
+                       "bytes":  151335
+                   },
+                   {
+                       "id":  "Outside_A2",
+                       "category":  "tilesets",
+                       "file":  "Outside_A2.png",
+                       "path":  "/assets/quime/tilesets/Outside_A2.png",
+                       "width":  768,
+                       "height":  576,
+                       "bytes":  168515
+                   },
+                   {
+                       "id":  "Outside_A5",
+                       "category":  "tilesets",
+                       "file":  "Outside_A5.png",
+                       "path":  "/assets/quime/tilesets/Outside_A5.png",
+                       "width":  384,
+                       "height":  768,
+                       "bytes":  107483
+                   },
+                   {
+                       "id":  "Outside_B",
+                       "category":  "tilesets",
+                       "file":  "Outside_B.png",
+                       "path":  "/assets/quime/tilesets/Outside_B.png",
+                       "width":  768,
+                       "height":  768,
+                       "bytes":  161262
+                   },
+                   {
+                       "id":  "Outside_C",
+                       "category":  "tilesets",
+                       "file":  "Outside_C.png",
+                       "path":  "/assets/quime/tilesets/Outside_C.png",
+                       "width":  768,
+                       "height":  768,
+                       "bytes":  225930
+                   },
+                   {
+                       "id":  "Actor1",
+                       "category":  "characters",
+                       "file":  "Actor1.png",
+                       "path":  "/assets/quime/characters/Actor1.png",
+                       "width":  576,
+                       "height":  384,
+                       "bytes":  44291
+                   },
+                   {
+                       "id":  "Nature",
+                       "category":  "characters",
+                       "file":  "Nature.png",
+                       "path":  "/assets/quime/characters/Nature.png",
+                       "width":  576,
+                       "height":  384,
+                       "bytes":  35668
+                   },
+                   {
+                       "id":  "People1",
+                       "category":  "characters",
+                       "file":  "People1.png",
+                       "path":  "/assets/quime/characters/People1.png",
+                       "width":  576,
+                       "height":  384,
+                       "bytes":  33335
+                   },
+                   {
+                       "id":  "Actor1",
+                       "category":  "faces",
+                       "file":  "Actor1.png",
+                       "path":  "/assets/quime/faces/Actor1.png",
+                       "width":  576,
+                       "height":  288,
+                       "bytes":  85223
+                   },
+                   {
+                       "id":  "Nature",
+                       "category":  "faces",
+                       "file":  "Nature.png",
+                       "path":  "/assets/quime/faces/Nature.png",
+                       "width":  576,
+                       "height":  288,
+                       "bytes":  71022
+                   },
+                   {
+                       "id":  "People1",
+                       "category":  "faces",
+                       "file":  "People1.png",
+                       "path":  "/assets/quime/faces/People1.png",
+                       "width":  576,
+                       "height":  288,
+                       "bytes":  78955
+                   }
+               ]
+}

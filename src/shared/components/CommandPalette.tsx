@@ -24,6 +24,7 @@ import {
   Play,
   Search,
   Settings,
+  Sprout,
   Sun,
   Users,
   X,
@@ -1208,6 +1209,7 @@ export function CommandPalette({
     if (entry.id === 'mod_biblioteca') return <BookMarked className="w-4 h-4" />;
     if (entry.id === 'mod_musico') return <Music2 className="w-4 h-4" />;
     if (entry.id === 'mod_pontual') return <Calendar className="w-4 h-4" />;
+    if (entry.id === 'mod_quime') return <Sprout className="w-4 h-4" />;
     if (entry.icon === 'book') return <BookMarked className="w-4 h-4" />;
     if (entry.icon === 'highlight') return <Highlighter className="w-4 h-4" />;
     if (entry.icon === 'dictionary') return <Languages className="w-4 h-4" />;

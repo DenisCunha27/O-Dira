@@ -144,6 +144,7 @@ export function BaseHubView({
     biblioteca: `${(libraryData.books || []).length}`,
     musico: `${musicData.albums.length + musicData.tracks.length + musicData.sfxItems.length}`,
     pontual: `${(calendarData.todos || []).filter((t) => !t.checked).length + (calendarData.events || []).length}`,
+    quime: '1 mapa',
   };
 
   const commitName = () => {

@@ -596,7 +596,8 @@ export type ArtModuleId =
   | 'literario'
   | 'biblioteca'
   | 'musico'
-  | 'pontual';
+  | 'pontual'
+  | 'quime';
 
 export type ArchiveSection = 'arq_inicio' | 'arq_biblioteca' | 'arq_museu';
 export type WorldBuildingSubTab = 'biblia' | 'personagens' | 'dicionario' | 'mapas' | 'cronologia';

@@ -36,6 +36,7 @@ const LiteraryModuleView = lazy(() => import('./modules/literario'));
 const LibraryModuleView = lazy(() => import('./modules/biblioteca'));
 const MusicModuleView = lazy(() => import('./modules/musico'));
 const PontualModuleView = lazy(() => import('./modules/pontual'));
+const QuimeModuleView = lazy(() => import('./modules/quime'));
 const GlobalChatView = lazy(() =>
   import('./space/chat/GlobalChatView').then((m) => ({ default: m.GlobalChatView }))
 );
@@ -834,6 +835,13 @@ function ODirãShell() {
                           onSelectStudyDocId={app.setActiveStudyDocId}
                           onCreateStudyDocForSubject={app.handleCreateStudyDocForSubject}
                           onNotify={app.showNotice}
+                        />
+                      )}
+
+                      {app.activeArtModule === 'quime' && (
+                        <QuimeModuleView
+                          key={app.activeSpaceId}
+                          workspaceName={app.activeUniverse.name}
                         />
                       )}
                     </div>

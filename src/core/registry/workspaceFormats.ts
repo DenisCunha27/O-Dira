@@ -5,6 +5,7 @@ import {
   Home,
   Music,
   Palette,
+  Sprout,
   type LucideIcon,
 } from 'lucide-react';
 import type { ArtModuleId, Universe } from '../types/vault';
@@ -78,6 +79,16 @@ export const ART_MODULES: ArtModuleMeta[] = [
     icon: Calendar,
     iconName: 'calendar',
     accentColor: '#38BDF8',
+  },
+  {
+    id: 'quime',
+    label: 'Quimê',
+    subtitle: 'Vila Cozy · Canvas 2D · RPG Maker MZ',
+    description:
+      'Espaço jogável 2D com clima aconchegante, sprites e tilesets nativos do RPG Maker MZ e Y-sorting real.',
+    icon: Sprout,
+    iconName: 'sprout',
+    accentColor: '#4ADE80',
   },
 ];
 

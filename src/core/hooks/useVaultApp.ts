@@ -1153,6 +1153,7 @@ export function useVaultApp() {
         case 'pontual':
           setCalendarSection('cal_inicio');
           break;
+        case 'quime':
         case 'base':
         default:
           break;
@@ -2620,6 +2621,7 @@ export function useVaultApp() {
       }
       return 'documentos';
     }
+    if (activeArtModule === 'quime') return 'base';
     return activeArtModule;
   }, [activeArtModule, literaryTool, literaryIdeaTab]);
 
