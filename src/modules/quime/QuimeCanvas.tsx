@@ -97,7 +97,8 @@ export function QuimeCanvas({
             nextMap,
             portal.targetTx,
             portal.targetTy,
-            portal.targetDirection
+            portal.targetDirection,
+            true
           );
         });
       },
@@ -198,6 +199,10 @@ export function QuimeCanvas({
   useEffect(() => {
     engineRef.current?.setCharacterLinks(characterLinks);
   }, [characterLinks]);
+
+  useEffect(() => {
+    engineRef.current?.setAllMaps(allMaps);
+  }, [allMaps]);
 
   useEffect(() => {
     engineRef.current?.setEditorState(editor);

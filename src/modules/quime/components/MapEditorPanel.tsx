@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowLeftRight,
   Download,
   Eraser,
   MapPin,
@@ -14,12 +16,16 @@ import {
   X,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import { isPortalTargetValid } from '../mapIntegrity';
 import { AVAILABLE_TILESETS } from '../storage';
 import type {
+  Direction,
   EditorLayer,
   EditorTool,
   LiteraryCharacterSummary,
+  MapInteractable,
   MapNpcSpawn,
+  MapPortal,
   PlayerAppearance,
   QuimeEditorState,
   QuimeMapData,
@@ -48,7 +54,13 @@ export interface MapEditorPanelProps {
   onClose: () => void;
   onSelectMap: (mapId: string) => void;
   onCreateMap: (name: string, w: number, h: number, isIndoor: boolean) => void;
+  onDeleteMap: (mapId: string) => void;
   onResizeMap: (w: number, h: number) => void;
+  onUpdatePortal: (portalId: string, patch: Partial<MapPortal>) => void;
+  onDeletePortal: (portalId: string) => void;
+  onCreateReturnPortal: (portal: MapPortal) => void;
+  onUpdateInteractable: (id: string, patch: Partial<MapInteractable>) => void;
+  onDeleteInteractable: (id: string) => void;
   onChangeEditor: (patch: Partial<QuimeEditorState>) => void;
   onUndo: () => void;
   onExportMap: () => void;
@@ -180,7 +192,13 @@ export function MapEditorPanel({
   onClose,
   onSelectMap,
   onCreateMap,
+  onDeleteMap,
   onResizeMap,
+  onUpdatePortal,
+  onDeletePortal,
+  onCreateReturnPortal,
+  onUpdateInteractable,
+  onDeleteInteractable,
   onChangeEditor,
   onUndo,
   onExportMap,
@@ -295,6 +313,18 @@ export function MapEditorPanel({
                   <Plus className="w-[15px] h-[15px]" strokeWidth={1.75} />
                 </button>
               </AccessibleTooltip>
+              {maps.length > 1 && (
+                <AccessibleTooltip content="Excluir mapa atual" side="bottom">
+                  <button
+                    type="button"
+                    aria-label="Excluir mapa atual"
+                    onClick={() => onDeleteMap(currentMap.id)}
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                  </button>
+                </AccessibleTooltip>
+              )}
             </div>
 
             {creatingMap && (
@@ -458,10 +488,179 @@ export function MapEditorPanel({
             </div>
 
             {/* Tileset palette */}
-            <TilesetPalette
-              selection={editor.selection}
-              onSelect={(sel) => onChangeEditor({ selection: sel, tool: 'brush', placingNpcId: null })}
-            />
+            {editor.layer !== 'portals' && (
+              <TilesetPalette
+                selection={editor.selection}
+                onSelect={(sel) => onChangeEditor({ selection: sel, tool: 'brush', placingNpcId: null })}
+              />
+            )}
+
+            {/* Portal links inspector when editing portals */}
+            {editor.layer === 'portals' && (
+              <div className="flex flex-col gap-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Portais ({(currentMap.portals ?? []).length})
+                </div>
+                {(currentMap.portals ?? []).length === 0 ? (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Clique no mapa com o pincel para criar um portal.
+                  </p>
+                ) : (
+                  (currentMap.portals ?? []).map((portal) => {
+                    const allMapsMap = Object.fromEntries(maps.map((m) => [m.id, m]));
+                    const check = isPortalTargetValid(portal, allMapsMap);
+                    const targetMap = allMapsMap[portal.targetMapId];
+                    return (
+                      <div
+                        key={portal.id}
+                        className={`p-2 rounded-lg border flex flex-col gap-1.5 ${
+                          check.valid
+                            ? 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                            : 'border-amber-400/60 bg-amber-500/10'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className="text-[10px] font-semibold text-sky-300"
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
+                            ({Math.floor(portal.tx)},{Math.floor(portal.ty)})
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {!check.valid && (
+                              <AccessibleTooltip content={check.reason ?? 'Portal inválido'} side="top">
+                                <span className="text-amber-300 inline-flex items-center">
+                                  <AlertTriangle className="w-[13px] h-[13px]" strokeWidth={2} />
+                                </span>
+                              </AccessibleTooltip>
+                            )}
+                            <AccessibleTooltip content="Criar/atualizar portal de retorno" side="top">
+                              <button
+                                type="button"
+                                aria-label="Criar ou atualizar portal de retorno"
+                                onClick={() => onCreateReturnPortal(portal)}
+                                disabled={!targetMap}
+                                className="w-6 h-6 inline-flex items-center justify-center rounded border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-emerald-200 disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowLeftRight className="w-[13px] h-[13px]" strokeWidth={1.75} />
+                              </button>
+                            </AccessibleTooltip>
+                            <AccessibleTooltip content="Excluir portal" side="top">
+                              <button
+                                type="button"
+                                aria-label="Excluir portal"
+                                onClick={() => onDeletePortal(portal.id)}
+                                className="w-6 h-6 inline-flex items-center justify-center rounded border border-red-400/30 text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="w-[13px] h-[13px]" strokeWidth={1.75} />
+                              </button>
+                            </AccessibleTooltip>
+                          </div>
+                        </div>
+                        <select
+                          value={portal.targetMapId}
+                          aria-label="Mapa destino do portal"
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            const nextMap = allMapsMap[nextId];
+                            onUpdatePortal(portal.id, {
+                              targetMapId: nextId,
+                              targetTx: nextMap ? Math.min(nextMap.width - 1, Math.floor(portal.targetTx)) : 0,
+                              targetTy: nextMap ? Math.min(nextMap.height - 1, Math.floor(portal.targetTy)) : 0,
+                              label: nextMap ? `Ir para ${nextMap.name}` : portal.label,
+                            });
+                          }}
+                          className="h-7 px-1.5 rounded-md border border-[var(--border-subtle)] bg-[#141714] text-[11px] text-[var(--text-primary)]"
+                        >
+                          {!targetMap && <option value={portal.targetMapId}>Mapa removido</option>}
+                          {maps.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            value={Math.floor(portal.targetTx)}
+                            aria-label="Coordenada X de destino"
+                            onChange={(e) => onUpdatePortal(portal.id, { targetTx: Number(e.target.value) })}
+                            className="w-12 h-6 px-1 rounded border border-[var(--border-subtle)] bg-[#141714] text-center text-[10px]"
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          />
+                          <input
+                            type="number"
+                            value={Math.floor(portal.targetTy)}
+                            aria-label="Coordenada Y de destino"
+                            onChange={(e) => onUpdatePortal(portal.id, { targetTy: Number(e.target.value) })}
+                            className="w-12 h-6 px-1 rounded border border-[var(--border-subtle)] bg-[#141714] text-center text-[10px]"
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          />
+                          <select
+                            value={portal.targetDirection}
+                            aria-label="Direção de chegada"
+                            onChange={(e) => onUpdatePortal(portal.id, { targetDirection: e.target.value as Direction })}
+                            className="flex-1 h-6 px-1 rounded border border-[var(--border-subtle)] bg-[#141714] text-[10px]"
+                          >
+                            <option value="down">Baixo</option>
+                            <option value="up">Cima</option>
+                            <option value="left">Esq</option>
+                            <option value="right">Dir</option>
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+
+            {/* Active tile descriptions (interactables) */}
+            {(currentMap.interactables ?? []).length > 0 && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-col gap-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300/90">
+                  Descrições ({(currentMap.interactables ?? []).length})
+                </span>
+                {(currentMap.interactables ?? []).map((obj) => (
+                  <div
+                    key={obj.id}
+                    className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col gap-1"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <input
+                        type="text"
+                        value={obj.label}
+                        aria-label="Título da descrição"
+                        onChange={(e) => onUpdateInteractable(obj.id, { label: e.target.value })}
+                        className="flex-1 h-6 px-1.5 rounded border border-[var(--border-subtle)] bg-transparent text-[10px] font-semibold"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Apagar descrição"
+                        onClick={() => onDeleteInteractable(obj.id)}
+                        className="w-6 h-6 inline-flex items-center justify-center rounded border border-red-400/30 text-red-300 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-[12px] h-[12px]" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={obj.lines.join('\n')}
+                      aria-label="Texto da descrição"
+                      onChange={(e) =>
+                        onUpdateInteractable(obj.id, {
+                          lines: e.target.value.split('\n').filter((l) => l.trim().length > 0),
+                        })
+                      }
+                      className="w-full p-1 rounded border border-[var(--border-subtle)] bg-[#141714] text-[10px] resize-none"
+                    />
+                    <span className="text-[9px] text-[var(--text-secondary)]" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      Tile ({Math.floor(obj.tx)},{Math.floor(obj.ty)})
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Resize grid */}
             <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center gap-1.5">

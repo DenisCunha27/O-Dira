@@ -1,5 +1,6 @@
 import { CABANA_INTERIOR_MAP } from './data/cabanaInteriorMap';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
+import { removeOrphanedPortals, sanitizeMapInteractables } from './mapIntegrity';
 import type {
   MzGridTilesetSpec,
   PlayerAppearance,
@@ -60,10 +61,14 @@ export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
     if (!parsed || typeof parsed !== 'object' || !parsed.maps || Object.keys(parsed.maps).length === 0) {
       return createDefaultSave();
     }
+    const cleanedMaps: Record<string, QuimeMapData> = {};
+    for (const [id, m] of Object.entries(parsed.maps)) {
+      cleanedMaps[id] = sanitizeMapInteractables(m);
+    }
     return {
       version: 1,
       player: parsed.player ?? cloneData(DEFAULT_PLAYER_APPEARANCE),
-      maps: parsed.maps,
+      maps: removeOrphanedPortals(cleanedMaps),
       npcAssignments: parsed.npcAssignments ?? {},
     };
   } catch {
@@ -73,7 +78,15 @@ export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
 
 export function saveQuimeProject(workspaceKey: string, save: QuimeProjectSave): void {
   try {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}${workspaceKey}`, JSON.stringify(save));
+    const sanitizedMaps: Record<string, QuimeMapData> = {};
+    for (const [id, m] of Object.entries(save.maps)) {
+      sanitizedMaps[id] = sanitizeMapInteractables(m);
+    }
+    const sanitizedSave: QuimeProjectSave = {
+      ...save,
+      maps: removeOrphanedPortals(sanitizedMaps),
+    };
+    localStorage.setItem(`${STORAGE_KEY_PREFIX}${workspaceKey}`, JSON.stringify(sanitizedSave));
   } catch {
     // Ignore storage quota errors gracefully
   }

@@ -22,6 +22,11 @@ import { AccessibleTooltip } from '../../shared/ui';
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import { MapEditorPanel } from './components/MapEditorPanel';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
+import {
+  removeInteractablesInTileRect,
+  removeOrphanedPortals,
+  sanitizeMapInteractables,
+} from './mapIntegrity';
 import { QuimeCanvas } from './QuimeCanvas';
 import {
   cloneData,
@@ -36,7 +41,9 @@ import {
 } from './storage';
 import type {
   ActiveDialogueState,
+  Direction,
   LiteraryCharacterSummary,
+  MapInteractable,
   MapNpcSpawn,
   MapPortal,
   NpcEmoteKind,
@@ -233,6 +240,9 @@ export function QuimeModuleView({
           const grid = withTs[editor.layer];
           if (editor.tool === 'eraser') {
             if (grid[ty]) grid[ty][tx] = null;
+            if (editor.layer === 'groundDetails') {
+              return removeInteractablesInTileRect(withTs, tx, ty, 1, 1);
+            }
           } else {
             for (let dy = 0; dy < sel.th; dy++) {
               for (let dx = 0; dx < sel.tw; dx++) {
@@ -243,6 +253,9 @@ export function QuimeModuleView({
                 }
               }
             }
+            if (editor.layer === 'groundDetails') {
+              return removeInteractablesInTileRect(withTs, tx, ty, sel.tw, sel.th);
+            }
           }
           return withTs;
         }
@@ -252,6 +265,7 @@ export function QuimeModuleView({
             withTs.propsYSort = withTs.propsYSort.filter(
               (p) => !(tx >= Math.floor(p.x) && tx < Math.floor(p.x) + p.tw && ty >= Math.floor(p.y) && ty < Math.floor(p.y) + p.th)
             );
+            return removeInteractablesInTileRect(withTs, tx, ty, 1, 1);
           } else if (phase === 'down') {
             withTs.propsYSort.push({
               id: `prop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
@@ -268,6 +282,7 @@ export function QuimeModuleView({
                   ? { ox: 8, oy: (sel.th - 1) * 48 + 14, w: Math.max(24, sel.tw * 48 - 16), h: 28 }
                   : undefined,
             });
+            return removeInteractablesInTileRect(withTs, tx, ty, sel.tw, sel.th);
           }
           return withTs;
         }
@@ -440,9 +455,117 @@ export function QuimeModuleView({
     setUndoStack([]);
   }, []);
 
+  const handleDeleteMap = useCallback(
+    (mapId: string) => {
+      setSave((prev) => {
+        const keys = Object.keys(prev.maps);
+        if (keys.length <= 1) return prev;
+        const nextMaps = { ...prev.maps };
+        delete nextMaps[mapId];
+        const cleaned = removeOrphanedPortals(nextMaps);
+        if (activeMapId === mapId) {
+          const fallback = Object.keys(cleaned)[0];
+          if (fallback) setActiveMapId(fallback);
+        }
+        return { ...prev, maps: cleaned };
+      });
+      setUndoStack([]);
+    },
+    [activeMapId]
+  );
+
+  const handleUpdatePortal = useCallback(
+    (portalId: string, patch: Partial<MapPortal>) => {
+      mutateCurrentMap(
+        (map) => ({
+          ...map,
+          portals: (map.portals ?? []).map((p) => (p.id === portalId ? { ...p, ...patch } : p)),
+        }),
+        false
+      );
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleDeletePortal = useCallback(
+    (portalId: string) => {
+      mutateCurrentMap((map) => ({
+        ...map,
+        portals: (map.portals ?? []).filter((p) => p.id !== portalId),
+      }));
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleCreateReturnPortal = useCallback(
+    (portal: MapPortal) => {
+      const reverseDir: Record<Direction, Direction> = {
+        up: 'down',
+        down: 'up',
+        left: 'right',
+        right: 'left',
+      };
+      setSave((prev) => {
+        const target = prev.maps[portal.targetMapId];
+        if (!target) return prev;
+        const returnId = `ret-${portal.id}`;
+        const existingPortals = target.portals ?? [];
+        const returnPortal: MapPortal = {
+          id: returnId,
+          tx: Math.max(0, Math.min(target.width - 1, Math.floor(portal.targetTx))),
+          ty: Math.max(0, Math.min(target.height - 1, Math.floor(portal.targetTy))),
+          tw: 1,
+          th: 1,
+          targetMapId: currentMap.id,
+          targetTx: Math.floor(portal.tx),
+          targetTy: Math.floor(portal.ty),
+          targetDirection: reverseDir[portal.targetDirection],
+          label: `Voltar para ${currentMap.name}`,
+        };
+        const hasExisting = existingPortals.some((p) => p.id === returnId);
+        const nextPortals = hasExisting
+          ? existingPortals.map((p) => (p.id === returnId ? returnPortal : p))
+          : [...existingPortals, returnPortal];
+        return {
+          ...prev,
+          maps: {
+            ...prev.maps,
+            [target.id]: { ...target, portals: nextPortals },
+          },
+        };
+      });
+    },
+    [currentMap.id, currentMap.name]
+  );
+
+  const handleUpdateInteractable = useCallback(
+    (id: string, patch: Partial<MapInteractable>) => {
+      mutateCurrentMap(
+        (map) => ({
+          ...map,
+          interactables: (map.interactables ?? []).map((o) =>
+            o.id === id ? { ...o, ...patch } : o
+          ),
+        }),
+        false
+      );
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleDeleteInteractable = useCallback(
+    (id: string) => {
+      mutateCurrentMap((map) => ({
+        ...map,
+        interactables: (map.interactables ?? []).filter((o) => o.id !== id),
+      }));
+    },
+    [mutateCurrentMap]
+  );
+
   const handleResizeMap = useCallback(
     (w: number, h: number) => {
-      mutateCurrentMap((map) => resizeMapGrid(map, w, h));
+      mutateCurrentMap((map) => sanitizeMapInteractables(resizeMapGrid(map, w, h)));
     },
     [mutateCurrentMap]
   );
@@ -451,23 +574,28 @@ export function QuimeModuleView({
     const imported = await readJsonFile<QuimeMapData | QuimeProjectSave>(file);
     if (!imported || typeof imported !== 'object') return;
     if ('maps' in imported && imported.maps) {
+      const cleanedMaps: Record<string, QuimeMapData> = {};
+      for (const [id, m] of Object.entries(imported.maps)) {
+        cleanedMaps[id] = sanitizeMapInteractables(m);
+      }
       setSave({
         version: 1,
         player: imported.player ?? save.player,
-        maps: imported.maps,
+        maps: removeOrphanedPortals(cleanedMaps),
         npcAssignments: imported.npcAssignments ?? {},
       });
-      const firstId = Object.keys(imported.maps)[0];
+      const firstId = Object.keys(cleanedMaps)[0];
       if (firstId) setActiveMapId(firstId);
       setUndoStack([]);
       return;
     }
     if ('ground' in imported && 'id' in imported) {
+      const cleaned = sanitizeMapInteractables(imported);
       setSave((prev) => ({
         ...prev,
-        maps: { ...prev.maps, [imported.id]: imported },
+        maps: removeOrphanedPortals({ ...prev.maps, [cleaned.id]: cleaned }),
       }));
-      setActiveMapId(imported.id);
+      setActiveMapId(cleaned.id);
       setUndoStack([]);
     }
   }, [save.player]);
@@ -788,7 +916,13 @@ export function QuimeModuleView({
             setUndoStack([]);
           }}
           onCreateMap={handleCreateMap}
+          onDeleteMap={handleDeleteMap}
           onResizeMap={handleResizeMap}
+          onUpdatePortal={handleUpdatePortal}
+          onDeletePortal={handleDeletePortal}
+          onCreateReturnPortal={handleCreateReturnPortal}
+          onUpdateInteractable={handleUpdateInteractable}
+          onDeleteInteractable={handleDeleteInteractable}
           onChangeEditor={(patch) => setEditor((prev) => ({ ...prev, ...patch }))}
           onUndo={handleUndo}
           onExportMap={() => downloadJsonFile(`${currentMap.id}.json`, currentMap)}

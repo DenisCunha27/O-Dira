@@ -149,6 +149,8 @@ export interface MapInteractable {
   radiusPx: number;
   lines: string[];
   speaker?: string;
+  /** Quando true, não é removida automaticamente mesmo se o tile não tiver prop/detalhe. */
+  isInvisibleTrigger?: boolean;
 }
 
 export interface CollisionRect {

@@ -1,4 +1,11 @@
 import {
+  buildStaticColliderRects,
+  findNearestWalkableTile,
+  hasGroundAtTile,
+  isPortalTargetValid,
+  resolveArrivalTile,
+} from './mapIntegrity';
+import {
   getCharacterFrameRect,
   getGridTileRect,
   MzAssetBank,
@@ -98,8 +105,11 @@ export class QuimeEngine {
   private runtimeNpcs: RuntimeNpc[] = [];
   private fireflies: Firefly[] = [];
   private characterLinks: Record<string, LiteraryCharacterSummary | undefined> = {};
+  private allMapsRef: Record<string, QuimeMapData> = {};
   private editorState: QuimeEditorState | null = null;
   private hoverTile: { tx: number; ty: number } | null = null;
+  /** Anti-loop: impede reativar o portal de chegada até o jogador sair dele. */
+  private blockedPortalIds = new Set<string>();
 
   private zoom: ZoomLevel;
   private timeOfDay: TimeOfDay;
@@ -166,29 +176,40 @@ export class QuimeEngine {
   }
 
   private buildStaticColliders(): CollisionRect[] {
+    return buildStaticColliderRects(this.map);
+  }
+
+  /**
+   * Teleporte de segurança (Unstuck via BFS) para jogador e NPCs.
+   * Só desloca quem estiver fora do mapa, sem chão ou dentro de colisão.
+   */
+  ensureSafePositions(): void {
     const t = this.map.tileSize;
-    const list: CollisionRect[] = [];
-
-    for (const c of this.map.collisions) {
-      list.push({
-        x: c.tx * t,
-        y: c.ty * t,
-        w: c.tw * t,
-        h: c.th * t,
-      });
+    const footRect = this.getFootRect(this.playerX, this.playerY);
+    if (this.intersectsWorld(footRect)) {
+      const safe = findNearestWalkableTile(
+        this.map,
+        this.playerX / t,
+        this.playerY / t
+      );
+      this.playerX = (safe.tx + 0.5) * t;
+      this.playerY = (safe.ty + 0.5) * t;
     }
 
-    for (const prop of this.map.propsYSort) {
-      if (!prop.collision) continue;
-      list.push({
-        x: prop.x * t + prop.collision.ox,
-        y: prop.y * t + prop.collision.oy,
-        w: prop.collision.w,
-        h: prop.collision.h,
-      });
+    for (const npc of this.runtimeNpcs) {
+      const npcRect: CollisionRect = {
+        x: npc.x - 10,
+        y: npc.y - 8,
+        w: 20,
+        h: 12,
+      };
+      if (this.intersectsStaticOrVoid(npcRect)) {
+        const safe = findNearestWalkableTile(this.map, npc.x / t, npc.y / t);
+        npc.x = (safe.tx + 0.5) * t;
+        npc.y = (safe.ty + 0.5) * t;
+        npc.moving = false;
+      }
     }
-
-    return list;
   }
 
   private buildRuntimeNpcs(): RuntimeNpc[] {
@@ -240,6 +261,7 @@ export class QuimeEngine {
     if (this.disposed) return;
 
     this.ready = true;
+    this.ensureSafePositions();
     this.centerCameraInstant();
     this.lastTs = performance.now();
     this.emitHud();
@@ -250,7 +272,8 @@ export class QuimeEngine {
     nextMap: QuimeMapData,
     spawnTx: number,
     spawnTy: number,
-    spawnDir: Direction
+    spawnDir: Direction,
+    fromPortal = false
   ): Promise<void> {
     this.ready = false;
     this.keys.clear();
@@ -264,13 +287,30 @@ export class QuimeEngine {
     if (this.disposed) return;
 
     this.map = nextMap;
-    this.playerX = (spawnTx + 0.5) * nextMap.tileSize;
-    this.playerY = (spawnTy + 0.5) * nextMap.tileSize;
-    this.playerDir = spawnDir;
     this.staticColliders = this.buildStaticColliders();
     this.runtimeNpcs = this.buildRuntimeNpcs();
     this.fireflies = this.createFireflies(26);
-    this.portalCooldown = 0.7;
+
+    const safeTile = fromPortal
+      ? resolveArrivalTile(nextMap, spawnTx, spawnTy, spawnDir)
+      : findNearestWalkableTile(nextMap, spawnTx, spawnTy);
+
+    this.playerX = (safeTile.tx + 0.5) * nextMap.tileSize;
+    this.playerY = (safeTile.ty + 0.5) * nextMap.tileSize;
+    this.playerDir = spawnDir;
+    this.ensureSafePositions();
+
+    // Anti-loop: bloqueia qualquer portal sob o ponto de chegada até o jogador sair dele
+    this.blockedPortalIds.clear();
+    const pRect = this.getFootRect(this.playerX, this.playerY);
+    const t = nextMap.tileSize;
+    for (const p of nextMap.portals ?? []) {
+      if (this.rectsOverlap(pRect, { x: p.tx * t, y: p.ty * t, w: p.tw * t, h: p.th * t })) {
+        this.blockedPortalIds.add(p.id);
+      }
+    }
+
+    this.portalCooldown = 0.5;
     this.centerCameraInstant();
     this.ready = true;
     this.emitHud();
@@ -315,10 +355,18 @@ export class QuimeEngine {
     this.characterLinks = links;
   }
 
+  setAllMaps(maps: Record<string, QuimeMapData>): void {
+    this.allMapsRef = maps;
+  }
+
   setEditorState(editor: QuimeEditorState | null): void {
+    const wasEditing = Boolean(this.editorState?.active);
     this.editorState = editor;
     if (editor?.active) {
       this.isMoving = false;
+    } else if (wasEditing && this.ready) {
+      // Unstuck automático ao sair do Modo Editar e voltar para o Modo Jogar
+      this.ensureSafePositions();
     }
   }
 
@@ -334,6 +382,9 @@ export class QuimeEngine {
     this.map = nextMap;
     this.staticColliders = this.buildStaticColliders();
     this.runtimeNpcs = this.buildRuntimeNpcs();
+    if (!this.editorState?.active) {
+      this.ensureSafePositions();
+    }
     this.emitHud();
   }
 
@@ -585,9 +636,10 @@ export class QuimeEngine {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   }
 
-  private intersectsWorld(rect: CollisionRect, ignoreNpcId?: string): boolean {
-    const worldW = this.map.width * this.map.tileSize;
-    const worldH = this.map.height * this.map.tileSize;
+  private intersectsStaticOrVoid(rect: CollisionRect): boolean {
+    const t = this.map.tileSize;
+    const worldW = this.map.width * t;
+    const worldH = this.map.height * t;
 
     if (
       rect.x < 4 ||
@@ -598,9 +650,25 @@ export class QuimeEngine {
       return true;
     }
 
+    // Vazio = Bloqueado: todos os tiles cobertos pela hitbox precisam ter chão válido
+    const minTx = Math.floor(rect.x / t);
+    const maxTx = Math.floor((rect.x + rect.w - 0.01) / t);
+    const minTy = Math.floor(rect.y / t);
+    const maxTy = Math.floor((rect.y + rect.h - 0.01) / t);
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        if (!hasGroundAtTile(this.map, tx, ty)) return true;
+      }
+    }
+
     for (let i = 0; i < this.staticColliders.length; i++) {
       if (this.rectsOverlap(rect, this.staticColliders[i])) return true;
     }
+    return false;
+  }
+
+  private intersectsWorld(rect: CollisionRect, ignoreNpcId?: string): boolean {
+    if (this.intersectsStaticOrVoid(rect)) return true;
 
     for (let i = 0; i < this.runtimeNpcs.length; i++) {
       const npc = this.runtimeNpcs[i];
@@ -761,13 +829,31 @@ export class QuimeEngine {
   }
 
   private checkAutoPortal(): void {
-    if (this.portalCooldown > 0 || !this.map.portals || !this.onPortalEnter) return;
+    if (!this.map.portals || !this.onPortalEnter) return;
     const t = this.map.tileSize;
     const pRect = this.getFootRect(this.playerX, this.playerY);
 
+    // Libera travas anti-loop dos portais que o jogador já deixou completamente
+    for (const lockedId of Array.from(this.blockedPortalIds)) {
+      const portal = this.map.portals.find((p) => p.id === lockedId);
+      if (
+        !portal ||
+        !this.rectsOverlap(pRect, { x: portal.tx * t, y: portal.ty * t, w: portal.tw * t, h: portal.th * t })
+      ) {
+        this.blockedPortalIds.delete(lockedId);
+      }
+    }
+
+    if (this.portalCooldown > 0) return;
+
     for (const p of this.map.portals) {
+      if (this.blockedPortalIds.has(p.id)) continue;
       if (this.rectsOverlap(pRect, { x: p.tx * t, y: p.ty * t, w: p.tw * t, h: p.th * t })) {
-        this.portalCooldown = 0.85;
+        if (Object.keys(this.allMapsRef).length > 0 && !isPortalTargetValid(p, this.allMapsRef).valid) {
+          continue;
+        }
+        this.blockedPortalIds.add(p.id);
+        this.portalCooldown = 0.65;
         this.onPortalEnter(p);
         return;
       }
@@ -1178,12 +1264,36 @@ export class QuimeEngine {
         }
       }
 
-      if (this.map.portals && (this.showDebugHitboxes || this.editorState?.layer === 'portals')) {
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
+      if (this.map.portals && (this.showDebugHitboxes || this.editorState?.layer === 'portals' || editing)) {
         for (const p of this.map.portals) {
+          const check =
+            Object.keys(this.allMapsRef).length > 0
+              ? isPortalTargetValid(p, this.allMapsRef)
+              : { valid: true };
+          ctx.strokeStyle = check.valid ? 'rgba(56, 189, 248, 0.95)' : 'rgba(245, 158, 11, 0.98)';
+          ctx.fillStyle = check.valid ? 'rgba(56, 189, 248, 0.24)' : 'rgba(245, 158, 11, 0.32)';
           ctx.fillRect(p.tx * t, p.ty * t, p.tw * t, p.th * t);
           ctx.strokeRect(p.tx * t, p.ty * t, p.tw * t, p.th * t);
+          if (!check.valid && editing) {
+            ctx.fillStyle = '#fef3c7';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.fillText('!', p.tx * t + (p.tw * t) / 2 - 3, p.ty * t + (p.th * t) / 2 + 5);
+          }
+        }
+      }
+
+      // Indicador discreto de descrições/interações ativas nos tiles no modo edição
+      if (editing && this.map.interactables) {
+        for (const obj of this.map.interactables) {
+          const cx = obj.tx * t;
+          const cy = obj.ty * t;
+          ctx.fillStyle = obj.isInvisibleTrigger ? 'rgba(167, 139, 250, 0.95)' : 'rgba(251, 191, 36, 0.95)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#1a1512';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
         }
       }
 
