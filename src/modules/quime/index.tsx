@@ -545,7 +545,7 @@ export function QuimeModuleView({
               label: meta?.title ?? gameId,
               tx: cx,
               ty: cy,
-              radiusPx: 68,
+              radiusPx: Math.max(68, Math.max(prop.tw, prop.th) * 35),
               minigameId: gameId,
               linkedPropId: prop.id,
               lines: [],

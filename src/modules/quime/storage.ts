@@ -14,7 +14,7 @@ import type {
   TileRef,
 } from './types';
 
-const STORAGE_KEY_PREFIX = 'odira_quime_save_v3_';
+const STORAGE_KEY_PREFIX = 'odira_quime_save_v4_';
 
 export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearance = {
   name: 'Viajante',
