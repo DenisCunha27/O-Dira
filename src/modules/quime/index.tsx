@@ -218,7 +218,6 @@ export function QuimeModuleView({
   const lastStrokeCellRef = useRef<string>('');
   const presencePublisherRef = useRef<QuimePresencePublisher | null>(null);
   const houseSaveTimerRef = useRef<number | null>(null);
-  const adminPublishTimerRef = useRef<number | null>(null);
 
   const isAdmin = isQuimeAdminUser(authUser?.email);
   const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
@@ -402,23 +401,6 @@ export function QuimeModuleView({
           houseSaveTimerRef.current = window.setTimeout(() => {
             void saveOwnHouseToCloud(authUser, houseRecord, nextMap);
           }, 700);
-        } else if (
-          isAdmin &&
-          authUser &&
-          !nextMap.id.startsWith(HOUSE_MAP_PREFIX)
-        ) {
-          // Permanent auto-publish for Admin city edits (zero Git required!)
-          if (adminPublishTimerRef.current !== null) {
-            window.clearTimeout(adminPublishTimerRef.current);
-          }
-          adminPublishTimerRef.current = window.setTimeout(() => {
-            void publishGlobalMapAsAdmin(authUser, nextMap, weather, timeOfDay).then((ok) => {
-              if (ok) {
-                setAdminPublishToast('SALVO P/ TODOS!');
-                window.setTimeout(() => setAdminPublishToast(null), 1800);
-              }
-            });
-          }, 900);
         }
 
         return {
@@ -430,7 +412,7 @@ export function QuimeModuleView({
         };
       });
     },
-    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap, isAdmin, timeOfDay, weather]
+    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap]
   );
 
   const handleUndo = useCallback(() => {
