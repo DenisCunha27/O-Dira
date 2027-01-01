@@ -94,17 +94,17 @@ export function getLotOriginCoords(lotIndex: number): { x: number; y: number; do
   const col = lotIndex % 2;
   const row = Math.floor(lotIndex / 2);
   const x = col === 0 ? 7 : 22;
-  const y = 4.4 + row * 8;
+  const y = 3.0 + row * 8;
   return {
     x,
     y,
-    doorTx: x + 0.9,
-    doorTy: y + 3.05,
+    doorTx: x + 2.0,
+    doorTy: y + 4.85,
   };
 }
 
 /**
- * Cria o interior inicial da casa de um jogador clonando o molde padrão (com cama + guarda-roupas)
+ * Cria o interior inicial da casa de um jogador clonando o molde oficial (`cabana-interior.json`)
  * e vinculando o portal de saída exatamente à porta do seu lote na Área Residencial.
  */
 export function createInitialUserHouseMap(
@@ -126,12 +126,12 @@ export function createInitialUserHouseMap(
     {
       id: 'exit-user-house',
       tx: 5,
-      ty: 8.85,
+      ty: 9.729166666666666,
       tw: 2,
-      th: 0.85,
+      th: 0.6,
       targetMapId: AREA_RESIDENCIAL_MAP.id,
-      targetTx: doorTx + 0.6,
-      targetTy: doorTy + 1.2,
+      targetTx: doorTx + 0.5,
+      targetTy: doorTy + 1.15,
       targetDirection: 'down',
       label: 'Sair para Área Residencial',
     },
@@ -205,19 +205,49 @@ function buildDynamicLotProps(
 ): MapPropInstance[] {
   const { x, y } = getLotOriginCoords(lotIndex);
   const prefix = `dyn-lot-${lotIndex + 1}`;
+  const houseHue = roofHue || 330;
+  // Exatamente as peças da casa antiga da personagem em `vila-quime-pracinha.json` (ancoradas em x=17, y=3)
   return [
     {
-      id: `${prefix}-roof`,
+      id: `${prefix}-roof-l`,
       sheet: 'Outside_C',
       tx: 8,
       ty: 3,
-      tw: 3,
+      tw: 2,
       th: 3,
       x,
       y,
-      hue: roofHue || undefined,
-      sortYOffset: 138,
-      collision: { ox: 4, oy: 48, w: 136, h: 92 },
+      hue: houseHue,
+      shadow: true,
+      sortYOffset: 180,
+      collision: { ox: 4, oy: 72, w: 92, h: 68 },
+    },
+    {
+      id: `${prefix}-roof-r`,
+      sheet: 'Outside_C',
+      tx: 9,
+      ty: 3,
+      tw: 2,
+      th: 3,
+      x: x + 2,
+      y,
+      hue: houseHue,
+      shadow: true,
+      sortYOffset: 180,
+      collision: { ox: 0, oy: 72, w: 92, h: 68 },
+    },
+    {
+      id: `${prefix}-win`,
+      sheet: 'Outside_B',
+      tx: 7,
+      ty: 12,
+      tw: 1,
+      th: 2,
+      x: x + 0.5,
+      y: y + 2.9166666666666667,
+      hue: houseHue,
+      shadow: true,
+      sortYOffset: 76,
     },
     {
       id: `${prefix}-door`,
@@ -226,32 +256,24 @@ function buildDynamicLotProps(
       ty: 14,
       tw: 1,
       th: 2,
-      x: x + 1,
-      y: y + 1.55,
-      hue: roofHue || undefined,
-      sortYOffset: 94,
+      x: x + 2.2708333333333335,
+      y: y + 3.4375,
+      hue: houseHue,
+      shadow: true,
+      sortYOffset: 76,
     },
     {
-      id: `${prefix}-win-l`,
+      id: `${prefix}-planter`,
       sheet: 'Outside_B',
-      tx: 1,
-      ty: 14,
+      tx: 14,
+      ty: 4,
       tw: 1,
-      th: 2,
-      x: x + 0.05,
-      y: y + 1.35,
-      sortYOffset: 94,
-    },
-    {
-      id: `${prefix}-win-r`,
-      sheet: 'Outside_B',
-      tx: 1,
-      ty: 14,
-      tw: 1,
-      th: 2,
-      x: x + 1.95,
-      y: y + 1.35,
-      sortYOffset: 94,
+      th: 1,
+      x: x + 1.2916666666666667,
+      y: y + 4.583333333333333,
+      hue: 355,
+      shadow: true,
+      collision: { ox: 10, oy: 18, w: 28, h: 24 },
     },
     {
       id: `${prefix}-sign`,
@@ -260,8 +282,8 @@ function buildDynamicLotProps(
       ty: 1,
       tw: 1,
       th: 1,
-      x: x + 3.25,
-      y: y + 2.4,
+      x: x + 3.85,
+      y: y + 4.2,
       shadow: true,
       objectAction: 'sign',
       description: signText,
@@ -771,12 +793,12 @@ export async function claimOrMoveUserHouseToLot(
       {
         id: 'exit-user-house',
         tx: 5,
-        ty: 8.85,
+        ty: 9.729166666666666,
         tw: 2,
-        th: 0.85,
+        th: 0.6,
         targetMapId: AREA_RESIDENCIAL_MAP.id,
-        targetTx: doorTx + 0.6,
-        targetTy: doorTy + 1.2,
+        targetTx: doorTx + 0.5,
+        targetTy: doorTy + 1.15,
         targetDirection: 'down',
         label: 'Sair para Área Residencial',
       },
