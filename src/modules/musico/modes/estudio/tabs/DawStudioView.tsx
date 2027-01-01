@@ -116,7 +116,7 @@ export interface DawStudioViewProps {
   onNotify?: (msg: string) => void;
 }
 
-const TRACK_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
+const TRACK_COLORS = ['#6366f1', '#EC4899', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
 
 function dbToGain(db: number): number {
   if (db <= -48) return 0;
@@ -240,13 +240,13 @@ export function DawStudioView({
         id: generateId('trk'),
         name: 'Bateria / Beat',
         kind: 'drum',
-        color: '#10b981',
+        color: '#EC4899',
         muted: false,
         solo: false,
         armed: false,
         volumeDb: -2,
         pan: 0,
-        clips: [{ id: generateId('clp'), name: 'Groove Principal', startBeat: 0, lengthBeats: 16, color: '#10b981' }],
+        clips: [{ id: generateId('clp'), name: 'Groove Principal', startBeat: 0, lengthBeats: 16, color: '#EC4899' }],
         showAutomation: false,
         automationLane: 'volume',
         volumeAutomation: [
@@ -1270,7 +1270,7 @@ export function DawStudioView({
                 aria-label={isPlaying ? 'Pausar' : 'Reproduzir'}
                 className={`h-7 w-8 inline-flex items-center justify-center rounded-md transition-transform active:scale-[0.96] cursor-pointer ${
                   isPlaying
-                    ? 'bg-emerald-300 text-zinc-950 shadow-sm'
+                    ? 'bg-pink-300 text-zinc-950 shadow-sm'
                     : 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] hover:brightness-110'
                 }`}
               >
@@ -1301,7 +1301,7 @@ export function DawStudioView({
               aria-label="MIDI"
               className={`rounded-lg border px-2 py-1 text-[11px] font-mono font-semibold transition ${
                 midiPopoverOpen
-                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                  ? 'border-pink-400 bg-pink-500/25 text-pink-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800'
               }`}
             >
@@ -1324,8 +1324,8 @@ export function DawStudioView({
               disabled={importingAudio}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer ${
                 importMenuOpen
-                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
-                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                  ? 'border-pink-400 bg-pink-500/25 text-pink-200'
+                  : 'border-pink-500/40 bg-pink-500/15 text-pink-200 hover:bg-pink-500/25'
               } disabled:opacity-50`}
             >
               <FolderInput className="h-3.5 w-3.5" />
@@ -1337,7 +1337,7 @@ export function DawStudioView({
             <div className="odira-popover-enter absolute left-0 top-full z-40 mt-2 w-80 sm:w-96 max-h-[70vh] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] p-3 shadow-[var(--shadow-elevated)] backdrop-blur-md space-y-3 text-xs text-[var(--cg-ink)]">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
                 <span className="font-semibold text-[var(--cg-ink)]">Importar Áudio para a DAW</span>
-                <label className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:brightness-105">
+                <label className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#F472B6] px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:brightness-105">
                   <Upload className="h-3 w-3" />
                   Do Computador
                   <input
@@ -1366,18 +1366,18 @@ export function DawStudioView({
                     type="button"
                     disabled={importingAudio || !importSources?.pianoRoll?.notes?.length}
                     onClick={() => void handleImportFromPianoRoll()}
-                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#34D399]/50 disabled:opacity-45 cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#F472B6]/50 disabled:opacity-45 cursor-pointer"
                   >
-                    <Music2 className="h-3.5 w-3.5 text-[#34D399] shrink-0" />
+                    <Music2 className="h-3.5 w-3.5 text-[#F472B6] shrink-0" />
                     <span className="truncate">Piano-Roll</span>
                   </button>
                   <button
                     type="button"
                     disabled={importingAudio || !importSources?.sequencer}
                     onClick={() => void handleImportFromSequencer()}
-                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#34D399]/50 disabled:opacity-45 cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-2 text-left text-[11px] hover:border-[#F472B6]/50 disabled:opacity-45 cursor-pointer"
                   >
-                    <AudioLines className="h-3.5 w-3.5 text-[#34D399] shrink-0" />
+                    <AudioLines className="h-3.5 w-3.5 text-[#F472B6] shrink-0" />
                     <span className="truncate">Sequenciador</span>
                   </button>
                 </div>
@@ -1396,10 +1396,10 @@ export function DawStudioView({
                         type="button"
                         disabled={importingAudio}
                         onClick={() => void handleImportFromAudioStudio(proj)}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#F472B6]/50 cursor-pointer"
                       >
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <SlidersHorizontal className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <SlidersHorizontal className="h-3 w-3 text-[#F472B6] shrink-0" />
                           <span className="truncate">{proj.audioTrack?.name || proj.name}</span>
                         </span>
                         <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
@@ -1424,10 +1424,10 @@ export function DawStudioView({
                         type="button"
                         disabled={importingAudio}
                         onClick={() => void handleImportFromBlobId(trk.blobId, trk.title, trk.duration)}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#F472B6]/50 cursor-pointer"
                       >
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <Disc3 className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <Disc3 className="h-3 w-3 text-[#F472B6] shrink-0" />
                           <span className="truncate">{trk.title}</span>
                         </span>
                         <span className="text-[10px] text-[var(--cg-ink-muted)] truncate max-w-[90px]">
@@ -1452,10 +1452,10 @@ export function DawStudioView({
                         type="button"
                         disabled={importingAudio}
                         onClick={() => void handleImportFromBlobId(sfx.blobId, sfx.name, sfx.duration)}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#34D399]/50 cursor-pointer"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-left text-[11px] hover:border-[#F472B6]/50 cursor-pointer"
                       >
                         <span className="flex items-center gap-1.5 min-w-0">
-                          <Sparkles className="h-3 w-3 text-[#34D399] shrink-0" />
+                          <Sparkles className="h-3 w-3 text-[#F472B6] shrink-0" />
                           <span className="truncate">{sfx.name}</span>
                         </span>
                         <span className="text-[10px] font-mono text-[var(--cg-ink-muted)] shrink-0">
@@ -1498,7 +1498,7 @@ export function DawStudioView({
               aria-pressed={metronomeOn}
               className={`rounded-lg border px-2 py-1 text-[11px] ${
                 metronomeOn
-                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                  ? 'border-pink-500/60 bg-pink-500/20 text-pink-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-400'
               }`}
             >
@@ -1514,7 +1514,7 @@ export function DawStudioView({
               aria-pressed={loopEnabled}
               className={`rounded-lg border p-1.5 ${
                 loopEnabled
-                  ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200'
+                  ? 'border-pink-500/60 bg-pink-500/20 text-pink-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-400'
               }`}
             >
@@ -1572,7 +1572,7 @@ export function DawStudioView({
               aria-pressed={bladeMode}
               className={`rounded-lg border p-1.5 ${
                 bladeMode
-                  ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                  ? 'border-pink-400 bg-pink-500/25 text-pink-200'
                   : 'border-zinc-700 bg-zinc-900 text-zinc-300'
               }`}
             >
@@ -1611,7 +1611,7 @@ export function DawStudioView({
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('download')}
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2 py-1.5 text-[11px] font-medium text-pink-200 hover:bg-pink-500/25 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
               .WAV
@@ -1623,7 +1623,7 @@ export function DawStudioView({
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('vinyl')}
-              className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2 py-1.5 text-[11px] font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg bg-[#F472B6] px-2 py-1.5 text-[11px] font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50"
             >
               <Disc3 className="h-3.5 w-3.5" />
               Vinil
@@ -1635,7 +1635,7 @@ export function DawStudioView({
               type="button"
               disabled={rendering}
               onClick={() => void handleAction('sfx')}
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+              className="flex items-center gap-1 rounded-lg border border-pink-500/40 bg-pink-500/15 px-2 py-1.5 text-[11px] font-medium text-pink-200 hover:bg-pink-500/25 disabled:opacity-50"
             >
               <Sparkles className="h-3.5 w-3.5" />
               SFX
@@ -1652,7 +1652,7 @@ export function DawStudioView({
             <div className="relative flex w-56 shrink-0 items-center justify-between border-r border-[var(--border-subtle)] px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-[var(--cg-ink-muted)]">
               <span className="tabular-nums">FAIXAS ({tracks.length})</span>
               <div className="flex items-center gap-1.5">
-                <span className="font-mono tabular-nums text-emerald-400 font-semibold">
+                <span className="font-mono tabular-nums text-pink-400 font-semibold">
                   B{(playheadBeat + 1).toFixed(1)}
                 </span>
                 <AccessibleTooltip content="Adicionar nova faixa (Synth, Bateria, Áudio ou Microfone)" side="bottom">
@@ -1684,7 +1684,7 @@ export function DawStudioView({
                       onClick={() => { addTrack('drum'); setAddTrackMenuOpen(false); }}
                       className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--hover-tint)]"
                     >
-                      <Plus className="h-3 w-3 text-emerald-400" /> Drum / Beat
+                      <Plus className="h-3 w-3 text-pink-400" /> Drum / Beat
                     </button>
                   </AccessibleTooltip>
                   <AccessibleTooltip content="Criar faixa para importar ou organizar samples de áudio" side="right">
@@ -1764,10 +1764,10 @@ export function DawStudioView({
               })}
               {/* Playhead Cap & Line */}
               <div
-                className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                className="pointer-events-none absolute top-0 bottom-0 z-20 w-[2px] bg-pink-400 shadow-[0_0_8px_rgba(244,114,182,0.75)]"
                 style={{ left: `${playheadBeat * zoomX}px` }}
               >
-                <div className="w-2.5 h-2.5 -ml-[4px] bg-emerald-400 rotate-45 -mt-0.5 rounded-[1px] shadow-sm" />
+                <div className="w-2.5 h-2.5 -ml-[4px] bg-pink-400 rotate-45 -mt-0.5 rounded-[1px] shadow-sm" />
               </div>
               </div>
             </AccessibleTooltip>
@@ -1812,7 +1812,7 @@ export function DawStudioView({
                       />
                     </AccessibleTooltip>
                     <AccessibleTooltip content={`Importar arquivo de áudio nesta faixa (${track.name})`} side="top">
-                      <label className="cursor-pointer text-zinc-500 hover:text-emerald-400">
+                      <label className="cursor-pointer text-zinc-500 hover:text-pink-400">
                         <Upload className="h-3 w-3" />
                         <input
                           type="file"
@@ -1916,7 +1916,7 @@ export function DawStudioView({
                     {/* Live level meter */}
                     <div className="ml-auto h-1.5 w-10 overflow-hidden rounded bg-zinc-950">
                       <div
-                        className="h-full bg-emerald-400 transition-all duration-75"
+                        className="h-full bg-pink-400 transition-all duration-75"
                         style={{
                           width: `${
                             track.muted ? 0 : Math.round(meterLevel * dbToGain(track.volumeDb) * 100)
@@ -1944,7 +1944,7 @@ export function DawStudioView({
                           )
                         }
                         aria-label={`Volume da faixa ${track.name} em dB`}
-                        className="w-16 accent-emerald-500"
+                        className="w-16 accent-pink-500"
                       />
                     </AccessibleTooltip>
                     <span className="w-8 font-mono">{track.volumeDb}dB</span>
@@ -1982,7 +1982,7 @@ export function DawStudioView({
                 <div
                   className={`relative flex-1 transition-colors ${
                     dragOverTrackId === track.id
-                      ? 'bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/60'
+                      ? 'bg-pink-500/15 ring-1 ring-inset ring-pink-400/60'
                       : trackIdx % 2 === 1
                         ? 'bg-[#0F131B]'
                         : 'bg-[#0B0E14]'
@@ -2110,7 +2110,7 @@ export function DawStudioView({
 
                   {/* Playhead */}
                   <div
-                    className="pointer-events-none absolute top-0 bottom-0 z-10 w-[2px] bg-emerald-400/95 shadow-[0_0_6px_rgba(52,211,153,0.5)]"
+                    className="pointer-events-none absolute top-0 bottom-0 z-10 w-[2px] bg-pink-400/95 shadow-[0_0_6px_rgba(244,114,182,0.5)]"
                     style={{ left: `${playheadBeat * zoomX}px` }}
                   />
                 </div>

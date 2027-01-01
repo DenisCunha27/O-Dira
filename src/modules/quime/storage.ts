@@ -1,4 +1,6 @@
+import { AREA_RESIDENCIAL_MAP } from './data/areaResidencialMap';
 import { CABANA_INTERIOR_MAP } from './data/cabanaInteriorMap';
+import { CASA_PADRAO_INTERIOR_MAP } from './data/casaPadraoInteriorMap';
 import { CASA_PERSONAGEM_MAP } from './data/casaPersonagemMap';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import {
@@ -14,7 +16,8 @@ import type {
   TileRef,
 } from './types';
 
-const STORAGE_KEY_PREFIX = 'odira_quime_save_v4_';
+const STORAGE_KEY_PREFIX = 'odira_quime_save_v5a_';
+const LEGACY_STORAGE_KEY_PREFIX = 'odira_quime_save_v4_';
 
 export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearance = {
   name: 'Viajante',
@@ -46,37 +49,89 @@ export function cloneData<T>(value: T): T {
   return structuredClone(value);
 }
 
+export function createOfficialMapsRecord(): Record<string, QuimeMapData> {
+  return {
+    [VILA_QUIME_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(VILA_QUIME_MAP))),
+    [CASA_PERSONAGEM_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(CASA_PERSONAGEM_MAP))),
+    [CABANA_INTERIOR_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(CABANA_INTERIOR_MAP))),
+    [AREA_RESIDENCIAL_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(AREA_RESIDENCIAL_MAP))),
+    [CASA_PADRAO_INTERIOR_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(CASA_PADRAO_INTERIOR_MAP))),
+  };
+}
+
 export function createDefaultSave(): QuimeProjectSave {
   return {
-    version: 3,
+    version: 5,
+    ownerUid: 'local-player',
+    mapId: VILA_QUIME_MAP.id,
+    weather: 'clear',
+    timeOfDay: 'manha',
+    avatarRecipe: undefined,
+    savedLooks: [],
     player: cloneData(DEFAULT_PLAYER_APPEARANCE),
-    maps: {
-      [VILA_QUIME_MAP.id]: normalizeMapLights(cloneData(VILA_QUIME_MAP)),
-      [CASA_PERSONAGEM_MAP.id]: normalizeMapLights(cloneData(CASA_PERSONAGEM_MAP)),
-      [CABANA_INTERIOR_MAP.id]: normalizeMapLights(cloneData(CABANA_INTERIOR_MAP)),
-    },
+    maps: removeOrphanedPortals(createOfficialMapsRecord()),
     npcAssignments: {},
   };
 }
 
 export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
   try {
-    const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${workspaceKey}`);
-    if (!raw) return createDefaultSave();
-    const parsed = JSON.parse(raw) as Partial<QuimeProjectSave>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.maps || Object.keys(parsed.maps).length === 0) {
-      return createDefaultSave();
+    const rawV5 = localStorage.getItem(`${STORAGE_KEY_PREFIX}${workspaceKey}`);
+    if (rawV5) {
+      const parsed = JSON.parse(rawV5) as Partial<QuimeProjectSave>;
+      if (parsed && typeof parsed === 'object' && parsed.maps && Object.keys(parsed.maps).length > 0) {
+        const official = createOfficialMapsRecord();
+        const cleanedMaps: Record<string, QuimeMapData> = { ...official };
+        for (const [id, m] of Object.entries(parsed.maps)) {
+          cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
+        }
+        const player = parsed.player ?? cloneData(DEFAULT_PLAYER_APPEARANCE);
+        return {
+          version: 5,
+          ownerUid: parsed.ownerUid ?? 'local-player',
+          mapId: parsed.mapId ?? VILA_QUIME_MAP.id,
+          weather: parsed.weather ?? 'clear',
+          timeOfDay: parsed.timeOfDay ?? 'manha',
+          avatarRecipe: parsed.avatarRecipe ?? player.character.recipe,
+          savedLooks: parsed.savedLooks ?? [],
+          player: {
+            ...player,
+            avatarRecipe: player.character.recipe ?? parsed.avatarRecipe,
+          },
+          maps: removeOrphanedPortals(cleanedMaps),
+          npcAssignments: parsed.npcAssignments ?? {},
+        };
+      }
     }
-    const cleanedMaps: Record<string, QuimeMapData> = {};
-    for (const [id, m] of Object.entries(parsed.maps)) {
-      cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
+
+    // Migração suave v4 -> v5A: preserva o visual do jogador e npcAssignments, carregando a nova Vila Centro Oficial + Área Residencial
+    const rawV4 = localStorage.getItem(`${LEGACY_STORAGE_KEY_PREFIX}${workspaceKey}`);
+    if (rawV4) {
+      const legacy = JSON.parse(rawV4) as Partial<QuimeProjectSave>;
+      const base = createDefaultSave();
+      if (legacy?.player) {
+        base.player = {
+          ...legacy.player,
+          avatarRecipe: legacy.player.character?.recipe,
+        };
+        base.avatarRecipe = legacy.player.character?.recipe;
+      }
+      if (legacy?.npcAssignments) {
+        base.npcAssignments = legacy.npcAssignments;
+      }
+      // Preserva eventuais mapas extras criados pelo usuário fora dos IDs oficiais
+      if (legacy?.maps) {
+        for (const [id, m] of Object.entries(legacy.maps)) {
+          if (!base.maps[id]) {
+            base.maps[id] = normalizeMapLights(sanitizeMapInteractables(m));
+          }
+        }
+        base.maps = removeOrphanedPortals(base.maps);
+      }
+      return base;
     }
-    return {
-      version: 1,
-      player: parsed.player ?? cloneData(DEFAULT_PLAYER_APPEARANCE),
-      maps: removeOrphanedPortals(cleanedMaps),
-      npcAssignments: parsed.npcAssignments ?? {},
-    };
+
+    return createDefaultSave();
   } catch {
     return createDefaultSave();
   }
@@ -88,8 +143,18 @@ export function saveQuimeProject(workspaceKey: string, save: QuimeProjectSave): 
     for (const [id, m] of Object.entries(save.maps)) {
       sanitizedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
     }
+    const recipe = save.player.character.recipe?.enabled
+      ? save.player.character.recipe
+      : undefined;
     const sanitizedSave: QuimeProjectSave = {
       ...save,
+      version: 5,
+      ownerUid: save.ownerUid ?? 'local-player',
+      avatarRecipe: recipe,
+      player: {
+        ...save.player,
+        avatarRecipe: recipe,
+      },
       maps: removeOrphanedPortals(sanitizedMaps),
     };
     localStorage.setItem(`${STORAGE_KEY_PREFIX}${workspaceKey}`, JSON.stringify(sanitizedSave));
@@ -138,9 +203,11 @@ export function createBlankMap(name: string, width: number, height: number, isIn
 
   return {
     id,
+    mapId: id,
+    ownerUid: null,
     name: name.trim() || 'Novo Mapa',
     isIndoor,
-    lightSources: [],
+    lights: [],
     width: safeW,
     height: safeH,
     tileSize: 48,

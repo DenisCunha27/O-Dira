@@ -33,7 +33,7 @@ interface InspectorSiblingTabsHeaderProps {
 
 /**
  * Top header bar for Pixel & Vetor right-hand inspector:
- * Displays clickable sibling titles ("Cor & Camadas" | "Ajustes & Camadas")
+ * Displays clickable sibling titles ("Pintura" | "Edição")
  * directly next to the panel collapse button.
  */
 export function InspectorSiblingTabsHeader({
@@ -66,7 +66,7 @@ export function InspectorSiblingTabsHeader({
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
           }`}
         >
-          Cores &amp; Camadas
+          Pintura
         </button>
         <button
           type="button"
@@ -80,7 +80,7 @@ export function InspectorSiblingTabsHeader({
               : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] border border-transparent'
           }`}
         >
-          <span>Ajustes &amp; Camadas</span>
+          <span>Edição</span>
           {hasActiveAdjustments && activeTab !== 'adjustments' && (
             <span
               aria-hidden="true"
@@ -117,6 +117,8 @@ interface StudioAdjustmentsPanelProps {
   onChange: (updater: (prev: StudioAdjustState) => StudioAdjustState) => void;
   /** Optional layers section reused from Pixel or Vetor so Adjustments + Layers stay unified */
   layersSlot?: ReactNode;
+  /** Optional extra controls (e.g. Vector SVG editing tools moved from the header) */
+  extraControlsSlot?: ReactNode;
   /** Optional callback to import a raster image file directly onto the canvas */
   onImportImageFile?: (file: File) => void;
   testIdPrefix: 'pixel' | 'vector';
@@ -144,6 +146,7 @@ export function StudioAdjustmentsPanel({
   value,
   onChange,
   layersSlot,
+  extraControlsSlot,
   onImportImageFile,
   testIdPrefix,
 }: StudioAdjustmentsPanelProps) {
@@ -369,7 +372,10 @@ export function StudioAdjustmentsPanel({
         </div>
       )}
 
-      {/* Document Layers Slot (shared with Cor & Camadas) */}
+      {/* Optional extra controls (e.g. Vector SVG editing tools) */}
+      {extraControlsSlot}
+
+      {/* Document Layers Slot (shared with Pintura) */}
       {layersSlot}
     </div>
   );

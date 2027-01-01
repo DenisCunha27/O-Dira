@@ -292,7 +292,7 @@ export function StudyGalleryView({
     return (
       <div className="h-full flex flex-col bg-transparent overflow-hidden">
         {/* Top bar */}
-        <div className="shrink-0 px-5 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between gap-2 bg-[var(--cg-bg)]">
+        <div className="shrink-0 px-3 sm:px-4 h-11 sm:h-12 border-b border-[var(--cg-border)] flex items-center justify-between gap-2 bg-[var(--cg-surface)]">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"

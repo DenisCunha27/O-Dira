@@ -17,35 +17,7 @@ export interface GachaQuickPose {
 
 const STORAGE_KEY = 'odira_gacha_quick_poses_v1';
 
-export const BUILTIN_QUICK_POSES: ReadonlyArray<GachaQuickPose> = [
-  {
-    id: 'builtin-padrao',
-    name: 'Pose Padrão',
-    poseIndex: 0,
-    rigOverrides: {},
-    builtIn: true,
-    createdAt: '2026-01-01T00:00:00.000Z',
-  },
-  {
-    id: 'builtin-tpose',
-    name: 'T-Pose',
-    poseIndex: 0,
-    rigOverrides: {
-      shoulder: { dx: 0, dy: 0, rot: -88 },
-      handx: { dx: 0, dy: 0, rot: 0 },
-      backshoulder: { dx: 0, dy: 0, rot: -88 },
-      backhand: { dx: 0, dy: 0, rot: 0 },
-      thigh: { dx: 0, dy: 0, rot: 0 },
-      foot: { dx: 0, dy: 0, rot: 0 },
-      backthigh: { dx: 0, dy: 0, rot: 0 },
-      backfoot: { dx: 0, dy: 0, rot: 0 },
-      head: { dx: 0, dy: 0, rot: 0 },
-      body: { dx: 0, dy: 0, rot: 0 },
-    },
-    builtIn: true,
-    createdAt: '2026-01-01T00:00:00.000Z',
-  },
-];
+export const BUILTIN_QUICK_POSES: ReadonlyArray<GachaQuickPose> = [];
 
 export function loadQuickPoses(): GachaQuickPose[] {
   try {

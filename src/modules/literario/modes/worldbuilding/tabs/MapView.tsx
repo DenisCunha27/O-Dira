@@ -1976,8 +1976,9 @@ export function MapView({
             onMouseLeave={handleViewportMouseUp}
             onWheel={(e) => {
               e.preventDefault();
-              const delta = e.deltaY < 0 ? 0.14 : -0.14;
-              setZoom((z) => Math.max(0.7, Math.min(2.8, +(z + delta).toFixed(2))));
+              const clamped = Math.max(-80, Math.min(80, e.deltaY));
+              const factor = Math.exp(-clamped * 0.0015);
+              setZoom((z) => Math.max(0.7, Math.min(2.8, +(z * factor).toFixed(3))));
             }}
             className={`relative flex-1 overflow-hidden bg-[var(--bg-app)] flex items-center justify-center touch-none ${
               tool === 'add_pin' || tool === 'measure' || (tool === 'draw' && drawSubTool !== 'erase')

@@ -541,3 +541,105 @@ export function createMannequinInstance(
     rightFingers: { ...HAND_FINGER_PRESETS.relaxada },
   };
 }
+
+export interface ParsedGallerySearchQuery {
+  kindFilter: 'all' | 'image' | 'video';
+  personQueries: string[];
+  textQuery: string;
+}
+
+/**
+ * Parses Gallery search bar tokens:
+ * - `@imagem` / `@imagens` / `@foto` / `@fotos` / `@image` -> kindFilter: 'image'
+ * - `@video` / `@videos` / `@vídeo` / `@vídeos` -> kindFilter: 'video'
+ * - `@pessoa <nome>` (stops at next `@` token or end of string; supports multiple) -> personQueries
+ * - remaining text -> textQuery
+ */
+export function parseGallerySearchQuery(raw: string): ParsedGallerySearchQuery {
+  let kindFilter: 'all' | 'image' | 'video' = 'all';
+  const personQueries: string[] = [];
+  const textParts: string[] = [];
+
+  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    const lower = token.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (['@imagem', '@imagens', '@image', '@foto', '@fotos'].includes(lower)) {
+      kindFilter = 'image';
+      i += 1;
+      continue;
+    }
+    if (['@video', '@videos'].includes(lower)) {
+      kindFilter = 'video';
+      i += 1;
+      continue;
+    }
+    if (lower === '@pessoa' || lower === '@pessoas') {
+      const nameParts: string[] = [];
+      i += 1;
+      while (i < tokens.length && !tokens[i].startsWith('@')) {
+        nameParts.push(tokens[i]);
+        i += 1;
+      }
+      const joined = nameParts.join(' ').trim().toLowerCase();
+      if (joined) personQueries.push(joined);
+      continue;
+    }
+    if (lower.startsWith('@pessoa:')) {
+      const inline = token.slice(token.indexOf(':') + 1).trim().toLowerCase();
+      if (inline) personQueries.push(inline);
+      i += 1;
+      continue;
+    }
+    textParts.push(token);
+    i += 1;
+  }
+
+  return {
+    kindFilter,
+    personQueries,
+    textQuery: textParts.join(' ').trim().toLowerCase(),
+  };
+}
+
+/**
+ * Detects whether a GalleryMediaItem is an animated asset (GIF, WebP animation, WebM/video, or tagged animation).
+ */
+export function isAnimatedGalleryItem(
+  item: Pick<GalleryMediaItem, 'name' | 'mimeType' | 'kind' | 'tags' | 'categories'>
+): boolean {
+  const mime = (item.mimeType || '').toLowerCase();
+  const name = (item.name || '').toLowerCase();
+  if (item.kind === 'video') return true;
+  if (mime === 'image/gif' || mime === 'image/webp' || mime.startsWith('video/')) return true;
+  if (/\.(gif|webp|webm|mp4|mov|apng)$/i.test(name)) return true;
+  const hay = [...(item.tags || []), ...(item.categories || [])]
+    .join(' ')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return hay.includes('animac') || hay.includes('animat') || hay.includes('gif');
+}
+
+/**
+ * Converts a #RGB or #RRGGBB hex color into an rgba(r, g, b, alpha) string.
+ */
+export function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.trim().replace(/^#/, '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) {
+    return `rgba(56, 189, 248, ${Math.max(0, Math.min(1, alpha))})`;
+  }
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  const a = Math.max(0, Math.min(1, Number(alpha.toFixed(2))));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}

@@ -68,7 +68,7 @@ export const ART_MODULES: ArtModuleMeta[] = [
       'Estúdio musical (DAW, Piano-Roll e Sequenciador), editor de áudio & equalização, banco de SFX em pastas e vitrola de vinil.',
     icon: Music,
     iconName: 'music',
-    accentColor: '#34D399',
+    accentColor: '#F472B6',
   },
   {
     id: 'pontual',
@@ -119,6 +119,7 @@ export function getArtModuleMeta(id: ArtModuleId): ArtModuleMeta {
 
 export function getModuleAccentCss(id: ArtModuleId): string {
   if (id === 'base') return 'var(--odira-mod-base-color, #A855F7)';
+  if (id === 'musico') return 'var(--odira-mod-musico-color, #F472B6)';
   return getArtModuleMeta(id).accentColor;
 }
 

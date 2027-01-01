@@ -70,7 +70,7 @@ export function AudioVisualizerStrip({ className = '' }: AudioVisualizerStripPro
 
     let frameCount = 0;
     const cachedAccent =
-      getComputedStyle(canvas).getPropertyValue('--accent-primary').trim() || '#34D399';
+      getComputedStyle(canvas).getPropertyValue('--accent-primary').trim() || '#F472B6';
     const renderFrame = () => {
       const w = canvas.width;
       const h = canvas.height;

@@ -142,6 +142,27 @@ export const UNIVERSE_THEME_PRESETS: UniverseThemePresetMeta[] = [
       backgroundDim: 0.4,
     },
   },
+  {
+    id: 'rosa',
+    label: 'Rosa',
+    description: 'Tema rosado do módulo Músico com alto contraste escuro',
+    theme: {
+      preset: 'rosa',
+      bg: '#130B10',
+      sidebar: '#1B0F16',
+      surface: '#22131C',
+      surfaceSoft: '#2C1824',
+      border: '#3F2334',
+      ink: '#FDF2F8',
+      inkMuted: '#C49BB2',
+      accent: '#F472B6',
+      accentContrast: '#130B10',
+      headingFont: '"Fraunces", Georgia, Cambria, serif',
+      bodyFont: '"Plus Jakarta Sans", -apple-system, sans-serif',
+      cardOpacity: 0.94,
+      backgroundDim: 0.3,
+    },
+  },
 ];
 
 const SAFE_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;

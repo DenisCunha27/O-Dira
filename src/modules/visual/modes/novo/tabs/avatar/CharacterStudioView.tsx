@@ -71,9 +71,7 @@ import {
   randomizeGachaNebulaConfig,
   type GachaAdjustableSlotId,
   type GachaColorLayerKey,
-  type GachaExtraCapeId,
   type GachaExtraItem,
-  type GachaExtraTailId,
   type GachaInclusiveConfig,
   type GachaNebulaConfig,
   type GachaPartAdjustment,
@@ -85,7 +83,6 @@ import { SEATED_WHEELCHAIR_RIG_OVERRIDES } from '../../../../../../shared/utils/
 import {
   GachaAccessibilityControls,
   GachaBodyDiversityControls,
-  GachaExtraFantasySelector,
   GachaFaceInclusiveDetails,
   GachaHandRingsControls,
 } from './GachaInclusivePanel';
@@ -507,21 +504,7 @@ function StudioSection({
   );
 }
 
-const DEFAULT_OPEN_SECTIONS: Record<string, boolean> = {
-  // Base
-  'base:headShape': true,
-  'base:handLeft': true,
-  // Cabelo
-  'hair:frontHair': true,
-  // Rosto
-  'face:eyes': true,
-  // Roupas
-  'cloth:shirt': true,
-  // Acessórios
-  'acc:hat': true,
-  // Extras
-  'extra:wings': true,
-};
+const DEFAULT_OPEN_SECTIONS: Record<string, boolean> = {};
 
 interface CharStudioDraft {
   editingId: string | null;
@@ -2047,10 +2030,11 @@ export function CharacterStudioView({
         {/* Head Shape directly in Base tab */}
         <StudioSection
           title="Formato da Cabeça"
-          valueBadge={`#${gacha.headShape}`}
+          valueBadge={gacha.headShape > 0 ? `#${gacha.headShape}` : '—'}
           totalCount={countOf('headShape', 31)}
           open={Boolean(openSections['base:headShape'])}
           onToggle={() => toggleSection('base:headShape')}
+          onClear={gacha.headShape > 0 ? () => updateGacha({ headShape: 0 }) : undefined}
         >
           <GachaAdjustPanel
             slotId="head"
@@ -2064,7 +2048,7 @@ export function CharacterStudioView({
             label="Cabeça"
             totalCount={countOf('headShape', 31)}
             value={gacha.headShape}
-            allowNone={false}
+            allowNone
             compactHeader
             colors={skinColors}
             onChange={(headShape) => updateGacha({ headShape })}
@@ -2075,10 +2059,11 @@ export function CharacterStudioView({
         {/* Left & Right Hands (split Forearm + Palm/Hand) directly in Base tab */}
         <StudioSection
           title="Mão & Antebraço Esq. (Frente)"
-          valueBadge={`#${gacha.handLeft}`}
+          valueBadge={gacha.handLeft > 0 ? `#${gacha.handLeft}` : '—'}
           totalCount={countOf('hands', 64)}
           open={Boolean(openSections['base:handLeft'])}
           onToggle={() => toggleSection('base:handLeft')}
+          onClear={gacha.handLeft > 0 ? () => updateGacha({ handLeft: 0 }) : undefined}
         >
           <GachaAdjustPanel
             slotId="forearmLeft"
@@ -2103,7 +2088,7 @@ export function CharacterStudioView({
             label="Mão Esq."
             totalCount={countOf('hands', 64)}
             value={gacha.handLeft}
-            allowNone={false}
+            allowNone
             compactHeader
             colors={skinColors}
             onChange={(handLeft) => updateGacha({ handLeft })}
@@ -2113,10 +2098,11 @@ export function CharacterStudioView({
 
         <StudioSection
           title="Mão & Antebraço Dir. (Trás)"
-          valueBadge={`#${gacha.handRight}`}
+          valueBadge={gacha.handRight > 0 ? `#${gacha.handRight}` : '—'}
           totalCount={countOf('hands', 64)}
           open={Boolean(openSections['base:handRight'])}
           onToggle={() => toggleSection('base:handRight')}
+          onClear={gacha.handRight > 0 ? () => updateGacha({ handRight: 0 }) : undefined}
         >
           <GachaAdjustPanel
             slotId="forearmRight"
@@ -2141,7 +2127,7 @@ export function CharacterStudioView({
             label="Mão Dir."
             totalCount={countOf('hands', 64)}
             value={gacha.handRight}
-            allowNone={false}
+            allowNone
             compactHeader
             colors={skinColors}
             onChange={(handRight) => updateGacha({ handRight })}
@@ -2388,6 +2374,15 @@ export function CharacterStudioView({
           colors={{ c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' }}
           onChange={(eyeHighlight) => updateGacha({ eyeHighlight })}
         />
+        <GachaAdjustPanel
+          slotId="eyeHighlight"
+          slotLabel="Brilho dos Olhos"
+          adjustment={getSlotAdjustment(gacha.adjustments, 'eyeHighlight')}
+          hidden={Boolean(gacha.hiddenSlots?.eyeHighlight)}
+          onChange={(adj) => updateAdjustment('eyeHighlight', adj)}
+          onToggleHidden={() => toggleSlotHidden('eyeHighlight')}
+          onReset={() => resetAdjustment('eyeHighlight')}
+        />
       </StudioSection>
 
       <StudioSection
@@ -2553,6 +2548,15 @@ export function CharacterStudioView({
           compactHeader
           colors={{ c1: '#1a1530', c2: '#1a1530', c3: '#1a1530' }}
           onChange={(faceShadow) => updateGacha({ faceShadow })}
+        />
+        <GachaAdjustPanel
+          slotId="faceShadow"
+          slotLabel="Sombra Facial"
+          adjustment={getSlotAdjustment(gacha.adjustments, 'faceShadow')}
+          hidden={Boolean(gacha.hiddenSlots?.faceShadow)}
+          onChange={(adj) => updateAdjustment('faceShadow', adj)}
+          onToggleHidden={() => toggleSlotHidden('faceShadow')}
+          onReset={() => resetAdjustment('faceShadow')}
         />
       </StudioSection>
 
@@ -2901,53 +2905,6 @@ export function CharacterStudioView({
             ) : null}
             {item.cat === 'wings' ? (
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg border border-[var(--cg-border)] bg-[var(--cg-surface-soft)]">
-                  <span className="text-[11px] font-medium text-[var(--cg-ink)]">
-                    Estado das Asas
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => updateGacha({ wingsState: 'aberta' })}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer"
-                      style={{
-                        backgroundColor:
-                          (gacha.wingsState ?? 'aberta') === 'aberta'
-                            ? 'var(--cg-accent)'
-                            : 'var(--cg-surface)',
-                        borderColor:
-                          (gacha.wingsState ?? 'aberta') === 'aberta'
-                            ? 'var(--cg-accent)'
-                            : 'var(--cg-border)',
-                        color:
-                          (gacha.wingsState ?? 'aberta') === 'aberta'
-                            ? '#ffffff'
-                            : 'var(--cg-ink-muted)',
-                      }}
-                    >
-                      Aberta
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateGacha({ wingsState: 'fechada' })}
-                      className="px-2.5 py-1 text-[11px] font-medium rounded-md border cursor-pointer"
-                      style={{
-                        backgroundColor:
-                          gacha.wingsState === 'fechada'
-                            ? 'var(--cg-accent)'
-                            : 'var(--cg-surface)',
-                        borderColor:
-                          gacha.wingsState === 'fechada'
-                            ? 'var(--cg-accent)'
-                            : 'var(--cg-border)',
-                        color:
-                          gacha.wingsState === 'fechada' ? '#ffffff' : 'var(--cg-ink-muted)',
-                      }}
-                    >
-                      Fechada
-                    </button>
-                  </div>
-                </div>
                 <p className="text-[10px] text-[var(--cg-ink-muted)]">
                   Dica: clique em cada asa no palco para editar individualmente, ou segure Shift para editar as 2 juntas.
                 </p>
@@ -3009,18 +2966,6 @@ export function CharacterStudioView({
                   onReset={() => resetAdjustment('wingsRight')}
                 />
               </div>
-            ) : item.cat === 'cape' ? (
-              <GachaExtraFantasySelector
-                kind="cape"
-                value={inclusive.extraCape}
-                onChange={(v) => updateInclusive({ extraCape: v as GachaExtraCapeId })}
-              />
-            ) : item.cat === 'tail' ? (
-              <GachaExtraFantasySelector
-                kind="tail"
-                value={inclusive.extraTail}
-                onChange={(v) => updateInclusive({ extraTail: v as GachaExtraTailId })}
-              />
             ) : null}
             {item.cat !== 'wings' ? (
               <GachaAdjustPanel
@@ -3057,10 +3002,10 @@ export function CharacterStudioView({
     <div className="space-y-3">
       <div className="space-y-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--cg-ink-muted)]">
-          Poses Rápidas
+          Poses Salvas
         </span>
         <p className="text-[11px] text-[var(--cg-ink-muted)]">
-          Aplique a Pose Padrão ou T-Pose, ou salve a pose atual do rig para reutilizar rapidamente.
+          Salve a pose atual do rig para reutilizar rapidamente.
         </p>
       </div>
 

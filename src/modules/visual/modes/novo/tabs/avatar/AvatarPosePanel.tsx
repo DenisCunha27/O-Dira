@@ -6,7 +6,6 @@ import {
   mirrorRigPose,
   RIG_JOINT_LABELS,
   RIG_JOINT_LIMITS,
-  RIG_POSE_PRESETS,
   type AvatarRigPose,
   type HandGestureId,
   type RigJointId,
@@ -123,36 +122,6 @@ export function AvatarPosePanel({
           <span>{pose.unlockLimits ? 'Limites Livres' : 'Limites Anatômicos'}</span>
         </button>
       </div>
-
-      {/* 10 Pose Presets */}
-      <section className="space-y-2">
-        <h3 className="text-xs font-medium text-[var(--cg-ink-muted)]">Biblioteca de Poses ({RIG_POSE_PRESETS.length})</h3>
-        <div className="grid grid-cols-2 gap-1.5">
-          {RIG_POSE_PRESETS.map((preset) => {
-            const active = pose.presetId === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() =>
-                  onChangePose({
-                    ...preset.pose,
-                    presetId: preset.id,
-                    unlockLimits: pose.unlockLimits,
-                  })
-                }
-                className={`px-2.5 py-2 rounded-lg text-[11px] font-medium text-left border transition cursor-pointer ${
-                  active
-                    ? 'bg-[#EF4444]/15 border-[#EF4444] text-[var(--cg-ink)]'
-                    : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-ink-muted)]/40'
-                }`}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
       {/* Hand Gestures (Left & Right) */}
       <section className="space-y-2">

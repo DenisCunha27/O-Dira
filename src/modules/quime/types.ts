@@ -9,9 +9,6 @@ export interface MzGridTilesetSpec {
   tileSize: number;
 }
 
-/**
- * Estrutura preparada para o parser de autotiles A1–A4.
- */
 export interface MzAutotileSpec {
   id: string;
   kind: 'A1' | 'A2' | 'A3' | 'A4';
@@ -23,6 +20,24 @@ export interface MzAutotileSpec {
 export type Direction = 'down' | 'left' | 'right' | 'up';
 
 export type TimeOfDay = 'manha' | 'tarde' | 'noite';
+
+export type WeatherKind =
+  | 'clear'
+  | 'cloudy'
+  | 'rain'
+  | 'storm'
+  | 'petals'
+  | 'fog'
+  | 'snow';
+
+export type ObjectActionKind =
+  | 'none'
+  | 'wardrobe'
+  | 'bed'
+  | 'minigame'
+  | 'seat'
+  | 'jukebox'
+  | 'sign';
 
 export type ZoomLevel = 1 | 2;
 
@@ -38,20 +53,65 @@ export type MinigameId =
   | 'dino'
   | 'chess';
 
+export type GlassesLayerStyle = 'none' | 'glasses1' | 'glasses2' | 'glasses3' | 'glasses4' | 'visor';
+export type HatLayerStyle = 'none' | 'ribbon' | 'flower' | 'tiara' | 'witch' | 'beret' | 'headband' | 'cap' | 'crown';
+export type EarsLayerStyle = 'none' | 'ears1' | 'ears2' | 'ears3';
+export type NeckLayerStyle = 'none' | 'choker' | 'necklace' | 'scarf' | 'bowtie';
+export type BackLayerStyle = 'none' | 'cloak1' | 'cloak2' | 'wing1' | 'wing2';
+export type DetailLayerStyle = 'none' | 'mark1' | 'mark2' | 'blush';
+
+export type TopSeparateStyle = 0 | 1 | 2 | 3 | 4;
+export type BottomSeparateStyle = 0 | 1 | 2 | 3;
+export type ShoesSeparateStyle = 0 | 1 | 2 | 3;
+
+/**
+ * Receita modular completa do Criador de Personagem (Fase 5A -> preparada p/ sync `avatarRecipe` na Fase 5B).
+ * Mantém retrocompatibilidade integral com saves anteriores (`hairStyle`, `accessory`, `accessoryHue`).
+ */
 export interface CharacterLayerRecipe {
   enabled: boolean;
-  /** 0..5: ajuste de tom de pele (brilho/matiz sutil). */
+  /** 0..6: tons de pele (inclui tom místico/menta). */
   skinTone: number;
-  eyesStyle: 1 | 2 | 3 | 4;
+  /** Olhos (formato 1..6 + cor/hue individual). */
+  eyesStyle: 1 | 2 | 3 | 4 | 5 | 6;
   eyesHue: number;
-  mouthStyle: 1 | 3 | 4;
-  hairStyle: 1 | 2 | 3 | 4 | 5;
+  /** Sobrancelhas / Expressão base. */
+  eyebrowsStyle?: 1 | 2 | 3 | 4;
+  mouthStyle: 1 | 2 | 3 | 4 | 5;
+  /** Cabelo frente/franja (1..8) + trás independente (0 = curto/sem traseiro, 1..8). */
+  hairStyle: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  frontHairStyle?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  rearHairStyle?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   hairHue: number;
-  clothingStyle: 1 | 2 | 3 | 4 | 5;
+  rearHairHue?: number;
+  /** Roupas: traje inteiro base MZ (0 = nenhum/separado puro, 1..8) + peças separadas com matiz individual. */
+  clothingStyle: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   clothingHue: number;
-  accessory: 'none' | 'glasses1' | 'glasses2' | 'ribbon' | 'flower' | 'ears';
-  accessoryHue: number;
+  topStyle?: TopSeparateStyle;
+  topHue?: number;
+  bottomStyle?: BottomSeparateStyle;
+  bottomHue?: number;
+  shoesStyle?: ShoesSeparateStyle;
+  shoesHue?: number;
+  /** Acessórios independentes com cor/hue por camada. */
+  glassesStyle?: GlassesLayerStyle;
+  glassesHue?: number;
+  hatStyle?: HatLayerStyle;
+  hatHue?: number;
+  earsStyle?: EarsLayerStyle;
+  earsHue?: number;
+  neckStyle?: NeckLayerStyle;
+  neckHue?: number;
+  backStyle?: BackLayerStyle;
+  backHue?: number;
+  detailStyle?: DetailLayerStyle;
+  detailHue?: number;
+  /** Campo legado preservado para migração automática sem quebrar saves antigos. */
+  accessory?: 'none' | 'glasses1' | 'glasses2' | 'ribbon' | 'flower' | 'ears';
+  accessoryHue?: number;
 }
+
+export type AvatarRecipe = CharacterLayerRecipe;
 
 export interface MzCharacterRef {
   /** Caminho da folha em public/assets/quime/characters/... */
@@ -64,7 +124,7 @@ export interface MzCharacterRef {
   hue?: number;
   /** Ajuste opcional de saturação (40–160%, padrão 100). */
   saturation?: number;
-  /** Receita opcional em camadas do Generator do RPG Maker MZ (composta em Canvas offscreen). */
+  /** Receita em camadas composta em Canvas offscreen. */
   recipe?: CharacterLayerRecipe;
 }
 
@@ -73,17 +133,22 @@ export interface MzFacesetRef {
   /** Índice do rosto (0–7) em grade 4×2 de 144×144px. */
   index: number;
   isExpressionSheet?: boolean;
-  /** Receita opcional em camadas do Generator do RPG Maker MZ para compor o retrato 144×144px. */
+  /** Receita em camadas para compor o retrato 144×144px. */
   recipe?: CharacterLayerRecipe;
+}
+
+export interface SavedWardrobeLook {
+  id: string;
+  name: string;
+  character: MzCharacterRef;
+  face?: MzFacesetRef;
+  avatarRecipe?: AvatarRecipe;
 }
 
 export interface DialogueLine {
   text: string;
-  /** Só usado se a folha do personagem tiver `isExpressionSheet: true`. */
   face?: MzFacesetRef;
-  /** Emote pixelado rápido acima da cabeça do NPC ao exibir esta fala. */
   emote?: NpcEmoteKind;
-  /** Micro-animação sutil do retrato dentro da caixa de diálogo. */
   mood?: PortraitMood;
 }
 
@@ -93,7 +158,6 @@ export interface TileRef {
   sheet: string;
   tx: number;
   ty: number;
-  /** Deslocamento opcional de matiz (0–360°) salvo no JSON do mapa. */
   hue?: number;
 }
 
@@ -108,6 +172,14 @@ export interface MapPropInstance {
   y: number;
   /** Deslocamento opcional de matiz (0–360°) salvo no JSON do mapa. */
   hue?: number;
+  /** Rotação em graus (0–360°) integrada ao cache offscreen junto com o Hue Shift. */
+  rotation?: number;
+  /** Descrição opcional vinculada diretamente ao objeto (sincronizada com interactables). */
+  description?: string;
+  /** Função diegética opcional atribuída ao objeto. */
+  objectAction?: ObjectActionKind;
+  /** ID do minigame vinculado quando `objectAction === 'minigame'`. */
+  minigameId?: MinigameId;
   sortYOffset?: number;
   collision?: {
     ox: number;
@@ -130,19 +202,13 @@ export interface MapNpcSpawn {
   name: string;
   character: MzCharacterRef;
   face?: MzFacesetRef;
-  /** Posição inicial em pixels (pé do personagem). */
   x: number;
   y: number;
   direction: Direction;
-  /** Área retangular (em tiles) para passeio calmo e pausas aleatórias. */
   wanderBounds?: WanderBounds;
-  /** Emote exibido rapidamente acima da cabeça ao iniciar conversa. */
   defaultEmote?: NpcEmoteKind;
-  /** Resumo curto da personalidade (usado no gancho opcional de Gemma local). */
   personality?: string;
-  /** Falas padrão fixas. */
   dialogue?: Array<string | DialogueLine>;
-  /** Falas rotativas/contextuais por período do dia (Manhã / Tarde / Noite). */
   dialogueByTime?: TimeDialoguePool;
 }
 
@@ -150,6 +216,8 @@ export interface PlayerAppearance {
   name: string;
   character: MzCharacterRef;
   face?: MzFacesetRef;
+  /** Schema limpo preparado para sincronização multiplayer na Fase 5B. */
+  avatarRecipe?: AvatarRecipe;
 }
 
 export interface LiteraryCharacterSummary {
@@ -180,6 +248,8 @@ export interface MapInteractable {
   radiusPx: number;
   lines: string[];
   speaker?: string;
+  /** Ação diegética atribuída ao objeto (`wardrobe`, `bed`, `minigame`, `seat`, `jukebox`, `sign`). */
+  objectAction?: ObjectActionKind;
   /** Quando definido, interagir abre este minigame no Host unificado do Quimê. */
   minigameId?: MinigameId;
   /** ID do prop físico vinculado (move/apaga junto com o prop no Modo Edição). */
@@ -197,24 +267,24 @@ export interface CollisionRect {
 
 export interface MapLightObject {
   id: string;
-  /** Coordenada em tiles (suporta frações/pixels livres com Shift). */
   x: number;
   y: number;
-  /** Raio da luz em pixels (ex.: 60 a 220). */
   radius: number;
-  /** Matiz da luz (0 = âmbar quente padrão; >0 aplica cor customizada). */
   hue?: number;
-  /** Intensidade 0.15 a 0.9 (padrão 0.44). */
   intensity?: number;
 }
 
 export interface QuimeMapData {
   id: string;
+  /** Alias explícito de sincronização p/ Fase 5B (`mapId === id`). */
+  mapId?: string;
+  /** UID do dono do lote/casa individual na Fase 5B (`null` para mapas públicos/molde). */
+  ownerUid?: string | null;
+  /** Clima padrão sugerido para mapas externos. */
+  weather?: WeatherKind;
   name: string;
   isIndoor?: boolean;
-  /** Legado: lista simples [x, y]. Migrado automaticamente para `lights`. */
   lightSources?: ReadonlyArray<[number, number]>;
-  /** Objetos de fonte de luz arrastáveis e configuráveis no mapa. */
   lights?: MapLightObject[];
   width: number;
   height: number;
@@ -281,15 +351,23 @@ export interface QuimeEditorState {
 
 export interface QuimeProjectSave {
   version: number;
+  /** Schema preparado p/ sincronização multiplayer (Fase 5B). */
+  ownerUid?: string | null;
+  mapId?: string;
+  weather?: WeatherKind;
+  timeOfDay?: TimeOfDay;
+  avatarRecipe?: AvatarRecipe;
+  savedLooks?: SavedWardrobeLook[];
   player: PlayerAppearance;
   maps: Record<string, QuimeMapData>;
   npcAssignments: Record<string, string>;
 }
 
 export interface InteractionPrompt {
-  kind: 'npc' | 'object' | 'portal' | 'minigame';
+  kind: 'npc' | 'object' | 'portal' | 'minigame' | 'action';
   label: string;
   targetId: string;
+  objectAction?: ObjectActionKind;
   minigameId?: MinigameId;
 }
 
@@ -306,8 +384,12 @@ export interface ActiveDialogueState {
 export interface QuimeHudState {
   mapId: string;
   mapName: string;
+  isIndoor: boolean;
   zoom: ZoomLevel;
   timeOfDay: TimeOfDay;
+  weather: WeatherKind;
+  jukeboxPlaying: boolean;
+  isSeated: boolean;
   playerTileX: number;
   playerTileY: number;
   fps: number;

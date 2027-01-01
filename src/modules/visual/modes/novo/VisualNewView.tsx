@@ -18,6 +18,7 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Feather,
   Film,
   FlipHorizontal2,
   FlipVertical2,
@@ -220,12 +221,6 @@ interface VisualNewViewProps {
   onNotify: (msg: string) => void;
 }
 
-const KRITA_PALETTE = [
-  '#FFFFFF', '#CBD5E1', '#64748B', '#0F172A',
-  '#EF4444', '#F97316', '#F59E0B', '#22C55E',
-  '#06B6D4', '#3B82F6', '#8B5CF6', '#EC4899',
-];
-
 const CANVAS_PRESETS = [
   { label: 'Pixel Art 16×16', w: 16, h: 16 },
   { label: 'Pixel Art 32×32', w: 32, h: 32 },
@@ -238,13 +233,34 @@ const CANVAS_PRESETS = [
   { label: 'Retrato 800×1120', w: 800, h: 1120 },
 ];
 
+const MAX_RECENT_COLORS = 32;
+
 const CHECKERBOARD_STYLE = {
-  backgroundColor: '#E2E8F0',
+  backgroundColor: '#141418',
   backgroundImage:
-    'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+    'linear-gradient(45deg, #1F1F26 25%, transparent 25%), linear-gradient(-45deg, #1F1F26 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1F1F26 75%), linear-gradient(-45deg, transparent 75%, #1F1F26 75%)',
   backgroundSize: '20px 20px',
   backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
 };
+
+function OnionSkinIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M12 2.5c0 2.5-1.5 3.5-2.5 4.8C7.1 10.1 5 12.6 5 15.5a7 7 0 0 0 14 0c0-2.9-2.1-5.4-4.5-8.2-1-1.3-2.5-2.3-2.5-4.8Z" />
+      <path d="M12 7.5c-2.2 2.4-3.8 4.8-3.8 7.8a3.8 3.8 0 0 0 7.6 0c0-3-1.6-5.4-3.8-7.8Z" />
+      <path d="M12 11.5v7.5" />
+    </svg>
+  );
+}
 
 function buildSymmetryPointSets(
   points: Array<{ x: number; y: number }>,
@@ -521,7 +537,7 @@ export function VisualNewView({
   const [smoothingEnabled, setSmoothingEnabled] = useState(true);
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>('none');
   const [assistantMode, setAssistantMode] = useState<AssistantMode>('none');
-  const [recentColors, setRecentColors] = useState<string[]>(() => KRITA_PALETTE.slice(0, 6));
+  const [recentColors, setRecentColors] = useState<string[]>([]);
   const [customBrushes, setCustomBrushes] = useState<CustomBrushPreset[]>([]);
   const [popupPalette, setPopupPalette] = useState<{ x: number; y: number } | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
@@ -538,7 +554,6 @@ export function VisualNewView({
   } | null>(null);
 
   // Transferred Vector Editing Tools (Abrir SVG, Filtros não-destrutivos, Exportação multi-formato)
-  const [vecToolsOpen, setVecToolsOpen] = useState(false);
   const [vecGalleryPickerOpen, setVecGalleryPickerOpen] = useState(false);
   const [vecAdjContrast, setVecAdjContrast] = useState(100);
   const [vecAdjHue, setVecAdjHue] = useState(0);
@@ -678,7 +693,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
   const [animFrames, setAnimFrames] = useState<AnimFrameItem[]>(() => initialAnimState.animFrames);
   const [activeFrameIdx, setActiveFrameIdx] = useState(() => initialAnimState.activeFrameIdx);
   const [onionSkin, setOnionSkin] = useState(true);
-  const [onionOpacity, setOnionOpacity] = useState(28);
+  const [onionOpacity] = useState(28);
   const [animPlaying, setAnimPlaying] = useState(false);
   const [animExportingVideo, setAnimExportingVideo] = useState(false);
   const [animLoopMode, setAnimLoopMode] = useState<'loop' | 'pingpong'>(() => initialAnimState.animLoopMode);
@@ -1042,12 +1057,12 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
   }, [activeLayerId, pixelTool, startTransformSession]);
 
   const commitRecentColor = useCallback((hex: string) => {
-    setRecentColors((prev) => pushRecentColor(prev, hex, 8));
+    setRecentColors((prev) => pushRecentColor(prev, hex, MAX_RECENT_COLORS));
   }, []);
 
   const selectColorWithHistory = useCallback((hex: string) => {
     setColor(hex);
-    setRecentColors((prev) => pushRecentColor(prev, hex, 8));
+    setRecentColors((prev) => pushRecentColor(prev, hex, MAX_RECENT_COLORS));
   }, []);
 
   useEffect(() => {
@@ -2788,7 +2803,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
     });
   };
 
-  const handleExportAnimationVideo = async (destination: 'download' | 'gallery') => {
+  const handleExportAnimationVideo = async () => {
     if (!activeProj || animFrames.length === 0 || animExportingVideo) return;
     if (typeof MediaRecorder === 'undefined') {
       onNotify('Seu navegador não suporta gravação de vídeo (MediaRecorder).');
@@ -2930,26 +2945,16 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
       const safeName = (activeProj.name || 'animacao').trim().replace(/[^\w\s-]/g, '') || 'animacao';
 
-      if (destination === 'download') {
-        const url = URL.createObjectURL(videoBlob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${safeName}.${ext}`;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        onNotify(`Vídeo ${ext.toUpperCase()} (1 loop · ${animFrames.length} quadros) baixado!`);
-      } else {
-        await onSaveImageToGallery({
-          name: `${safeName}.${ext}`,
-          blob: videoBlob,
-          mimeType,
-          width: recCanvas.width,
-          height: recCanvas.height,
-          categories: ['Animação 2D'],
-          thumbDataUrl: posterThumbDataUrl,
-        });
-        onNotify(`Vídeo "${safeName}.${ext}" salvo na Galeria!`);
-      }
+      await onSaveImageToGallery({
+        name: `${safeName}.${ext}`,
+        blob: videoBlob,
+        mimeType,
+        width: recCanvas.width,
+        height: recCanvas.height,
+        categories: ['Animação 2D'],
+        thumbDataUrl: posterThumbDataUrl,
+      });
+      onNotify(`Animação "${safeName}.${ext}" enviada para a Galeria!`);
     } catch {
       onNotify('Falha ao exportar vídeo da animação.');
     } finally {
@@ -3023,7 +3028,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
   const handleVectorOpenSvgFile = async (file: File) => {
     const text = await file.text();
     applyParsedSvgToVector(file.name, text);
-    setVecToolsOpen(false);
   };
 
   const handleVectorOpenGalleryItem = useCallback(
@@ -3036,7 +3040,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       const text = await blob.text();
       applyParsedSvgToVector(item.name, text);
       setVecGalleryPickerOpen(false);
-      setVecToolsOpen(false);
     },
     [applyParsedSvgToVector, onNotify]
   );
@@ -3127,19 +3130,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
       onConsumedPixelGalleryItem?.();
     });
   }, [initialPixelGalleryItem, handleImportRasterToPixel, onConsumedPixelGalleryItem, onNotify]);
-
-  useEffect(() => {
-    if (mode !== 'vector') setVecToolsOpen(false);
-  }, [mode]);
-
-  useEffect(() => {
-    if (!vecToolsOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setVecToolsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [vecToolsOpen]);
 
   const handleVectorMultiFormatExport = async (fmtOverride?: typeof vecExportFmt) => {
     if (!activeProj) return;
@@ -3696,37 +3686,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
               </>
             ) : (
               <>
-                <input
-                  ref={vecSvgFileRef}
-                  type="file"
-                  accept=".svg,image/svg+xml"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleVectorOpenSvgFile(f);
-                    e.target.value = '';
-                  }}
-                />
-                <AccessibleTooltip
-                  content="Ferramentas de Edição SVG (abrir, filtros e exportação)"
-                  side="bottom"
-                >
-                  <button
-                    type="button"
-                    data-testid="vector-edit-tools-btn"
-                    onClick={() => setVecToolsOpen((v) => !v)}
-                    aria-label="Ferramentas de edição vetorial"
-                    aria-expanded={vecToolsOpen}
-                    className={`inline-flex items-center justify-center gap-1.5 w-8 h-8 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer shrink-0 ${
-                      vecToolsOpen || vecHasFilters
-                        ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                        : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)]'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5" />
-                    <span className="cg-legend hidden sm:inline">Edição SVG</span>
-                  </button>
-                </AccessibleTooltip>
                 <AccessibleTooltip content="Salvar vetor SVG na Galeria" side="bottom">
                   <button
                     type="button"
@@ -5168,21 +5127,25 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-6 gap-1">
-                    {KRITA_PALETTE.map((hex) => (
-                      <button
-                        key={`pop-${hex}`}
-                        type="button"
-                        onClick={() => {
-                          selectColorWithHistory(hex);
-                          setPopupPalette(null);
-                        }}
-                        className="h-5 rounded border border-white/20"
-                        style={{ backgroundColor: hex }}
-                        aria-label={`Cor ${hex}`}
-                      />
-                    ))}
-                  </div>
+                  {recentColors.length > 0 ? (
+                    <div className="grid grid-cols-6 gap-1">
+                      {recentColors.map((hex) => (
+                        <button
+                          key={`pop-${hex}`}
+                          type="button"
+                          onClick={() => {
+                            selectColorWithHistory(hex);
+                            setPopupPalette(null);
+                          }}
+                          className="h-5 rounded border border-white/20"
+                          style={{ backgroundColor: hex }}
+                          aria-label={`Cor ${hex}`}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-[var(--cg-ink-muted)]">Sem cores recentes ainda.</p>
+                  )}
                   <div className="flex flex-wrap gap-1 pt-1 border-t border-[var(--cg-border)]">
                     {KRITA_BRUSH_PRESETS.slice(0, 6).map((p) => (
                       <button
@@ -5388,8 +5351,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                     <AccessibleTooltip
                       content={
                         animSmoothMode
-                          ? 'Modo Suave ligado: conecta e interpola poses/pupilas entre os quadros'
-                          : 'Modo Quadro-a-Quadro: sem interpolação entre quadros'
+                          ? 'Suave ligado: interpola poses entre quadros'
+                          : 'Suave desligado: quadro-a-quadro'
                       }
                       side="top"
                     >
@@ -5397,8 +5360,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                         type="button"
                         onClick={() => setAnimSmoothMode((v) => !v)}
                         aria-pressed={animSmoothMode}
-                        aria-label="Alternar modo suave entre quadros"
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer"
+                        aria-label="Suave"
+                        className="p-1.5 rounded-md border transition cursor-pointer"
                         style={{
                           backgroundColor: animSmoothMode
                             ? 'var(--cg-accent-soft)'
@@ -5411,7 +5374,32 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                             : 'var(--cg-ink-muted)',
                         }}
                       >
-                        <span>Suave</span>
+                        <Feather className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                    <AccessibleTooltip
+                      content={onionSkin ? 'Onion Skin ligado (clique para desativar)' : 'Onion Skin desligado (clique para ativar)'}
+                      side="top"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setOnionSkin((v) => !v)}
+                        aria-pressed={onionSkin}
+                        aria-label="Onion skin"
+                        className="p-1.5 rounded-md border transition cursor-pointer"
+                        style={{
+                          backgroundColor: onionSkin
+                            ? 'var(--cg-accent-soft)'
+                            : 'var(--cg-surface-soft)',
+                          borderColor: onionSkin
+                            ? 'var(--cg-accent)'
+                            : 'var(--cg-border)',
+                          color: onionSkin
+                            ? 'var(--cg-accent-text)'
+                            : 'var(--cg-ink-muted)',
+                        }}
+                      >
+                        <OnionSkinIcon className="w-3.5 h-3.5" />
                       </button>
                     </AccessibleTooltip>
                     <AccessibleTooltip content="Adicionar quadro em branco" side="top">
@@ -5444,48 +5432,9 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                         </button>
                       </AccessibleTooltip>
                     )}
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--cg-ink-muted)] ml-1 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={onionSkin}
-                        onChange={(e) => setOnionSkin(e.target.checked)}
-                        className="accent-[var(--cg-accent)]"
-                      />
-                      <span>Onion Skin</span>
-                    </label>
-                    {onionSkin && (
-                      <input
-                        type="range"
-                        min={10}
-                        max={70}
-                        value={onionOpacity}
-                        onChange={(e) => setOnionOpacity(Number(e.target.value))}
-                        aria-label="Opacidade do Onion Skin"
-                        className="w-16 accent-[var(--cg-accent)]"
-                      />
-                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <select
-                      value={[4, 6, 8, 12, 16, 24].includes(animFps) ? String(animFps) : 'custom'}
-                      onChange={(e) => {
-                        if (e.target.value !== 'custom') {
-                          setAnimFps(Number(e.target.value));
-                        }
-                      }}
-                      aria-label="FPS predefinido da animação"
-                      className="px-2 py-1 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] tabular-nums"
-                    >
-                      {[4, 6, 8, 12, 16, 24].map((fps) => (
-                        <option key={fps} value={fps}>
-                          {fps} FPS
-                        </option>
-                      ))}
-                      {![4, 6, 8, 12, 16, 24].includes(animFps) && (
-                        <option value="custom">Custom ({animFps} FPS)</option>
-                      )}
-                    </select>
                     <label className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[11px] text-[var(--cg-ink-muted)]">
                       <input
                         type="number"
@@ -5497,31 +5446,20 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                           const v = Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 1)));
                           setAnimFps(v);
                         }}
-                        aria-label="FPS personalizado"
+                        aria-label="FPS da animação"
                         className="w-11 bg-transparent text-[var(--cg-ink)] font-mono tabular-nums text-center focus:outline-none"
                       />
                       <span className="text-[10px]">fps</span>
                     </label>
-                    <AccessibleTooltip content="Baixar animação como vídeo (.webm)" side="top">
+                    <AccessibleTooltip content="Enviar animação para a Galeria (download disponível somente na Galeria)" side="top">
                       <button
                         type="button"
                         disabled={animExportingVideo}
-                        onClick={() => void handleExportAnimationVideo('download')}
-                        aria-label="Exportar animação como vídeo"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-50 cursor-pointer"
-                      >
-                        <Film className="w-3 h-3" /> {animExportingVideo ? 'Gravando...' : 'Vídeo'}
-                      </button>
-                    </AccessibleTooltip>
-                    <AccessibleTooltip content="Salvar vídeo da animação direto na Galeria" side="top">
-                      <button
-                        type="button"
-                        disabled={animExportingVideo}
-                        onClick={() => void handleExportAnimationVideo('gallery')}
-                        aria-label="Salvar vídeo na Galeria"
+                        onClick={() => void handleExportAnimationVideo()}
+                        aria-label="Enviar animação para Galeria"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] disabled:opacity-50 cursor-pointer"
                       >
-                        <Save className="w-3 h-3" /> Galeria
+                        <Film className="w-3 h-3" /> {animExportingVideo ? 'Enviando...' : 'Enviar para Galeria'}
                       </button>
                     </AccessibleTooltip>
                   </div>
@@ -5830,10 +5768,18 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                   size={212}
                 />
 
-                {recentColors.length > 0 && (
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0">Recentes</span>
-                    <div className="flex items-center gap-1 flex-wrap justify-end">
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-[var(--text-secondary)] shrink-0">
+                      Histórico ({recentColors.length})
+                    </span>
+                  </div>
+                  {recentColors.length === 0 ? (
+                    <p className="text-[10px] text-[var(--text-secondary)] opacity-70">
+                      As cores usadas aparecerão aqui (até {MAX_RECENT_COLORS}).
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-8 gap-1">
                       {recentColors.map((hex) => (
                         <button
                           key={`rec-sw-${hex}`}
@@ -5841,7 +5787,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                           aria-label={`Cor recente ${hex}`}
                           title={hex}
                           onClick={() => selectColorWithHistory(hex)}
-                          className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                          className={`w-5 h-5 rounded-md border transition-transform cursor-pointer ${
                             color.toLowerCase() === hex.toLowerCase()
                               ? 'ring-1 ring-[var(--cg-accent)] scale-110 border-white'
                               : 'border-white/20 hover:scale-110'
@@ -5850,8 +5796,8 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                         />
                       ))}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               {/* Collapsible Brushes Section & Compact 2x2 Sliders (below Cor & Paleta) */}
@@ -5911,41 +5857,75 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                   <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
                     {KRITA_BRUSH_PRESETS.map((p) => {
                       const isSelected = p.id === kritaPresetId;
+                      const hardStop = Math.max(8, Math.min(98, p.hardness));
+                      const previewOpacity = Math.max(0.22, p.flow / 100);
+                      const dotSize = Math.max(10, Math.min(20, Math.round(10 + (brushSize / 96) * 10)));
                       return (
                         <button
                           key={p.id}
                           type="button"
                           onClick={() => selectBrushPreset(p.id)}
-                          className={`px-2 py-1.5 rounded-lg border text-left transition-all flex flex-col gap-0.5 ${
+                          title={p.label}
+                          aria-label={`Pincel ${p.label}`}
+                          className={`px-2 py-1.5 rounded-lg border text-left transition-all flex items-center gap-2 ${
                             isSelected
                               ? 'border-[var(--cg-accent)] bg-[var(--cg-accent-soft)] text-[var(--cg-accent)] font-semibold'
                               : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                           }`}
                         >
-                          <span className="truncate text-[11px]">{p.label}</span>
-                          <span className="text-[9px] text-[var(--cg-ink-muted)] opacity-75">
-                            Dureza {p.hardness}% · Fluxo {p.flow}%
+                          <span
+                            aria-hidden="true"
+                            className="w-6 h-6 rounded-md bg-black/30 border border-white/10 flex items-center justify-center shrink-0"
+                          >
+                            <span
+                              className="rounded-full block"
+                              style={{
+                                width: `${dotSize}px`,
+                                height: `${dotSize}px`,
+                                opacity: previewOpacity,
+                                background: `radial-gradient(circle, ${color} ${hardStop}%, transparent 100%)`,
+                              }}
+                            />
                           </span>
+                          <span className="truncate text-[11px]">{p.label}</span>
                         </button>
                       );
                     })}
-                    {customBrushes.map((cb) => (
-                      <button
-                        key={cb.id}
-                        type="button"
-                        onClick={() => {
-                          setBrushFlow(cb.flow);
-                          setPixelTool('brush');
-                          onNotify(`Pincel importado "${cb.label}" selecionado.`);
-                        }}
-                        className="px-2 py-1.5 rounded-lg border border-dashed border-[var(--cg-accent)]/60 bg-[var(--cg-surface-soft)] text-left flex flex-col gap-0.5"
-                      >
-                        <span className="truncate text-[11px] text-[var(--cg-ink)]">{cb.label}</span>
-                        <span className="text-[9px] text-[var(--cg-ink-muted)]">
-                          Importado · Fluxo {cb.flow}%
-                        </span>
-                      </button>
-                    ))}
+                    {customBrushes.map((cb) => {
+                      const hardStop = Math.max(8, Math.min(98, cb.hardness));
+                      const previewOpacity = Math.max(0.22, cb.flow / 100);
+                      const dotSize = Math.max(10, Math.min(20, Math.round(10 + (brushSize / 96) * 10)));
+                      return (
+                        <button
+                          key={cb.id}
+                          type="button"
+                          onClick={() => {
+                            setBrushFlow(cb.flow);
+                            setPixelTool('brush');
+                            onNotify(`Pincel importado "${cb.label}" selecionado.`);
+                          }}
+                          title={`${cb.label} (importado)`}
+                          aria-label={`Pincel importado ${cb.label}`}
+                          className="px-2 py-1.5 rounded-lg border border-dashed border-[var(--cg-accent)]/60 bg-[var(--cg-surface-soft)] text-left flex items-center gap-2"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-6 h-6 rounded-md bg-black/30 border border-white/10 flex items-center justify-center shrink-0"
+                          >
+                            <span
+                              className="rounded-full block"
+                              style={{
+                                width: `${dotSize}px`,
+                                height: `${dotSize}px`,
+                                opacity: previewOpacity,
+                                background: `radial-gradient(circle, ${color} ${hardStop}%, transparent 100%)`,
+                              }}
+                            />
+                          </span>
+                          <span className="truncate text-[11px] text-[var(--cg-ink)]">{cb.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -6054,7 +6034,7 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
                       [
                         { label: 'Transp.', value: 'transparent' },
                         { label: 'Claro', value: '#FFFFFF' },
-                        { label: 'Escuro', value: '#18202C' },
+                        { label: 'Escuro', value: '#141418' },
                       ] as const
                     ).map((opt) => {
                       const isCurrent =
@@ -6500,6 +6480,17 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
 
       {mode === 'vector' && vectorProjectAdapter && activeProj && (
         <div className="flex-1 min-h-0 flex flex-col">
+          <input
+            ref={vecSvgFileRef}
+            type="file"
+            accept=".svg,image/svg+xml"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleVectorOpenSvgFile(f);
+              e.target.value = '';
+            }}
+          />
           <VectorCraftTab
             key={activeProj.id}
             project={vectorProjectAdapter}
@@ -6508,6 +6499,187 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
             galleryItems={galleryItems}
             artboardFilterCss={vecFilterCss}
             artboardStrokePx={vecLayerStroke}
+            hasVectorEditToolsActive={vecHasFilters}
+            vectorEditToolsSlot={
+              <div
+                data-testid="vector-edit-tools-panel"
+                className="pt-2.5 border-t border-[var(--border-subtle)] space-y-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
+                    Edição SVG
+                  </span>
+                </div>
+
+                {/* 1. Abrir SVG */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Abrir vetor
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => vecSvgFileRef.current?.click()}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <span>Arquivo .SVG</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVecGalleryPickerOpen(true)}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>Da Galeria</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. Filtros não-destrutivos */}
+                <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                      Filtros não-destrutivos
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVecAdjContrast(100);
+                        setVecAdjHue(0);
+                        setVecAdjSaturate(100);
+                        setVecAdjSepia(0);
+                        setVecLayerShadow(0);
+                        setVecLayerStroke(0);
+                      }}
+                      aria-label="Zerar filtros vetoriais"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-[var(--cg-accent-text)] hover:bg-white/10 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Zerar
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-[var(--cg-ink-muted)]">
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Contraste</span>
+                        <span className="font-mono">{vecAdjContrast}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={180}
+                        value={vecAdjContrast}
+                        onChange={(e) => setVecAdjContrast(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Matiz</span>
+                        <span className="font-mono">{vecAdjHue}°</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        value={vecAdjHue}
+                        onChange={(e) => setVecAdjHue(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Saturação</span>
+                        <span className="font-mono">{vecAdjSaturate}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={200}
+                        value={vecAdjSaturate}
+                        onChange={(e) => setVecAdjSaturate(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Sépia</span>
+                        <span className="font-mono">{vecAdjSepia}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={vecAdjSepia}
+                        onChange={(e) => setVecAdjSepia(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Sombra</span>
+                        <span className="font-mono">{vecLayerShadow}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={24}
+                        value={vecLayerShadow}
+                        onChange={(e) => setVecLayerShadow(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <div className="flex justify-between">
+                        <span>Borda</span>
+                        <span className="font-mono">{vecLayerStroke}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={12}
+                        value={vecLayerStroke}
+                        onChange={(e) => setVecLayerStroke(Number(e.target.value))}
+                        className="w-full accent-[var(--cg-accent)]"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 3. Exportação multi-formato */}
+                <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                    Exportar vetor
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={vecExportFmt}
+                      onChange={(e) => setVecExportFmt(e.target.value as typeof vecExportFmt)}
+                      aria-label="Formato de exportação vetorial"
+                      className="flex-1 px-2.5 py-2 text-[11px] font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] uppercase focus:outline-none focus:border-[var(--cg-accent)]"
+                    >
+                      <option value="svg">SVG</option>
+                      <option value="webp">WebP</option>
+                      <option value="png">PNG</option>
+                      <option value="jpeg">JPEG</option>
+                      <option value="json">JSON</option>
+                      <option value="pdf">PDF</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => void handleVectorMultiFormatExport()}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-semibold cursor-pointer shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Baixar</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
             onUpdate={(patch) => {
               onUpdatePaintProject(activeProj.id, (p) => ({
                 ...p,
@@ -6521,213 +6693,6 @@ function loadPersistedPixelAnim(proj: VisualPaintProject | undefined): Persisted
           />
         </div>
       )}
-
-      {/* Compiled Vector Editing Tools Popover (Abrir SVG, Filtros, Exportação multi-formato) */}
-      {vecToolsOpen &&
-        mode === 'vector' &&
-        activeProj &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[9980]"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setVecToolsOpen(false);
-            }}
-          >
-            <div
-              data-testid="vector-edit-tools-popover"
-              role="dialog"
-              aria-label="Ferramentas de edição vetorial"
-              className="fixed right-3 top-14 sm:right-5 sm:top-16 w-[min(320px,calc(100vw-24px))] rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] shadow-2xl p-3.5 space-y-3.5 text-xs z-[9981] max-h-[82dvh] overflow-y-auto"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--cg-border)]">
-                <span className="font-semibold text-[var(--cg-ink)] flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--cg-accent-text)]" />
-                  Edição SVG
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setVecToolsOpen(false)}
-                  aria-label="Fechar ferramentas de edição SVG"
-                  className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/5 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* 1. Abrir SVG */}
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  Abrir vetor
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => vecSvgFileRef.current?.click()}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5 shrink-0" />
-                    <span>Arquivo .SVG</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVecToolsOpen(false);
-                      setVecGalleryPickerOpen(true);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink)] hover:border-[var(--cg-accent)] transition cursor-pointer"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                    <span>Da Galeria</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* 2. Filtros não-destrutivos */}
-              <div className="space-y-2 pt-2 border-t border-[var(--cg-border)]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    Filtros não-destrutivos
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVecAdjContrast(100);
-                      setVecAdjHue(0);
-                      setVecAdjSaturate(100);
-                      setVecAdjSepia(0);
-                      setVecLayerShadow(0);
-                      setVecLayerStroke(0);
-                    }}
-                    aria-label="Zerar filtros vetoriais"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-[var(--cg-accent-text)] hover:bg-white/10 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    Zerar
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] text-[var(--cg-ink-muted)]">
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Contraste</span>
-                      <span className="font-mono">{vecAdjContrast}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={50}
-                      max={180}
-                      value={vecAdjContrast}
-                      onChange={(e) => setVecAdjContrast(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Matiz</span>
-                      <span className="font-mono">{vecAdjHue}°</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-180}
-                      max={180}
-                      value={vecAdjHue}
-                      onChange={(e) => setVecAdjHue(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Saturação</span>
-                      <span className="font-mono">{vecAdjSaturate}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={200}
-                      value={vecAdjSaturate}
-                      onChange={(e) => setVecAdjSaturate(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Sépia</span>
-                      <span className="font-mono">{vecAdjSepia}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={vecAdjSepia}
-                      onChange={(e) => setVecAdjSepia(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Sombra</span>
-                      <span className="font-mono">{vecLayerShadow}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={24}
-                      value={vecLayerShadow}
-                      onChange={(e) => setVecLayerShadow(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                  <label className="space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Borda</span>
-                      <span className="font-mono">{vecLayerStroke}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={12}
-                      value={vecLayerStroke}
-                      onChange={(e) => setVecLayerStroke(Number(e.target.value))}
-                      className="w-full accent-[var(--cg-accent)]"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              {/* 3. Exportação multi-formato */}
-              <div className="space-y-1.5 pt-2 border-t border-[var(--cg-border)]">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                  Exportar vetor
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={vecExportFmt}
-                    onChange={(e) => setVecExportFmt(e.target.value as typeof vecExportFmt)}
-                    aria-label="Formato de exportação vetorial"
-                    className="flex-1 px-2.5 py-2 text-[11px] font-mono rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] uppercase focus:outline-none focus:border-[var(--cg-accent)]"
-                  >
-                    <option value="svg">SVG</option>
-                    <option value="webp">WebP</option>
-                    <option value="png">PNG</option>
-                    <option value="jpeg">JPEG</option>
-                    <option value="json">JSON</option>
-                    <option value="pdf">PDF</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => void handleVectorMultiFormatExport()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--cg-accent)] hover:bg-[var(--cg-accent-hover)] text-white font-semibold cursor-pointer shrink-0"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Baixar</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
 
       {/* SVG Gallery Picker Modal for Novo -> Vetor */}
       {vecGalleryPickerOpen &&

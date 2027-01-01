@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   getScaleDegreeLabel,
-  MELODY_STARTER_PRESETS,
-  RHYTHM_GROOVE_PRESETS,
+  SCALE_DEFINITIONS,
   snapMidiToScale,
-} from '../modules/musico/musicPresets';
+} from '../modules/musico/musicScales';
 import {
   createDefaultMusicData,
   normalizeMusicData,
@@ -205,7 +204,7 @@ describe('Pinterest board URL parsing and HTML extraction', () => {
   });
 });
 
-describe('Músico: Noob-to-Pro Scale Guides & Quick Presets', () => {
+describe('Músico: Noob-to-Pro Scale Guides', () => {
   it('computes accurate scale degree labels and snaps out-of-scale notes cleanly', () => {
     // C Major: C=I, D=ii, E=iii, F=IV, G=V, C#=null
     expect(getScaleDegreeLabel(60, 0, 'maior')).toBe('I');
@@ -219,18 +218,12 @@ describe('Músico: Noob-to-Pro Scale Guides & Quick Presets', () => {
     expect(snapMidiToScale(60, 0, 'maior')).toBe(60);
   });
 
-  it('ships valid melody and rhythm presets ready for one-click loading', () => {
-    expect(MELODY_STARTER_PRESETS.length).toBeGreaterThanOrEqual(4);
-    for (const preset of MELODY_STARTER_PRESETS) {
-      expect(preset.notes.length).toBeGreaterThan(0);
-      expect(preset.bpm).toBeGreaterThanOrEqual(60);
-    }
-    expect(RHYTHM_GROOVE_PRESETS.length).toBeGreaterThanOrEqual(4);
-    for (const groove of RHYTHM_GROOVE_PRESETS) {
-      expect(groove.grid).toHaveLength(6);
-      for (const row of groove.grid) {
-        expect(row).toHaveLength(16);
-      }
+  it('keeps scale definitions complete for manual composition without presets', () => {
+    const keys = Object.keys(SCALE_DEFINITIONS);
+    expect(keys.length).toBeGreaterThanOrEqual(7);
+    for (const def of Object.values(SCALE_DEFINITIONS)) {
+      expect(def.intervals.length).toBe(def.degrees.length);
+      expect(def.intervals.length).toBeGreaterThanOrEqual(5);
     }
   });
 });

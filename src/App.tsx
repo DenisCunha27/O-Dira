@@ -560,11 +560,6 @@ function ODirãShell() {
                       onChangeUniverseIcon={app.handleChangeUniverseIcon}
                       onDuplicateUniverse={app.handleDuplicateUniverse}
                       onDeleteUniverse={app.handleDeleteUniverse}
-                      onUpdateUniverseTheme={(theme) => {
-                        if (app.activeUniverse) {
-                          app.handleUpdateUniverseTheme(app.activeUniverse.id, theme);
-                        }
-                      }}
                       onExportVaultJson={app.handleExportVaultJson}
                       onImportVaultJson={app.handleImportVaultFile}
                       onClearEntireVault={app.handleClearEntireVault}

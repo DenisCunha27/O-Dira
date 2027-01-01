@@ -6,19 +6,28 @@ import {
   Grid3x3,
   Infinity as InfinityIcon,
   Layers,
+  LayoutGrid,
   RotateCcw,
   Timer,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import { AccessibleTooltip } from '../../../shared/ui';
+import { PixelIconButton } from '../components/PixelUi';
+import {
+  isQuimeAudioMuted,
+  playPixelSfx,
+  toggleQuimeAudioMuted,
+} from '../pixelAudio';
 import '../quime.css';
 
 type PlayerMark = 'X' | 'O';
 type CellValue = PlayerMark | null;
+type SubBoardOutcome = PlayerMark | 'draw' | null;
 type OpponentMode = 'ai' | 'local';
 type AiDifficulty = 'facil' | 'medio' | 'imbativel';
-type GameVariant = 'classic3' | 'grid4' | 'bolt' | 'gobblet';
+type GameVariant = 'classic3' | 'grid4' | 'ultimate' | 'gobblet';
 type WinLength = 3 | 4;
 type GobbletSize = 1 | 2 | 3;
 
@@ -40,6 +49,11 @@ interface ScoreBoard {
   draws: number;
 }
 
+interface UltimateCoord {
+  subIdx: number;
+  cellIdx: number;
+}
+
 const GOBBLET_LABELS: Record<GobbletSize, string> = {
   1: 'P',
   2: 'M',
@@ -59,7 +73,7 @@ const VARIANT_META: ReadonlyArray<{
 }> = [
   { id: 'classic3', label: '3×3', desc: 'Clássico 3×3' },
   { id: 'grid4', label: '4×4', desc: 'Grade 4×4' },
-  { id: 'bolt', label: 'Infinito', desc: 'Bolt · máx. 3 peças' },
+  { id: 'ultimate', label: 'Ultimate 9×9', desc: 'Ultimate 9×9 · 3×3 macro' },
   { id: 'gobblet', label: 'Engole-Peça', desc: 'Gobblet P < M < G' },
 ];
 
@@ -67,9 +81,12 @@ function createInitialReserve(): GobbletReserve {
   return { 1: 3, 2: 3, 3: 2 };
 }
 
+function createEmptyUltimateBoards(): CellValue[][] {
+  return Array.from({ length: 9 }, () => Array<CellValue>(9).fill(null));
+}
+
 function buildWinningLines(size: 3 | 4, winLen: WinLength): number[][] {
   const lines: number[][] = [];
-  // Rows
   for (let r = 0; r < size; r++) {
     for (let c = 0; c <= size - winLen; c++) {
       const line: number[] = [];
@@ -77,7 +94,6 @@ function buildWinningLines(size: 3 | 4, winLen: WinLength): number[][] {
       lines.push(line);
     }
   }
-  // Columns
   for (let c = 0; c < size; c++) {
     for (let r = 0; r <= size - winLen; r++) {
       const line: number[] = [];
@@ -85,7 +101,6 @@ function buildWinningLines(size: 3 | 4, winLen: WinLength): number[][] {
       lines.push(line);
     }
   }
-  // Diagonal TL -> BR
   for (let r = 0; r <= size - winLen; r++) {
     for (let c = 0; c <= size - winLen; c++) {
       const line: number[] = [];
@@ -93,7 +108,6 @@ function buildWinningLines(size: 3 | 4, winLen: WinLength): number[][] {
       lines.push(line);
     }
   }
-  // Diagonal TR -> BL
   for (let r = 0; r <= size - winLen; r++) {
     for (let c = winLen - 1; c < size; c++) {
       const line: number[] = [];
@@ -127,6 +141,16 @@ function evaluateBoard(
     }
   }
   if (allowDraw && board.every((cell) => cell !== null)) {
+    return { winner: 'draw', line: null };
+  }
+  return { winner: null, line: null };
+}
+
+function evaluateUltimateMacro(macro: readonly SubBoardOutcome[]): WinResult {
+  const macroCells: CellValue[] = macro.map((m) => (m === 'X' || m === 'O' ? m : null));
+  const res = evaluateBoard(macroCells, 3, 3, false);
+  if (res.winner) return res;
+  if (macro.every((m) => m !== null)) {
     return { winner: 'draw', line: null };
   }
   return { winner: null, line: null };
@@ -182,17 +206,15 @@ function pickClassic3x3AiMove(
   const humanMark: PlayerMark = aiMark === 'O' ? 'X' : 'O';
 
   if (difficulty === 'facil') {
-    return empty[Math.floor(Math.random() * empty.length)];
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
-  // Immediate win
   for (const idx of empty) {
     const copy = board.slice();
     copy[idx] = aiMark;
     if (evaluateBoard(copy, 3, 3).winner === aiMark) return idx;
   }
 
-  // Immediate block
   for (const idx of empty) {
     const copy = board.slice();
     copy[idx] = humanMark;
@@ -201,10 +223,9 @@ function pickClassic3x3AiMove(
 
   if (difficulty === 'medio') {
     if (board[4] === null && Math.random() < 0.7) return 4;
-    return empty[Math.floor(Math.random() * empty.length)];
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
-  // Imbatível Minimax with random tie-break
   const draft = board.slice();
   let bestScore = -Infinity;
   let bestMoves: number[] = [];
@@ -219,7 +240,7 @@ function pickClassic3x3AiMove(
       bestMoves.push(idx);
     }
   }
-  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0];
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0] ?? null;
 }
 
 function applyBoltStep(
@@ -228,13 +249,14 @@ function applyBoltStep(
   queueO: readonly number[],
   idx: number,
   mark: PlayerMark,
+  maxMarks: 3 | 4,
 ): { board: CellValue[]; queueX: number[]; queueO: number[] } {
   const nextBoard = board.slice();
   const nextX = queueX.slice();
   const nextO = queueO.slice();
   const targetQ = mark === 'X' ? nextX : nextO;
 
-  if (targetQ.length >= 3) {
+  if (targetQ.length >= maxMarks) {
     const oldest = targetQ.shift();
     if (oldest !== undefined) {
       nextBoard[oldest] = null;
@@ -245,7 +267,7 @@ function applyBoltStep(
   return { board: nextBoard, queueX: nextX, queueO: nextO };
 }
 
-function minimaxBolt(
+function minimaxBolt3x3(
   board: CellValue[],
   queueX: number[],
   queueO: number[],
@@ -281,8 +303,8 @@ function minimaxBolt(
   if (isMax) {
     let best = -Infinity;
     for (const idx of empty) {
-      const next = applyBoltStep(board, queueX, queueO, idx, currentMark);
-      const val = minimaxBolt(
+      const next = applyBoltStep(board, queueX, queueO, idx, currentMark, 3);
+      const val = minimaxBolt3x3(
         next.board,
         next.queueX,
         next.queueO,
@@ -303,8 +325,8 @@ function minimaxBolt(
 
   let best = Infinity;
   for (const idx of empty) {
-    const next = applyBoltStep(board, queueX, queueO, idx, currentMark);
-    const val = minimaxBolt(
+    const next = applyBoltStep(board, queueX, queueO, idx, currentMark, 3);
+    const val = minimaxBolt3x3(
       next.board,
       next.queueX,
       next.queueO,
@@ -323,7 +345,7 @@ function minimaxBolt(
   return best;
 }
 
-function pickBoltAiMove(
+function pickBolt3x3AiMove(
   board: readonly CellValue[],
   queueX: readonly number[],
   queueO: readonly number[],
@@ -335,45 +357,42 @@ function pickBoltAiMove(
   const humanMark: PlayerMark = aiMark === 'O' ? 'X' : 'O';
 
   if (difficulty === 'facil') {
-    return empty[Math.floor(Math.random() * empty.length)];
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
-  // Immediate win after Bolt shift
   for (const idx of empty) {
-    const next = applyBoltStep(board, queueX, queueO, idx, aiMark);
+    const next = applyBoltStep(board, queueX, queueO, idx, aiMark, 3);
     if (evaluateBoard(next.board, 3, 3, false).winner === aiMark) return idx;
   }
 
-  // Immediate block against opponent's next Bolt move
   const oppThreats = new Set<number>();
   for (const idx of empty) {
-    const oppNext = applyBoltStep(board, queueX, queueO, idx, humanMark);
+    const oppNext = applyBoltStep(board, queueX, queueO, idx, humanMark, 3);
     if (evaluateBoard(oppNext.board, 3, 3, false).winner === humanMark) {
       oppThreats.add(idx);
     }
   }
   if (oppThreats.size > 0 && (difficulty === 'imbativel' || Math.random() < 0.85)) {
     const safeBlocks = Array.from(oppThreats).filter((idx) => {
-      // Avoid picking a move whose own vanished mark would still leave the threat open if possible
-      const next = applyBoltStep(board, queueX, queueO, idx, aiMark);
+      const next = applyBoltStep(board, queueX, queueO, idx, aiMark, 3);
       return evaluateBoard(next.board, 3, 3, false).winner !== humanMark;
     });
     if (safeBlocks.length > 0) {
-      return safeBlocks[Math.floor(Math.random() * safeBlocks.length)];
+      return safeBlocks[Math.floor(Math.random() * safeBlocks.length)] ?? null;
     }
     return Array.from(oppThreats)[0] ?? null;
   }
 
   if (difficulty === 'medio') {
     if (board[4] === null && Math.random() < 0.65) return 4;
-    return empty[Math.floor(Math.random() * empty.length)];
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
   let bestScore = -Infinity;
   let bestMoves: number[] = [];
   for (const idx of empty) {
-    const next = applyBoltStep(board, queueX, queueO, idx, aiMark);
-    const score = minimaxBolt(
+    const next = applyBoltStep(board, queueX, queueO, idx, aiMark, 3);
+    const score = minimaxBolt3x3(
       next.board,
       next.queueX,
       next.queueO,
@@ -392,7 +411,7 @@ function pickBoltAiMove(
       bestMoves.push(idx);
     }
   }
-  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0];
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0] ?? null;
 }
 
 function pick4x4AiMove(
@@ -400,48 +419,65 @@ function pick4x4AiMove(
   aiMark: PlayerMark,
   difficulty: AiDifficulty,
   winLen: WinLength,
+  boltQueues?: { queueX: readonly number[]; queueO: readonly number[] },
 ): number | null {
   const empty = getEmptyIndices(board);
   if (empty.length === 0) return null;
   const oppMark: PlayerMark = aiMark === 'O' ? 'X' : 'O';
   const lines = getLines(4, winLen);
+  const allowDraw = !boltQueues;
 
-  if (difficulty === 'facil' && Math.random() < 0.55) {
-    return empty[Math.floor(Math.random() * empty.length)];
+  if (difficulty === 'facil' && Math.random() < 0.6) {
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
-  // 1. Immediate win
+  // 1. Immediate win (respecting Bolt 4-piece shift when active)
   for (const idx of empty) {
-    const test = board.slice();
-    test[idx] = aiMark;
-    if (evaluateBoard(test, 4, winLen).winner === aiMark) return idx;
+    const simBoard = boltQueues
+      ? applyBoltStep(board, boltQueues.queueX, boltQueues.queueO, idx, aiMark, 4).board
+      : (() => {
+          const copy = board.slice();
+          copy[idx] = aiMark;
+          return copy;
+        })();
+    if (evaluateBoard(simBoard, 4, winLen, allowDraw).winner === aiMark) return idx;
   }
 
   // 2. Immediate block
   for (const idx of empty) {
-    const test = board.slice();
-    test[idx] = oppMark;
-    if (evaluateBoard(test, 4, winLen).winner === oppMark) return idx;
+    const simOpp = boltQueues
+      ? applyBoltStep(board, boltQueues.queueX, boltQueues.queueO, idx, oppMark, 4).board
+      : (() => {
+          const copy = board.slice();
+          copy[idx] = oppMark;
+          return copy;
+        })();
+    if (evaluateBoard(simOpp, 4, winLen, allowDraw).winner === oppMark) return idx;
   }
 
   if (difficulty === 'medio' && Math.random() < 0.3) {
-    return empty[Math.floor(Math.random() * empty.length)];
+    return empty[Math.floor(Math.random() * empty.length)] ?? null;
   }
 
-  // 3. Heuristic + fork detection for Imbatível
   const centerBonus = new Set([5, 6, 9, 10]);
   let bestScore = -Infinity;
   let bestMoves: number[] = [];
 
   for (const idx of empty) {
+    const projected = boltQueues
+      ? applyBoltStep(board, boltQueues.queueX, boltQueues.queueO, idx, aiMark, 4)
+      : null;
+    const evalBoardRef = projected ? projected.board : board;
+
     let score = centerBonus.has(idx) ? 4 : 1;
     for (const line of lines) {
       if (!line.includes(idx)) continue;
       let aiCount = 0;
       let oppCount = 0;
       for (const cellIdx of line) {
-        if (board[cellIdx] === aiMark) aiCount++;
-        else if (board[cellIdx] === oppMark) oppCount++;
+        if (cellIdx === idx) continue;
+        if (evalBoardRef[cellIdx] === aiMark) aiCount++;
+        else if (evalBoardRef[cellIdx] === oppMark) oppCount++;
       }
       if (aiCount > 0 && oppCount > 0) continue;
       if (oppCount === 0) {
@@ -452,27 +488,50 @@ function pick4x4AiMove(
     }
 
     if (difficulty === 'imbativel') {
-      // Bonus for creating multiple win threats (fork)
-      const draft = board.slice();
+      const draft = projected ? projected.board.slice() : board.slice();
       draft[idx] = aiMark;
       let nextWinThreats = 0;
       for (const follow of empty) {
         if (follow === idx) continue;
-        draft[follow] = aiMark;
-        if (evaluateBoard(draft, 4, winLen).winner === aiMark) nextWinThreats++;
-        draft[follow] = null;
+        const followBoard = projected
+          ? applyBoltStep(
+              projected.board,
+              projected.queueX,
+              projected.queueO,
+              follow,
+              aiMark,
+              4,
+            ).board
+          : (() => {
+              const c = draft.slice();
+              c[follow] = aiMark;
+              return c;
+            })();
+        if (evaluateBoard(followBoard, 4, winLen, allowDraw).winner === aiMark) {
+          nextWinThreats++;
+        }
       }
       if (nextWinThreats >= 2) score += 35;
 
-      // Bonus for blocking opponent forks
-      const oppDraft = board.slice();
+      const oppBase = boltQueues
+        ? applyBoltStep(board, boltQueues.queueX, boltQueues.queueO, idx, oppMark, 4)
+        : null;
+      const oppDraft = oppBase ? oppBase.board.slice() : board.slice();
       oppDraft[idx] = oppMark;
       let oppWinThreats = 0;
       for (const follow of empty) {
         if (follow === idx) continue;
-        oppDraft[follow] = oppMark;
-        if (evaluateBoard(oppDraft, 4, winLen).winner === oppMark) oppWinThreats++;
-        oppDraft[follow] = null;
+        const followOpp = oppBase
+          ? applyBoltStep(oppBase.board, oppBase.queueX, oppBase.queueO, follow, oppMark, 4)
+              .board
+          : (() => {
+              const c = oppDraft.slice();
+              c[follow] = oppMark;
+              return c;
+            })();
+        if (evaluateBoard(followOpp, 4, winLen, allowDraw).winner === oppMark) {
+          oppWinThreats++;
+        }
       }
       if (oppWinThreats >= 2) score += 25;
     }
@@ -485,7 +544,180 @@ function pick4x4AiMove(
     }
   }
 
-  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0];
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? empty[0] ?? null;
+}
+
+function hasImmediateSubWin(subBoard: readonly CellValue[], mark: PlayerMark): boolean {
+  for (let i = 0; i < 9; i++) {
+    if (subBoard[i] !== null) continue;
+    const copy = subBoard.slice();
+    copy[i] = mark;
+    if (evaluateBoard(copy, 3, 3, false).winner === mark) return true;
+  }
+  return false;
+}
+
+function pickUltimateAiMove(
+  ultBoards: readonly (readonly CellValue[])[],
+  ultMacro: readonly SubBoardOutcome[],
+  activeSubBoard: number | null,
+  aiMark: PlayerMark,
+  difficulty: AiDifficulty,
+): UltimateCoord | null {
+  const humanMark: PlayerMark = aiMark === 'O' ? 'X' : 'O';
+  const allowedSubs: number[] =
+    activeSubBoard !== null && ultMacro[activeSubBoard] === null
+      ? [activeSubBoard]
+      : ultMacro
+          .map((state, idx) => (state === null ? idx : -1))
+          .filter((idx) => idx >= 0);
+
+  const candidates: UltimateCoord[] = [];
+  for (const subIdx of allowedSubs) {
+    const sub = ultBoards[subIdx];
+    if (!sub) continue;
+    for (let cellIdx = 0; cellIdx < 9; cellIdx++) {
+      if (sub[cellIdx] === null) {
+        candidates.push({ subIdx, cellIdx });
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+
+  if (difficulty === 'facil') {
+    return candidates[Math.floor(Math.random() * candidates.length)] ?? null;
+  }
+
+  const corners = new Set([0, 2, 6, 8]);
+  let bestScore = -Infinity;
+  let bestMoves: UltimateCoord[] = [];
+
+  for (const cand of candidates) {
+    const { subIdx, cellIdx } = cand;
+    const curSub = ultBoards[subIdx];
+    if (!curSub) continue;
+
+    const simSub = curSub.slice();
+    simSub[cellIdx] = aiMark;
+    const subEval = evaluateBoard(simSub, 3, 3, true);
+
+    const simMacro = ultMacro.slice();
+    if (subEval.winner !== null) {
+      simMacro[subIdx] = subEval.winner;
+    }
+
+    const macroEval = evaluateUltimateMacro(simMacro);
+    if (macroEval.winner === aiMark) {
+      return cand;
+    }
+
+    let score = 0;
+
+    // 1. Winning the current sub-board
+    if (subEval.winner === aiMark) {
+      score += 220;
+      for (const line of LINES_3X3) {
+        if (!line.includes(subIdx)) continue;
+        let aiMacro = 0;
+        let huMacro = 0;
+        for (const mIdx of line) {
+          if (simMacro[mIdx] === aiMark) aiMacro++;
+          else if (simMacro[mIdx] === humanMark || simMacro[mIdx] === 'draw') huMacro++;
+        }
+        if (huMacro === 0) score += aiMacro * 55;
+      }
+    }
+
+    // 2. Blocking opponent from winning this sub-board right now
+    const oppTest = curSub.slice();
+    oppTest[cellIdx] = humanMark;
+    if (evaluateBoard(oppTest, 3, 3, false).winner === humanMark) {
+      score += 145;
+      const oppMacro = ultMacro.slice();
+      oppMacro[subIdx] = humanMark;
+      if (evaluateUltimateMacro(oppMacro).winner === humanMark) {
+        score += 900;
+      }
+    }
+
+    // 3. Local positional & 2-in-a-row potential inside sub-board
+    if (cellIdx === 4) score += 10;
+    else if (corners.has(cellIdx)) score += 5;
+
+    if (subIdx === 4) score += 12;
+    else if (corners.has(subIdx)) score += 6;
+
+    for (const line of LINES_3X3) {
+      if (!line.includes(cellIdx)) continue;
+      let aiInLine = 0;
+      let huInLine = 0;
+      for (const c of line) {
+        if (simSub[c] === aiMark) aiInLine++;
+        else if (simSub[c] === humanMark) huInLine++;
+      }
+      if (huInLine === 0 && aiInLine === 2) score += 24;
+    }
+
+    // 4. Target routing awareness (where cellIdx sends the opponent next)
+    const routingWeight = difficulty === 'imbativel' ? 1 : 0.4;
+    const nextTarget = simMacro[cellIdx] === null ? cellIdx : null;
+
+    if (nextTarget === null) {
+      // Free choice handed to opponent
+      let oppCanWinMacro = false;
+      let oppCanWinAnySub = false;
+      for (let s = 0; s < 9; s++) {
+        if (simMacro[s] !== null) continue;
+        const targetSubRef = s === subIdx ? simSub : ultBoards[s];
+        if (targetSubRef && hasImmediateSubWin(targetSubRef, humanMark)) {
+          oppCanWinAnySub = true;
+          const mTest = simMacro.slice();
+          mTest[s] = humanMark;
+          if (evaluateUltimateMacro(mTest).winner === humanMark) {
+            oppCanWinMacro = true;
+            break;
+          }
+        }
+      }
+      if (oppCanWinMacro) score -= 8000 * routingWeight;
+      else if (oppCanWinAnySub) score -= 170 * routingWeight;
+      else score -= 70 * routingWeight;
+    } else {
+      const targetSubRef = nextTarget === subIdx ? simSub : ultBoards[nextTarget];
+      if (targetSubRef) {
+        if (hasImmediateSubWin(targetSubRef, humanMark)) {
+          const mTest = simMacro.slice();
+          mTest[nextTarget] = humanMark;
+          if (evaluateUltimateMacro(mTest).winner === humanMark) {
+            score -= 7500 * routingWeight;
+          } else {
+            score -= 155 * routingWeight;
+          }
+        } else {
+          let aiPieces = 0;
+          let huPieces = 0;
+          for (const c of targetSubRef) {
+            if (c === aiMark) aiPieces++;
+            else if (c === humanMark) huPieces++;
+          }
+          score += (aiPieces - huPieces) * 10 * routingWeight;
+        }
+      }
+    }
+
+    if (difficulty === 'medio') {
+      score += Math.random() * 42;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestMoves = [cand];
+    } else if (score === bestScore) {
+      bestMoves.push(cand);
+    }
+  }
+
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? candidates[0] ?? null;
 }
 
 function pickGobbletAiMove(
@@ -511,10 +743,9 @@ function pickGobbletAiMove(
       if (cur && cur.owner === 'O') score -= 4;
 
       if (evaluateBoard(testFlat, 3, 3, false).winner === 'O') {
-        score += 120 - size * 2; // Prefer saving larger pieces if a smaller wins
+        score += 120 - size * 2;
       }
 
-      // Check if X would win on this cell or if X already occupies part of a threat
       if (!cur) {
         const blockFlat: CellValue[] = gobbletBoard.map((p, i) =>
           i === idx ? 'X' : p ? p.owner : null,
@@ -523,7 +754,6 @@ function pickGobbletAiMove(
           score += 65 - size;
         }
       } else if (cur.owner === 'X') {
-        // Check if covering this X piece disrupts an X line of 2
         for (const line of LINES_3X3) {
           if (!line.includes(idx)) continue;
           const xInLine = line.filter((c) => gobbletBoard[c]?.owner === 'X').length;
@@ -531,7 +761,6 @@ function pickGobbletAiMove(
         }
       }
 
-      // Slightly conserve G pieces early
       if (size === 3 && !cur) score -= 2;
 
       candidates.push({ idx, size, score: score + Math.random() * 1.5 });
@@ -546,9 +775,9 @@ function pickGobbletAiMove(
   }
   if (difficulty === 'medio' && candidates.length > 2 && Math.random() < 0.3) {
     const pool = candidates.slice(0, Math.min(4, candidates.length));
-    return pool[Math.floor(Math.random() * pool.length)] ?? candidates[0];
+    return pool[Math.floor(Math.random() * pool.length)] ?? candidates[0] ?? null;
   }
-  return candidates[0];
+  return candidates[0] ?? null;
 }
 
 function getLineSvgCoords(line: readonly number[], size: 3 | 4): [number, number, number, number] {
@@ -571,10 +800,12 @@ function PixelMarkX({
   className = 'w-9 h-9',
   isWinning = false,
   isFading = false,
+  pop = false,
 }: {
   className?: string;
   isWinning?: boolean;
   isFading?: boolean;
+  pop?: boolean;
 }) {
   const dark = '#0c4a6e';
   const mid = isWinning ? '#6ee7b7' : '#38bdf8';
@@ -584,7 +815,7 @@ function PixelMarkX({
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
       className={`${className} pointer-events-none select-none ${
-        isFading ? 'opacity-55 animate-pulse' : ''
+        isFading ? 'quime-pixel-blink' : pop ? 'quime-pixel-pop' : ''
       } ${isWinning ? 'scale-110' : ''}`}
       aria-hidden="true"
     >
@@ -620,10 +851,12 @@ function PixelMarkO({
   className = 'w-9 h-9',
   isWinning = false,
   isFading = false,
+  pop = false,
 }: {
   className?: string;
   isWinning?: boolean;
   isFading?: boolean;
+  pop?: boolean;
 }) {
   const dark = '#7f1d1d';
   const mid = isWinning ? '#fde047' : '#fb7185';
@@ -633,7 +866,7 @@ function PixelMarkO({
       viewBox="0 0 16 16"
       shapeRendering="crispEdges"
       className={`${className} pointer-events-none select-none ${
-        isFading ? 'opacity-55 animate-pulse' : ''
+        isFading ? 'quime-pixel-blink' : pop ? 'quime-pixel-pop' : ''
       } ${isWinning ? 'scale-110' : ''}`}
       aria-hidden="true"
     >
@@ -668,8 +901,8 @@ function VariantIcon({ variant }: { variant: GameVariant }) {
       return <Grid3x3 className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />;
     case 'grid4':
       return <Grid2x2 className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />;
-    case 'bolt':
-      return <InfinityIcon className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />;
+    case 'ultimate':
+      return <LayoutGrid className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />;
     case 'gobblet':
       return <Layers className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />;
   }
@@ -687,20 +920,33 @@ function canPlayerMoveGobblet(
 
 export function TicTacToeMinigame() {
   const [variant, setVariant] = useState<GameVariant>('classic3');
+  const [boltMode, setBoltMode] = useState(false);
   const [winLen4, setWinLen4] = useState<WinLength>(4);
   const [opponentMode, setOpponentMode] = useState<OpponentMode>('ai');
   const [difficulty, setDifficulty] = useState<AiDifficulty>('imbativel');
+  const [muted, setMuted] = useState<boolean>(() => isQuimeAudioMuted());
 
   const [board, setBoard] = useState<CellValue[]>(() => Array<CellValue>(9).fill(null));
   const [queueX, setQueueX] = useState<number[]>([]);
   const [queueO, setQueueO] = useState<number[]>([]);
+  const [lastBoardIdx, setLastBoardIdx] = useState<number | null>(null);
 
+  // Ultimate 9×9 state
+  const [ultBoards, setUltBoards] = useState<CellValue[][]>(createEmptyUltimateBoards);
+  const [ultMacro, setUltMacro] = useState<SubBoardOutcome[]>(() =>
+    Array<SubBoardOutcome>(9).fill(null),
+  );
+  const [activeSubBoard, setActiveSubBoard] = useState<number | null>(null);
+  const [lastUltMove, setLastUltMove] = useState<UltimateCoord | null>(null);
+
+  // Engole-Peça (Gobblet) state
   const [gobbletBoard, setGobbletBoard] = useState<(GobbletPiece | null)[]>(() =>
     Array<GobbletPiece | null>(9).fill(null),
   );
   const [reserveX, setReserveX] = useState<GobbletReserve>(createInitialReserve);
   const [reserveO, setReserveO] = useState<GobbletReserve>(createInitialReserve);
   const [selectedSize, setSelectedSize] = useState<GobbletSize>(2);
+  const [lastGobbletIdx, setLastGobbletIdx] = useState<number | null>(null);
 
   const [turn, setTurn] = useState<PlayerMark>('X');
   const [starter, setStarter] = useState<PlayerMark>('X');
@@ -712,13 +958,18 @@ export function TicTacToeMinigame() {
   const aiTimerRef = useRef<number | null>(null);
   const scoredRoundRef = useRef(false);
 
+  const isStandardGrid = variant === 'classic3' || variant === 'grid4';
+  const isBoltActive = boltMode && isStandardGrid;
   const gridSize: 3 | 4 = variant === 'grid4' ? 4 : 3;
   const effectiveWinLen: WinLength = variant === 'grid4' ? winLen4 : 3;
+  const maxBoltMarks: 3 | 4 = gridSize === 4 ? 4 : 3;
 
   const classicResult = useMemo(
-    () => evaluateBoard(board, gridSize, effectiveWinLen, variant !== 'bolt'),
-    [board, effectiveWinLen, gridSize, variant],
+    () => evaluateBoard(board, gridSize, effectiveWinLen, !isBoltActive),
+    [board, effectiveWinLen, gridSize, isBoltActive],
   );
+
+  const ultimateResult = useMemo(() => evaluateUltimateMacro(ultMacro), [ultMacro]);
 
   const gobbletResult = useMemo<WinResult>(() => {
     const flat: CellValue[] = gobbletBoard.map((p) => (p ? p.owner : null));
@@ -732,14 +983,19 @@ export function TicTacToeMinigame() {
     return { winner: null, line: null };
   }, [gobbletBoard, reserveO, reserveX, turn]);
 
-  const result: WinResult = variant === 'gobblet' ? gobbletResult : classicResult;
+  const result: WinResult =
+    variant === 'ultimate'
+      ? ultimateResult
+      : variant === 'gobblet'
+        ? gobbletResult
+        : classicResult;
   const isRoundOver = result.winner !== null;
 
   const fadingIdx = useMemo(() => {
-    if (variant !== 'bolt' || isRoundOver) return null;
+    if (!isBoltActive || isRoundOver) return null;
     const activeQ = turn === 'X' ? queueX : queueO;
-    return activeQ.length >= 3 ? activeQ[0] : null;
-  }, [isRoundOver, queueO, queueX, turn, variant]);
+    return activeQ.length >= maxBoltMarks ? (activeQ[0] ?? null) : null;
+  }, [isBoltActive, isRoundOver, maxBoltMarks, queueO, queueX, turn]);
 
   const clearAiTimer = useCallback(() => {
     if (aiTimerRef.current !== null) {
@@ -752,37 +1008,81 @@ export function TicTacToeMinigame() {
     return () => clearAiTimer();
   }, [clearAiTimer]);
 
-  // Score outcome once when round ends
+  // Score outcome & SFX once when round ends
   useEffect(() => {
     if (!isRoundOver || scoredRoundRef.current) return;
     scoredRoundRef.current = true;
     if (result.winner === 'X') {
+      playPixelSfx('win');
       setScores((prev) => ({ ...prev, X: prev.X + 1 }));
       setTotalWins((w) => w + 1);
       setStreak((s) => s + 1);
     } else if (result.winner === 'O') {
+      playPixelSfx(opponentMode === 'ai' ? 'hit' : 'win');
       setScores((prev) => ({ ...prev, O: prev.O + 1 }));
       setStreak(0);
     } else if (result.winner === 'draw') {
+      playPixelSfx('flip');
       setScores((prev) => ({ ...prev, draws: prev.draws + 1 }));
     }
-  }, [isRoundOver, result.winner]);
+  }, [isRoundOver, opponentMode, result.winner]);
 
   const commitStandardMove = useCallback(
     (idx: number, mark: PlayerMark) => {
-      if (variant === 'bolt') {
-        const next = applyBoltStep(board, queueX, queueO, idx, mark);
-        setBoard(next.board);
+      let nextBoard: CellValue[];
+      if (isBoltActive) {
+        const next = applyBoltStep(board, queueX, queueO, idx, mark, maxBoltMarks);
+        nextBoard = next.board;
+        setBoard(nextBoard);
         setQueueX(next.queueX);
         setQueueO(next.queueO);
       } else {
-        const next = board.slice();
-        next[idx] = mark;
-        setBoard(next);
+        nextBoard = board.slice();
+        nextBoard[idx] = mark;
+        setBoard(nextBoard);
+      }
+      setLastBoardIdx(idx);
+      const nextEval = evaluateBoard(nextBoard, gridSize, effectiveWinLen, !isBoltActive);
+      if (!nextEval.winner) {
+        playPixelSfx('move');
       }
       setTurn(mark === 'X' ? 'O' : 'X');
     },
-    [board, queueO, queueX, variant],
+    [board, effectiveWinLen, gridSize, isBoltActive, maxBoltMarks, queueO, queueX],
+  );
+
+  const commitUltimateMove = useCallback(
+    (subIdx: number, cellIdx: number, mark: PlayerMark) => {
+      if (ultimateResult.winner) return;
+      if (activeSubBoard !== null && activeSubBoard !== subIdx) return;
+      const targetSub = ultBoards[subIdx];
+      if (!targetSub || ultMacro[subIdx] !== null || targetSub[cellIdx] !== null) return;
+
+      const nextBoards = ultBoards.map((sub, i) =>
+        i === subIdx ? sub.map((c, j) => (j === cellIdx ? mark : c)) : sub,
+      );
+      const subEval = evaluateBoard(nextBoards[subIdx], 3, 3, true);
+      const nextMacro = ultMacro.slice();
+      if (subEval.winner !== null) {
+        nextMacro[subIdx] = subEval.winner;
+      }
+
+      setUltBoards(nextBoards);
+      setUltMacro(nextMacro);
+      setLastUltMove({ subIdx, cellIdx });
+      setActiveSubBoard(nextMacro[cellIdx] === null ? cellIdx : null);
+
+      const macroEval = evaluateUltimateMacro(nextMacro);
+      if (!macroEval.winner) {
+        if (subEval.winner === 'X' || subEval.winner === 'O') {
+          playPixelSfx('pickup');
+        } else {
+          playPixelSfx('move');
+        }
+      }
+      setTurn(mark === 'X' ? 'O' : 'X');
+    },
+    [activeSubBoard, ultBoards, ultMacro, ultimateResult.winner],
   );
 
   const commitGobbletMove = useCallback(
@@ -795,6 +1095,7 @@ export function TicTacToeMinigame() {
       const nextBoard = gobbletBoard.slice();
       nextBoard[idx] = { owner: mark, size };
       setGobbletBoard(nextBoard);
+      setLastGobbletIdx(idx);
 
       const nextReserveX: GobbletReserve =
         mark === 'X' ? { ...reserveX, [size]: reserveX[size] - 1 } : reserveX;
@@ -816,6 +1117,12 @@ export function TicTacToeMinigame() {
         );
         if (fallback) setSelectedSize(fallback);
       }
+
+      const flat: CellValue[] = nextBoard.map((p) => (p ? p.owner : null));
+      const nextEval = evaluateBoard(flat, 3, 3, false);
+      if (!nextEval.winner) {
+        playPixelSfx(existing && existing.owner !== mark ? 'pickup' : 'move');
+      }
       setTurn(nextTurn);
     },
     [gobbletBoard, opponentMode, reserveO, reserveX, selectedSize],
@@ -835,6 +1142,20 @@ export function TicTacToeMinigame() {
       aiTimerRef.current = null;
       setAiThinking(false);
 
+      if (variant === 'ultimate') {
+        const pick = pickUltimateAiMove(
+          ultBoards,
+          ultMacro,
+          activeSubBoard,
+          'O',
+          difficulty,
+        );
+        if (pick) {
+          commitUltimateMove(pick.subIdx, pick.cellIdx, 'O');
+        }
+        return;
+      }
+
       if (variant === 'gobblet') {
         const pick = pickGobbletAiMove(gobbletBoard, reserveO, difficulty);
         if (pick) {
@@ -843,16 +1164,22 @@ export function TicTacToeMinigame() {
         return;
       }
 
-      if (variant === 'bolt') {
-        const move = pickBoltAiMove(board, queueX, queueO, 'O', difficulty);
+      if (variant === 'grid4') {
+        const move = pick4x4AiMove(
+          board,
+          'O',
+          difficulty,
+          winLen4,
+          isBoltActive ? { queueX, queueO } : undefined,
+        );
         if (move !== null && board[move] === null) {
           commitStandardMove(move, 'O');
         }
         return;
       }
 
-      if (variant === 'grid4') {
-        const move = pick4x4AiMove(board, 'O', difficulty, winLen4);
+      if (isBoltActive) {
+        const move = pickBolt3x3AiMove(board, queueX, queueO, 'O', difficulty);
         if (move !== null && board[move] === null) {
           commitStandardMove(move, 'O');
         }
@@ -867,18 +1194,23 @@ export function TicTacToeMinigame() {
 
     return () => clearAiTimer();
   }, [
+    activeSubBoard,
     board,
     clearAiTimer,
     commitGobbletMove,
     commitStandardMove,
+    commitUltimateMove,
     difficulty,
     gobbletBoard,
+    isBoltActive,
     isRoundOver,
     opponentMode,
     queueO,
     queueX,
     reserveO,
     turn,
+    ultBoards,
+    ultMacro,
     variant,
     winLen4,
   ]);
@@ -896,22 +1228,52 @@ export function TicTacToeMinigame() {
       setBoard(Array<CellValue>(effectiveSize * effectiveSize).fill(null));
       setQueueX([]);
       setQueueO([]);
+      setLastBoardIdx(null);
+
+      setUltBoards(createEmptyUltimateBoards());
+      setUltMacro(Array<SubBoardOutcome>(9).fill(null));
+      setActiveSubBoard(null);
+      setLastUltMove(null);
+
       setGobbletBoard(Array<GobbletPiece | null>(9).fill(null));
       setReserveX(createInitialReserve());
       setReserveO(createInitialReserve());
       setSelectedSize(2);
+      setLastGobbletIdx(null);
     },
     [clearAiTimer, starter, variant],
   );
 
+  const handleToggleMute = () => {
+    const nextMuted = toggleQuimeAudioMuted();
+    setMuted(nextMuted);
+    if (!nextMuted) {
+      playPixelSfx('click');
+    }
+  };
+
   const handleVariantChange = (nextVariant: GameVariant) => {
     if (nextVariant === variant) return;
+    playPixelSfx('click');
     setVariant(nextVariant);
     resetRound(nextVariant, 'X');
   };
 
+  const handleToggleBolt = () => {
+    playPixelSfx('click');
+    if (!isStandardGrid) {
+      setVariant('classic3');
+      setBoltMode(true);
+      resetRound('classic3', 'X');
+      return;
+    }
+    setBoltMode((prev) => !prev);
+    resetRound(variant, 'X');
+  };
+
   const handleOpponentSwitch = (nextMode: OpponentMode) => {
     if (nextMode === opponentMode) return;
+    playPixelSfx('click');
     setOpponentMode(nextMode);
     setScores({ X: 0, O: 0, draws: 0 });
     setStreak(0);
@@ -920,12 +1282,14 @@ export function TicTacToeMinigame() {
 
   const handleDifficultyChange = (nextDiff: AiDifficulty) => {
     if (nextDiff === difficulty) return;
+    playPixelSfx('click');
     setDifficulty(nextDiff);
     resetRound(variant, 'X');
   };
 
   const handleWinLen4Change = (nextLen: WinLength) => {
     if (nextLen === winLen4) return;
+    playPixelSfx('click');
     setWinLen4(nextLen);
     resetRound('grid4', 'X');
   };
@@ -937,6 +1301,12 @@ export function TicTacToeMinigame() {
     commitStandardMove(index, turn);
   };
 
+  const handleUltimateCellClick = (subIdx: number, cellIdx: number) => {
+    if (isRoundOver || aiThinking) return;
+    if (opponentMode === 'ai' && turn === 'O') return;
+    commitUltimateMove(subIdx, cellIdx, turn);
+  };
+
   const handleGobbletCellClick = (index: number) => {
     if (isRoundOver || aiThinking) return;
     if (opponentMode === 'ai' && turn === 'O') return;
@@ -945,7 +1315,14 @@ export function TicTacToeMinigame() {
 
   const activeReserve = turn === 'X' ? reserveX : reserveO;
   const strikeCoords =
-    variant !== 'gobblet' && result.line ? getLineSvgCoords(result.line, gridSize) : null;
+    isStandardGrid && result.line ? getLineSvgCoords(result.line, gridSize) : null;
+  const ultimateMacroStrikeCoords =
+    variant === 'ultimate' && ultimateResult.line
+      ? getLineSvgCoords(ultimateResult.line, 3)
+      : null;
+
+  const ultConqueredX = ultMacro.filter((m) => m === 'X').length;
+  const ultConqueredO = ultMacro.filter((m) => m === 'O').length;
 
   let statusText: string;
   if (result.winner === 'X') {
@@ -962,10 +1339,16 @@ export function TicTacToeMinigame() {
     statusText = `Vez de ${turn}`;
   }
 
-  const currentVariantDesc =
-    variant === 'grid4'
-      ? `Grade 4×4 · ${winLen4} em linha`
-      : VARIANT_META.find((v) => v.id === variant)?.desc ?? '';
+  let currentVariantDesc: string;
+  if (variant === 'grid4') {
+    currentVariantDesc = `Grade 4×4 · ${winLen4} em linha${isBoltActive ? ' · Infinito (máx. 4)' : ''}`;
+  } else if (variant === 'classic3') {
+    currentVariantDesc = isBoltActive
+      ? 'Clássico 3×3 · Infinito (máx. 3 peças)'
+      : 'Clássico 3×3';
+  } else {
+    currentVariantDesc = VARIANT_META.find((v) => v.id === variant)?.desc ?? '';
+  }
 
   return (
     <section
@@ -999,20 +1382,35 @@ export function TicTacToeMinigame() {
             </span>
           </div>
 
-          <AccessibleTooltip content="Reiniciar rodada" side="left">
-            <button
-              type="button"
-              onClick={() => resetRound(variant, 'X')}
-              aria-label="Reiniciar rodada"
-              className="quime-pixel-btn h-7 w-7 inline-flex items-center justify-center cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={2} />
-            </button>
-          </AccessibleTooltip>
+          <PixelIconButton
+            label={muted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}
+            active={!muted}
+            size="sm"
+            tooltipSide="bottom"
+            onClick={handleToggleMute}
+          >
+            {muted ? (
+              <VolumeX className="w-3.5 h-3.5 pointer-events-none" strokeWidth={2} />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5 pointer-events-none" strokeWidth={2} />
+            )}
+          </PixelIconButton>
+
+          <PixelIconButton
+            label="Reiniciar rodada"
+            size="sm"
+            tooltipSide="left"
+            onClick={() => {
+              playPixelSfx('click');
+              resetRound(variant, 'X');
+            }}
+          >
+            <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={2} />
+          </PixelIconButton>
         </div>
       </header>
 
-      {/* Variant Selector */}
+      {/* Variant Selector + Combinable Infinito (Bolt) Toggle */}
       <div
         role="group"
         aria-label="Modo do tabuleiro"
@@ -1035,6 +1433,18 @@ export function TicTacToeMinigame() {
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={handleToggleBolt}
+          aria-pressed={isBoltActive}
+          className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+            isBoltActive ? 'quime-pixel-btn quime-pixel-btn-amber' : 'quime-pixel-btn'
+          }`}
+        >
+          <InfinityIcon className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
+          <span>Infinito{isStandardGrid ? ` (${maxBoltMarks})` : ''}</span>
+        </button>
 
         {variant === 'grid4' && (
           <div
@@ -1131,14 +1541,30 @@ export function TicTacToeMinigame() {
         </div>
       </div>
 
-      {/* Bolt Vanishing Warning */}
-      {variant === 'bolt' && fadingIdx !== null && !isRoundOver && (
+      {/* Bolt Vanishing Warning (3×3 and 4×4) */}
+      {isBoltActive && fadingIdx !== null && !isRoundOver && (
         <div
           role="note"
           className="mt-2.5 quime-pixel-panel-dark px-2.5 py-1.5 flex items-center justify-center gap-1.5 text-[11px] font-bold text-amber-300 border-amber-400"
         >
-          <Timer className="w-3.5 h-3.5 animate-pulse pointer-events-none" strokeWidth={2} />
-          <span>Peça {turn} destacada vai sumir nesta jogada!</span>
+          <Timer className="w-3.5 h-3.5 quime-pixel-blink pointer-events-none" strokeWidth={2} />
+          <span>
+            Peça {turn} destacada vai sumir (limite {maxBoltMarks} no {gridSize}×{gridSize})!
+          </span>
+        </div>
+      )}
+
+      {/* Ultimate 9×9 Guidance Strip */}
+      {variant === 'ultimate' && !isRoundOver && (
+        <div className="mt-2.5 quime-pixel-panel-dark px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] sm:text-[11px] font-bold">
+          <span className="text-amber-200">
+            {activeSubBoard !== null && ultMacro[activeSubBoard] === null
+              ? `Alvo ativo: Quadrante (${Math.floor(activeSubBoard / 3) + 1},${(activeSubBoard % 3) + 1})`
+              : 'Alvo livre: jogue em qualquer quadrante aberto'}
+          </span>
+          <span className="tabular-nums text-amber-100/80">
+            Macro X:{ultConqueredX} · O:{ultConqueredO}
+          </span>
         </div>
       )}
 
@@ -1155,7 +1581,10 @@ export function TicTacToeMinigame() {
                   key={size}
                   type="button"
                   disabled={disabled}
-                  onClick={() => setSelectedSize(size)}
+                  onClick={() => {
+                    playPixelSfx('click');
+                    setSelectedSize(size);
+                  }}
                   aria-pressed={active}
                   aria-label={`Peça tamanho ${GOBBLET_LABELS[size]} (${count} restantes)`}
                   className={`px-2 py-1 text-[11px] font-bold tabular-nums cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
@@ -1176,9 +1605,140 @@ export function TicTacToeMinigame() {
         </div>
       )}
 
-      {/* Board */}
+      {/* Board Area */}
       <div className="mt-3 flex justify-center">
-        {variant === 'gobblet' ? (
+        {variant === 'ultimate' ? (
+          <div
+            role="grid"
+            aria-label="Tabuleiro Ultimate 9 por 9"
+            className="quime-pixel-panel-dark relative grid grid-cols-3 gap-1.5 sm:gap-2 w-full max-w-[336px] sm:max-w-[364px] aspect-square p-2"
+          >
+            {ultBoards.map((sub, subIdx) => {
+              const macroState = ultMacro[subIdx];
+              const macroRow = Math.floor(subIdx / 3) + 1;
+              const macroCol = (subIdx % 3) + 1;
+              const isMacroWinSub = ultimateResult.line?.includes(subIdx) ?? false;
+              const isPlayableSub =
+                !isRoundOver &&
+                macroState === null &&
+                (activeSubBoard === null || activeSubBoard === subIdx);
+
+              const subFrameClass = isMacroWinSub
+                ? 'quime-pixel-slot-active'
+                : macroState === 'X'
+                  ? 'bg-[#0f2438] border-2 border-sky-400'
+                  : macroState === 'O'
+                    ? 'bg-[#36131c] border-2 border-rose-400'
+                    : macroState === 'draw'
+                      ? 'bg-[#1a1410] border-2 border-[#5c4738]'
+                      : isPlayableSub
+                        ? 'bg-[#251a12] border-2 border-amber-400 shadow-[2px_2px_0_0_#090705]'
+                        : 'bg-[#110c09] border-2 border-[#3c2d21] opacity-65';
+
+              return (
+                <div
+                  key={subIdx}
+                  role="group"
+                  aria-label={`Quadrante ${macroRow},${macroCol}${
+                    macroState === 'X' || macroState === 'O'
+                      ? ` conquistado por ${macroState}`
+                      : macroState === 'draw'
+                        ? ' empatado'
+                        : isPlayableSub
+                          ? ' ativo'
+                          : ''
+                  }`}
+                  className={`relative p-1 grid grid-cols-3 gap-0.5 ${subFrameClass}`}
+                >
+                  {macroState !== null ? (
+                    <div className="col-span-3 row-span-3 flex flex-col items-center justify-center">
+                      {macroState === 'X' ? (
+                        <PixelMarkX
+                          className="w-10 h-10 sm:w-12 sm:h-12"
+                          isWinning={isMacroWinSub}
+                          pop
+                        />
+                      ) : macroState === 'O' ? (
+                        <PixelMarkO
+                          className="w-10 h-10 sm:w-12 sm:h-12"
+                          isWinning={isMacroWinSub}
+                          pop
+                        />
+                      ) : (
+                        <span className="text-xs font-bold uppercase text-amber-200/70">
+                          EMP
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    sub.map((cell, cellIdx) => {
+                      const subRow = Math.floor(cellIdx / 3) + 1;
+                      const subCol = (cellIdx % 3) + 1;
+                      const isLast =
+                        lastUltMove?.subIdx === subIdx && lastUltMove?.cellIdx === cellIdx;
+                      const cellDisabled =
+                        !isPlayableSub ||
+                        cell !== null ||
+                        aiThinking ||
+                        (opponentMode === 'ai' && turn === 'O');
+
+                      return (
+                        <button
+                          key={cellIdx}
+                          type="button"
+                          disabled={cellDisabled}
+                          onClick={() => handleUltimateCellClick(subIdx, cellIdx)}
+                          aria-label={`Quadrante ${macroRow},${macroCol} casa ${subRow},${subCol}: ${
+                            cell ?? 'vazio'
+                          }`}
+                          className={`aspect-square flex items-center justify-center focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-300 cursor-pointer disabled:cursor-default border ${
+                            isLast
+                              ? 'bg-[#34261a] border-amber-300'
+                              : cell !== null
+                                ? 'bg-[#17110d] border-[#3c2d21]'
+                                : isPlayableSub
+                                  ? 'bg-[#211812] hover:bg-[#33251b] border-[#523d2d]'
+                                  : 'bg-[#140f0c] border-[#2c2119]'
+                          }`}
+                        >
+                          {cell === 'X' ? (
+                            <PixelMarkX
+                              className="w-3.5 h-3.5 sm:w-4 sm:h-4"
+                              pop={isLast}
+                            />
+                          ) : cell === 'O' ? (
+                            <PixelMarkO
+                              className="w-3.5 h-3.5 sm:w-4 sm:h-4"
+                              pop={isLast}
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
+
+            {ultimateMacroStrikeCoords && (
+              <svg
+                viewBox="0 0 300 300"
+                shapeRendering="crispEdges"
+                className="pointer-events-none absolute inset-0 w-full h-full z-10 p-2"
+                aria-hidden="true"
+              >
+                <line
+                  x1={ultimateMacroStrikeCoords[0]}
+                  y1={ultimateMacroStrikeCoords[1]}
+                  x2={ultimateMacroStrikeCoords[2]}
+                  y2={ultimateMacroStrikeCoords[3]}
+                  stroke="#fbbf24"
+                  strokeWidth="8"
+                />
+              </svg>
+            )}
+          </div>
+        ) : variant === 'gobblet' ? (
           <div
             role="grid"
             aria-label="Tabuleiro 3 por 3 Engole-Peça"
@@ -1188,6 +1748,7 @@ export function TicTacToeMinigame() {
               const row = Math.floor(idx / 3) + 1;
               const col = (idx % 3) + 1;
               const isWinCell = result.line?.includes(idx) ?? false;
+              const isLast = lastGobbletIdx === idx;
               const canPlace =
                 !isRoundOver &&
                 !aiThinking &&
@@ -1224,9 +1785,17 @@ export function TicTacToeMinigame() {
                   {piece ? (
                     <>
                       {piece.owner === 'X' ? (
-                        <PixelMarkX className={glyphSizeClass} isWinning={isWinCell} />
+                        <PixelMarkX
+                          className={glyphSizeClass}
+                          isWinning={isWinCell}
+                          pop={isLast}
+                        />
                       ) : (
-                        <PixelMarkO className={glyphSizeClass} isWinning={isWinCell} />
+                        <PixelMarkO
+                          className={glyphSizeClass}
+                          isWinning={isWinCell}
+                          pop={isLast}
+                        />
                       )}
                       <span
                         className={`absolute bottom-0.5 right-0.5 px-1 text-[9px] font-bold leading-tight border border-[#090705] ${
@@ -1256,8 +1825,12 @@ export function TicTacToeMinigame() {
               const col = (index % gridSize) + 1;
               const isWinCell = result.line?.includes(index) ?? false;
               const isFading = fadingIdx === index;
+              const isLast = lastBoardIdx === index;
               const isDisabled =
-                cell !== null || isRoundOver || aiThinking || (opponentMode === 'ai' && turn === 'O');
+                cell !== null ||
+                isRoundOver ||
+                aiThinking ||
+                (opponentMode === 'ai' && turn === 'O');
               const glyphSizeClass =
                 gridSize === 4 ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-10 h-10 sm:w-11 sm:h-11';
 
@@ -1285,12 +1858,14 @@ export function TicTacToeMinigame() {
                       className={glyphSizeClass}
                       isWinning={isWinCell}
                       isFading={isFading}
+                      pop={isLast && !isFading}
                     />
                   ) : cell === 'O' ? (
                     <PixelMarkO
                       className={glyphSizeClass}
                       isWinning={isWinCell}
                       isFading={isFading}
+                      pop={isLast && !isFading}
                     />
                   ) : null}
 
@@ -1345,7 +1920,10 @@ export function TicTacToeMinigame() {
         {isRoundOver ? (
           <button
             type="button"
-            onClick={() => resetRound(variant)}
+            onClick={() => {
+              playPixelSfx('click');
+              resetRound(variant);
+            }}
             className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={2} />
@@ -1353,9 +1931,11 @@ export function TicTacToeMinigame() {
           </button>
         ) : (
           <span className="quime-pixel-text text-sm text-amber-200/70 tabular-nums shrink-0">
-            {variant === 'gobblet'
-              ? `${gobbletBoard.filter((c) => c !== null).length}/9 casas`
-              : `${board.filter((c) => c !== null).length}/${gridSize * gridSize} casas`}
+            {variant === 'ultimate'
+              ? `${ultMacro.filter((m) => m !== null).length}/9 quadrantes`
+              : variant === 'gobblet'
+                ? `${gobbletBoard.filter((c) => c !== null).length}/9 casas`
+                : `${board.filter((c) => c !== null).length}/${gridSize * gridSize} casas`}
           </span>
         )}
       </footer>

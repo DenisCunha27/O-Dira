@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
-import { Download, Keyboard, Lock, Play, Plus, SlidersHorizontal, Sparkles, Square, Trash2, Wand2 } from 'lucide-react';
+import { Download, Keyboard, Lock, Play, Plus, SlidersHorizontal, Square, Trash2, Wand2 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import { triggerBlobDownload } from '../../../../../core/store/blobDb';
 import type { MusicPianoRollState } from '../../../../../core/types/vault';
@@ -8,18 +8,15 @@ import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { MusicAudioHub } from '../../../engine/audioHub';
 import {
   getScaleDegreeLabel,
-  MELODY_STARTER_PRESETS,
   SCALE_DEFINITIONS,
   snapMidiToScale,
-  type MelodyStarterPreset,
   type ScaleGuideId,
-} from '../../../musicPresets';
+} from '../../../musicScales';
 import {
   createDefaultSynthParams,
   midiToName,
   PolySynthEngine,
   renderNotesToWav,
-  SYNTH_PRESET_LIST,
   type PianoRollNote,
   type SynthParams,
   type SynthPresetId,
@@ -345,19 +342,6 @@ export function PianoRollEditor({
     setNotes((prev) => [...prev, ...newNotes]);
   };
 
-  const applyMelodyStarter = (preset: MelodyStarterPreset) => {
-    setBpm(preset.bpm);
-    setScaleId(preset.scaleId);
-    setRootPitchClass(preset.rootPitchClass);
-    setSynthParams(createDefaultSynthParams(preset.synthPresetId));
-    setNotes(preset.notes.map((n) => ({ ...n, id: generateId('note') })));
-    onNotify?.(`Preset "${preset.label}" carregado (${preset.bpm} BPM).`);
-  };
-
-  const handlePresetChange = (presetId: SynthPresetId) => {
-    setSynthParams(createDefaultSynthParams(presetId));
-  };
-
   const handleVelocityChange = (step: number, nextVelocity: number) => {
     const clamped = Math.max(0.1, Math.min(1, nextVelocity));
     setNotes((prev) =>
@@ -373,13 +357,11 @@ export function PianoRollEditor({
     setRendering(true);
     try {
       const { blob, duration } = await renderNotesToWav(notes, synthParams, bpm, TOTAL_STEPS);
-      const presetLabel =
-        SYNTH_PRESET_LIST.find((p) => p.id === synthParams.presetId)?.label || 'Synth';
       if (sendToDaw && onExportWavToDaw) {
-        onExportWavToDaw({ title: `PianoRoll · ${presetLabel}`, blob, duration, bpm });
+        onExportWavToDaw({ title: 'PianoRoll · Synth', blob, duration, bpm });
         onNotify?.('Render enviado como clipe para a DAW!');
       } else {
-        triggerBlobDownload(`pianoroll-${synthParams.presetId}-${bpm}bpm.wav`, blob);
+        triggerBlobDownload(`pianoroll-${bpm}bpm.wav`, blob);
         onNotify?.('Arquivo .WAV 16-bit exportado!');
       }
     } finally {
@@ -399,27 +381,12 @@ export function PianoRollEditor({
               className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer ${
                 isPlaying
                   ? 'bg-rose-500/90 text-white hover:bg-rose-500'
-                  : 'bg-[#34D399] text-zinc-950 hover:brightness-105'
+                  : 'bg-[var(--accent-primary)] text-white hover:brightness-110'
               }`}
             >
               {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {isPlaying ? 'Parar' : 'Tocar'}
             </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip content="Escolhe o timbre base do sintetizador polifônico" side="bottom">
-            <select
-              value={synthParams.presetId}
-              onChange={(e) => handlePresetChange(e.target.value as SynthPresetId)}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[var(--accent-primary)]"
-              aria-label="Preset do sintetizador"
-            >
-              {SYNTH_PRESET_LIST.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
           </AccessibleTooltip>
 
           <AccessibleTooltip content="Nota fundamental (tônica) para destacar as notas dentro da escala na grade" side="bottom">
@@ -463,7 +430,7 @@ export function PianoRollEditor({
               aria-pressed={scaleLock}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors cursor-pointer ${
                 scaleLock
-                  ? 'border-[#34D399]/60 bg-[#34D399]/18 text-[#34D399] font-medium'
+                  ? 'border-[#EC4899]/60 bg-[#EC4899]/18 text-[#EC4899] font-medium'
                   : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -532,7 +499,7 @@ export function PianoRollEditor({
               aria-pressed={showProSynth}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors cursor-pointer ${
                 showProSynth
-                  ? 'border-[#34D399]/60 bg-[#34D399]/18 text-[#34D399] font-medium'
+                  ? 'border-[#EC4899]/60 bg-[#EC4899]/18 text-[#EC4899] font-medium'
                   : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -552,7 +519,7 @@ export function PianoRollEditor({
               aria-pressed={keyboardEnabled}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-colors cursor-pointer ${
                 keyboardEnabled
-                  ? 'border-[#34D399]/60 bg-[#34D399]/18 text-[#34D399] font-medium'
+                  ? 'border-[#EC4899]/60 bg-[#EC4899]/18 text-[#EC4899] font-medium'
                   : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
               }`}
             >
@@ -578,7 +545,7 @@ export function PianoRollEditor({
               disabled={rendering}
               onClick={() => void handleRenderWav(false)}
               aria-label="Exportar Piano-Roll em WAV"
-              className="flex items-center gap-1 rounded-lg border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1.5 text-xs text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50 transition-colors cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-[#EC4899]/40 bg-[#EC4899]/12 px-2.5 py-1.5 text-xs text-[#EC4899] hover:bg-[#EC4899]/20 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               WAV
@@ -592,7 +559,7 @@ export function PianoRollEditor({
                 disabled={rendering}
                 onClick={() => void handleRenderWav(true)}
                 aria-label="Enviar melodia para a DAW"
-                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
+                className="flex items-center gap-1 rounded-lg bg-[#EC4899] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -602,25 +569,9 @@ export function PianoRollEditor({
         </div>
       </div>
 
-      {/* Quick Beginner / Idea Starter Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] shrink-0">
-          <Sparkles className="h-3 w-3 text-[#34D399]" />
-          Ideias:
-        </span>
-        {MELODY_STARTER_PRESETS.map((preset) => (
-          <AccessibleTooltip key={preset.id} content={preset.tip} side="bottom">
-            <button
-              type="button"
-              onClick={() => applyMelodyStarter(preset)}
-              aria-label={`Carregar ideia ${preset.label}`}
-              className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[#34D399]/60 hover:text-[#34D399] transition-colors cursor-pointer"
-            >
-              {preset.label}
-            </button>
-          </AccessibleTooltip>
-        ))}
-        <span className="ml-auto hidden md:inline text-[10px] font-mono text-[var(--text-secondary)] shrink-0">
+      {/* Scale Indicator */}
+      <div className="flex items-center justify-end pb-0.5">
+        <span className="text-[10px] font-mono text-[var(--text-secondary)]">
           {ROOT_NOTES[rootPitchClass]} {SCALES[scaleId].label}
         </span>
       </div>
@@ -639,7 +590,7 @@ export function PianoRollEditor({
               value={synthParams.attack}
               onChange={(e) => setSynthParams((p) => ({ ...p, attack: Number(e.target.value) }))}
               aria-label="Attack do sintetizador"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -654,7 +605,7 @@ export function PianoRollEditor({
               value={synthParams.decay}
               onChange={(e) => setSynthParams((p) => ({ ...p, decay: Number(e.target.value) }))}
               aria-label="Decay do sintetizador"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -669,7 +620,7 @@ export function PianoRollEditor({
               value={synthParams.sustain}
               onChange={(e) => setSynthParams((p) => ({ ...p, sustain: Number(e.target.value) }))}
               aria-label="Sustain do sintetizador"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -684,7 +635,7 @@ export function PianoRollEditor({
               value={synthParams.release}
               onChange={(e) => setSynthParams((p) => ({ ...p, release: Number(e.target.value) }))}
               aria-label="Release do sintetizador"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -718,7 +669,7 @@ export function PianoRollEditor({
               value={synthParams.filterFreq}
               onChange={(e) => setSynthParams((p) => ({ ...p, filterFreq: Number(e.target.value) }))}
               aria-label="Frequência de corte do filtro"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -733,7 +684,7 @@ export function PianoRollEditor({
               value={synthParams.filterQ}
               onChange={(e) => setSynthParams((p) => ({ ...p, filterQ: Number(e.target.value) }))}
               aria-label="Ressonância Q do filtro"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -754,7 +705,7 @@ export function PianoRollEditor({
                 }))
               }
               aria-label="Profundidade do vibrato"
-              className="accent-emerald-400"
+              className="accent-pink-400"
             />
           </label>
         </AccessibleTooltip>
@@ -791,9 +742,9 @@ export function PianoRollEditor({
                     aria-label={`Tecla ${midiToName(midi)}${degreeLabel ? ` grau ${degreeLabel}` : ''}`}
                     className={`flex w-16 shrink-0 items-center justify-between border-r border-zinc-800 px-1.5 text-[10px] font-mono cursor-pointer ${
                       isKeyActive
-                        ? 'bg-[#34D399] text-zinc-950 font-semibold'
+                        ? 'bg-[#EC4899] text-zinc-950 font-semibold'
                         : isRoot
-                          ? 'bg-[#34D399]/20 text-[#34D399] font-semibold'
+                          ? 'bg-[#EC4899]/20 text-[#EC4899] font-semibold'
                           : isBlack
                             ? 'bg-zinc-900 text-zinc-400'
                             : 'bg-zinc-800/80 text-zinc-200'
@@ -803,7 +754,7 @@ export function PianoRollEditor({
                     {degreeLabel && (
                       <span
                         className={`text-[9px] font-mono ${
-                          isRoot ? 'text-[#34D399] font-bold' : 'text-emerald-300/65'
+                          isRoot ? 'text-[#EC4899] font-bold' : 'text-pink-300/65'
                         }`}
                       >
                         {degreeLabel}
@@ -840,12 +791,12 @@ export function PianoRollEditor({
                         } ${
                           noteAtCell
                             ? isStart
-                              ? 'bg-[#34D399] hover:bg-emerald-300'
-                              : 'bg-emerald-500/75 hover:bg-emerald-400'
+                              ? 'bg-[#EC4899] hover:bg-pink-300'
+                              : 'bg-pink-500/75 hover:bg-pink-400'
                             : isPlayhead
-                              ? 'bg-emerald-500/20'
+                              ? 'bg-pink-500/20'
                               : isRoot
-                                ? 'bg-emerald-500/[0.08] hover:bg-emerald-500/15'
+                                ? 'bg-pink-500/[0.08] hover:bg-pink-500/15'
                                 : inScale
                                   ? 'bg-zinc-900/55 hover:bg-zinc-800/85'
                                   : 'bg-zinc-950/95 hover:bg-zinc-900/60 opacity-75'
@@ -865,7 +816,7 @@ export function PianoRollEditor({
         <div className="mb-1 flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
           <AccessibleTooltip content="Controla a força com que cada nota é tocada (mais alto = mais intenso)" side="top">
             <span className="flex items-center gap-1 cursor-help">
-              <Wand2 className="h-3 w-3 text-[#34D399]" />
+              <Wand2 className="h-3 w-3 text-[#EC4899]" />
               Velocity por Step
             </span>
           </AccessibleTooltip>
@@ -896,7 +847,7 @@ export function PianoRollEditor({
               >
                 <div
                   className={`w-full rounded-t transition-all ${
-                    playheadStep === step ? 'bg-emerald-300' : 'bg-[#34D399]/75'
+                    playheadStep === step ? 'bg-pink-300' : 'bg-[#EC4899]/75'
                   }`}
                   style={{ height: `${Math.round(avgVel * 100)}%` }}
                 />

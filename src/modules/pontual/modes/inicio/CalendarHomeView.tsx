@@ -212,9 +212,9 @@ export function CalendarHomeView({
     <div className="h-full overflow-y-auto bg-transparent">
       <div className="max-w-5xl mx-auto px-6 py-8 md:px-10 md:py-10 space-y-9 odira-view-enter">
         {/* Serene Editorial Header */}
-        <header className="odira-plain-header flex flex-wrap items-center justify-between gap-6 pb-6 border-b border-[var(--border-subtle)]/70">
+        <header className="odira-plain-header flex flex-wrap items-center justify-between gap-6 pb-6 border-b border-[var(--cg-border)]/70">
           <div className="flex items-center gap-5 min-w-0">
-            <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden flex flex-col shrink-0">
+            <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden flex flex-col shrink-0">
               <div className="h-1.5 w-full bg-[#38BDF8]/80" />
               <div className="flex-1 flex flex-col items-center justify-center leading-none gap-1">
                 <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#7DD3FC]">
@@ -260,7 +260,7 @@ export function CalendarHomeView({
                   cy="22"
                   r="18"
                   fill="none"
-                  stroke="var(--border-subtle)"
+                  stroke="var(--cg-border)"
                   strokeWidth="3.5"
                 />
                 <circle
@@ -299,7 +299,7 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_agenda')}
                   aria-label="Abrir Agenda"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
                   <div className="hidden sm:grid grid-cols-7 gap-1 pt-0.5">
                     {weekStrip.map((d) => (
@@ -321,7 +321,7 @@ export function CalendarHomeView({
                       </div>
                     ))}
                   </div>
-                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--cg-border)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <CalendarDays className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
@@ -346,7 +346,7 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_tarefas')}
                   aria-label="Abrir Tarefas"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
                   <div className="hidden sm:block py-2 space-y-2.5">
                     <div className="flex items-center justify-between text-xs tabular-nums">
@@ -355,14 +355,14 @@ export function CalendarHomeView({
                         {completedTodayCount}/{totalTodos}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[var(--border-subtle)] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-[var(--cg-border)] overflow-hidden">
                       <div
                         className="h-full rounded-full bg-[#38BDF8]/85 transition-all"
                         style={{ width: `${Math.max(todoPercent, totalTodos > 0 ? 4 : 0)}%` }}
                       />
                     </div>
                   </div>
-                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--cg-border)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <CheckSquare className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
@@ -387,9 +387,9 @@ export function CalendarHomeView({
                   type="button"
                   onClick={() => onNavigate('cal_estudos')}
                   aria-label="Abrir Estudos"
-                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
+                  className="odira-surface-card group w-full h-full rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#38BDF8]/45 p-3 sm:p-5 text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 sm:gap-4"
                 >
-                  <div className="hidden sm:grid py-1.5 grid-cols-3 divide-x divide-[var(--border-subtle)]/60 text-center font-mono tabular-nums">
+                  <div className="hidden sm:grid py-1.5 grid-cols-3 divide-x divide-[var(--cg-border)]/60 text-center font-mono tabular-nums">
                     <div>
                       <div className="text-lg font-semibold text-[var(--cg-ink)]">{data.professors.length}</div>
                       <div className="text-[11px] text-[var(--cg-ink-muted)]">profs</div>
@@ -403,7 +403,7 @@ export function CalendarHomeView({
                       <div className="text-[11px] text-[var(--cg-ink-muted)]">horários</div>
                     </div>
                   </div>
-                  <div className="sm:pt-3 sm:border-t sm:border-[var(--border-subtle)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+                  <div className="sm:pt-3 sm:border-t sm:border-[var(--cg-border)]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
                     <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5 min-w-0">
                       <BookOpen className="w-4 h-4 text-[#38BDF8] shrink-0" />
                       <div className="min-w-0">
@@ -459,7 +459,7 @@ export function CalendarHomeView({
                     key={ev.id}
                     type="button"
                     onClick={() => onNavigate('cal_agenda')}
-                    className="odira-surface-card group rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#38BDF8]/45 px-4 py-3.5 text-left transition-colors flex flex-col justify-between gap-2 cursor-pointer"
+                    className="odira-surface-card group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#38BDF8]/45 px-4 py-3.5 text-left transition-colors flex flex-col justify-between gap-2 cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="inline-flex items-center gap-1.5 text-[var(--cg-ink-muted)] truncate">
@@ -493,7 +493,7 @@ export function CalendarHomeView({
         {/* Balanced 2-Column Agenda & Afazeres */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Consolidated Calm Schedule */}
-          <section className="lg:col-span-7 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] divide-y divide-[var(--border-subtle)]/70 overflow-hidden">
+          <section className="lg:col-span-7 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] divide-y divide-[var(--cg-border)]/70 overflow-hidden">
             {/* Hoje */}
             <div>
               <div className="px-5 py-3.5 flex items-center justify-between">
@@ -515,7 +515,7 @@ export function CalendarHomeView({
                   Dia livre — nenhum compromisso marcado para hoje.
                 </div>
               ) : (
-                <div className="divide-y divide-[var(--border-subtle)]/50 border-t border-[var(--border-subtle)]/60">
+                <div className="divide-y divide-[var(--cg-border)]/50 border-t border-[var(--cg-border)]/60">
                   {todayEvents.map((ev) => {
                     const showMeta = isCountdownEvent(ev);
                     return (
@@ -572,7 +572,7 @@ export function CalendarHomeView({
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className="divide-y divide-[var(--border-subtle)]/50 border-t border-[var(--border-subtle)]/60">
+                <div className="divide-y divide-[var(--cg-border)]/50 border-t border-[var(--cg-border)]/60">
                   {todayClasses.map(({ entry, slot, prof }) => (
                     <div key={entry.id} className="px-5 py-3 flex items-center gap-3">
                       <span className="font-mono text-xs tabular-nums text-[var(--cg-ink-muted)] w-24 shrink-0">
@@ -604,7 +604,7 @@ export function CalendarHomeView({
                     Próximos dias
                   </span>
                 </div>
-                <div className="divide-y divide-[var(--border-subtle)]/50 border-t border-[var(--border-subtle)]/60">
+                <div className="divide-y divide-[var(--cg-border)]/50 border-t border-[var(--cg-border)]/60">
                   {upcomingEvents.map((ev) => {
                     const meta = isCountdownEvent(ev)
                       ? getCountdownMeta(Math.max(0, diffIsoDays(todayIso, ev.date)))
@@ -641,8 +641,8 @@ export function CalendarHomeView({
           </section>
 
           {/* Right: Afazeres rápidos */}
-          <section className="lg:col-span-5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[var(--border-subtle)]/70 flex items-center justify-between">
+          <section className="lg:col-span-5 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--cg-border)]/70 flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-semibold text-[var(--cg-ink)]">
                 <CheckSquare className="w-4 h-4 text-[#38BDF8]" />
                 <span>Afazeres</span>
@@ -659,7 +659,7 @@ export function CalendarHomeView({
 
             <form
               onSubmit={handleQuickAddTodo}
-              className="px-4 py-3 border-b border-[var(--border-subtle)]/70 flex items-center gap-2 bg-[var(--cg-surface-soft)]/35"
+              className="px-4 py-3 border-b border-[var(--cg-border)]/70 flex items-center gap-2 bg-[var(--cg-surface-soft)]/35"
             >
               <input
                 type="text"
@@ -683,7 +683,7 @@ export function CalendarHomeView({
                 Tudo em dia por aqui.
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-subtle)]/50">
+              <div className="divide-y divide-[var(--cg-border)]/50">
                 {pendingTodos.slice(0, 10).map((t) => {
                   const isOverdue = Boolean(t.dueDate && t.dueDate < todayIso);
                   return (

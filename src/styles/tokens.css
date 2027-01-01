@@ -15,6 +15,13 @@
   --odira-mention-border: color-mix(in srgb, var(--accent-primary) 42%, transparent);
   --odira-mention-text: var(--cg-accent-text, var(--accent-primary));
 
+  /* Músico module accent tokens (rosa / pink) */
+  --odira-mod-musico-color: #f472b6;
+  --odira-mod-musico-accent: #ec4899;
+  --odira-mod-musico-hover: #db2777;
+  --odira-mod-musico-soft: color-mix(in srgb, #f472b6 16%, transparent);
+  --odira-mod-musico-border: color-mix(in srgb, #f472b6 36%, transparent);
+
   /* Biblioteca Classic Wooden Bookcase Tokens (procedural wood grain) */
   --lib-wood-frame: #4b2f1c;
   --lib-wood-back-top: #261810;

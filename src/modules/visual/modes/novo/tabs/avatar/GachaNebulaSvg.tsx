@@ -33,14 +33,12 @@ import {
 import {
   computeHierarchicalPoseTransforms,
   getSlotAdjustment,
+  type GachaGizmoHandle,
 } from '../../../../../../shared/utils/gachaDirectEdit';
 import { resolveCalibratedBlush } from '../../../../../../shared/utils/gachaBodyRig';
 import type { SampledGachaAnimFrame } from '../../../../../../shared/utils/gachaKeyframes';
 import {
   BodyDiversityOverlay,
-  ExtraCapeVector,
-  ExtraTailVector,
-  ExtraWingsVector,
   HandRingsOverlay,
   HearingAidVector,
   MobilityAidLayer,
@@ -389,31 +387,36 @@ export interface GachaEditInteractive {
   onHoverExtra?: (id: string | null) => void;
   onSlotPointerDown: (
     slot: GachaAdjustableSlotId,
-    handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
-    e: ReactPointerEvent<SVGElement>
+    handle: GachaGizmoHandle,
+    e: ReactPointerEvent<SVGElement>,
+    localBBox?: { x: number; y: number; w: number; h: number } | null
   ) => void;
   onExtraPointerDown?: (
     id: string,
-    handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
-    e: ReactPointerEvent<SVGElement>
+    handle: GachaGizmoHandle,
+    e: ReactPointerEvent<SVGElement>,
+    localBBox?: { x: number; y: number; w: number; h: number } | null
   ) => void;
 }
 
 /**
- * Unified transform gizmo: measures exact tight SVG bounding box (via getBBox) and renders
- * move (interior), rotate (top), scale X (right), scale Y (bottom), and proportional scale (corner)
- * in a single non-overlapping, scale-compensated, touch-safe overlay.
+ * Top-level transform gizmo overlay: always rendered as the LAST child of <svg> so it
+ * sits hierarchically IN FRONT of every character part (even pieces behind hair/body).
+ * Features 4 green edge-scale handles (left/right/top/bottom) that anchor the opposite side
+ * (or scale symmetrically when Shift is held), plus top rotation stem & corner proportional scale.
  */
 function TightAssetGizmo({
+  svgRef,
   geomRef,
   depKey,
-  scaleX = 1,
-  scaleY = 1,
   showScaleHandle = true,
   allowBodyMove = true,
   clipBounds,
+  showRigMoveHandle = false,
+  onRigMoveDown,
   onHandleDown,
 }: {
+  svgRef: React.RefObject<SVGSVGElement | null>;
   geomRef: React.RefObject<SVGGElement | null>;
   depKey: string;
   scaleX?: number;
@@ -421,17 +424,23 @@ function TightAssetGizmo({
   showScaleHandle?: boolean;
   allowBodyMove?: boolean;
   clipBounds?: { minY?: number; maxY?: number };
+  showRigMoveHandle?: boolean;
+  onRigMoveDown?: (e: ReactPointerEvent<SVGElement>) => void;
   onHandleDown: (
-    handle: 'body' | 'rotate' | 'scale' | 'scaleX' | 'scaleY',
-    e: ReactPointerEvent<SVGElement>
+    handle: GachaGizmoHandle,
+    e: ReactPointerEvent<SVGElement>,
+    localBBox?: { x: number; y: number; w: number; h: number } | null
   ) => void;
 }) {
-  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [geom, setGeom] = useState<{
+    box: { x: number; y: number; w: number; h: number };
+    mat: [number, number, number, number, number, number] | null;
+  } | null>(null);
 
   useLayoutEffect(() => {
     const el = geomRef.current;
     if (!el || typeof el.getBBox !== 'function') {
-      setBox(null);
+      setGeom(null);
       return;
     }
     try {
@@ -442,48 +451,77 @@ function TightAssetGizmo({
       if (clipBounds?.maxY !== undefined) y1 = Math.min(y1, clipBounds.maxY);
       const clippedH = y1 - y0;
       if (b.width > 0.5 && clippedH > 0.5) {
-        setBox({ x: b.x, y: y0, w: b.width, h: clippedH });
+        let mat: [number, number, number, number, number, number] | null = null;
+        const svg = el.ownerSVGElement ?? svgRef.current;
+        if (svg && typeof svg.getScreenCTM === 'function' && typeof el.getScreenCTM === 'function') {
+          const svgCtm = svg.getScreenCTM();
+          const elCtm = el.getScreenCTM();
+          if (svgCtm && elCtm) {
+            const rel = svgCtm.inverse().multiply(elCtm);
+            const vals: [number, number, number, number, number, number] = [
+              rel.a,
+              rel.b,
+              rel.c,
+              rel.d,
+              rel.e,
+              rel.f,
+            ];
+            if (vals.every((v) => Number.isFinite(v))) {
+              mat = vals;
+            }
+          }
+        }
+        setGeom({
+          box: { x: b.x, y: y0, w: b.width, h: clippedH },
+          mat,
+        });
       } else {
-        setBox(null);
+        setGeom(null);
       }
     } catch {
-      setBox(null);
+      setGeom(null);
     }
-  }, [geomRef, depKey, clipBounds?.minY, clipBounds?.maxY]);
+  }, [svgRef, geomRef, depKey, clipBounds?.minY, clipBounds?.maxY]);
 
-  if (!box) return null;
+  if (!geom) return null;
+  const { box, mat } = geom;
 
   const isCoarse =
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches;
 
-  const invX = 1 / Math.max(0.25, Math.abs(scaleX));
-  const invY = 1 / Math.max(0.25, Math.abs(scaleY));
-  const visScale = isCoarse ? 1.15 : 1;
-  const hitR = isCoarse ? 14 : 10;
+  const magX = mat ? Math.max(0.2, Math.hypot(mat[0], mat[1])) : 1;
+  const magY = mat ? Math.max(0.2, Math.hypot(mat[2], mat[3])) : 1;
+  const invX = 1 / magX;
+  const invY = 1 / magY;
+  const visScale = isCoarse ? 1.25 : 1.05;
+  const hitR = isCoarse ? 16 : 11;
 
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
-  const padX = 2 * invX;
-  const padY = 2 * invY;
+  const padX = 2.5 * invX;
+  const padY = 2.5 * invY;
   const rx = box.x - padX;
   const ry = box.y - padY;
   const rw = box.w + padX * 2;
   const rh = box.h + padY * 2;
 
-  // Guarantee non-overlapping handle separation on tiny pieces & touchscreens
-  const minHalfW = (isCoarse ? 22 : 16) * invX;
-  const minHalfH = (isCoarse ? 22 : 16) * invY;
-  const handleRightX = Math.max(rx + rw, cx + minHalfW);
-  const handleBottomY = Math.max(ry + rh, cy + minHalfH);
-  const rotY = Math.min(ry, cy - minHalfH) - (isCoarse ? 18 : 15) * invY;
-
+  const rotY = ry - (isCoarse ? 22 : 18) * invY;
   const handleScaleAttr = `scale(${(invX * visScale).toFixed(4)} ${(invY * visScale).toFixed(4)})`;
+  const matStr = mat
+    ? `matrix(${mat[0].toFixed(4)} ${mat[1].toFixed(4)} ${mat[2].toFixed(4)} ${mat[3].toFixed(4)} ${mat[4].toFixed(4)} ${mat[5].toFixed(4)})`
+    : undefined;
 
   return (
-    <g data-sculpt-ui="true" data-acc-gizmo="true" style={{ touchAction: 'none' }}>
-      {/* Tight dashed bounding box — also acts as interior move target on touch/hollow pieces */}
+    <g
+      data-sculpt-ui="true"
+      data-acc-gizmo="true"
+      data-gizmo-overlay="true"
+      transform={matStr}
+      style={{ touchAction: 'none' }}
+    >
+      {/* Dashed bounding box — interior acts as move target */}
       <rect
         x={rx}
         y={ry}
@@ -492,7 +530,7 @@ function TightAssetGizmo({
         rx={2 * Math.min(invX, invY)}
         fill="transparent"
         stroke="#3B82F6"
-        strokeWidth="1.2"
+        strokeWidth="1.25"
         strokeDasharray="3.5 2.5"
         vectorEffect="non-scaling-stroke"
         pointerEvents={allowBodyMove ? 'all' : 'none'}
@@ -501,13 +539,13 @@ function TightAssetGizmo({
           allowBodyMove
             ? (e) => {
                 e.stopPropagation();
-                onHandleDown('body', e);
+                onHandleDown('body', e, box);
               }
             : undefined
         }
       />
 
-      {/* Top Rotation Stem + Touch-Safe Handle */}
+      {/* Top Rotation Stem + Handle */}
       <line
         x1={cx}
         y1={ry}
@@ -524,110 +562,100 @@ function TightAssetGizmo({
         style={{ cursor: 'grab', touchAction: 'none' }}
         onPointerDown={(e) => {
           e.stopPropagation();
-          onHandleDown('rotate', e);
+          onHandleDown('rotate', e, box);
         }}
       >
         <circle cx="0" cy="0" r={hitR} fill="transparent" />
         <circle cx="0" cy="0" r="5" fill="#3B82F6" stroke="#ffffff" strokeWidth="1.3" />
       </g>
 
-      {/* Unified Scale Handles: X (right), Y (bottom), Proportional (bottom-right corner) */}
+      {/* Rig Pose Move Handle (green center dot) */}
+      {showRigMoveHandle && onRigMoveDown ? (
+        <g
+          transform={`translate(0 0) ${handleScaleAttr}`}
+          data-gizmo-handle="move"
+          style={{ cursor: 'move', touchAction: 'none' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onRigMoveDown(e);
+          }}
+        >
+          <circle cx="0" cy="0" r={hitR} fill="transparent" />
+          <circle cx="0" cy="0" r="4.5" fill="#10B981" stroke="#ffffff" strokeWidth="1.3" />
+        </g>
+      ) : null}
+
+      {/* 4 Green Side Scale Handles (anchor opposite side; Shift = symmetric) + Corner Proportional */}
       {showScaleHandle ? (
         <>
-          {handleRightX > rx + rw + 0.5 ? (
-            <line
-              x1={rx + rw}
-              y1={cy}
-              x2={handleRightX}
-              y2={cy}
-              stroke="#10B981"
-              strokeWidth="1"
-              strokeDasharray="2 2"
-              vectorEffect="non-scaling-stroke"
-              pointerEvents="none"
-            />
-          ) : null}
-          {handleBottomY > ry + rh + 0.5 ? (
-            <line
-              x1={cx}
-              y1={ry + rh}
-              x2={cx}
-              y2={handleBottomY}
-              stroke="#10B981"
-              strokeWidth="1"
-              strokeDasharray="2 2"
-              vectorEffect="non-scaling-stroke"
-              pointerEvents="none"
-            />
-          ) : null}
-
-          {/* Scale X (width) */}
+          {/* Left edge (anchors right edge) */}
           <g
-            transform={`translate(${handleRightX} ${cy}) ${handleScaleAttr}`}
-            data-gizmo-handle="scaleX"
+            transform={`translate(${rx} ${cy}) ${handleScaleAttr}`}
+            data-gizmo-handle="scaleLeft"
             style={{ cursor: 'ew-resize', touchAction: 'none' }}
             onPointerDown={(e) => {
               e.stopPropagation();
-              onHandleDown('scaleX', e);
+              onHandleDown('scaleLeft', e, box);
             }}
           >
             <circle cx="0" cy="0" r={hitR} fill="transparent" />
-            <rect
-              x="-2.8"
-              y="-6"
-              width="5.6"
-              height="12"
-              rx="2.2"
-              fill="#10B981"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-            />
+            <rect x="-2.8" y="-6.5" width="5.6" height="13" rx="2.4" fill="#10B981" stroke="#ffffff" strokeWidth="1.2" />
           </g>
 
-          {/* Scale Y (height) */}
+          {/* Right edge (anchors left edge) */}
           <g
-            transform={`translate(${cx} ${handleBottomY}) ${handleScaleAttr}`}
-            data-gizmo-handle="scaleY"
+            transform={`translate(${rx + rw} ${cy}) ${handleScaleAttr}`}
+            data-gizmo-handle="scaleRight"
+            style={{ cursor: 'ew-resize', touchAction: 'none' }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onHandleDown('scaleRight', e, box);
+            }}
+          >
+            <circle cx="0" cy="0" r={hitR} fill="transparent" />
+            <rect x="-2.8" y="-6.5" width="5.6" height="13" rx="2.4" fill="#10B981" stroke="#ffffff" strokeWidth="1.2" />
+          </g>
+
+          {/* Top edge (anchors bottom edge) */}
+          <g
+            transform={`translate(${cx} ${ry}) ${handleScaleAttr}`}
+            data-gizmo-handle="scaleTop"
             style={{ cursor: 'ns-resize', touchAction: 'none' }}
             onPointerDown={(e) => {
               e.stopPropagation();
-              onHandleDown('scaleY', e);
+              onHandleDown('scaleTop', e, box);
             }}
           >
             <circle cx="0" cy="0" r={hitR} fill="transparent" />
-            <rect
-              x="-6"
-              y="-2.8"
-              width="12"
-              height="5.6"
-              rx="2.2"
-              fill="#10B981"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-            />
+            <rect x="-6.5" y="-2.8" width="13" height="5.6" rx="2.4" fill="#10B981" stroke="#ffffff" strokeWidth="1.2" />
           </g>
 
-          {/* Proportional Scale (corner) */}
+          {/* Bottom edge (anchors top edge) */}
           <g
-            transform={`translate(${handleRightX} ${handleBottomY}) ${handleScaleAttr}`}
+            transform={`translate(${cx} ${ry + rh}) ${handleScaleAttr}`}
+            data-gizmo-handle="scaleBottom"
+            style={{ cursor: 'ns-resize', touchAction: 'none' }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onHandleDown('scaleBottom', e, box);
+            }}
+          >
+            <circle cx="0" cy="0" r={hitR} fill="transparent" />
+            <rect x="-6.5" y="-2.8" width="13" height="5.6" rx="2.4" fill="#10B981" stroke="#ffffff" strokeWidth="1.2" />
+          </g>
+
+          {/* Bottom-right Proportional Scale Corner */}
+          <g
+            transform={`translate(${rx + rw} ${ry + rh}) ${handleScaleAttr}`}
             data-gizmo-handle="scale"
             style={{ cursor: 'nwse-resize', touchAction: 'none' }}
             onPointerDown={(e) => {
               e.stopPropagation();
-              onHandleDown('scale', e);
+              onHandleDown('scale', e, box);
             }}
           >
             <circle cx="0" cy="0" r={hitR} fill="transparent" />
-            <rect
-              x="-4.5"
-              y="-4.5"
-              width="9"
-              height="9"
-              rx="2"
-              fill="#F59E0B"
-              stroke="#ffffff"
-              strokeWidth="1.3"
-            />
+            <rect x="-4.5" y="-4.5" width="9" height="9" rx="2" fill="#F59E0B" stroke="#ffffff" strokeWidth="1.3" />
           </g>
         </>
       ) : null}
@@ -684,8 +712,35 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const inc = useMemo(() => normalizeGachaInclusiveConfig(g.inclusive), [g.inclusive]);
   const requiredParts = useMemo(() => computeRequiredCategories(g), [g]);
   const { manifest, poses, version: assetVersion } = useGachaNebulaAssets(requiredParts);
+  const localSvgRef = useRef<SVGSVGElement | null>(null);
   const selectedGeomRef = useRef<SVGGElement | null>(null);
   const selectedRigGeomRef = useRef<SVGGElement | null>(null);
+
+  const setMergedSvgRef = (el: SVGSVGElement | null) => {
+    localSvgRef.current = el;
+    if (typeof svgRef === 'function') {
+      svgRef(el);
+    } else if (svgRef && 'current' in svgRef) {
+      (svgRef as React.MutableRefObject<SVGSVGElement | null>).current = el;
+    }
+  };
+
+  const topGizmoOverlay: {
+    current: {
+      geomRef: React.RefObject<SVGGElement | null>;
+      depKey: string;
+      showScaleHandle: boolean;
+      allowBodyMove: boolean;
+      clipBounds?: { minY?: number; maxY?: number };
+      showRigMoveHandle?: boolean;
+      onRigMoveDown?: (e: ReactPointerEvent<SVGElement>) => void;
+      onHandleDown: (
+        handle: GachaGizmoHandle,
+        e: ReactPointerEvent<SVGElement>,
+        localBBox?: { x: number; y: number; w: number; h: number } | null
+      ) => void;
+    } | null;
+  } = { current: null };
 
   const viewBox =
     viewBoxOverride ?? (cropMode === 'full' ? '0 0 320 640' : '44 52 232 232');
@@ -735,6 +790,17 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         }
       : undefined;
 
+    if (isSelected && editInteractive) {
+      topGizmoOverlay.current = {
+        geomRef: selectedGeomRef,
+        depKey: gizmoDepKey,
+        showScaleHandle: true,
+        allowBodyMove: true,
+        clipBounds,
+        onHandleDown: (h, e, box) => editInteractive.onSlotPointerDown(slotId, h, e, box),
+      };
+    }
+
     const inner = (
       <g
         data-gacha-slot={slotId}
@@ -757,16 +823,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         <g ref={isSelected ? selectedGeomRef : undefined} style={slotStyle}>
           {content}
         </g>
-        {isSelected && editInteractive ? (
-          <TightAssetGizmo
-            geomRef={selectedGeomRef}
-            depKey={gizmoDepKey}
-            scaleX={effAdj.sx}
-            scaleY={effAdj.sy}
-            clipBounds={clipBounds}
-            onHandleDown={(h, e) => editInteractive.onSlotPointerDown(slotId, h, e)}
-          />
-        ) : null}
       </g>
     );
 
@@ -801,16 +857,77 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         </g>
       ) : null;
 
+    const hiInteractive = Boolean(editInteractive?.enabled) && sideKey === 'L';
+    const hiSelected =
+      hiInteractive &&
+      editInteractive?.selectedSlot === 'eyeHighlight' &&
+      !editInteractive?.selectedExtraId;
+    const hiHovered =
+      hiInteractive &&
+      editInteractive?.hoveredSlot === 'eyeHighlight' &&
+      !hiSelected;
+    const hiAdj = adjOf('eyeHighlight');
+    if (hiSelected && editInteractive && g.eyeHighlight > 0 && !isHidden('eyeHighlight')) {
+      topGizmoOverlay.current = {
+        geomRef: selectedGeomRef,
+        depKey: `eyeHighlight:${assetVersion}:${JSON.stringify(getSlotAdjustment(g.adjustments, 'eyeHighlight'))}`,
+        showScaleHandle: true,
+        allowBodyMove: true,
+        onHandleDown: (h, e, box) => editInteractive.onSlotPointerDown('eyeHighlight', h, e, box),
+      };
+    }
+
     const highlightNode =
-      g.eyeHighlight > 0 ? (
+      g.eyeHighlight > 0 && !isHidden('eyeHighlight') ? (
         <g transform={eye.hm ? matAttr(eye.hm) : undefined}>
-          {renderPrimitives(
-            getFrame('eyeHighlight', g.eyeHighlight),
-            { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
-            collector,
-            `eyeHi${sideKey}`,
-            g.eyeHighlightOpacity
-          )}
+          <g
+            data-gacha-slot="eyeHighlight"
+            transform={hiAdj}
+            style={
+              editInteractive?.enabled
+                ? {
+                    cursor: editCursor,
+                    touchAction: 'none',
+                    filter: hiSelected
+                      ? SELECT_SILHOUETTE_FILTER
+                      : hiHovered
+                        ? HOVER_SILHOUETTE_FILTER
+                        : undefined,
+                  }
+                : undefined
+            }
+            onPointerEnter={
+              editInteractive?.enabled
+                ? (e) => {
+                    e.stopPropagation();
+                    editInteractive.onHoverSlot('eyeHighlight');
+                  }
+                : undefined
+            }
+            onPointerLeave={
+              editInteractive?.enabled
+                ? () => editInteractive.onHoverSlot(null)
+                : undefined
+            }
+            onPointerDown={
+              editInteractive?.enabled
+                ? (e) => {
+                    e.stopPropagation();
+                    editInteractive.onSlotPointerDown('eyeHighlight', 'body', e);
+                  }
+                : undefined
+            }
+          >
+            <g ref={hiSelected ? selectedGeomRef : undefined}>
+              {renderPrimitives(
+                getFrame('eyeHighlight', g.eyeHighlight),
+                { c1: '#ffffff', c2: '#ffffff', c3: '#ffffff' },
+                collector,
+                `eyeHi${sideKey}`,
+                g.eyeHighlightOpacity
+              )}
+            </g>
+          </g>
         </g>
       ) : null;
 
@@ -1113,20 +1230,22 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       },
       {
         key: 'faceShadow',
+        slotId: 'faceShadow',
         baseOrder: 90,
-        order: 90,
-        node:
-          g.faceShadow > 0 ? (
-            <g transform="matrix(1.011 0 0 1.011 -2.4 -47.4)">
-              {renderPrimitives(
+        order: 90 + zOf('faceShadow'),
+        node: renderSlot(
+          'faceShadow',
+          'matrix(1.011 0 0 1.011 -2.4 -47.4)',
+          g.faceShadow > 0
+            ? renderPrimitives(
                 getFrame('faceShadow', g.faceShadow),
                 { c1: '#1a1530', c2: '#1a1530', c3: '#1a1530' },
                 collector,
                 'fshad',
                 g.faceShadowOpacity
-              )}
-            </g>
-          ) : null,
+              )
+            : null
+        ),
       },
       {
         key: 'rearHair',
@@ -1379,8 +1498,11 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
   const renderHand = (isBack: boolean, poseMat?: Matrix6, poseBaseOrder = 100): ReactNode => {
     const hands = getCachedHandsPart();
     const glovesBank = getCachedGlovesPart();
-    const handIdx = Math.max(0, (isBack ? g.handRight : g.handLeft) - 1);
-    const handFrame = hands && hands.length > 0 ? hands[Math.min(handIdx, hands.length - 1)] : undefined;
+    const handRaw = isBack ? g.handRight : g.handLeft;
+    const handFrame =
+      handRaw > 0 && hands && hands.length > 0
+        ? hands[Math.min(Math.max(0, handRaw - 1), hands.length - 1)]
+        : undefined;
     const prefix = isBack ? 'handR' : 'handL';
     const wrapperTransform = isBack ? 'matrix(-1 0 0 1 -0.8 1)' : 'translate(0.3 0)';
 
@@ -1641,39 +1763,29 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       }
 
       case 'cape': {
-        const capeNode =
-          inc.extraCape !== 'nenhum' ? (
-            <ExtraCapeVector style={inc.extraCape} colors={slotCol('cape', g.capeColors)} />
-          ) : (
-            renderPrimitives(getFrame('cape', g.cape), slotCol('cape', g.capeColors), collector, 'cape')
-          );
+        const capeNode = renderPrimitives(
+          getFrame('cape', g.cape),
+          slotCol('cape', g.capeColors),
+          collector,
+          'cape'
+        );
         return renderSlot('cape', 'translate(-0.4 -0.4)', capeNode);
       }
 
       case 'tail': {
-        const tailNode =
-          inc.extraTail !== 'nenhum' ? (
-            <ExtraTailVector style={inc.extraTail} colors={slotCol('tail', g.tailColors)} />
-          ) : (
-            renderPrimitives(getFrame('tail', g.tail), slotCol('tail', g.tailColors), collector, 'tail')
-          );
+        const tailNode = renderPrimitives(
+          getFrame('tail', g.tail),
+          slotCol('tail', g.tailColors),
+          collector,
+          'tail'
+        );
         return renderSlot('tail', 'translate(-0.7 -0.1)', tailNode);
       }
 
       case 'wings': {
         const wingPrims = getFrame('wings', g.wings);
-        const closed = g.wingsState === 'fechada';
-        if (!wingPrims && inc.extraWings !== 'nenhum') {
-          return renderSlot(
-            'wings',
-            closed ? 'scale(0.68 0.82) translate(0 12)' : undefined,
-            <ExtraWingsVector style={inc.extraWings} colors={slotCol('wings', g.wingsColors)} />
-          );
-        }
         if (!wingPrims) return null;
         const zOf = (s: GachaAdjustableSlotId) => (g.adjustments[s]?.z ?? 0) * 25;
-        const closedR = closed ? 'translate(-4 10) rotate(26) scale(0.55 0.86)' : undefined;
-        const closedL = closed ? 'translate(4 10) rotate(-26) scale(0.55 0.86)' : undefined;
         const wingParts: Array<SubLayerSpec & { order: number }> = [
           {
             key: 'wingsRight',
@@ -1683,9 +1795,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             node: renderSlot(
               'wingsRight',
               'matrix(-0.769 0.055 0 1 6.5 1) translate(0.5 -0.1)',
-              <g transform={closedR}>
-                {renderPrimitives(wingPrims, slotCol('wingsRight', g.wingsColors), collector, 'wingR')}
-              </g>
+              renderPrimitives(wingPrims, slotCol('wingsRight', g.wingsColors), collector, 'wingR')
             ),
           },
           {
@@ -1696,9 +1806,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             node: renderSlot(
               'wingsLeft',
               'translate(-11.9 0.6) translate(0.5 -0.1)',
-              <g transform={closedL}>
-                {renderPrimitives(wingPrims, slotCol('wingsLeft', g.wingsColors), collector, 'wingL')}
-              </g>
+              renderPrimitives(wingPrims, slotCol('wingsLeft', g.wingsColors), collector, 'wingL')
             ),
           },
         ];
@@ -2205,6 +2313,18 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
           }
         : undefined;
 
+      if (isRigSelected && poseInteractive) {
+        topGizmoOverlay.current = {
+          geomRef: selectedRigGeomRef,
+          depKey: poseDepKey,
+          showScaleHandle: false,
+          allowBodyMove: false,
+          showRigMoveHandle: true,
+          onRigMoveDown: (e) => poseInteractive.onRigPartPointerDown(rp, 'move', e),
+          onHandleDown: (_, e) => poseInteractive.onRigPartPointerDown(rp, 'rotate', e),
+        };
+      }
+
       entries.push({
         key: `pose-${partName}-${idx}`,
         order,
@@ -2239,36 +2359,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
             <g ref={isRigSelected ? selectedRigGeomRef : undefined} style={poseStyle}>
               {content}
             </g>
-            {isRigSelected && poseInteractive ? (
-              <>
-                <TightAssetGizmo
-                  geomRef={selectedRigGeomRef}
-                  depKey={poseDepKey}
-                  showScaleHandle={false}
-                  allowBodyMove={false}
-                  onHandleDown={(_, e) => poseInteractive.onRigPartPointerDown(rp, 'rotate', e)}
-                />
-                <g
-                  data-sculpt-ui="true"
-                  data-gizmo-handle="move"
-                  style={{ cursor: 'move', touchAction: 'none' }}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    poseInteractive.onRigPartPointerDown(rp, 'move', e);
-                  }}
-                >
-                  <circle cx="0" cy="0" r="13" fill="transparent" />
-                  <circle
-                    cx="0"
-                    cy="0"
-                    r="4.5"
-                    fill="#10B981"
-                    stroke="#ffffff"
-                    strokeWidth="1.3"
-                  />
-                </g>
-              </>
-            ) : null}
           </g>
         ),
       });
@@ -2365,11 +2455,12 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       } else if (item.limbKind === 'wing') {
         const wingPrims = getFrame('wings', item.frameIndex || Math.max(1, g.wings));
         if (wingPrims) {
-          const closedXf = g.wingsState === 'fechada' ? 'translate(4 10) rotate(-26) scale(0.55 0.86)' : undefined;
-          contentNode = (
-            <g transform={closedXf}>
-              {renderPrimitives(wingPrims, item.colors, collector, `ex-wing-${item.id}`, item.opacity ?? 1)}
-            </g>
+          contentNode = renderPrimitives(
+            wingPrims,
+            item.colors,
+            collector,
+            `ex-wing-${item.id}`,
+            item.opacity ?? 1
           );
         }
       } else {
@@ -2405,6 +2496,16 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
       const baseOrder = item.layerOrder === 'back' ? -10 : 190;
       const order = baseOrder + (item.z ?? 0) * 25 + idx * 0.01;
 
+      if (isSelected && editInteractive?.onExtraPointerDown) {
+        topGizmoOverlay.current = {
+          geomRef: selectedGeomRef,
+          depKey: `${item.id}:${item.dx}:${item.dy}:${item.sx}:${item.sy}:${item.rot}:${assetVersion}`,
+          showScaleHandle: true,
+          allowBodyMove: true,
+          onHandleDown: (h, e, box) => editInteractive.onExtraPointerDown?.(item.id, h, e, box),
+        };
+      }
+
       entries.push({
         key: `extra-${item.id}`,
         order,
@@ -2438,15 +2539,6 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
                 <g ref={isSelected ? selectedGeomRef : undefined} style={styleObj}>
                   {contentNode}
                 </g>
-                {isSelected && editInteractive?.onExtraPointerDown ? (
-                  <TightAssetGizmo
-                    geomRef={selectedGeomRef}
-                    depKey={`${item.id}:${item.dx}:${item.dy}:${item.sx}:${item.sy}:${item.rot}:${assetVersion}`}
-                    scaleX={item.sx}
-                    scaleY={item.sy}
-                    onHandleDown={(h, e) => editInteractive.onExtraPointerDown?.(item.id, h, e)}
-                  />
-                ) : null}
               </g>
             </g>
           </g>
@@ -2508,7 +2600,7 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
 
   return (
     <svg
-      ref={svgRef}
+      ref={setMergedSvgRef}
       viewBox={viewBox}
       preserveAspectRatio="xMidYMid meet"
       xmlns="http://www.w3.org/2000/svg"
@@ -2605,6 +2697,21 @@ export const GachaNebulaSvg = memo(function GachaNebulaSvg({
         <g data-sculpt-ui="true" opacity="0.5">
           <circle cx="160" cy="210" r="34" fill="none" stroke="currentColor" strokeWidth="2.5" strokeDasharray="10 8" />
         </g>
+      ) : null}
+
+      {/* Top-level gizmo overlay — always rendered LAST so it sits IN FRONT of everything */}
+      {topGizmoOverlay.current ? (
+        <TightAssetGizmo
+          svgRef={localSvgRef}
+          geomRef={topGizmoOverlay.current.geomRef}
+          depKey={topGizmoOverlay.current.depKey}
+          showScaleHandle={topGizmoOverlay.current.showScaleHandle}
+          allowBodyMove={topGizmoOverlay.current.allowBodyMove}
+          clipBounds={topGizmoOverlay.current.clipBounds}
+          showRigMoveHandle={topGizmoOverlay.current.showRigMoveHandle}
+          onRigMoveDown={topGizmoOverlay.current.onRigMoveDown}
+          onHandleDown={topGizmoOverlay.current.onHandleDown}
+        />
       ) : null}
     </svg>
   );

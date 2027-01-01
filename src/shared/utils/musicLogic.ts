@@ -128,7 +128,7 @@ export const SFX_ONLINE_CATALOG: OnlineSfxCatalogItem[] = [
     name: 'Clique Tátil de Interface',
     category: 'Interface',
     iconId: 'click',
-    color: '#34D399',
+    color: '#F472B6',
     durationSec: 0.14,
     description: 'Pulso limpo e preciso para menus e botões.',
     sourceLabel: 'Freesound CC0 · Banco O-Dirã',

@@ -176,8 +176,9 @@ describe('Visual Module Bug Regression Checks (Phase 2 Fixes)', () => {
     const src = readVisual('modes/galeria/GalleryView.tsx');
     // Lightbox blob effect does not depend on item.name or item.thumbDataUrl
     expect(src).not.toContain('[item.blobId, item.driveFileId, item.mimeType, item.name, item.thumbDataUrl]');
-    // ingestEntries includes activeGalleryId in deps
-    expect(src).toMatch(/\[activeGalleryId,\s*data\.folders,\s*onMajorChange,\s*onNotify,\s*onUpdateData,\s*personFilter\]/);
+    // Multi-gallery removed: GalleryView uses a single unified gallery with folders
+    expect(src).not.toContain('activeGalleryId');
+    expect(src).toMatch(/\[data\.folders,\s*onMajorChange,\s*onNotify,\s*onUpdateData/);
     // Lightbox uses buffered categories draft
     expect(src).toContain('categoriesDraft');
     // GalleryLightbox receives scopedFolders instead of all data.folders

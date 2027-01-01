@@ -13,23 +13,37 @@ import {
   Box,
   ChevronRight,
   Compass,
+  Eraser,
   Globe,
   Grid,
   Layers,
   Map as MapIcon,
   MapPin as MapPinIcon,
+  Orbit,
+  Paintbrush,
+  Palette,
   Plus,
+  Redo2,
+  Stamp,
   Trash2,
+  Type,
+  Undo2,
   Upload,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import type {
+  MapDrawing,
   MapPalette,
   MapPin,
   MapPinCategory,
   MapPreset,
+  MapShape,
+  MapStamp,
+  MapStampKind,
+  MapTerrainKind,
+  MapTextLabel,
   UniverseCustomCategory,
   WorldEntity,
   WorldMap,
@@ -45,9 +59,11 @@ import {
   Select,
   UiBadge,
 } from '../../../../../components/ui';
+import { ChromaticTrianglePicker } from '../../../../../shared/ui';
 import { WbBottomSheet, WbEmptyState } from '../WorldBuildingPrimitives';
 import { MapArtworkSvg } from './MapArtworkSvg';
 import { MapGlobe3D, type GlobePinItem } from './MapGlobe3D';
+import { MapSolarSystem3D } from './MapSolarSystem3D';
 
 export interface InteractiveMapCanvasProps {
   universeId: string;
@@ -81,6 +97,36 @@ const PALETTE_OPTIONS: Array<{ id: MapPalette; label: string; dot: string }> = [
 
 const UNIT_PRESETS = ['Km', 'Milhas', 'Léguas', 'Dias de viagem'];
 
+type CanvasTool = 'explore' | 'pin' | 'terrain' | 'stamp' | 'label' | 'erase';
+
+const TERRAIN_TOOLS: Array<{ kind: MapTerrainKind; label: string; closed: boolean; swatch: string }> = [
+  { kind: 'terra', label: 'Terra', closed: true, swatch: '#EAE5D6' },
+  { kind: 'planalto', label: 'Planalto', closed: true, swatch: '#D6CEB8' },
+  { kind: 'floresta', label: 'Floresta', closed: true, swatch: '#A6C69F' },
+  { kind: 'deserto', label: 'Deserto', closed: true, swatch: '#EBD39A' },
+  { kind: 'neve', label: 'Neve', closed: true, swatch: '#F5F8FA' },
+  { kind: 'agua', label: 'Lago/Mar', closed: true, swatch: '#B8CFE0' },
+  { kind: 'rio', label: 'Rio', closed: false, swatch: '#5B92B8' },
+  { kind: 'estrada', label: 'Estrada', closed: false, swatch: '#8D673A' },
+  { kind: 'fronteira', label: 'Fronteira', closed: false, swatch: '#B91C1C' },
+];
+
+const STAMP_TOOLS: Array<{ kind: MapStampKind; label: string }> = [
+  { kind: 'montanha', label: 'Montanha' },
+  { kind: 'pico', label: 'Pico' },
+  { kind: 'floresta', label: 'Floresta' },
+  { kind: 'cidade', label: 'Cidade' },
+  { kind: 'castelo', label: 'Castelo' },
+  { kind: 'porto', label: 'Porto' },
+  { kind: 'farol', label: 'Farol' },
+  { kind: 'ruina', label: 'Ruína' },
+  { kind: 'vulcao', label: 'Vulcão' },
+  { kind: 'navio', label: 'Navio' },
+  { kind: 'estrela', label: 'Marco' },
+];
+
+const EMPTY_DRAWING: MapDrawing = { shapes: [], stamps: [], labels: [] };
+
 function useDocumentDarkMode(): boolean {
   const [dark, setDark] = useState<boolean>(() => {
     if (typeof document === 'undefined') return true;
@@ -112,13 +158,29 @@ export function InteractiveMapCanvas({
 }: InteractiveMapCanvasProps) {
   const darkMode = useDocumentDarkMode();
   const [activeMapId, setActiveMapId] = useState<string>(maps[0]?.id || '');
-  const [addingPinMode, setAddingPinMode] = useState(false);
+  const [activeTool, setActiveTool] = useState<CanvasTool>('explore');
+  const [selectedTerrain, setSelectedTerrain] = useState<MapTerrainKind>('terra');
+  const [brushWidth, setBrushWidth] = useState<number>(3);
+  const [selectedStamp, setSelectedStamp] = useState<MapStampKind>('montanha');
+  const [stampSize, setStampSize] = useState<'sm' | 'md' | 'lg'>('md');
+  const [labelDraftText, setLabelDraftText] = useState('Região');
+  const [labelDraftSize, setLabelDraftSize] = useState<'sm' | 'md' | 'lg'>('md');
+  const [liveShape, setLiveShape] = useState<{
+    kind: MapTerrainKind;
+    points: Array<{ x: number; y: number }>;
+    closed: boolean;
+  } | null>(null);
+  const drawingPointerRef = useRef(false);
+  const [undoStack, setUndoStack] = useState<MapDrawing[]>([]);
+  const [redoStack, setRedoStack] = useState<MapDrawing[]>([]);
+  const [pinColorPickerOpen, setPinColorPickerOpen] = useState(false);
+
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
 
-  // 3D Globe view state (defaults to '3d' when active map is a world map)
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>(() => {
+  // 3D Globe / Solar System view state (defaults to '3d' when active map is a world map)
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'system'>(() => {
     const first = maps[0];
     return first && (first.isWorldMap || first.preset === 'world') ? '3d' : '2d';
   });
@@ -135,7 +197,16 @@ export function InteractiveMapCanvas({
   const [newScaleUnit, setNewScaleUnit] = useState('Km');
   const [newScaleFactor, setNewScaleFactor] = useState('100');
   const [newImageUrl, setNewImageUrl] = useState<string | undefined>(undefined);
+  const [newDrawing, setNewDrawing] = useState<MapDrawing>(EMPTY_DRAWING);
   const [createError, setCreateError] = useState('');
+
+  const addingPinMode = activeTool === 'pin';
+  const setAddingPinMode = (val: boolean | ((prev: boolean) => boolean)) => {
+    setActiveTool((prev) => {
+      const nextBool = typeof val === 'function' ? val(prev === 'pin') : val;
+      return nextBool ? 'pin' : 'explore';
+    });
+  };
 
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -149,12 +220,91 @@ export function InteractiveMapCanvas({
     activeMap && (activeMap.isWorldMap || activeMap.preset === 'world')
   );
   const is3DActive = Boolean(activeMap && viewMode === '3d');
+  const isSystemActive = viewMode === 'system';
+
+  const commitDrawing = (next: MapDrawing) => {
+    if (!activeMap) return;
+    const prevDrawing = activeMap.drawing || EMPTY_DRAWING;
+    setUndoStack((s) => [...s.slice(-24), prevDrawing]);
+    setRedoStack([]);
+    onUpdateMap(activeMap.id, (m) => ({ ...m, drawing: next }));
+  };
+
+  const handleUndo = () => {
+    if (!activeMap || undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    const current = activeMap.drawing || EMPTY_DRAWING;
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((s) => [...s.slice(-24), current]);
+    onUpdateMap(activeMap.id, (m) => ({ ...m, drawing: previous }));
+  };
+
+  const handleRedo = () => {
+    if (!activeMap || redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    const current = activeMap.drawing || EMPTY_DRAWING;
+    setRedoStack((s) => s.slice(0, -1));
+    setUndoStack((s) => [...s.slice(-24), current]);
+    onUpdateMap(activeMap.id, (m) => ({ ...m, drawing: next }));
+  };
+
+  const svgCoordsFromClient = (el: HTMLElement, clientX: number, clientY: number) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.round(((clientX - rect.left) / rect.width) * 12000) / 10;
+    const y = Math.round(((clientY - rect.top) / rect.height) * 7600) / 10;
+    return {
+      x: Math.max(0, Math.min(1200, x)),
+      y: Math.max(0, Math.min(760, y)),
+    };
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTool !== 'terrain' || !activeMap || is3DActive) return;
+    const pt = svgCoordsFromClient(e.currentTarget, e.clientX, e.clientY);
+    if (!pt) return;
+    const def = TERRAIN_TOOLS.find((t) => t.kind === selectedTerrain);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawingPointerRef.current = true;
+    setLiveShape({ kind: selectedTerrain, points: [pt], closed: def?.closed ?? false });
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drawingPointerRef.current || activeTool !== 'terrain') return;
+    const pt = svgCoordsFromClient(e.currentTarget, e.clientX, e.clientY);
+    if (!pt) return;
+    setLiveShape((prev) => {
+      if (!prev) return null;
+      const last = prev.points[prev.points.length - 1];
+      if (last && Math.hypot(pt.x - last.x, pt.y - last.y) < 10) return prev;
+      return { ...prev, points: [...prev.points, pt] };
+    });
+  };
+
+  const handleCanvasPointerUp = () => {
+    if (!drawingPointerRef.current) return;
+    drawingPointerRef.current = false;
+    if (liveShape && liveShape.points.length >= 2 && activeMap) {
+      const shape: MapShape = {
+        id: generateId('shp'),
+        kind: liveShape.kind,
+        points: liveShape.points,
+        closed: liveShape.closed,
+        strokeWidth: brushWidth,
+      };
+      const cur = activeMap.drawing || EMPTY_DRAWING;
+      commitDrawing({ ...cur, shapes: [...cur.shapes, shape] });
+    }
+    setLiveShape(null);
+  };
 
   const selectMap = (map: WorldMap | undefined) => {
     if (!map) return;
     setActiveMapId(map.id);
     setSelectedPinId(null);
-    setAddingPinMode(false);
+    setActiveTool('explore');
+    setUndoStack([]);
+    setRedoStack([]);
     setMobileInspectorOpen(false);
     setViewMode(map.isWorldMap || map.preset === 'world' ? '3d' : '2d');
   };
@@ -193,6 +343,7 @@ export function InteractiveMapCanvas({
     setNewScaleUnit('Km');
     setNewScaleFactor(defaultPreset === 'world' ? '500' : '100');
     setNewImageUrl(undefined);
+    setNewDrawing(EMPTY_DRAWING);
     setCreateError('');
     setCreateOpen(true);
   };
@@ -263,7 +414,7 @@ export function InteractiveMapCanvas({
       preset: effectivePreset,
       isWorldMap: effectiveIsWorld,
       imageUrl: newImageUrl,
-      drawing: { palette: newPalette, shapes: [], stamps: [], labels: [] },
+      drawing: { ...newDrawing, palette: newPalette },
       scaleUnit: newScaleUnit.trim() || 'Km',
       scaleFactor: Math.max(1, Number(newScaleFactor) || 100),
       pins: [],
@@ -290,7 +441,37 @@ export function InteractiveMapCanvas({
   };
 
   const handleStageClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!addingPinMode || !activeMap || is3DActive) return;
+    if (!activeMap || is3DActive || isSystemActive) return;
+    if (activeTool === 'stamp') {
+      const pt = svgCoordsFromClient(e.currentTarget, e.clientX, e.clientY);
+      if (!pt) return;
+      const newStamp: MapStamp = {
+        id: generateId('stp'),
+        kind: selectedStamp,
+        x: pt.x,
+        y: pt.y,
+        size: stampSize,
+      };
+      const cur = activeMap.drawing || EMPTY_DRAWING;
+      commitDrawing({ ...cur, stamps: [...cur.stamps, newStamp] });
+      return;
+    }
+    if (activeTool === 'label') {
+      const pt = svgCoordsFromClient(e.currentTarget, e.clientX, e.clientY);
+      if (!pt) return;
+      const text = labelDraftText.trim() || 'Região';
+      const newLabel: MapTextLabel = {
+        id: generateId('lbl'),
+        text,
+        x: pt.x,
+        y: pt.y,
+        size: labelDraftSize,
+      };
+      const cur = activeMap.drawing || EMPTY_DRAWING;
+      commitDrawing({ ...cur, labels: [...cur.labels, newLabel] });
+      return;
+    }
+    if (!addingPinMode) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const x = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
@@ -417,6 +598,37 @@ export function InteractiveMapCanvas({
             ))}
           </Select>
         </label>
+
+        {!is3DActive && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[11px] text-[var(--text-secondary)]">Cor do marcador</span>
+              <button
+                type="button"
+                onClick={() => setPinColorPickerOpen((v) => !v)}
+                aria-label="Escolher cor do marcador"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[10px] cursor-pointer"
+              >
+                <span
+                  className="w-3 h-3 rounded-full border border-white/40"
+                  style={{ backgroundColor: selectedPin.color || '#3B82F6' }}
+                />
+                <span>{pinColorPickerOpen ? 'Fechar' : 'Alterar'}</span>
+              </button>
+            </div>
+            {pinColorPickerOpen && (
+              <div className="p-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+                <ChromaticTrianglePicker
+                  color={selectedPin.color || '#3B82F6'}
+                  onChange={(hex) => patchPin(selectedPin.id, { color: hex })}
+                  size={170}
+                  compact
+                  hideNativePicker
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <label className="block space-y-1 text-xs">
           <span className="text-[11px] text-[var(--text-secondary)]">
@@ -593,50 +805,70 @@ export function InteractiveMapCanvas({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* 2D / 3D Mode Toggle */}
-          {activeMap && (
-            <div className="inline-flex items-center p-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]">
-              <AccessibleTooltip content="Modo 2D (permite adicionar e editar pins)">
-                <button
-                  type="button"
-                  aria-label="Modo 2D"
-                  onClick={() => setViewMode('2d')}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    viewMode === '2d'
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
+          {/* 2D / 3D / Sistema Mode Toggle */}
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]">
+            {activeMap && (
+              <>
+                <AccessibleTooltip content="Modo 2D (editar mapa, terrenos, carimbos e pins)">
+                  <button
+                    type="button"
+                    aria-label="Modo 2D"
+                    onClick={() => setViewMode('2d')}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      viewMode === '2d'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <MapIcon className="w-3 h-3" />
+                    <span>2D</span>
+                  </button>
+                </AccessibleTooltip>
+                <AccessibleTooltip
+                  content={
+                    isWorldCapable
+                      ? 'Visualizar Mapa-Múndi em Globo 3D'
+                      : 'Pré-visualizar mapa em Globo 3D'
+                  }
                 >
-                  <MapIcon className="w-3 h-3" />
-                  <span>2D</span>
-                </button>
-              </AccessibleTooltip>
-              <AccessibleTooltip
-                content={
-                  isWorldCapable
-                    ? 'Visualizar Mapa-Múndi em Globo 3D'
-                    : 'Pré-visualizar mapa em Globo 3D'
-                }
+                  <button
+                    type="button"
+                    aria-label="Modo Globo 3D"
+                    onClick={() => {
+                      setActiveTool('explore');
+                      setViewMode('3d');
+                    }}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      viewMode === '3d'
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Globe className="w-3 h-3" />
+                    <span>3D</span>
+                  </button>
+                </AccessibleTooltip>
+              </>
+            )}
+            <AccessibleTooltip content="Sistema Interplanetário 3D (planetas e luas orbitando)">
+              <button
+                type="button"
+                aria-label="Modo Sistema Interplanetário 3D"
+                onClick={() => {
+                  setActiveTool('explore');
+                  setViewMode('system');
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  viewMode === 'system'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
               >
-                <button
-                  type="button"
-                  aria-label="Modo Globo 3D"
-                  onClick={() => {
-                    setAddingPinMode(false);
-                    setViewMode('3d');
-                  }}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    viewMode === '3d'
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <Globe className="w-3 h-3" />
-                  <span>3D</span>
-                </button>
-              </AccessibleTooltip>
-            </div>
-          )}
+                <Orbit className="w-3 h-3" />
+                <span className="hidden sm:inline">Sistema</span>
+              </button>
+            </AccessibleTooltip>
+          </div>
 
           <input
             ref={fileRef}
@@ -702,10 +934,23 @@ export function InteractiveMapCanvas({
         </div>
       </div>
 
-      {/* Main Stage (2D or 3D) + Pin Inspector */}
+      {/* Main Stage (2D, 3D Globe, or 3D Solar System) + Pin Inspector */}
       <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
         <div className="flex-1 min-h-[280px] relative bg-[var(--bg-app)] overflow-hidden">
-          {!activeMap ? (
+          {isSystemActive ? (
+            <MapSolarSystem3D
+              universeId={universeId}
+              maps={maps}
+              darkMode={darkMode}
+              onOpenMap={(mapId) => {
+                const found = maps.find((m) => m.id === mapId);
+                if (found) {
+                  setActiveMapId(found.id);
+                  setViewMode('2d');
+                }
+              }}
+            />
+          ) : !activeMap ? (
             <div className="h-full flex items-center justify-center p-4">
               <WbEmptyState
                 icon={<Globe className="w-7 h-7" />}
@@ -746,10 +991,17 @@ export function InteractiveMapCanvas({
               onSwitchTo2D={() => setViewMode('2d')}
             />
           ) : (
-            <TransformWrapper minScale={0.5} maxScale={6} initialScale={1} wheel={{ step: 0.12 }}>
+            <TransformWrapper
+              minScale={0.5}
+              maxScale={6}
+              initialScale={1}
+              wheel={{ step: 0.04, smoothStep: 0.0005 }}
+              panning={{ disabled: activeTool === 'terrain' }}
+            >
               {({ zoomIn, zoomOut, resetTransform }) => (
                 <>
-                  <div className="absolute top-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur p-1">
+                  {/* Left-Top Zoom Controls */}
+                  <div className="absolute top-3 left-3 z-20 flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur p-1 shadow-lg">
                     <IconButton label="Aproximar" size="xs" onClick={() => zoomIn()}>
                       <ZoomIn className="w-3.5 h-3.5" />
                     </IconButton>
@@ -759,6 +1011,187 @@ export function InteractiveMapCanvas({
                     <Button size="xs" variant="ghost" onClick={() => resetTransform()}>
                       100%
                     </Button>
+                  </div>
+
+                  {/* Floating 2D Map Drawing Toolbar */}
+                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-1.5rem)] flex flex-col items-center gap-1.5">
+                    {/* Sub-options panel for active drawing tool */}
+                    {(activeTool === 'terrain' || activeTool === 'stamp' || activeTool === 'label') && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-xl max-w-[92vw]">
+                        {activeTool === 'terrain' && (
+                          <>
+                            {TERRAIN_TOOLS.map((tt) => (
+                              <button
+                                key={tt.kind}
+                                type="button"
+                                onClick={() => setSelectedTerrain(tt.kind)}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition-colors ${
+                                  selectedTerrain === tt.kind
+                                    ? 'border-[var(--accent-primary)] bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/20"
+                                  style={{ backgroundColor: tt.swatch }}
+                                />
+                                <span>{tt.label}</span>
+                              </button>
+                            ))}
+                            <label className="inline-flex items-center gap-1 text-[10px] text-[var(--text-secondary)] pl-1">
+                              <span>Esp.</span>
+                              <input
+                                type="range"
+                                min={1}
+                                max={10}
+                                value={brushWidth}
+                                onChange={(e) => setBrushWidth(Number(e.target.value))}
+                                className="w-14 accent-[var(--accent-primary)]"
+                              />
+                            </label>
+                          </>
+                        )}
+                        {activeTool === 'stamp' && (
+                          <>
+                            {STAMP_TOOLS.map((st) => (
+                              <button
+                                key={st.kind}
+                                type="button"
+                                onClick={() => setSelectedStamp(st.kind)}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-medium border cursor-pointer transition-colors ${
+                                  selectedStamp === st.kind
+                                    ? 'border-[var(--accent-primary)] bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                                    : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                            <div className="inline-flex items-center gap-0.5 pl-1 border-l border-[var(--border-subtle)]">
+                              {(['sm', 'md', 'lg'] as const).map((sz) => (
+                                <button
+                                  key={sz}
+                                  type="button"
+                                  aria-label={`Tamanho ${sz === 'sm' ? 'pequeno' : sz === 'md' ? 'médio' : 'grande'}`}
+                                  onClick={() => setStampSize(sz)}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase cursor-pointer ${
+                                    stampSize === sz
+                                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {sz}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                        {activeTool === 'label' && (
+                          <>
+                            <input
+                              type="text"
+                              value={labelDraftText}
+                              onChange={(e) => setLabelDraftText(e.target.value)}
+                              placeholder="Texto do rótulo..."
+                              aria-label="Texto do rótulo no mapa"
+                              className="wb-input-tonal px-2 py-1 rounded-lg text-[11px] w-36"
+                            />
+                            <div className="inline-flex items-center gap-0.5">
+                              {(['sm', 'md', 'lg'] as const).map((sz) => (
+                                <button
+                                  key={sz}
+                                  type="button"
+                                  onClick={() => setLabelDraftSize(sz)}
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase cursor-pointer ${
+                                    labelDraftSize === sz
+                                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {sz}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Primary Tool Strip */}
+                    <div className="flex items-center gap-0.5 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md shadow-xl">
+                      {(
+                        [
+                          { id: 'explore', label: 'Explorar', Icon: MapIcon },
+                          { id: 'pin', label: 'Pino', Icon: MapPinIcon },
+                          { id: 'terrain', label: 'Terreno / Rio / Rota', Icon: Paintbrush },
+                          { id: 'stamp', label: 'Carimbos (Stamps)', Icon: Stamp },
+                          { id: 'label', label: 'Rótulo de texto', Icon: Type },
+                          { id: 'erase', label: 'Borracha', Icon: Eraser },
+                        ] as const
+                      ).map(({ id, label, Icon }) => (
+                        <AccessibleTooltip key={id} content={label}>
+                          <button
+                            type="button"
+                            aria-label={label}
+                            onClick={() => setActiveTool(id)}
+                            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                              activeTool === id
+                                ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                      ))}
+
+                      <div className="w-px h-5 bg-[var(--border-subtle)] mx-0.5" />
+
+                      <AccessibleTooltip content="Desfazer traço">
+                        <button
+                          type="button"
+                          aria-label="Desfazer"
+                          disabled={undoStack.length === 0}
+                          onClick={handleUndo}
+                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                      <AccessibleTooltip content="Refazer traço">
+                        <button
+                          type="button"
+                          aria-label="Refazer"
+                          disabled={redoStack.length === 0}
+                          onClick={handleRedo}
+                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 cursor-pointer"
+                        >
+                          <Redo2 className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+
+                      <div className="w-px h-5 bg-[var(--border-subtle)] mx-0.5" />
+
+                      {/* Quick Palette Cycle */}
+                      <AccessibleTooltip content="Trocar paleta do mapa">
+                        <button
+                          type="button"
+                          aria-label="Trocar paleta do mapa"
+                          onClick={() => {
+                            const order: MapPalette[] = ['nautico', 'pergaminho', 'botanico', 'noturno'];
+                            const curPal = activeMap.drawing?.palette || 'nautico';
+                            const nextPal = order[(order.indexOf(curPal) + 1) % order.length];
+                            onUpdateMap(activeMap.id, (m) => ({
+                              ...m,
+                              drawing: { ...(m.drawing || EMPTY_DRAWING), palette: nextPal },
+                            }));
+                          }}
+                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                        >
+                          <Palette className="w-3.5 h-3.5" />
+                        </button>
+                      </AccessibleTooltip>
+                    </div>
                   </div>
 
                   {addingPinMode && (
@@ -773,8 +1206,16 @@ export function InteractiveMapCanvas({
                   >
                     <div
                       onClick={handleStageClick}
+                      onPointerDown={handleCanvasPointerDown}
+                      onPointerMove={handleCanvasPointerMove}
+                      onPointerUp={handleCanvasPointerUp}
+                      onPointerCancel={handleCanvasPointerUp}
                       className={`relative inline-block max-w-full ${
-                        addingPinMode ? 'cursor-crosshair' : 'cursor-grab'
+                        activeTool === 'pin' || activeTool === 'stamp' || activeTool === 'label' || activeTool === 'terrain'
+                          ? 'cursor-crosshair touch-none'
+                          : activeTool === 'erase'
+                          ? 'cursor-cell'
+                          : 'cursor-grab'
                       }`}
                     >
                       {activeMap.imageUrl ? (
@@ -794,6 +1235,20 @@ export function InteractiveMapCanvas({
                             scaleUnit={activeMap.scaleUnit}
                             scaleFactor={activeMap.scaleFactor}
                             drawing={activeMap.drawing}
+                            liveShape={liveShape}
+                            eraserActive={activeTool === 'erase'}
+                            onEraseShape={(id) => {
+                              const cur = activeMap.drawing || EMPTY_DRAWING;
+                              commitDrawing({ ...cur, shapes: cur.shapes.filter((s) => s.id !== id) });
+                            }}
+                            onEraseStamp={(id) => {
+                              const cur = activeMap.drawing || EMPTY_DRAWING;
+                              commitDrawing({ ...cur, stamps: cur.stamps.filter((s) => s.id !== id) });
+                            }}
+                            onEraseLabel={(id) => {
+                              const cur = activeMap.drawing || EMPTY_DRAWING;
+                              commitDrawing({ ...cur, labels: cur.labels.filter((l) => l.id !== id) });
+                            }}
                           />
                         </div>
                       )}
@@ -1116,6 +1571,87 @@ export function InteractiveMapCanvas({
                 )}
               </div>
             </div>
+
+            {/* Editable Pre-Creation Mini-Preview (click to place initial stamps before creating) */}
+            {!newImageUrl && (
+              <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    Pré-edição rápida (clique no mapa para adicionar carimbos antes de criar)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <select
+                      aria-label="Carimbo inicial"
+                      value={selectedStamp}
+                      onChange={(e) => setSelectedStamp(e.target.value as MapStampKind)}
+                      className="wb-input-tonal px-2 py-0.5 rounded-lg text-[10px] bg-[var(--bg-surface)]"
+                    >
+                      {STAMP_TOOLS.map((st) => (
+                        <option key={st.kind} value={st.kind}>
+                          {st.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="inline-flex items-center gap-0.5">
+                      {(['sm', 'md', 'lg'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setStampSize(sz)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase cursor-pointer ${
+                            stampSize === sz
+                              ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                              : 'text-[var(--text-secondary)] border border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                    {newDrawing.stamps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewDrawing((prev) => ({
+                            ...prev,
+                            stamps: prev.stamps.slice(0, -1),
+                          }))
+                        }
+                        className="px-1.5 py-0.5 rounded text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-subtle)] cursor-pointer"
+                      >
+                        Desfazer
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div
+                  className="w-full aspect-[1200/760] max-h-48 rounded-xl overflow-hidden border border-[var(--border-subtle)] cursor-crosshair"
+                  onClick={(e) => {
+                    const pt = svgCoordsFromClient(e.currentTarget, e.clientX, e.clientY);
+                    if (!pt) return;
+                    setNewDrawing((prev) => ({
+                      ...prev,
+                      palette: newPalette,
+                      stamps: [
+                        ...prev.stamps,
+                        { id: generateId('stp'), kind: selectedStamp, x: pt.x, y: pt.y, size: stampSize },
+                      ],
+                    }));
+                  }}
+                >
+                  <MapArtworkSvg
+                    preset={newPreset}
+                    showGrid={false}
+                    darkMode={darkMode}
+                    scaleUnit={newScaleUnit}
+                    scaleFactor={Number(newScaleFactor) || 100}
+                    showCompass={false}
+                    showScaleBar={false}
+                    drawing={{ ...newDrawing, palette: newPalette }}
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-subtle)]">
               <Button type="button" size="sm" variant="ghost" onClick={() => setCreateOpen(false)}>

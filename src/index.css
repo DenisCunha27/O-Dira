@@ -1006,7 +1006,7 @@ html.odira-reduced-motion *::after {
 
 /* ==========================================================================
    Official Per-Module Accent Color Schemes (dark + light, respects iridescent)
-   Visual: #EF4444 | Literário: #F59E0B | Músico: #34D399 | Pontual: #38BDF8
+   Visual: #EF4444 | Literário: #F59E0B | Músico: #F472B6 | Pontual: #38BDF8
    ========================================================================== */
 :root:not([data-cg-iridescent-accent="1"]) [data-odira-module="visual"] {
   --cg-accent: #EF4444;
@@ -1043,19 +1043,19 @@ html.odira-reduced-motion *::after {
 }
 
 :root:not([data-cg-iridescent-accent="1"]) [data-odira-module="musico"] {
-  --cg-accent: #34D399;
-  --cg-accent-hover: #10B981;
-  --cg-accent-soft: rgba(52, 211, 153, 0.14);
-  --cg-accent-text: #6EE7B7;
-  --accent-primary: #34D399;
+  --cg-accent: #F472B6;
+  --cg-accent-hover: #EC4899;
+  --cg-accent-soft: rgba(244, 114, 182, 0.14);
+  --cg-accent-text: #F9A8D4;
+  --accent-primary: #F472B6;
   --accent-contrast: #09090B;
 }
 :root:not(.dark):not([data-cg-iridescent-accent="1"]) [data-odira-module="musico"] {
-  --cg-accent: #059669;
-  --cg-accent-hover: #047857;
-  --cg-accent-soft: rgba(5, 150, 105, 0.12);
-  --cg-accent-text: #047857;
-  --accent-primary: #059669;
+  --cg-accent: #DB2777;
+  --cg-accent-hover: #BE185D;
+  --cg-accent-soft: rgba(219, 39, 119, 0.12);
+  --cg-accent-text: #BE185D;
+  --accent-primary: #DB2777;
   --accent-contrast: #FFFFFF;
 }
 

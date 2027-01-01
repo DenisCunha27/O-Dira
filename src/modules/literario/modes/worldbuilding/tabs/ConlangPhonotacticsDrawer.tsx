@@ -17,7 +17,7 @@ import {
 } from '../../../../../shared/utils/literaryLogic';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { AccessibleTooltip } from '../../../../../shared/ui';
-import { WbBottomSheet } from '../WorldBuildingPrimitives';
+import { WbModal } from '../WorldBuildingPrimitives';
 
 interface ConlangPhonotacticsDrawerProps {
   open: boolean;
@@ -168,11 +168,13 @@ export function ConlangPhonotacticsDrawer({
   const affixProb = config.affixProbability ?? 0.25;
 
   return (
-    <WbBottomSheet
+    <WbModal
       open={open}
       onClose={onClose}
       title={`Gerador Fonotático — ${dictionary.name}`}
       subtitle="Configure ataques, núcleos, codas, afixos e entropia para gerar léxico inédito."
+      icon={<Wand2 className="w-4 h-4" />}
+      maxWidthClass="max-w-4xl"
     >
       <div className="space-y-4">
         {/* Presets & POS */}
@@ -527,6 +529,6 @@ export function ConlangPhonotacticsDrawer({
           </div>
         )}
       </div>
-    </WbBottomSheet>
+    </WbModal>
   );
 }

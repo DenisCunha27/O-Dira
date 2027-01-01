@@ -24,6 +24,7 @@ import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from 'react';
 import {
   AlignCenterHorizontal,
@@ -86,6 +87,7 @@ import {
   MOBILE_VECTOR_DRAW_TOOLS,
   MOBILE_VECTOR_NAV_TOOLS,
   MOBILE_VECTOR_SHAPE_TOOLS,
+  pushRecentColor,
   stepMobileToolGroup,
   type MobileVectorDrawToolId,
   type MobileVectorNavToolId,
@@ -145,6 +147,8 @@ interface VectorCraftTabProps {
   galleryItems?: GalleryMediaItem[];
   artboardFilterCss?: string;
   artboardStrokePx?: number;
+  vectorEditToolsSlot?: ReactNode;
+  hasVectorEditToolsActive?: boolean;
   onHistoryControlsChange?: (
     ctrl: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void } | null
   ) => void;
@@ -370,6 +374,8 @@ export function VectorCraftTab({
   galleryItems = [],
   artboardFilterCss,
   artboardStrokePx = 0,
+  vectorEditToolsSlot,
+  hasVectorEditToolsActive = false,
   onHistoryControlsChange,
 }: VectorCraftTabProps) {
   const { openMenu } = useContextMenu();
@@ -403,7 +409,11 @@ export function VectorCraftTab({
   const [editingPathId, setEditingPathId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
-  const [activeColor, setActiveColor] = useState(project.vectorSwatches[0] || '#3B82F6');
+  const [activeColor, setActiveColor] = useState('#3B82F6');
+  const [recentColors, setRecentColors] = useState<string[]>([]);
+  const commitRecentColor = useCallback((hex: string) => {
+    setRecentColors((prev) => pushRecentColor(prev, hex, 32));
+  }, []);
   const [liveFreehand, setLiveFreehand] = useState<Array<{ x: number; y: number }> | null>(null);
   const [penPoints, setPenPoints] = useState<Array<{ x: number; y: number }>>([]);
   const [penCursor, setPenCursor] = useState<{ x: number; y: number } | null>(null);
@@ -1836,7 +1846,7 @@ export function VectorCraftTab({
         onSelectTab={setInspectorTab}
         onCollapse={onCollapse}
         isMobile={isMobile}
-        hasActiveAdjustments={hasActiveStudioAdjustments(studioAdjust)}
+        hasActiveAdjustments={hasActiveStudioAdjustments(studioAdjust) || hasVectorEditToolsActive}
         testIdPrefix="vector"
       />
 
@@ -1845,6 +1855,7 @@ export function VectorCraftTab({
           value={studioAdjust}
           onChange={setStudioAdjust}
           layersSlot={renderVectorLayersBlock()}
+          extraControlsSlot={vectorEditToolsSlot}
           testIdPrefix="vector"
         />
       ) : (
@@ -1878,18 +1889,28 @@ export function VectorCraftTab({
               });
             }
           }}
+          onCommit={commitRecentColor}
         />
 
-        {project.vectorSwatches.length > 0 && (
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <span className="text-[10px] text-[var(--text-secondary)] shrink-0">Paleta</span>
-            <div className="flex items-center gap-1 flex-wrap justify-end">
-              {project.vectorSwatches.map((hex) => (
+        <div className="space-y-1.5 pt-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] text-[var(--text-secondary)] shrink-0">
+              Histórico ({recentColors.length})
+            </span>
+          </div>
+          {recentColors.length === 0 ? (
+            <p className="text-[10px] text-[var(--text-secondary)] opacity-70">
+              As cores usadas aparecerão aqui (até 32).
+            </p>
+          ) : (
+            <div className="grid grid-cols-8 gap-1">
+              {recentColors.map((hex) => (
                 <button
-                  key={hex}
+                  key={`vec-rec-${hex}`}
                   type="button"
                   onClick={() => {
                     setActiveColor(hex);
+                    commitRecentColor(hex);
                     if (selectedIds.length > 0) {
                       commitShapes(
                         shapesRef.current.map((s) => {
@@ -1902,8 +1923,8 @@ export function VectorCraftTab({
                     }
                   }}
                   title={hex.toUpperCase()}
-                  aria-label={`Cor ${hex}`}
-                  className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                  aria-label={`Cor recente ${hex}`}
+                  className={`w-5 h-5 rounded-md border transition-transform cursor-pointer ${
                     activeColor.toLowerCase() === hex.toLowerCase()
                       ? 'ring-1 ring-[var(--cg-accent)] scale-110 border-white'
                       : 'border-white/20 hover:scale-110'
@@ -1912,8 +1933,8 @@ export function VectorCraftTab({
                 />
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Collapsible Estilo & Forma Section (mirrors Pixel Pincéis section) */}
@@ -2488,8 +2509,8 @@ export function VectorCraftTab({
             {(
               [
                 { label: 'Transp.', value: 'transparent' },
-                { label: 'Branco', value: '#FFFFFF' },
-                { label: 'Escuro', value: '#0F172A' },
+                { label: 'Claro', value: '#FFFFFF' },
+                { label: 'Escuro', value: '#141418' },
               ] as const
             ).map((opt) => {
               const isCurrent =
@@ -2517,9 +2538,9 @@ export function VectorCraftTab({
               style={
                 !project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
                   ? {
-                      backgroundColor: '#E2E8F0',
+                      backgroundColor: '#141418',
                       backgroundImage:
-                        'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+                        'linear-gradient(45deg, #1F1F26 25%, transparent 25%), linear-gradient(-45deg, #1F1F26 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1F1F26 75%), linear-gradient(-45deg, transparent 75%, #1F1F26 75%)',
                       backgroundSize: '10px 10px',
                       backgroundPosition: '0 0, 0 5px, 5px -5px, -5px 0px',
                     }
@@ -3288,9 +3309,9 @@ export function VectorCraftTab({
               filter: vectorAdjustFilterCss !== 'none' ? vectorAdjustFilterCss : undefined,
               ...(!project.bgColor || project.bgColor === 'transparent' || project.bgColor === 'none'
                 ? {
-                    backgroundColor: '#E2E8F0',
+                    backgroundColor: '#141418',
                     backgroundImage:
-                      'linear-gradient(45deg, #CBD5E1 25%, transparent 25%), linear-gradient(-45deg, #CBD5E1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #CBD5E1 75%), linear-gradient(-45deg, transparent 75%, #CBD5E1 75%)',
+                      'linear-gradient(45deg, #1F1F26 25%, transparent 25%), linear-gradient(-45deg, #1F1F26 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1F1F26 75%), linear-gradient(-45deg, transparent 75%, #1F1F26 75%)',
                     backgroundSize: '20px 20px',
                     backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
                   }

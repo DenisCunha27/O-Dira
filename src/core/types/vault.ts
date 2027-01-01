@@ -2205,6 +2205,7 @@ export type UniverseThemePresetId =
   | 'pergaminho'
   | 'noir'
   | 'cyberpunk'
+  | 'rosa'
   | 'custom';
 
 export interface UniverseThemeJson {
@@ -2467,6 +2468,8 @@ export interface AppSettings {
     threeDShadows: boolean;
     moodboardZoomSensitivity: number;
     avatarZoomSensitivity: number;
+    /** Default canvas background for Pixel & Vector drawing studios */
+    defaultCanvasBg?: 'escuro' | 'claro' | 'transparente';
     /** Cross-platform synced custom tags for Gacha Nebula catalog items, keyed by `${category}:${frameIndex}` */
     gachaAssetTags?: Record<string, string[]>;
   };

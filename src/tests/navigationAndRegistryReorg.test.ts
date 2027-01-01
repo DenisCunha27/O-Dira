@@ -22,10 +22,10 @@ import { buildCrossModuleAssetList } from '../services/crossModuleService';
 import type { LibraryBook } from '../core/types/vault';
 
 describe('Navigation & Registry Reorganization (Biblioteca + 8 Literary Modes)', () => {
-  it('registers all 6 unique ART_MODULES including standalone biblioteca with icon and accent', () => {
+  it('registers all 7 unique ART_MODULES including standalone biblioteca and quime with icon and accent', () => {
     const ids = ART_MODULES.map((m) => m.id);
-    expect(ids).toEqual(['base', 'visual', 'literario', 'biblioteca', 'musico', 'pontual']);
-    expect(new Set(ids).size).toBe(6);
+    expect(ids).toEqual(['base', 'visual', 'literario', 'biblioteca', 'musico', 'pontual', 'quime']);
+    expect(new Set(ids).size).toBe(7);
 
     const bibMeta = getArtModuleMeta('biblioteca');
     expect(bibMeta.id).toBe('biblioteca');

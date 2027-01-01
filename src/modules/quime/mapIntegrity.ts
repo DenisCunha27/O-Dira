@@ -1,9 +1,12 @@
+import { normalizeHue, normalizeRotation } from './hueCache';
 import type {
   CollisionRect,
   Direction,
+  MapInteractable,
   MapLightObject,
   MapPortal,
   MapPropInstance,
+  ObjectActionKind,
   QuimeMapData,
 } from './types';
 
@@ -12,9 +15,19 @@ export interface TileCoord {
   ty: number;
 }
 
+export const ACTION_DEFAULT_LABELS: Record<ObjectActionKind, string> = {
+  none: 'Objeto',
+  wardrobe: 'Abrir Guarda-Roupas',
+  bed: 'Descansar na Cama',
+  minigame: 'Jogar',
+  seat: 'Sentar',
+  jukebox: 'Alternar Música',
+  sign: 'Ler Placa',
+};
+
 /**
  * Infere automaticamente uma caixa de colisão sólida na base de novos props colocados no editor,
- * exceto para elementos planos/atravessáveis (flores, grama baixa, pedrinhas, colheitas baixas).
+ * exceto para elementos planos/atravessáveis.
  */
 export function inferDefaultPropCollision(
   sheet: string,
@@ -23,29 +36,25 @@ export function inferDefaultPropCollision(
   tw: number,
   th: number
 ): MapPropInstance['collision'] {
-  // Elementos planos de Outside_B (graminhas, flores, pedrinhas, cogumelos, vitória-régia)
   if (sheet === 'Outside_B' && tw === 1 && th === 1) {
     const isFlat =
-      (ty === 3 && tx >= 8 && tx <= 11) || // graminhas/musgo
-      (ty === 4 && tx >= 8 && tx <= 11) || // flores
-      (ty === 1 && tx === 12) || // pedras de passo
-      (ty === 5 && tx >= 11 && tx <= 15) || // pedrinhas e plantações baixas
-      (ty >= 14 && tx >= 10 && tx <= 11) || // cogumelos pequenos
-      (ty === 15 && tx >= 10); // folhas/flores aquáticas
+      (ty === 3 && tx >= 8 && tx <= 11) ||
+      (ty === 4 && tx >= 8 && tx <= 11) ||
+      (ty === 1 && tx === 12) ||
+      (ty === 5 && tx >= 11 && tx <= 15) ||
+      (ty >= 14 && tx >= 10 && tx <= 11) ||
+      (ty === 15 && tx >= 10);
     if (isFlat) return undefined;
   }
 
-  // Elementos planos de Inside_B (quadros de parede na linha 0 e banquetas pequenas)
   if (sheet === 'Inside_B' && ty === 0) {
     return undefined;
   }
 
-  // Árvore grande 2x2 de Outside_B
   if (sheet === 'Outside_B' && tx === 8 && ty === 6 && tw === 2 && th === 2) {
     return { ox: 22, oy: 58, w: 52, h: 28 };
   }
 
-  // Árvore fina 1x2 de Outside_B
   if (sheet === 'Outside_B' && tx === 13 && ty === 3 && tw === 1 && th === 2) {
     return { ox: 12, oy: 60, w: 24, h: 24 };
   }
@@ -60,7 +69,6 @@ export function inferDefaultPropCollision(
     };
   }
 
-  // Prop 1x1 sólido padrão (arbusto, pedra, barril, caixa, cerca, poste, mesa, buraco)
   const w = Math.max(24, tw * 48 - 14);
   return {
     ox: Math.round((tw * 48 - w) / 2),
@@ -71,22 +79,102 @@ export function inferDefaultPropCollision(
 }
 
 /**
- * Garante que `map.lights` exista, migrando `lightSources` legado caso necessário.
+ * Normaliza schemas Fase 5A/5B (`mapId`, `ownerUid`, `lights`, `rotation`, `hue` e sincronia entre
+ * propriedades inline do objeto e `interactables`, com retrocompatibilidade para JSONs antigos).
  */
 export function normalizeMapLights(map: QuimeMapData): QuimeMapData {
-  if (map.lights && map.lights.length > 0) return map;
-  if (!map.lightSources || map.lightSources.length === 0) {
-    return { ...map, lights: map.lights ?? [] };
+  let lights = map.lights;
+  if (!lights || lights.length === 0) {
+    if (map.lightSources && map.lightSources.length > 0) {
+      lights = map.lightSources.map(([x, y], idx) => ({
+        id: `light-${idx + 1}`,
+        x,
+        y,
+        radius: map.isIndoor ? 104 : 94,
+        hue: 0,
+        intensity: map.isIndoor ? 0.36 : 0.44,
+      }));
+    } else {
+      lights = [];
+    }
   }
-  const migrated: MapLightObject[] = map.lightSources.map(([x, y], idx) => ({
-    id: `light-${idx + 1}`,
-    x,
-    y,
-    radius: map.isIndoor ? 104 : 94,
-    hue: 0,
-    intensity: map.isIndoor ? 0.36 : 0.44,
-  }));
-  return { ...map, lights: migrated };
+
+  const interactables: MapInteractable[] = [...(map.interactables ?? [])].map((it) => {
+    const inferredAction: ObjectActionKind | undefined =
+      it.objectAction ??
+      (it.minigameId ? 'minigame' : it.lines && it.lines.length > 0 ? 'sign' : undefined);
+    return {
+      ...it,
+      objectAction: inferredAction,
+    };
+  });
+
+  const propsYSort: MapPropInstance[] = (map.propsYSort ?? []).map((p) => {
+    const normRot = normalizeRotation(p.rotation);
+    const normH = normalizeHue(p.hue);
+    const cx = p.x + p.tw * 0.5;
+    const cy = p.y + p.th * 0.5;
+    const existingIdx = interactables.findIndex(
+      (i) =>
+        i.linkedPropId === p.id ||
+        (!i.linkedPropId && Math.abs(i.tx - cx) < 0.75 && Math.abs(i.ty - cy) < 0.75)
+    );
+
+    if (existingIdx >= 0) {
+      const it = interactables[existingIdx];
+      interactables[existingIdx] = {
+        ...it,
+        linkedPropId: p.id,
+        tx: cx,
+        ty: cy,
+        objectAction: p.objectAction ?? it.objectAction,
+        minigameId: p.minigameId ?? it.minigameId,
+        lines:
+          p.description !== undefined
+            ? p.description.trim()
+              ? [p.description]
+              : []
+            : it.lines,
+      };
+    } else if (
+      (p.objectAction && p.objectAction !== 'none') ||
+      p.minigameId ||
+      (p.description && p.description.trim().length > 0)
+    ) {
+      const action: ObjectActionKind =
+        p.objectAction && p.objectAction !== 'none'
+          ? p.objectAction
+          : p.minigameId
+            ? 'minigame'
+            : 'sign';
+      interactables.push({
+        id: `act-${p.id}`,
+        label: ACTION_DEFAULT_LABELS[action],
+        tx: cx,
+        ty: cy,
+        radiusPx: Math.max(68, Math.max(p.tw, p.th) * 36),
+        objectAction: action,
+        minigameId: action === 'minigame' ? p.minigameId : undefined,
+        linkedPropId: p.id,
+        lines: p.description?.trim() ? [p.description.trim()] : [],
+      });
+    }
+
+    return {
+      ...p,
+      hue: normH || undefined,
+      rotation: normRot || undefined,
+    };
+  });
+
+  return {
+    ...map,
+    mapId: map.mapId ?? map.id,
+    ownerUid: map.ownerUid ?? null,
+    lights,
+    propsYSort,
+    interactables,
+  };
 }
 
 export function buildStaticColliderRects(map: QuimeMapData): CollisionRect[] {
@@ -146,12 +234,6 @@ export function isTileWalkable(
   return true;
 }
 
-/**
- * Busca em largura (BFS) pelo quadrado livre mais próximo que:
- * - esteja dentro dos limites do mapa
- * - possua tile válido na camada `ground`
- * - não sobreponha nenhuma colisão ou hitbox sólida
- */
 export function findNearestWalkableTile(
   map: QuimeMapData,
   startTileX: number,
@@ -195,7 +277,6 @@ export function findNearestWalkableTile(
     }
   }
 
-  // Fallback seguro caso o mapa inteiro não tenha chão algum
   return { tx: clampedX, ty: clampedY };
 }
 
@@ -236,7 +317,6 @@ export function resolveArrivalTile(
   let tx = Math.floor(targetTx);
   let ty = Math.floor(targetTy);
 
-  // Se o destino cair em cima de outro portal, desloca 1 tile à frente na direção de chegada
   const landsOnPortal = (targetMap.portals ?? []).some(
     (p) => tx >= Math.floor(p.tx) && tx < Math.ceil(p.tx + p.tw) && ty >= Math.floor(p.ty) && ty < Math.ceil(p.ty + p.th)
   );
@@ -257,6 +337,8 @@ export function resolveArrivalTile(
 export function sanitizeMapInteractables(map: QuimeMapData): QuimeMapData {
   if (!map.interactables || map.interactables.length === 0) return map;
 
+  const propIds = new Set(map.propsYSort.map((p) => p.id));
+
   const hasContentAtTile = (tx: number, ty: number): boolean => {
     const gx = Math.floor(tx);
     const gy = Math.floor(ty);
@@ -270,16 +352,15 @@ export function sanitizeMapInteractables(map: QuimeMapData): QuimeMapData {
     );
   };
 
-  const next = map.interactables.filter(
-    (obj) => obj.isInvisibleTrigger || hasContentAtTile(obj.tx, obj.ty)
-  );
+  const next = map.interactables.filter((obj) => {
+    if (obj.isInvisibleTrigger) return true;
+    if (obj.linkedPropId) return propIds.has(obj.linkedPropId);
+    return hasContentAtTile(obj.tx, obj.ty);
+  });
   if (next.length === map.interactables.length) return map;
   return { ...map, interactables: next };
 }
 
-/**
- * Remove descrições não-invisíveis vinculadas à área de um tile apagado/substituído.
- */
 export function removeInteractablesInTileRect(
   map: QuimeMapData,
   tx: number,
@@ -288,8 +369,10 @@ export function removeInteractablesInTileRect(
   th = 1
 ): QuimeMapData {
   if (!map.interactables || map.interactables.length === 0) return map;
+  const propIds = new Set(map.propsYSort.map((p) => p.id));
   const next = map.interactables.filter((obj) => {
     if (obj.isInvisibleTrigger) return true;
+    if (obj.linkedPropId && propIds.has(obj.linkedPropId)) return true;
     const ox = Math.floor(obj.tx);
     const oy = Math.floor(obj.ty);
     const inside = ox >= tx && ox < tx + tw && oy >= ty && oy < ty + th;
@@ -299,9 +382,6 @@ export function removeInteractablesInTileRect(
   return { ...map, interactables: next };
 }
 
-/**
- * Remove portais órfãos apontando para um mapa deletado.
- */
 export function removeOrphanedPortals(
   maps: Record<string, QuimeMapData>
 ): Record<string, QuimeMapData> {

@@ -1,10 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import {
-  Clock,
-  Image as ImageIcon,
-  PenTool,
-  Trash2,
-} from 'lucide-react';
+import { ArrowRightLeft } from 'lucide-react';
 import type {
   ArtModuleId,
   CharacterAvatar,
@@ -334,22 +329,49 @@ export function VisualModuleView({
                     {galleryData.items.length} imagens · {visualData.moodboards.length} moodboards · {visualData.scenes3d.length} cenas 3D · {studioData.projects.length} vídeos
                   </p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
-                  <ModuleFormatConverterButton domain="image" accentHex="#EF4444" onNotify={onNotify} />
-                  <button
-                    type="button"
-                    onClick={() => setActiveTool('novo')}
-                    aria-label="Criar novo desenho ou personagem"
-                    className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-xs font-semibold bg-[#EF4444] text-white hover:brightness-110 active:scale-[0.98] transition-[transform,opacity] cursor-pointer shrink-0"
-                  >
-                    <PenTool className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                    <span>Novo desenho</span>
-                  </button>
-                </div>
               </header>
 
+              {/* Featured Format Converter Banner */}
+              <section
+                aria-label="Conversor de formatos de imagem"
+                className="relative overflow-hidden rounded-2xl border border-[#EF4444]/40 bg-gradient-to-r from-[#EF4444]/16 via-[var(--cg-surface)] to-[var(--cg-surface)] p-4 sm:p-6 shadow-lg shadow-[#EF4444]/5"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full bg-[#EF4444]/18 blur-3xl"
+                />
+                <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#EF4444]/20 border border-[#EF4444]/40 text-[#EF4444] flex items-center justify-center shrink-0 shadow-sm">
+                      <ArrowRightLeft className="w-6 h-6 sm:w-7 sm:h-7" strokeWidth={2} />
+                    </div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-base sm:text-lg font-bold tracking-tight text-[var(--cg-ink)]">
+                          Conversor de Formatos
+                        </h2>
+                        <span className="text-[10px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#EF4444]/20 text-[#FCA5A5] border border-[#EF4444]/30">
+                          WebP · PNG · JPEG · BMP
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--cg-ink-muted)] leading-snug">
+                        Converta, redimensione e ajuste a qualidade de imagens localmente no dispositivo.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0 flex items-center">
+                    <ModuleFormatConverterButton
+                      domain="image"
+                      accentHex="#FFFFFF"
+                      onNotify={onNotify}
+                      className="w-full sm:w-auto justify-center !px-5 !py-3 !rounded-xl !bg-[#EF4444] !border-[#EF4444] !text-white !text-sm !font-bold hover:brightness-110 shadow-md shadow-[#EF4444]/25"
+                    />
+                  </div>
+                </div>
+              </section>
+
               {/* 6 Visual Tools Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4 items-stretch">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4 items-stretch pb-16 md:pb-4">
                 {orderedToolCards.map((card) => {
                   const cMeta = customization?.getElementMeta(`visual_card:${card.id}`, {
                     label: card.label,
@@ -682,109 +704,6 @@ export function VisualModuleView({
                   );
                 })}
               </div>
-
-              {/* Recent Files Section */}
-              <section className="space-y-3 pb-16 md:pb-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--cg-ink-muted)]">
-                    <Clock className="w-3.5 h-3.5 text-[#EF4444]" />
-                    <span>Abertos recentemente</span>
-                  </div>
-                  {visualData.recentFiles.length > 0 && (
-                    <AccessibleTooltip content="Limpar histórico de recentes" side="left">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateVisual((prev) => ({
-                            ...prev,
-                            recentFiles: [],
-                          }))
-                        }
-                        aria-label="Limpar lista de abertos recentemente"
-                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-[var(--hover-tint)] transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      </button>
-                    </AccessibleTooltip>
-                  )}
-                </div>
-
-                {visualData.recentFiles.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[var(--cg-border)] bg-[var(--cg-surface)]/50 p-6 text-center text-xs text-[var(--cg-ink-muted)]">
-                    Nenhum arquivo recente.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    {visualData.recentFiles.map((rf) => (
-                      <button
-                        key={rf.id}
-                        type="button"
-                        onClick={() => {
-                          if (rf.tool === 'edicao' || rf.tool === 'novo') {
-                            const proj = visualData.paintProjects.find((p) => p.id === rf.targetId);
-                            if (proj) {
-                              onUpdateVisual((prev) => ({
-                                ...prev,
-                                activeTool: 'novo',
-                                activePaintProjectId: proj.id,
-                              }));
-                              return;
-                            }
-                            const found = galleryData.items.find((i) => i.id === rf.targetId);
-                            if (found) handleOpenGalleryItemInEdit(found);
-                            else setActiveTool('novo');
-                          } else if (rf.tool === 'moodboard') {
-                            const board = visualData.moodboards.find((b) => b.id === rf.targetId);
-                            onUpdateVisual((prev) => ({
-                              ...prev,
-                              activeTool: 'moodboard',
-                              ...(board ? { activeMoodboardId: board.id } : {}),
-                            }));
-                          } else if (rf.tool === '3d') {
-                            const scene = visualData.scenes3d.find((s) => s.id === rf.targetId);
-                            if (scene) {
-                              onUpdateVisual((prev) => ({
-                                ...prev,
-                                activeTool: '3d',
-                                activeScene3dId: scene.id,
-                              }));
-                              return;
-                            }
-                            const found = galleryData.items.find((i) => i.id === rf.targetId);
-                            if (found?.scene3dData) handleOpenGalleryItemIn3D(found);
-                            else setActiveTool('3d');
-                          } else if (rf.tool === 'personagem') {
-                            setActiveTool('personagem');
-                          } else {
-                            setActiveTool(rf.tool);
-                          }
-                        }}
-                        className="odira-surface-card group rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#EF4444]/60 overflow-hidden text-left transition-[transform,border-color] cursor-pointer"
-                      >
-                        <div className="aspect-video bg-[var(--cg-surface-soft)] flex items-center justify-center overflow-hidden">
-                          {rf.thumbUrl ? (
-                            <img
-                              src={rf.thumbUrl}
-                              alt={rf.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : (
-                            <ImageIcon className="w-6 h-6 text-[var(--cg-ink-muted)] opacity-40" />
-                          )}
-                        </div>
-                        <div className="p-2.5">
-                          <div className="text-xs font-semibold text-[var(--cg-ink)] truncate">
-                            {rf.title}
-                          </div>
-                          <div className="text-[10px] text-[var(--cg-ink-muted)] uppercase font-mono">
-                            {rf.tool}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
             </div>
           </div>
         )}

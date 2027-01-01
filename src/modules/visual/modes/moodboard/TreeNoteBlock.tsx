@@ -235,7 +235,7 @@ export function TreeNoteBlock({ nodes, onChangeNodes }: TreeNoteBlockProps) {
                     onChange={(e) => handleUpdateNode(node.id, { label: e.target.value })}
                     placeholder="Nome do nó..."
                     aria-label="Nome do nó"
-                    className="flex-1 min-w-0 bg-transparent text-xs font-medium text-white/90 placeholder:text-white/30 outline-none focus:bg-black/25 focus:px-1 rounded transition-colors"
+                    className="flex-1 min-w-0 bg-transparent text-xs font-medium text-white/90 placeholder:text-white/30 outline-none focus:bg-black/25 focus:px-1 rounded transition-colors cursor-text select-text"
                   />
                   {node.collapsed && hiddenDescendantCount > 0 && (
                     <span
@@ -267,7 +267,7 @@ export function TreeNoteBlock({ nodes, onChangeNodes }: TreeNoteBlockProps) {
                     }}
                     placeholder="Papel, datas ou detalhe..."
                     aria-label="Subtítulo do nó"
-                    className="w-full bg-transparent text-[10px] text-white/55 placeholder:text-white/25 outline-none focus:bg-black/25 focus:px-1 rounded mt-0.5"
+                    className="w-full bg-transparent text-[10px] text-white/55 placeholder:text-white/25 outline-none focus:bg-black/25 focus:px-1 rounded mt-0.5 cursor-text select-text"
                   />
                 )}
               </div>

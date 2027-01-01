@@ -28,7 +28,6 @@ export const BUILTIN_ENTITY_CATEGORIES: EntityCategoryMeta[] = [
   { id: 'regra', label: 'Regra', accent: '#A855F7', builtIn: true },
   { id: 'criatura', label: 'Criatura', accent: '#EF4444', builtIn: true },
   { id: 'cultura', label: 'Cultura', accent: '#EC4899', builtIn: true },
-  { id: 'evento', label: 'Evento / Marco', accent: '#F97316', builtIn: true },
 ];
 
 export type WorldGenreId = 'fantasia' | 'scifi' | 'contemporaneo' | 'misterio';

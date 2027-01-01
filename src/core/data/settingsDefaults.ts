@@ -518,6 +518,7 @@ export const ACCENT_SWATCHES: Array<{ name: string; color: string; hover: string
   { name: 'Íris', color: '#6D28D9', hover: '#5B21B6' },
   { name: 'Violeta', color: '#7C3AED', hover: '#6D28D9' },
   { name: 'Ameixa', color: '#86198F', hover: '#701A75' },
+  { name: 'Rosa', color: '#EC4899', hover: '#DB2777' },
   { name: 'Rosa antigo', color: '#BE123C', hover: '#9F1239' },
   { name: 'Ardósia', color: '#475569', hover: '#334155' },
 ];
@@ -748,6 +749,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     threeDShadows: true,
     moodboardZoomSensitivity: 1.0,
     avatarZoomSensitivity: 1.0,
+    defaultCanvasBg: 'escuro',
   },
   music: {
     continuePlaybackAcrossTabs: true,

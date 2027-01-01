@@ -1,9 +1,14 @@
-@import url('https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&family=VT323&display=swap');
 
 .quime-pixel-root {
-  font-family: 'Silkscreen', 'Courier New', monospace;
+  font-family: 'Silkscreen', 'Press Start 2P', 'Courier New', monospace;
   image-rendering: pixelated;
   letter-spacing: 0.01em;
+}
+
+.quime-pixel-arcade-title {
+  font-family: 'Press Start 2P', 'Silkscreen', monospace;
+  letter-spacing: 0.03em;
 }
 
 .quime-pixel-text {
@@ -11,6 +16,7 @@
   letter-spacing: 0.02em;
 }
 
+/* Unified Pixel / Arcade UI Kit — stepped pixel borders, hard 0-blur shadows, zero rounded corners */
 .quime-pixel-panel {
   background-color: #1c1510;
   border: 2px solid #090705;
@@ -30,6 +36,16 @@
   border-radius: 0;
 }
 
+.quime-pixel-cabinet {
+  background-color: #16111c;
+  border: 3px solid #090705;
+  box-shadow:
+    inset 0 0 0 2px #7c5c3e,
+    inset 0 0 0 4px #261b14,
+    6px 6px 0 0 #090705;
+  border-radius: 0;
+}
+
 .quime-pixel-slot {
   background-color: #120d0a;
   border: 2px solid #3c2d21;
@@ -44,6 +60,15 @@
     inset 0 0 0 1px #14532d,
     2px 2px 0 0 #090705;
   border-radius: 0;
+}
+
+.quime-pixel-badge {
+  background-color: #261c14;
+  color: #fde68a;
+  border: 2px solid #090705;
+  box-shadow: inset 0 1px 0 0 #6b5039, 2px 2px 0 0 #090705;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .quime-pixel-btn {
@@ -80,6 +105,16 @@
   border-radius: 0;
 }
 
+.quime-pixel-btn-amber {
+  background-color: #3d2810;
+  color: #fde68a;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 0 0 2px #f59e0b,
+    0 3px 0 0 #090705;
+  border-radius: 0;
+}
+
 .quime-pixel-btn-danger {
   background-color: #3b1616;
   color: #fecaca;
@@ -103,6 +138,49 @@
 .quime-pixel-input:focus {
   outline: none;
   border-color: #4ade80;
+}
+
+.quime-pixel-slider {
+  appearance: none;
+  height: 8px;
+  background-color: #100c09;
+  border: 2px solid #090705;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.quime-pixel-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 16px;
+  background-color: #4ade80;
+  border: 2px solid #090705;
+  border-radius: 0;
+  box-shadow: 2px 2px 0 0 #090705;
+}
+
+@keyframes quime-pixel-pop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.4;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes quime-pixel-blink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0.35;
+  }
 }
 
 @keyframes quime-portrait-happy {
@@ -132,6 +210,14 @@
   }
 }
 
+.quime-pixel-pop {
+  animation: quime-pixel-pop 0.18s steps(3) 1;
+}
+
+.quime-pixel-blink {
+  animation: quime-pixel-blink 0.9s steps(2) infinite;
+}
+
 .quime-mood-happy {
   animation: quime-portrait-happy 0.36s steps(3) 1;
 }
@@ -143,6 +229,8 @@
 @media (prefers-reduced-motion: reduce) {
   .quime-mood-happy,
   .quime-mood-surprised,
+  .quime-pixel-pop,
+  .quime-pixel-blink,
   .quime-pixel-btn {
     animation: none;
     transition: none;

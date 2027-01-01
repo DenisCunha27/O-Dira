@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { useCustomization } from '../../../../../core/contexts/CustomizationProvider';
-import { Copy, Download, HelpCircle, Play, Plus, Sparkles, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
+import { Copy, Download, HelpCircle, Play, Plus, Square, Trash2, Upload, Volume2, VolumeX } from 'lucide-react';
 import { AccessibleTooltip } from '../../../../../shared/ui';
 import type { MusicSequencerState, SfxAudioItem } from '../../../../../core/types/vault';
 import { getBlob, saveBlob, triggerBlobDownload } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { encodeWav16Bit } from '../../../engine/synthEngine';
 import { MusicAudioHub } from '../../../engine/audioHub';
-import { RHYTHM_GROOVE_PRESETS, type RhythmGroovePreset } from '../../../musicPresets';
 
 type PatternSlot = 'A' | 'B' | 'C' | 'D';
 type DrumKitId = 'lofi_trap' | 'rock_metal' | 'synthwave' | 'chiptune_8bit' | 'epic_taiko';
@@ -496,17 +495,6 @@ export function SequencerView({
 
   const grid = patterns[activeSlot];
 
-  const applyGroovePreset = (preset: RhythmGroovePreset) => {
-    setKit(preset.kit);
-    setBpm(preset.bpm);
-    setSwing(preset.swing);
-    setPatterns((prev) => ({
-      ...prev,
-      [activeSlot]: preset.grid.map((row) => [...row]),
-    }));
-    onNotify?.(`Ritmo "${preset.label}" carregado no Pattern ${activeSlot} (${preset.bpm} BPM).`);
-  };
-
   return (
     <div className="odira-surface-card odira-tab-enter flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-[var(--cg-ink)]">
       {/* Top Bar */}
@@ -519,7 +507,7 @@ export function SequencerView({
               className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer ${
                 isPlaying
                   ? 'bg-rose-500/90 text-white hover:bg-rose-500'
-                  : 'bg-[#34D399] text-zinc-950 hover:brightness-105'
+                  : 'bg-[#EC4899] text-zinc-950 hover:brightness-105'
               }`}
             >
               {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -538,7 +526,7 @@ export function SequencerView({
                   aria-pressed={activeSlot === slot}
                   className={`rounded px-2 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     activeSlot === slot
-                      ? 'bg-[#34D399] text-zinc-950'
+                      ? 'bg-[#EC4899] text-zinc-950'
                       : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                   }`}
                 >
@@ -588,7 +576,7 @@ export function SequencerView({
                 value={swing}
                 onChange={(e) => setSwing(Number(e.target.value))}
                 aria-label="Quantidade de swing"
-                className="w-20 accent-[#34D399]"
+                className="w-20 accent-[#EC4899]"
               />
             </label>
           </AccessibleTooltip>
@@ -634,7 +622,7 @@ export function SequencerView({
               disabled={rendering}
               onClick={() => void handleRenderPatternWav(false)}
               aria-label="Exportar batida em WAV"
-              className="flex items-center gap-1 rounded-lg border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1.5 text-xs text-[#34D399] hover:bg-[#34D399]/20 disabled:opacity-50 transition-colors cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-[#EC4899]/40 bg-[#EC4899]/12 px-2.5 py-1.5 text-xs text-[#EC4899] hover:bg-[#EC4899]/20 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               WAV
@@ -648,7 +636,7 @@ export function SequencerView({
                 disabled={rendering}
                 onClick={() => void handleRenderPatternWav(true)}
                 aria-label="Enviar batida para a DAW"
-                className="flex items-center gap-1 rounded-lg bg-[#34D399] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
+                className="flex items-center gap-1 rounded-lg bg-[#EC4899] px-2.5 py-1.5 text-xs font-semibold text-zinc-950 hover:brightness-105 disabled:opacity-50 transition-all active:scale-[0.97] cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 DAW
@@ -658,24 +646,7 @@ export function SequencerView({
         </div>
       </div>
 
-      {/* Quick Rhythm Presets Strip (Beginner & Fast Prototyping) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] shrink-0">
-          <Sparkles className="h-3 w-3 text-[#34D399]" />
-          Ritmos:
-        </span>
-        {RHYTHM_GROOVE_PRESETS.map((preset) => (
-          <AccessibleTooltip key={preset.id} content={preset.tip} side="bottom">
-            <button
-              type="button"
-              onClick={() => applyGroovePreset(preset)}
-              aria-label={`Carregar ritmo ${preset.label}`}
-              className="shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[#34D399]/60 hover:text-[#34D399] transition-colors cursor-pointer"
-            >
-              {preset.label}
-            </button>
-          </AccessibleTooltip>
-        ))}
+      <div className="flex items-center justify-end pb-0.5">
         <AccessibleTooltip
           content="Clique: Normal (•) → Acento (!) → Desligado · Shift+clique ou botão direito aplica Acento direto"
           side="left"
@@ -683,7 +654,7 @@ export function SequencerView({
           <span
             tabIndex={0}
             aria-label="Como usar os passos do sequenciador"
-            className="ml-auto w-6 h-6 inline-flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help shrink-0"
+            className="w-6 h-6 inline-flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-help shrink-0"
           >
             <HelpCircle className="w-3.5 h-3.5" />
           </span>
@@ -700,7 +671,7 @@ export function SequencerView({
             {Array.from({ length: 16 }, (_, idx) => (
               <span
                 key={idx}
-                className={idx % 4 === 0 ? 'font-bold text-[#34D399]' : 'opacity-45'}
+                className={idx % 4 === 0 ? 'font-bold text-[#EC4899]' : 'opacity-45'}
               >
                 {idx % 4 === 0 ? Math.floor(idx / 4) + 1 : '·'}
               </span>
@@ -734,7 +705,7 @@ export function SequencerView({
                 <div className="truncate">
                   <div className="truncate text-xs font-medium text-zinc-200">{piece.label}</div>
                   {piece.customSampleName && (
-                    <div className="truncate text-[9px] text-amber-300">{piece.customSampleName}</div>
+                    <div className="truncate text-[9px] text-pink-300">{piece.customSampleName}</div>
                   )}
                 </div>
               </div>
@@ -815,7 +786,7 @@ export function SequencerView({
                       )
                     }
                     aria-label={`Volume de ${piece.label}`}
-                    className="w-16 accent-emerald-500"
+                    className="w-16 accent-pink-500"
                   />
                 </label>
               </AccessibleTooltip>
@@ -838,13 +809,13 @@ export function SequencerView({
                     aria-label={`${piece.label} passo ${stepIdx + 1}: ${val === 2 ? 'acento' : val === 1 ? 'normal' : 'desligado'}`}
                     className={`h-9 sm:h-8 rounded border text-[10px] font-bold transition cursor-pointer ${
                       val === 2
-                        ? 'border-emerald-300 bg-[#34D399] text-zinc-950 shadow-sm shadow-emerald-400/40'
+                        ? 'border-pink-300 bg-[#EC4899] text-zinc-950 shadow-sm shadow-pink-400/40'
                         : val === 1
-                          ? 'border-emerald-500/70 bg-emerald-600/75 text-white'
+                          ? 'border-pink-500/70 bg-pink-600/75 text-white'
                           : isGroupAlt
                             ? 'border-zinc-800 bg-zinc-900/90 text-zinc-600 hover:bg-zinc-800'
                             : 'border-zinc-800 bg-zinc-950 text-zinc-600 hover:bg-zinc-900'
-                    } ${isNow ? 'ring-2 ring-emerald-400' : ''}`}
+                    } ${isNow ? 'ring-2 ring-pink-400' : ''}`}
                   >
                     {val === 2 ? '!' : val === 1 ? '•' : ''}
                   </button>

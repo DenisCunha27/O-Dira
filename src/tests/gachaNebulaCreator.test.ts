@@ -303,11 +303,11 @@ describe('Gacha Nebula Character Creator — Data & Asset Integrity', () => {
     expect(fromGn1.config.slotColorOverrides?.armLeftSkin?.c1).toBe('#A855F7');
   });
 
-  it('quick poses contain only Pose Padrão and T-Pose presets by default, plus user-created poses', async () => {
+  it('quick poses have no built-in presets by default, supporting only user-created poses', async () => {
     const { BUILTIN_QUICK_POSES, createQuickPose } = await import(
       '../shared/utils/gachaQuickPoses'
     );
-    expect(BUILTIN_QUICK_POSES.map((p) => p.name)).toEqual(['Pose Padrão', 'T-Pose']);
+    expect(BUILTIN_QUICK_POSES).toEqual([]);
     const custom = createQuickPose('Salto Heroico', 0, {
       shoulder: { dx: 0, dy: 0, rot: -110 },
     });

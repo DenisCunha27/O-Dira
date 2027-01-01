@@ -11,11 +11,14 @@ import {
   detectVisualFormatMode,
   findMoodBoardPath,
   hexToHsv,
+  hexToRgba,
   hsvToHex,
+  isAnimatedGalleryItem,
   KRITA_BRUSH_PRESETS,
   MANNEQUIN_BODY_PRESETS,
   MANNEQUIN_JOINT_META,
   mirrorPoseJoints,
+  parseGallerySearchQuery,
   pushVisualRecentFile,
   serializeScene3D,
   smoothStrokePoints,
@@ -212,5 +215,46 @@ test('All 3D mannequin presets and mocap frames respect anatomical elbow/knee fl
   assert.equal(mirrored.leftShoulder[0], MANNEQUIN_BODY_PRESETS.heroico.rightShoulder[0]);
   assert.equal(mirrored.leftShoulder[2], -MANNEQUIN_BODY_PRESETS.heroico.rightShoulder[2]);
   assert.equal(mirrored.rightHip[0], MANNEQUIN_BODY_PRESETS.heroico.leftHip[0]);
+});
+
+test('parseGallerySearchQuery parses @imagem, @video, @pessoa and free text combinations', () => {
+  assert.deepEqual(parseGallerySearchQuery('@imagem'), {
+    kindFilter: 'image',
+    personQueries: [],
+    textQuery: '',
+  });
+  assert.deepEqual(parseGallerySearchQuery('@video'), {
+    kindFilter: 'video',
+    personQueries: [],
+    textQuery: '',
+  });
+  assert.deepEqual(parseGallerySearchQuery('@imagem @pessoa ana silva paisagem'), {
+    kindFilter: 'image',
+    personQueries: ['ana silva paisagem'],
+    textQuery: '',
+  });
+  assert.deepEqual(parseGallerySearchQuery('@pessoa ana @video @pessoa joão'), {
+    kindFilter: 'video',
+    personQueries: ['ana', 'joão'],
+    textQuery: '',
+  });
+  assert.deepEqual(parseGallerySearchQuery('praia @vídeo @pessoa:maria'), {
+    kindFilter: 'video',
+    personQueries: ['maria'],
+    textQuery: 'praia',
+  });
+});
+
+test('isAnimatedGalleryItem detects GIF, WebP, WebM, video and animation tags', () => {
+  assert.equal(isAnimatedGalleryItem({ name: 'walk.gif', mimeType: 'image/gif', kind: 'image', tags: [] }), true);
+  assert.equal(isAnimatedGalleryItem({ name: 'loop.webp', mimeType: 'image/webp', kind: 'image', tags: [] }), true);
+  assert.equal(isAnimatedGalleryItem({ name: 'clip.webm', mimeType: 'video/webm', kind: 'video', tags: [] }), true);
+  assert.equal(isAnimatedGalleryItem({ name: 'frame.png', mimeType: 'image/png', kind: 'image', tags: ['animação'] }), true);
+  assert.equal(isAnimatedGalleryItem({ name: 'foto.png', mimeType: 'image/png', kind: 'image', tags: [] }), false);
+});
+
+test('hexToRgba converts #RGB and #RRGGBB accurately for marker strokes', () => {
+  assert.equal(hexToRgba('#EF4444', 0.36), 'rgba(239, 68, 68, 0.36)');
+  assert.equal(hexToRgba('#0f8', 0.4), 'rgba(0, 255, 136, 0.4)');
 });
 

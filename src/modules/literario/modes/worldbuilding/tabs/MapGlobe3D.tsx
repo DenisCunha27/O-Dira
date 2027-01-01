@@ -92,16 +92,27 @@ export function MapGlobe3D({
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
   const pinAnchorsGroupRef = useRef<THREE.Group | null>(null);
 
-  const [autoRotate, setAutoRotate] = useState(false);
-  const autoRotateRef = useRef(false);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const autoRotateRef = useRef(true);
+  const [pauseOnInteract, setPauseOnInteract] = useState(true);
+  const pauseOnInteractRef = useRef(true);
+  const interactingRef = useRef(false);
+  const resumeTimerRef = useRef<number | null>(null);
   const [textureReady, setTextureReady] = useState(false);
 
   useEffect(() => {
     autoRotateRef.current = autoRotate;
     if (controlsRef.current) {
-      controlsRef.current.autoRotate = autoRotate;
+      controlsRef.current.autoRotate = autoRotate && !(pauseOnInteractRef.current && interactingRef.current);
     }
   }, [autoRotate]);
+
+  useEffect(() => {
+    pauseOnInteractRef.current = pauseOnInteract;
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = autoRotateRef.current && !(pauseOnInteract && interactingRef.current);
+    }
+  }, [pauseOnInteract]);
 
   const pinsWithCoords = useMemo(
     () =>
@@ -237,8 +248,35 @@ export function MapGlobe3D({
     controls.rotateSpeed = 0.65;
     controls.zoomSpeed = 0.8;
     controls.autoRotate = autoRotateRef.current;
-    controls.autoRotateSpeed = 0.7;
+    controls.autoRotateSpeed = 0.55;
     controlsRef.current = controls;
+
+    const handleControlStart = () => {
+      interactingRef.current = true;
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = null;
+      }
+      if (pauseOnInteractRef.current) {
+        controls.autoRotate = false;
+      }
+    };
+    const handleControlEnd = () => {
+      interactingRef.current = false;
+      if (autoRotateRef.current) {
+        if (pauseOnInteractRef.current) {
+          resumeTimerRef.current = window.setTimeout(() => {
+            if (!interactingRef.current && autoRotateRef.current && controlsRef.current) {
+              controlsRef.current.autoRotate = true;
+            }
+          }, 1200);
+        } else {
+          controls.autoRotate = true;
+        }
+      }
+    };
+    controls.addEventListener('start', handleControlStart);
+    controls.addEventListener('end', handleControlEnd);
 
     // Lighting
     const ambient = new THREE.AmbientLight(0xffffff, darkMode ? 1.05 : 1.25);
@@ -344,6 +382,12 @@ export function MapGlobe3D({
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (resumeTimerRef.current !== null) {
+        window.clearTimeout(resumeTimerRef.current);
+        resumeTimerRef.current = null;
+      }
+      controls.removeEventListener('start', handleControlStart);
+      controls.removeEventListener('end', handleControlEnd);
       ro.disconnect();
       controls.dispose();
       sphereGeo.dispose();
@@ -558,7 +602,22 @@ export function MapGlobe3D({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
             }`}
           >
-            <RotateCw className="w-3.5 h-3.5" />
+            <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-[spin_12s_linear_infinite]' : ''}`} />
+          </button>
+        </AccessibleTooltip>
+        <AccessibleTooltip content={pauseOnInteract ? 'Pausa ao arrastar ativada (clique para manter girando)' : 'Mantém girando ao arrastar (clique para pausar ao interagir)'}>
+          <button
+            type="button"
+            onClick={() => setPauseOnInteract((v) => !v)}
+            aria-label="Alternar pausa ao interagir"
+            aria-pressed={pauseOnInteract}
+            className={`px-2 py-1 text-[10px] font-medium rounded-lg transition-colors cursor-pointer ${
+              pauseOnInteract
+                ? 'bg-[var(--wb-accent-soft)] text-[var(--accent-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)]'
+            }`}
+          >
+            {pauseOnInteract ? 'Auto-pausa' : 'Contínuo'}
           </button>
         </AccessibleTooltip>
         <AccessibleTooltip content="Centralizar globo">

@@ -202,25 +202,28 @@ export const WORLD_SUBTABS_REGISTRY: Array<ModuleModeItem<WorldBuildingSubTab>> 
 ];
 
 export const MUSIC_MODES: Array<ModuleModeItem<Exclude<MusicSubTool, 'sfx_pasta'>>> = [
-  { id: 'inicio', label: 'Início', desc: 'Visão geral do estúdio musical.', icon: Home },
-  { id: 'estudio', label: 'Estúdio', desc: 'DAW, Piano-Roll e Sequenciador.', icon: AudioLines },
+  { id: 'inicio', label: 'Início', desc: 'Visão geral do estúdio musical.', accent: '#F472B6', icon: Home },
+  { id: 'estudio', label: 'Estúdio', desc: 'DAW, Piano-Roll e Sequenciador.', accent: '#F472B6', icon: AudioLines },
   {
     id: 'audio',
     label: 'Áudio & Equalização',
     shortLabel: 'Áudio',
     desc: 'Trilhas, cortes precisos, filtros EQ de 3 bandas e exportação WAV.',
+    accent: '#EC4899',
     icon: SlidersHorizontal,
   },
   {
     id: 'albuns',
     label: 'Vitrola & Vinis',
     desc: 'Vitrola interativa, discos de vinil e áudios offline.',
+    accent: '#F472B6',
     icon: Disc,
   },
   {
     id: 'banco_sfx',
     label: 'Banco & Pastas SFX',
     desc: 'Pastas de efeitos sonoros, catálogo procedural e portais CC0.',
+    accent: '#FB7185',
     icon: Folder,
   },
 ];
@@ -235,6 +238,7 @@ export const MUSIC_STUDIO_SUBTABS_REGISTRY: Array<
     label: 'DAW Multipista',
     shortLabel: 'DAW',
     sub: 'Timeline & Mix',
+    accent: '#F472B6',
     tip: 'Estação de trabalho multipista para gravar microfone, organizar clipes, automatizar volume/pan e mixar em .WAV',
     icon: AudioLines,
   },
@@ -243,6 +247,7 @@ export const MUSIC_STUDIO_SUBTABS_REGISTRY: Array<
     label: 'Piano-Roll',
     shortLabel: 'Piano-Roll',
     sub: 'Melodias & Synth',
+    accent: '#EC4899',
     tip: 'Editor de partitura em grade com escalas guiadas, carimbo de acordes e sintetizador ADSR polifônico',
     icon: Music2,
   },
@@ -251,6 +256,7 @@ export const MUSIC_STUDIO_SUBTABS_REGISTRY: Array<
     label: 'Sequenciador',
     shortLabel: 'Bateria',
     sub: 'Batidas 16 passos',
+    accent: '#FB7185',
     tip: 'Caixa de ritmos de 16 passos com 4 bancos (A–D), Swing, kits sintetizados e samples customizados',
     icon: Radio,
   },

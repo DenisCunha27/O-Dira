@@ -168,6 +168,25 @@ export function LibraryView({
   const [dragActive, setDragActive] = useState(false);
   const [draggedBookId, setDraggedBookId] = useState<string | null>(null);
   const [dragOverShelfId, setDragOverShelfId] = useState<string | null | undefined>(undefined);
+  const [touchDragGhost, setTouchDragGhost] = useState<{
+    bookId: string;
+    title: string;
+    color: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const touchDragRef = useRef<{
+    bookId: string;
+    title: string;
+    color: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    timer: number | null;
+    targetShelfId: string | null | undefined;
+    beforeBookId: string | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const [importing, setImporting] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [syncProgress, setSyncProgress] = useState<Record<string, { done: number; total: number }>>({});
@@ -211,6 +230,123 @@ export function LibraryView({
     },
     [draggedBookId, onUpdateData]
   );
+
+  const startTouchBookDrag = useCallback(
+    (e: React.PointerEvent<HTMLElement>, book: LibraryBook) => {
+      if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return;
+      if (touchDragRef.current?.timer) window.clearTimeout(touchDragRef.current.timer);
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const timer = window.setTimeout(() => {
+        const cur = touchDragRef.current;
+        if (!cur || cur.bookId !== book.id) return;
+        cur.active = true;
+        cur.timer = null;
+        setDraggedBookId(book.id);
+        setTouchDragGhost({
+          bookId: book.id,
+          title: book.title,
+          color: book.coverColor || 'var(--accent-primary)',
+          x: cur.startX,
+          y: cur.startY,
+        });
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(14);
+          } catch {
+            // ignore
+          }
+        }
+      }, 190);
+      touchDragRef.current = {
+        bookId: book.id,
+        title: book.title,
+        color: book.coverColor || 'var(--accent-primary)',
+        startX,
+        startY,
+        active: false,
+        timer,
+        targetShelfId: undefined,
+        beforeBookId: null,
+      };
+    },
+    []
+  );
+
+  useEffect(() => {
+    const cancelPendingTimer = () => {
+      if (touchDragRef.current?.timer) {
+        window.clearTimeout(touchDragRef.current.timer);
+        touchDragRef.current.timer = null;
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const cur = touchDragRef.current;
+      if (!cur) return;
+      if (!cur.active) {
+        const dx = Math.abs(e.clientX - cur.startX);
+        const dy = Math.abs(e.clientY - cur.startY);
+        if (dx > 10 || dy > 10) {
+          cancelPendingTimer();
+          touchDragRef.current = null;
+        }
+        return;
+      }
+      setTouchDragGhost((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const shelfEl = el?.closest('[data-shelf-id]') as HTMLElement | null;
+      const bookEl = el?.closest('[data-book-id]') as HTMLElement | null;
+      const rawShelfId = shelfEl?.getAttribute('data-shelf-id') ?? null;
+      const targetShelfId = rawShelfId === 'default' ? null : rawShelfId;
+      const beforeBookId = bookEl?.getAttribute('data-book-id') ?? null;
+      cur.targetShelfId = shelfEl ? targetShelfId : undefined;
+      cur.beforeBookId = beforeBookId && beforeBookId !== cur.bookId ? beforeBookId : null;
+      setDragOverShelfId(cur.targetShelfId);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (touchDragRef.current?.active) {
+        e.preventDefault();
+      }
+    };
+
+    const finishTouchDrag = () => {
+      const cur = touchDragRef.current;
+      if (!cur) return;
+      cancelPendingTimer();
+      const wasActive = cur.active;
+      const { bookId, targetShelfId, beforeBookId } = cur;
+      touchDragRef.current = null;
+      if (wasActive) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 250);
+        if (targetShelfId !== undefined) {
+          onUpdateData((prev) => ({
+            ...prev,
+            books: moveBookToShelf(prev.books, bookId, targetShelfId, beforeBookId),
+          }));
+        }
+        setDraggedBookId(null);
+        setDragOverShelfId(undefined);
+        setTouchDragGhost(null);
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('pointerup', finishTouchDrag);
+    window.addEventListener('pointercancel', finishTouchDrag);
+    return () => {
+      cancelPendingTimer();
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('pointerup', finishTouchDrag);
+      window.removeEventListener('pointercancel', finishTouchDrag);
+    };
+  }, [onUpdateData]);
 
   useEffect(() => {
     if (uploadSignal !== lastSignalRef.current) {
@@ -945,45 +1081,53 @@ export function LibraryView({
 
                   {/* Books on this wooden shelf */}
                   {viewMode === 'spines' ? (
-                    <div className="px-3 sm:px-5 pt-3 pb-0 flex items-end flex-wrap gap-1.5 sm:gap-2 min-h-[218px]">
-                      {shelfBooks.length === 0 ? (
-                        <div className="w-full py-12 text-center text-[11px] text-[var(--lib-wood-label-muted)] select-none">
-                          Arraste livros para esta prateleira
-                        </div>
-                      ) : (
-                        shelfBooks.map((book) => {
-                          const { heightPx, widthPx } = computeSpineDimensions(book);
-                          const pct =
-                            book.status === 'quero_ler' && book.currentUnit <= 1
-                              ? 0
-                              : computeBookProgress(book);
-                          const isSynced = Boolean(book.driveFileId);
-                          return (
-                            <div
-                              key={book.id}
-                              draggable
-                              onDragStart={(e) => {
-                                setDraggedBookId(book.id);
-                                e.dataTransfer.effectAllowed = 'move';
-                                e.dataTransfer.setData('text/plain', book.id);
-                              }}
-                              onDragEnd={() => {
-                                setDraggedBookId(null);
-                                setDragOverShelfId(undefined);
-                              }}
-                              onDragOver={(e) => {
-                                if (!draggedBookId || draggedBookId === book.id) return;
-                                e.preventDefault();
-                              }}
-                              onDrop={(e) => {
-                                if (!draggedBookId || draggedBookId === book.id) return;
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleDropBookOnShelf(shelfRow.id, book.id);
-                              }}
-                              onContextMenu={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
+                    <div
+                      data-testid="wooden-shelf-scroll"
+                      className="overflow-x-auto overflow-y-hidden scroll-smooth"
+                    >
+                      <div className="min-w-full w-max flex flex-col">
+                        <div className="px-3 sm:px-5 pt-3 pb-0 flex items-end flex-nowrap gap-1.5 sm:gap-2 min-h-[218px]">
+                          {shelfBooks.length === 0 ? (
+                            <div className="w-full min-w-[260px] py-12 text-center text-[11px] text-[var(--lib-wood-label-muted)] select-none">
+                              Arraste livros para esta prateleira
+                            </div>
+                          ) : (
+                            shelfBooks.map((book) => {
+                              const { heightPx, widthPx } = computeSpineDimensions(book);
+                              const pct =
+                                book.status === 'quero_ler' && book.currentUnit <= 1
+                                  ? 0
+                                  : computeBookProgress(book);
+                              const isSynced = Boolean(book.driveFileId);
+                              return (
+                                <div
+                                  key={book.id}
+                                  data-book-id={book.id}
+                                  draggable
+                                  onPointerDown={(e) => startTouchBookDrag(e, book)}
+                                  onDragStart={(e) => {
+                                    setDraggedBookId(book.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    e.dataTransfer.setData('text/plain', book.id);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDraggedBookId(null);
+                                    setDragOverShelfId(undefined);
+                                  }}
+                                  onDragOver={(e) => {
+                                    if (!draggedBookId || draggedBookId === book.id) return;
+                                    e.preventDefault();
+                                  }}
+                                  onDrop={(e) => {
+                                    if (!draggedBookId || draggedBookId === book.id) return;
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    handleDropBookOnShelf(shelfRow.id, book.id);
+                                  }}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (touchDragRef.current || draggedBookId) return;
                                 openMenu(
                                   e,
                                   [
@@ -1065,7 +1209,10 @@ export function LibraryView({
                                   book.title
                                 );
                               }}
-                              className="relative group"
+                              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+                              className={`relative group shrink-0 select-none ${
+                                draggedBookId === book.id ? 'opacity-45 scale-95' : ''
+                              }`}
                             >
                               <AccessibleTooltip
                                 content={`${book.title}${book.author ? ` — ${book.author}` : ''} (${pct}%)`}
@@ -1074,6 +1221,7 @@ export function LibraryView({
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (suppressClickRef.current) return;
                                     updateBook(book.id, (b) => ({
                                       ...b,
                                       lastReadAt: new Date().toISOString(),
@@ -1086,6 +1234,8 @@ export function LibraryView({
                                     width: `${widthPx}px`,
                                     height: `${heightPx}px`,
                                     background: `linear-gradient(90deg, rgba(255,255,255,0.16) 0%, ${book.coverColor || 'var(--accent-primary)'} 16%, ${book.coverColor || 'var(--accent-primary)'} 84%, rgba(0,0,0,0.45) 100%)`,
+                                    WebkitTouchCallout: 'none',
+                                    WebkitUserSelect: 'none',
                                   }}
                                   className="odira-book-spine relative rounded-t-[4px] border border-black/40 shadow-[2px_0_8px_rgba(0,0,0,0.55)] flex flex-col items-center justify-between py-2.5 px-1 text-white overflow-hidden cursor-pointer select-none"
                                 >
@@ -1132,8 +1282,13 @@ export function LibraryView({
                           );
                         })
                       )}
+                        </div>
+                        {/* Classic Wooden Shelf Plank (expands with horizontal scroll) */}
+                        <div aria-hidden="true" className="odira-wooden-plank" />
+                      </div>
                     </div>
                   ) : (
+                    <>
                     <div className="px-4 sm:px-5 pt-3 pb-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 min-h-[180px]">
                       {shelfBooks.length === 0 ? (
                         <div className="col-span-full py-10 text-center text-[11px] text-amber-100/40 select-none">
@@ -1151,7 +1306,9 @@ export function LibraryView({
                           return (
                             <div
                               key={book.id}
+                              data-book-id={book.id}
                               draggable
+                              onPointerDown={(e) => startTouchBookDrag(e, book)}
                               onDragStart={(e) => {
                                 setDraggedBookId(book.id);
                                 e.dataTransfer.effectAllowed = 'move';
@@ -1174,6 +1331,7 @@ export function LibraryView({
                               onContextMenu={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
+                                if (touchDragRef.current || draggedBookId) return;
                                 openMenu(
                                   e,
                                   [
@@ -1217,10 +1375,14 @@ export function LibraryView({
                                   book.title
                                 );
                               }}
-                              className="group flex flex-col gap-1.5"
+                              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+                              className={`group flex flex-col gap-1.5 select-none ${
+                                draggedBookId === book.id ? 'opacity-45 scale-95' : ''
+                              }`}
                             >
                               <div
                                 onClick={() => {
+                                  if (suppressClickRef.current) return;
                                   updateBook(book.id, (b) => ({
                                     ...b,
                                     lastReadAt: new Date().toISOString(),
@@ -1307,10 +1469,10 @@ export function LibraryView({
                         })
                       )}
                     </div>
+                    {/* Classic Wooden Shelf Plank */}
+                    <div aria-hidden="true" className="odira-wooden-plank" />
+                    </>
                   )}
-
-                  {/* Classic Wooden Shelf Plank */}
-                  <div aria-hidden="true" className="odira-wooden-plank" />
                 </section>
               );
             })}
@@ -1440,6 +1602,21 @@ export function LibraryView({
           </div>
         )}
       </div>
+
+      {/* Floating ghost preview while dragging a book by touch on mobile */}
+      {touchDragGhost && (
+        <div
+          aria-hidden="true"
+          className="fixed z-50 pointer-events-none px-3 py-2 rounded-lg border border-white/25 shadow-2xl text-white text-xs font-medium max-w-[180px] truncate -translate-x-1/2 -translate-y-full"
+          style={{
+            left: `${touchDragGhost.x}px`,
+            top: `${touchDragGhost.y - 14}px`,
+            backgroundColor: touchDragGhost.color,
+          }}
+        >
+          {touchDragGhost.title}
+        </div>
+      )}
 
       {/* Drag-and-drop overlay */}
       {dragActive && (

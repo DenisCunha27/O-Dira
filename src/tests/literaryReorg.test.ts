@@ -38,7 +38,7 @@ function makeNote(overrides: Partial<VaultNote> = {}): VaultNote {
 describe('Core Registry Contracts (Biblioteca + 8 Literary Modes)', () => {
   it('registers biblioteca as a first-class ArtModule right after literario', () => {
     const ids = ART_MODULES.map((m) => m.id);
-    expect(ids).toEqual(['base', 'visual', 'literario', 'biblioteca', 'musico', 'pontual']);
+    expect(ids).toEqual(['base', 'visual', 'literario', 'biblioteca', 'musico', 'pontual', 'quime']);
     expect(getArtModuleMeta('biblioteca').accentColor).toBe('#818CF8');
   });
 

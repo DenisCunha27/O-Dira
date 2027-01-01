@@ -104,13 +104,11 @@ import {
   type CharacterMatrixSortField,
 } from '../../../literaryStudioHelpers';
 import {
-  CHARACTER_TEMPLATES,
   collectWritingMentions,
   normalizeFolderOnBlur,
   normalizeFolderOnChange,
   resolveNextSelectionAfterDelete,
   resolvePinnedActiveId,
-  type CharacterTemplatePreset,
   type WorldBuildingTargetKind,
 } from '../worldBuildingWave1Utils';
 
@@ -160,8 +158,7 @@ export const DEFAULT_DOSSIER_SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'metadata', label: 'Identidade & Metadados' },
   { id: 'body', label: 'Anatomia & Corpo (ao clicar)' },
   { id: 'psychology', label: 'Psicologia & Cérebro (ao clicar)' },
-  { id: 'relations', label: 'Relações (ao clicar no cérebro)' },
-  { id: 'strength', label: 'Força, Habilidades & Inventário' },
+  { id: 'relations', label: 'Relações & Vínculos' },
   { id: 'roleplay', label: 'Perfil de Interpretação' },
   { id: 'gallery', label: 'Referências Visuais' },
   { id: 'topics', label: 'Tópicos Extras' },
@@ -229,7 +226,6 @@ export function CharactersView({
       setSelectedId(focusedCharacterId);
     }
   }, [focusedCharacterId]);
-  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'editor' | 'gallery' | 'matrix'>('editor');
   const [matrixSortKey, setMatrixSortKey] = useState<CharacterMatrixSortField>('name');
   const [matrixSortAsc, setMatrixSortAsc] = useState(true);
@@ -750,52 +746,6 @@ export function CharactersView({
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>Nova ficha</span>
               </Button>
-              <WbToolbarIconBtn
-                label="Criar a partir de template"
-                variant="secondary"
-                active={templateMenuOpen}
-                onClick={() => setTemplateMenuOpen((v) => !v)}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-              </WbToolbarIconBtn>
-              {templateMenuOpen && (
-                <div className="absolute right-0 top-9 z-40 w-56 rounded-xl border border-[var(--wb-border-hairline)] bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-elevated)] p-1.5 space-y-0.5">
-                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]">
-                    Arquétipos Rápidos
-                  </div>
-                  {CHARACTER_TEMPLATES.map((preset: CharacterTemplatePreset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        const created = onCreateCharacter();
-                        onUpdateNote(created.id, {
-                          title: preset.defaultName,
-                          summary: preset.summary,
-                          properties: {
-                            ...created.properties,
-                            papel: preset.papel,
-                            importancia: preset.importancia,
-                          },
-                          characterProfile: {
-                            ...(created.characterProfile || {}),
-                            ...preset.profile,
-                          },
-                          characterTopics: createDefaultCharacterTopics(),
-                        });
-                        setSelectedId(created.id);
-                        setTemplateMenuOpen(false);
-                        setMobileDrawerOpen(false);
-                        onNotify(`Template "${preset.label}" criado.`);
-                      }}
-                      className="w-full flex flex-col items-start px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--wb-accent-soft)] transition cursor-pointer"
-                    >
-                      <span className="text-xs font-medium text-[var(--text-primary)]">{preset.label}</span>
-                      <span className="text-[10px] text-[var(--text-secondary)] truncate w-full">{preset.summary}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
               <WbToolbarIconBtn
                 label="Recolher barra de personagens"
                 onClick={() => setSidebarCollapsed(true)}
@@ -2228,6 +2178,26 @@ export function CharactersView({
                     </div>
                   </div>
 
+                  {/* Relações & Vínculos (sempre acima de Perfil de Interpretação por padrão) */}
+                  <WbSectionCard
+                    title="Relações & Vínculos"
+                    icon={<Link2 className="w-3.5 h-3.5" />}
+                    count={(profile.relations || []).length}
+                    collapsible
+                    defaultOpen
+                  >
+                    <CharacterRelationsBoard
+                      active={active}
+                      characters={characters}
+                      avatars={avatars}
+                      onAddRelation={addRelation}
+                      onUpdateRelation={updateRelation}
+                      onRemoveRelation={removeRelation}
+                      onSyncReciprocal={syncReciprocalRelation}
+                      onSelectCharacter={(charId) => setSelectedId(charId)}
+                    />
+                  </WbSectionCard>
+
                   {/* Roleplay Interpretation Subsection */}
                   <WbSectionCard
                     title="Perfil de Interpretação"
@@ -2297,27 +2267,6 @@ export function CharactersView({
                       />
                     </label>
                   </WbSectionCard>
-
-                  {/* Relações: exibida somente quando o Hipocampo está selecionado */}
-                  {selectedBrainRegion === 'hippocampus' && (
-                    <div className="pt-2 space-y-2.5">
-                      <WbSectionHeader
-                        icon={<Link2 className="w-3.5 h-3.5" />}
-                        title="Relações & Vínculos (Hipocampo)"
-                        count={(profile.relations || []).length}
-                      />
-                      <CharacterRelationsBoard
-                        active={active}
-                        characters={characters}
-                        avatars={avatars}
-                        onAddRelation={addRelation}
-                        onUpdateRelation={updateRelation}
-                        onRemoveRelation={removeRelation}
-                        onSyncReciprocal={syncReciprocalRelation}
-                        onSelectCharacter={(charId) => setSelectedId(charId)}
-                      />
-                    </div>
-                  )}
                 </div>
               )}
 

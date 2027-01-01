@@ -1,0 +1,1872 @@
+{
+    "id":  "cabana-interior",
+    "name":  "Hotel da Vila",
+    "lightSources":  [
+                         [
+                             8,
+                             2.5
+                         ],
+                         [
+                             5.5,
+                             6
+                         ],
+                         [
+                             10.5,
+                             6
+                         ]
+                     ],
+    "width":  16,
+    "height":  11,
+    "tileSize":  48,
+    "tilesets":  [
+                     {
+                         "id":  "Inside_A5",
+                         "kind":  "A5",
+                         "path":  "/assets/quime/tilesets/Inside_A5.png",
+                         "cols":  8,
+                         "rows":  16,
+                         "tileSize":  48
+                     },
+                     {
+                         "id":  "Inside_B",
+                         "kind":  "B",
+                         "path":  "/assets/quime/tilesets/Inside_B.png",
+                         "cols":  16,
+                         "rows":  16,
+                         "tileSize":  48
+                     }
+                 ],
+    "ground":  [
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  2,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  3
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  1,
+                           "ty":  2
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ],
+                   [
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       },
+                       {
+                           "sheet":  "Inside_A5",
+                           "tx":  0,
+                           "ty":  0
+                       }
+                   ]
+               ],
+    "groundDetails":  [
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  0,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  2,
+                                  "ty":  13
+                              },
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  0,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  2,
+                                  "ty":  13
+                              },
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  0,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  2,
+                                  "ty":  13
+                              },
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  0,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  1,
+                                  "ty":  13
+                              },
+                              {
+                                  "sheet":  "Inside_A5",
+                                  "tx":  2,
+                                  "ty":  13
+                              },
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ],
+                          [
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null,
+                              null
+                          ]
+                      ],
+    "propsYSort":  [
+                       {
+                           "id":  "hotel-bookshelf",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  13,
+                           "y":  1.2916666666666667,
+                           "sortYOffset":  88,
+                           "collision":  {
+                                             "ox":  2,
+                                             "oy":  40,
+                                             "w":  92,
+                                             "h":  44
+                                         }
+                       },
+                       {
+                           "id":  "hotel-table-tictactoe",
+                           "sheet":  "Inside_B",
+                           "tx":  4,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  6.416666666666667,
+                           "y":  6.020833333333333,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  4,
+                                             "oy":  12,
+                                             "w":  40,
+                                             "h":  30
+                                         },
+                           "objectAction":  "minigame",
+                           "minigameId":  "tictactoe"
+                       },
+                       {
+                           "id":  "hotel-stool-ttt-l",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  6.479166666666667,
+                           "y":  6.583333333333333,
+                           "shadow":  true
+                       },
+                       {
+                           "id":  "hotel-stool-ttt-r",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  6.458333333333333,
+                           "y":  5.6875,
+                           "shadow":  true
+                       },
+                       {
+                           "id":  "hotel-table-memory",
+                           "sheet":  "Inside_B",
+                           "tx":  3,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  8.354166666666666,
+                           "y":  5.041666666666667,
+                           "hue":  260,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  4,
+                                             "oy":  12,
+                                             "w":  40,
+                                             "h":  30
+                                         },
+                           "objectAction":  "minigame",
+                           "minigameId":  "memory"
+                       },
+                       {
+                           "id":  "hotel-stool-mem-l",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  8.583333333333334,
+                           "y":  4.604166666666667,
+                           "shadow":  true
+                       },
+                       {
+                           "id":  "hotel-stool-mem-r",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  15,
+                           "tw":  1,
+                           "th":  1,
+                           "x":  8.458333333333334,
+                           "y":  5.604166666666667,
+                           "shadow":  true
+                       },
+                       {
+                           "id":  "hotel-clock",
+                           "sheet":  "Inside_B",
+                           "tx":  5,
+                           "ty":  14,
+                           "tw":  1,
+                           "th":  2,
+                           "x":  12.5,
+                           "y":  6.729166666666667,
+                           "sortYOffset":  88,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  6,
+                                             "oy":  56,
+                                             "w":  36,
+                                             "h":  30
+                                         },
+                           "objectAction":  "jukebox"
+                       },
+                       {
+                           "id":  "prop-myd0lwli-cia",
+                           "sheet":  "Inside_B",
+                           "tx":  13,
+                           "ty":  7,
+                           "tw":  3,
+                           "th":  2,
+                           "x":  6.5,
+                           "y":  1.4166666666666667,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  128,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0oykg-2e3",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  11,
+                           "y":  1.2916666666666667,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0ozdm-qzg",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  12.979166666666666,
+                           "y":  3.4166666666666665,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0ozyg-u6e",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  10.979166666666666,
+                           "y":  3.4166666666666665,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0p0k5-l1c",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  13,
+                           "y":  6,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0p0wf-tto",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  11,
+                           "y":  6,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0v0z0-ga9",
+                           "sheet":  "Inside_B",
+                           "tx":  2,
+                           "ty":  8,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  9.020833333333334,
+                           "y":  0.8541666666666666,
+                           "hue":  305,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0v3y6-red",
+                           "sheet":  "Inside_B",
+                           "tx":  2,
+                           "ty":  8,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  5,
+                           "y":  0.8541666666666666,
+                           "hue":  305,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0wcrf-m8f",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  1,
+                           "y":  1.3125,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0wdm2-yll",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  3,
+                           "y":  1.3125,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0weju-ing",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  1.0208333333333333,
+                           "y":  3.4791666666666665,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0weyz-3uo",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  3,
+                           "y":  3.5,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0wgxm-xy3",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  1,
+                           "y":  6,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0whiw-92r",
+                           "sheet":  "Inside_B",
+                           "tx":  14,
+                           "ty":  3,
+                           "tw":  2,
+                           "th":  2,
+                           "x":  3,
+                           "y":  6,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  8,
+                                             "oy":  64,
+                                             "w":  80,
+                                             "h":  26
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd0xrpe-2kg",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  14,
+                           "tw":  2,
+                           "th":  1,
+                           "x":  2,
+                           "y":  9,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  7,
+                                             "oy":  18,
+                                             "w":  82,
+                                             "h":  24
+                                         },
+                           "objectAction":  "seat"
+                       },
+                       {
+                           "id":  "prop-myd0xsug-f6f",
+                           "sheet":  "Inside_B",
+                           "tx":  0,
+                           "ty":  14,
+                           "tw":  2,
+                           "th":  1,
+                           "x":  12,
+                           "y":  9,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  7,
+                                             "oy":  18,
+                                             "w":  82,
+                                             "h":  24
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd10bqy-5sy",
+                           "sheet":  "Inside_B",
+                           "tx":  8,
+                           "ty":  2,
+                           "tw":  2,
+                           "th":  1,
+                           "x":  5.020833333333333,
+                           "y":  2.3541666666666665,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  7,
+                                             "oy":  18,
+                                             "w":  82,
+                                             "h":  24
+                                         }
+                       },
+                       {
+                           "id":  "prop-myd10d0z-v5f",
+                           "sheet":  "Inside_B",
+                           "tx":  8,
+                           "ty":  2,
+                           "tw":  2,
+                           "th":  1,
+                           "x":  9,
+                           "y":  2.3958333333333335,
+                           "shadow":  true,
+                           "collision":  {
+                                             "ox":  7,
+                                             "oy":  18,
+                                             "w":  82,
+                                             "h":  24
+                                         }
+                       }
+                   ],
+    "overhead":  [
+
+                 ],
+    "collisions":  [
+                       {
+                           "tx":  0,
+                           "ty":  0,
+                           "tw":  16,
+                           "th":  2.7
+                       },
+                       {
+                           "tx":  0,
+                           "ty":  0,
+                           "tw":  1,
+                           "th":  11
+                       },
+                       {
+                           "tx":  15,
+                           "ty":  0,
+                           "tw":  1,
+                           "th":  11
+                       },
+                       {
+                           "tx":  0,
+                           "ty":  10,
+                           "tw":  7,
+                           "th":  1
+                       },
+                       {
+                           "tx":  9,
+                           "ty":  10,
+                           "tw":  7,
+                           "th":  1
+                       },
+                       {
+                           "tx":  8,
+                           "ty":  10,
+                           "tw":  1,
+                           "th":  1
+                       },
+                       {
+                           "tx":  7,
+                           "ty":  10,
+                           "tw":  1,
+                           "th":  1
+                       }
+                   ],
+    "portals":  [
+                    {
+                        "id":  "exit-cabana",
+                        "tx":  5,
+                        "ty":  9.729166666666666,
+                        "tw":  2,
+                        "th":  0.6,
+                        "targetMapId":  "vila-quime-pracinha",
+                        "targetTx":  7.4,
+                        "targetTy":  8.6,
+                        "targetDirection":  "down",
+                        "label":  "Sair para a Vila do Quimê"
+                    }
+                ],
+    "interactables":  [
+                          {
+                              "id":  "mg-hotel-table-tictactoe",
+                              "label":  "Asilo · Jogo da Velha",
+                              "tx":  6.916666666666667,
+                              "ty":  6.520833333333333,
+                              "radiusPx":  68,
+                              "minigameId":  "tictactoe",
+                              "linkedPropId":  "hotel-table-tictactoe",
+                              "lines":  [
+
+                                        ],
+                              "objectAction":  "minigame"
+                          },
+                          {
+                              "id":  "mg-hotel-table-memory",
+                              "label":  "Memória do Vale",
+                              "tx":  8.854166666666666,
+                              "ty":  5.541666666666667,
+                              "radiusPx":  68,
+                              "minigameId":  "memory",
+                              "linkedPropId":  "hotel-table-memory",
+                              "lines":  [
+
+                                        ],
+                              "objectAction":  "minigame"
+                          },
+                          {
+                              "id":  "act-hotel-jukebox",
+                              "label":  "Relógio Musical",
+                              "tx":  13,
+                              "ty":  7.73,
+                              "radiusPx":  74,
+                              "objectAction":  "jukebox",
+                              "linkedPropId":  "hotel-clock",
+                              "lines":  [
+
+                                        ]
+                          },
+                          {
+                              "id":  "act-hotel-seat",
+                              "label":  "Sentar no Banco",
+                              "tx":  3,
+                              "ty":  9.5,
+                              "radiusPx":  68,
+                              "objectAction":  "seat",
+                              "linkedPropId":  "prop-myd0xrpe-2kg",
+                              "lines":  [
+
+                                        ]
+                          }
+                      ],
+    "playerSpawn":  {
+                        "tx":  7.5,
+                        "ty":  8.4,
+                        "direction":  "up"
+                    },
+    "npcs":  [
+                 {
+                     "id":  "npc-lina",
+                     "name":  "Lina",
+                     "character":  {
+                                       "path":  "/assets/quime/characters/People1.png",
+                                       "index":  3
+                                   },
+                     "face":  {
+                                  "path":  "/assets/quime/faces/People1.png",
+                                  "index":  3,
+                                  "isExpressionSheet":  false
+                              },
+                     "x":  385,
+                     "y":  230,
+                     "direction":  "down",
+                     "defaultEmote":  "heart",
+                     "personality":  "Anfitriã acolhedora do Hotel da Vila; serve chás e cuida das mesas de Velha e Memória.",
+                     "wanderBounds":  {
+                                          "minX":  6.4,
+                                          "maxX":  9.8,
+                                          "minY":  3.5,
+                                          "maxY":  4.8
+                                      },
+                     "dialogue":  [
+                                      "Bem-vindo ao Hotel da Vila! Fique à vontade no saguão.",
+                                      "A mesa esquerda tem Jogo da Velha e a mesa roxa à direita tem Jogo da Memória!"
+                                  ],
+                     "dialogueByTime":  {
+                                            "manha":  [
+                                                          {
+                                                              "text":  "Bom dia! Preparei chá quentinho para quem vier jogar no saguão do Hotel.",
+                                                              "emote":  "heart",
+                                                              "mood":  "happy"
+                                                          },
+                                                          {
+                                                              "text":  "Jogo da Velha na mesa esquerda e Memória na mesa direita!",
+                                                              "emote":  "music"
+                                                          }
+                                                      ],
+                                            "tarde":  [
+                                                          {
+                                                              "text":  "À tarde o saguão do Hotel fica calminho — ótimo para treinar a memória.",
+                                                              "mood":  "happy"
+                                                          },
+                                                          {
+                                                              "text":  "Já testou o modo Batalha RPG na mesa da Memória?",
+                                                              "emote":  "question"
+                                                          }
+                                                      ],
+                                            "noite":  [
+                                                          {
+                                                              "text":  "Lá fora esfriou, né? Puxe um banquinho perto da lareira.",
+                                                              "emote":  "music",
+                                                              "mood":  "happy"
+                                                          },
+                                                          {
+                                                              "text":  "Os quartos do Hotel estão sempre prontos para receber viajantes.",
+                                                              "emote":  "heart"
+                                                          }
+                                                      ]
+                                        }
+                 }
+             ],
+    "lights":  [
+                   {
+                       "id":  "light-1",
+                       "x":  6.958333333333333,
+                       "y":  6.416666666666667,
+                       "radius":  104,
+                       "hue":  0,
+                       "intensity":  0.36
+                   },
+                   {
+                       "id":  "light-2",
+                       "x":  8.8125,
+                       "y":  5.583333333333333,
+                       "radius":  104,
+                       "hue":  0,
+                       "intensity":  0.36
+                   },
+                   {
+                       "id":  "light-3",
+                       "x":  13,
+                       "y":  5.5625,
+                       "radius":  84,
+                       "hue":  0,
+                       "intensity":  0.25
+                   },
+                   {
+                       "id":  "light-myd0q5ul",
+                       "x":  13,
+                       "y":  3.1875,
+                       "radius":  64,
+                       "hue":  0,
+                       "intensity":  0.3
+                   },
+                   {
+                       "id":  "light-myd0qf6f",
+                       "x":  8.020833333333332,
+                       "y":  3.3333333333333335,
+                       "radius":  76,
+                       "hue":  325,
+                       "intensity":  0.75
+                   },
+                   {
+                       "id":  "light-myd18qpg",
+                       "x":  6.083333333333333,
+                       "y":  9.854166666666666,
+                       "radius":  64,
+                       "hue":  15,
+                       "intensity":  0.4
+                   }
+               ],
+    "mapId":  "cabana-interior",
+    "ownerUid":  null,
+    "isIndoor":  true
+}

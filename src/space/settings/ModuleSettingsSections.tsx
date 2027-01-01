@@ -174,10 +174,34 @@ export function VisualSettingsSection({ settings, onUpdateSettings }: ModuleSect
     threeDShadows: true,
     moodboardZoomSensitivity: 1.0,
     avatarZoomSensitivity: 1.0,
+    defaultCanvasBg: 'escuro' as const,
   };
 
   return (
     <div className="space-y-4">
+      <SettingsSectionCard
+        title="Desenho (Pixel & Vetor)"
+        description="Define a aparência inicial da tela ao abrir um novo desenho."
+        icon={<Palette className="w-4 h-4" />}
+      >
+        <SettingsSelectRow
+          label="Fundo padrão do canvas"
+          hint="O estúdio de Desenho inicia em fundo escuro por padrão para maior conforto visual."
+          value={visual.defaultCanvasBg ?? 'escuro'}
+          options={[
+            { value: 'escuro', label: 'Escuro (padrão)' },
+            { value: 'claro', label: 'Claro' },
+            { value: 'transparente', label: 'Transparente' },
+          ]}
+          onChange={(next) =>
+            onUpdateSettings((prev) => ({
+              ...prev,
+              visual: { ...visual, ...(prev.visual || {}), defaultCanvasBg: next },
+            }))
+          }
+        />
+      </SettingsSectionCard>
+
       <SettingsSectionCard
         title="Estúdio 3D"
         description="Ajusta resolução de renderização e sombras em tempo real."
@@ -285,7 +309,7 @@ export function MusicSettingsSection({ settings, onUpdateSettings }: ModuleSecti
     <SettingsSectionCard
       title="Músico, Vitrola e Estúdio"
       description="Controla reprodução entre módulos, mini-player e padrões de andamento."
-      icon={<Music className="w-4 h-4" />}
+      icon={<Music className="w-4 h-4 text-[var(--odira-mod-musico-color,#F472B6)]" />}
     >
       <SettingsToggleRow
         label="Continuar reprodução ao trocar de módulo"

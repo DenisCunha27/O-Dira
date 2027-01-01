@@ -182,7 +182,7 @@ export function BlackboardGalleryView({
 
   return (
     <div className="h-full flex flex-col bg-transparent">
-      <div className="px-5 py-3 border-b border-[var(--cg-border)] flex flex-wrap items-center gap-2.5 bg-[var(--cg-surface)]">
+      <div className="px-3 sm:px-4 py-2 sm:py-2.5 min-h-11 sm:min-h-12 border-b border-[var(--cg-border)] flex flex-wrap items-center gap-2.5 bg-[var(--cg-surface)]">
         <div className="relative flex-1 min-w-[180px] max-w-xs">
           <Search className="w-3.5 h-3.5 text-[var(--cg-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input

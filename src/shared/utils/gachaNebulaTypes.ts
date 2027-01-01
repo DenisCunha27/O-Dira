@@ -166,6 +166,8 @@ export type GachaAdjustableSlotId =
   | 'mouth'
   | 'nose'
   | 'blush'
+  | 'faceShadow'
+  | 'eyeHighlight'
   | 'earLeft'
   | 'earRight'
   | 'hat'
@@ -850,7 +852,6 @@ export function normalizeGachaNebulaConfig(
     extraItems: Array.isArray(raw.extraItems) ? raw.extraItems.map((it) => ({ ...it })) : [],
     hiddenSlots: raw.hiddenSlots ? { ...raw.hiddenSlots } : {},
     slotColorOverrides: raw.slotColorOverrides ? { ...raw.slotColorOverrides } : {},
-    wingsState: raw.wingsState === 'fechada' ? 'fechada' : 'aberta',
     inclusive: normalizeGachaInclusiveConfig(raw.inclusive),
     loopAnimation: raw.loopAnimation ?? null,
   };

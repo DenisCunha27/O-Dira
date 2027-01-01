@@ -11,7 +11,6 @@ import {
   Box,
   Calendar,
   Camera,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -25,10 +24,10 @@ import {
   Loader2,
   Pencil,
   Play,
-  Plus,
   RotateCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
   Upload,
@@ -43,10 +42,13 @@ import type {
   GalleryWorkspaceData,
   GenealogyMember,
   LifeStatus,
-  MuseumGallery,
 } from '../../../../core/types/vault';
 import { ART_MODULES } from '../../../../core/registry/workspaceFormats';
-import { canRestore3DFromGalleryItem } from '../../../../shared/utils/visualLogic';
+import {
+  canRestore3DFromGalleryItem,
+  isAnimatedGalleryItem,
+  parseGallerySearchQuery,
+} from '../../../../shared/utils/visualLogic';
 import { deleteBlob, getBlob, saveBlob, triggerBlobDownload } from '../../../../core/store/blobDb';
 import { downloadImageAsWebp } from '../../../../shared/utils/mediaConvert';
 import {
@@ -267,8 +269,6 @@ export function GalleryView({
 
   const [query, setQuery] = useState('');
   const [peopleQuery, setPeopleQuery] = useState('');
-  const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
-  const [personFilter, setPersonFilter] = useState<string>('all');
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
@@ -278,68 +278,15 @@ export function GalleryView({
   const [mediaModalInitialTab, setMediaModalInitialTab] = useState<'pinterest' | 'google_photos' | 'upload'>('pinterest');
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-  const [creatingGallery, setCreatingGallery] = useState(false);
-  const [newGalleryName, setNewGalleryName] = useState('');
   const [editingPerson, setEditingPerson] = useState<GenealogyMember | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  const cancelCreateGalleryRef = useRef(false);
   const viewMode = data.viewMode || 'grid';
-  const galleries = useMemo(() => data.galleries || [], [data.galleries]);
-  const activeGalleryId = data.activeGalleryId ?? null;
 
-  const setActiveGalleryId = (gid: string | null) => {
-    onUpdateData((prev) => ({ ...prev, activeGalleryId: gid }));
-    setCurrentFolderId(null);
-  };
+  const parsedSearch = useMemo(() => parseGallerySearchQuery(query), [query]);
 
-  const handleCreateGallery = () => {
-    if (cancelCreateGalleryRef.current) {
-      cancelCreateGalleryRef.current = false;
-      setNewGalleryName('');
-      setCreatingGallery(false);
-      return;
-    }
-    const clean = newGalleryName.trim();
-    if (!clean) {
-      setCreatingGallery(false);
-      return;
-    }
-    const created: MuseumGallery = {
-      id: generateId('mgal'),
-      name: clean,
-      createdAt: new Date().toISOString(),
-    };
-    onUpdateData((prev) => ({
-      ...prev,
-      galleries: [...(prev.galleries || []), created],
-      activeGalleryId: created.id,
-    }));
-    setCurrentFolderId(null);
-    setNewGalleryName('');
-    setCreatingGallery(false);
-    onNotify(`Galeria "${clean}" criada no Museu.`);
-  };
-
-  const handleDeleteGallery = (gid: string) => {
-    onUpdateData((prev) => ({
-      ...prev,
-      galleries: (prev.galleries || []).filter((g) => g.id !== gid),
-      activeGalleryId: prev.activeGalleryId === gid ? null : prev.activeGalleryId,
-      items: prev.items.map((i) => (i.galleryId === gid ? { ...i, galleryId: null } : i)),
-      folders: prev.folders.map((f) => (f.galleryId === gid ? { ...f, galleryId: null } : f)),
-    }));
-    setCurrentFolderId(null);
-  };
-
-  const scopedFolders = useMemo(
-    () =>
-      activeGalleryId
-        ? data.folders.filter((f) => f.galleryId === activeGalleryId)
-        : data.folders,
-    [data.folders, activeGalleryId]
-  );
+  const scopedFolders = data.folders;
 
   const breadcrumb = useMemo(
     () => getFolderPath(scopedFolders, currentFolderId),
@@ -352,41 +299,50 @@ export function GalleryView({
   );
 
   const visibleItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const isFiltering = Boolean(q || kindFilter !== 'all' || personFilter !== 'all' || includeSubfolders);
+    const { kindFilter, personQueries, textQuery } = parsedSearch;
+    const isFiltering = Boolean(
+      textQuery || kindFilter !== 'all' || personQueries.length > 0 || includeSubfolders
+    );
     const allowedFolders =
       currentFolderId === null
         ? null
-        : includeSubfolders || personFilter !== 'all' || q
+        : includeSubfolders || personQueries.length > 0 || textQuery || kindFilter !== 'all'
           ? new Set([currentFolderId, ...getFolderDescendantIds(scopedFolders, currentFolderId)])
           : new Set([currentFolderId]);
 
+    const peopleById = new Map(data.people.map((p) => [p.id, p]));
+
     return data.items
       .filter((it) => {
-        if (activeGalleryId && it.galleryId !== activeGalleryId) return false;
         if (currentFolderId === null) {
           if (!isFiltering && it.folderId !== null) return false;
         } else if (allowedFolders && !allowedFolders.has(it.folderId || '')) {
           return false;
         }
         if (kindFilter !== 'all' && it.kind !== kindFilter) return false;
-        if (personFilter !== 'all' && !it.personIds.includes(personFilter)) return false;
-        if (q) {
-          const hay = `${it.name} ${it.relativePath} ${it.description || ''} ${it.location || ''} ${it.tags.join(' ')}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+        if (personQueries.length > 0) {
+          const itemPersonNames = it.personIds
+            .map((pid) => peopleById.get(pid)?.name.toLowerCase() || '')
+            .filter(Boolean);
+          const matchesAll = personQueries.every((pq) =>
+            itemPersonNames.some((pn) => pn.includes(pq))
+          );
+          if (!matchesAll) return false;
+        }
+        if (textQuery) {
+          const hay = `${it.name} ${it.relativePath} ${it.description || ''} ${it.location || ''} ${it.tags.join(' ')} ${(it.categories || []).join(' ')}`.toLowerCase();
+          if (!hay.includes(textQuery)) return false;
         }
         return true;
       })
       .sort((a, b) => (b.takenAt || b.addedAt).localeCompare(a.takenAt || a.addedAt));
   }, [
-    activeGalleryId,
     currentFolderId,
     scopedFolders,
     data.items,
+    data.people,
     includeSubfolders,
-    kindFilter,
-    personFilter,
-    query,
+    parsedSearch,
   ]);
 
   const countFolderItems = useCallback(
@@ -418,17 +374,12 @@ export function GalleryView({
           const entry = valid[i];
           setUploading({ done: i, total: valid.length });
           try {
-            const prevFolderIds = new Set(workingFolders.map((f) => f.id));
             const pathRes = ensureGalleryFolderPath(
               workingFolders,
               baseFolderId,
               entry.relativePath
             );
-            workingFolders = pathRes.folders.map((f) =>
-              !prevFolderIds.has(f.id) && activeGalleryId
-                ? { ...f, galleryId: activeGalleryId }
-                : f
-            );
+            workingFolders = pathRes.folders;
             const itemId = generateId('gm');
             const blobId = `gal_${itemId}`;
             const mime =
@@ -446,7 +397,6 @@ export function GalleryView({
 
             createdItems.push({
               id: itemId,
-              galleryId: activeGalleryId,
               folderId: pathRes.folderId,
               name: pathRes.fileName,
               relativePath: entry.relativePath,
@@ -461,7 +411,7 @@ export function GalleryView({
                 'duration' in meta && typeof meta.duration === 'number' ? meta.duration : undefined,
               takenAt,
               tags: [],
-              personIds: personFilter !== 'all' ? [personFilter] : [],
+              personIds: [],
               favorite: false,
               addedAt: new Date().toISOString(),
             });
@@ -517,7 +467,7 @@ export function GalleryView({
         setUploading(null);
       }
     },
-    [activeGalleryId, data.folders, onMajorChange, onNotify, onUpdateData, personFilter]
+    [data.folders, onMajorChange, onNotify, onUpdateData]
   );
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>) => {
@@ -560,7 +510,6 @@ export function GalleryView({
     if (!clean) return;
     const folder: GalleryFolder = {
       id: generateId('gf'),
-      galleryId: activeGalleryId,
       name: clean,
       parentId: currentFolderId,
       createdAt: new Date().toISOString(),
@@ -614,6 +563,36 @@ export function GalleryView({
       ),
     }));
   };
+
+  const handleDownloadItem = useCallback(
+    async (item: GalleryMediaItem) => {
+      let blob = await getBlob(item.blobId);
+      if (!blob && item.driveFileId && hasDriveConnection()) {
+        blob = await downloadVisualMediaFromDrive({
+          driveFileId: item.driveFileId,
+          blobId: item.blobId,
+          fileName: item.name,
+          mimeType: item.mimeType,
+        });
+      }
+      if (!blob) {
+        onNotify('Mídia indisponível para download.');
+        return;
+      }
+      const isAnim = isAnimatedGalleryItem(item);
+      if (
+        !isAnim &&
+        item.kind === 'image' &&
+        item.mimeType !== 'image/svg+xml' &&
+        !/\.svg$/i.test(item.name)
+      ) {
+        await downloadImageAsWebp(item.name, blob);
+      } else {
+        triggerBlobDownload(item.name, blob);
+      }
+    },
+    [onNotify]
+  );
 
   // Timeline grouping
   const timelineGroups = useMemo(() => {
@@ -690,200 +669,6 @@ export function GalleryView({
         }}
       />
 
-      {/* Mobile Collapsed Single Top Bar: Galerias + Folder Breadcrumb */}
-      <div
-        data-testid="mobile-gallery-header"
-        className="md:hidden h-11 px-2.5 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/80 flex items-center gap-1.5 shrink-0"
-      >
-        {creatingGallery ? (
-          <input
-            type="text"
-            autoFocus
-            value={newGalleryName}
-            onChange={(e) => setNewGalleryName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                cancelCreateGalleryRef.current = false;
-                handleCreateGallery();
-              }
-              if (e.key === 'Escape') {
-                cancelCreateGalleryRef.current = true;
-                setCreatingGallery(false);
-                setNewGalleryName('');
-              }
-            }}
-            onBlur={handleCreateGallery}
-            placeholder="Nome da galeria..."
-            className="flex-1 min-w-0 px-2 py-1 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none"
-          />
-        ) : (
-          <>
-            <label className="relative inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35 text-[11px] font-medium max-w-[148px] shrink-0 cursor-pointer">
-              <span className="truncate">
-                {activeGalleryId === null
-                  ? `Galerias (${data.items.length})`
-                  : `${galleries.find((g) => g.id === activeGalleryId)?.name || 'Galeria'} (${data.items.filter((i) => i.galleryId === activeGalleryId).length})`}
-              </span>
-              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
-              <select
-                value={activeGalleryId ?? '__all__'}
-                onChange={(e) =>
-                  setActiveGalleryId(e.target.value === '__all__' ? null : e.target.value)
-                }
-                aria-label="Selecionar galeria"
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              >
-                <option value="__all__">Todas as galerias ({data.items.length})</option>
-                {galleries.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} ({data.items.filter((i) => i.galleryId === g.id).length})
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setCreatingGallery(true)}
-              aria-label="Nova galeria"
-              className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.06] shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-
-            {activeGalleryId !== null && (
-              <button
-                type="button"
-                onClick={() => handleDeleteGallery(activeGalleryId)}
-                aria-label="Remover galeria atual"
-                className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[var(--cg-ink-muted)] hover:text-rose-400 shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            {tab === 'midia' && (
-              <>
-                <span className="w-px h-4 bg-[var(--cg-border)] shrink-0" />
-                <div className="flex-1 min-w-0 flex items-center gap-0.5 text-[11px] overflow-x-auto no-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentFolderId(null)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      const iid = e.dataTransfer.getData('application/x-gallery-item');
-                      const fid = e.dataTransfer.getData('application/x-gallery-folder');
-                      if (iid) handleMoveItemToFolder(iid, null);
-                      if (fid) handleMoveFolder(fid, null);
-                    }}
-                    className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
-                      currentFolderId === null
-                        ? 'text-[var(--cg-ink)] font-medium'
-                        : 'text-[var(--cg-ink-muted)]'
-                    }`}
-                  >
-                    Raiz
-                  </button>
-                  {breadcrumb.map((f) => (
-                    <div key={f.id} className="inline-flex items-center gap-0.5 shrink-0">
-                      <ChevronRight className="w-3 h-3 text-[var(--cg-ink-muted)]" />
-                      <button
-                        type="button"
-                        onClick={() => setCurrentFolderId(f.id)}
-                        className={`px-1.5 py-0.5 rounded whitespace-nowrap ${
-                          f.id === currentFolderId
-                            ? 'text-[var(--cg-ink)] font-medium'
-                            : 'text-[var(--cg-ink-muted)]'
-                        }`}
-                      >
-                        {f.name}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <span className="font-mono text-[10px] tabular-nums text-[var(--cg-ink-muted)] shrink-0">
-                  {visibleItems.length}
-                </span>
-              </>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* Desktop Museu: Galerias Strip */}
-      <div className="hidden md:flex px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)]/60 items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-        <button
-          type="button"
-          onClick={() => setActiveGalleryId(null)}
-          className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-            activeGalleryId === null
-              ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
-              : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
-          }`}
-        >
-          Todas as galerias ({data.items.length})
-        </button>
-        {galleries.map((g) => {
-          const count = data.items.filter((i) => i.galleryId === g.id).length;
-          const active = activeGalleryId === g.id;
-          return (
-            <div key={g.id} className="inline-flex items-center group">
-              <button
-                type="button"
-                onClick={() => setActiveGalleryId(g.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] border border-[var(--cg-accent)]/35'
-                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] border border-transparent'
-                }`}
-              >
-                {g.name} <span className="font-mono text-[10px] opacity-65">({count})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteGallery(g.id)}
-                title="Remover galeria"
-                aria-label={`Remover galeria ${g.name}`}
-                className="opacity-100 md:opacity-0 md:group-hover:opacity-100 p-0.5 text-[var(--cg-ink-muted)] hover:text-rose-400"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          );
-        })}
-        {creatingGallery ? (
-          <input
-            type="text"
-            autoFocus
-            value={newGalleryName}
-            onChange={(e) => setNewGalleryName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                cancelCreateGalleryRef.current = false;
-                handleCreateGallery();
-              }
-              if (e.key === 'Escape') {
-                cancelCreateGalleryRef.current = true;
-                setCreatingGallery(false);
-                setNewGalleryName('');
-              }
-            }}
-            onBlur={handleCreateGallery}
-            placeholder="Nome da galeria..."
-            className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-accent)] text-[var(--cg-ink)] focus:outline-none w-36"
-          />
-        ) : (
-          <button
-            type="button"
-            onClick={() => setCreatingGallery(true)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.04] whitespace-nowrap"
-          >
-            <Plus className="w-3 h-3" />
-            <span>Nova galeria</span>
-          </button>
-        )}
-      </div>
-
       {/* Desktop Top Navigation & Controls (Standardized across Mídia, Pessoas) */}
       <div className="hidden md:flex min-h-[54px] px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] flex-wrap items-center gap-2.5 shrink-0">
         {/* Sub-mode switcher: Mídia, Pessoas */}
@@ -916,43 +701,27 @@ export function GalleryView({
 
         {tab === 'midia' && (
           <>
-            <div className="relative flex-1 min-w-[160px] max-w-xs">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)]" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar fotos e vídeos..."
-                className="w-full h-8 pl-8 pr-3 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                placeholder="Buscar... (@imagem, @video, @pessoa nome)"
+                aria-label="Buscar mídias (@imagem, @video, @pessoa nome)"
+                className="w-full h-8 pl-8 pr-7 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]/75 focus:outline-none focus:border-[var(--cg-accent)]"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
-
-            <select
-              value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as 'all' | 'image' | 'video')}
-              aria-label="Tipo de mídia"
-              className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
-            >
-              <option value="all">Tudo</option>
-              <option value="image">Fotos</option>
-              <option value="video">Vídeos</option>
-            </select>
-
-            {data.people.length > 0 && (
-              <select
-                value={personFilter}
-                onChange={(e) => setPersonFilter(e.target.value)}
-                aria-label="Filtrar por pessoa"
-                className="h-8 px-2.5 text-xs rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)] max-w-[140px]"
-              >
-                <option value="all">Todas pessoas</option>
-                {data.people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            )}
 
             <div className="ml-auto flex items-center gap-1.5">
               <span className="hidden xl:inline text-xs font-mono text-[var(--cg-ink-muted)] tabular-nums mr-1">
@@ -1115,8 +884,8 @@ export function GalleryView({
       {/* TAB 1: MEDIA & NESTED FOLDERS */}
       {tab === 'midia' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          {/* Desktop Folder Breadcrumb (collapsed into mobile-gallery-header on < md) */}
-          <div className="hidden md:flex px-4 py-2 border-b border-[var(--cg-border)]/70 items-center gap-1 text-xs overflow-x-auto shrink-0 bg-[var(--cg-surface)]/40">
+          {/* Folder Breadcrumb (compact on mobile when inside subfolder) */}
+          <div className={`${currentFolderId === null ? 'hidden md:flex' : 'flex'} px-4 py-2 border-b border-[var(--cg-border)]/70 items-center gap-1 text-xs overflow-x-auto shrink-0 bg-[var(--cg-surface)]/40`}>
             <button
               type="button"
               onClick={() => setCurrentFolderId(null)}
@@ -1423,6 +1192,7 @@ export function GalleryView({
                           item={item}
                           people={data.people}
                           onOpen={() => setLightboxId(item.id)}
+                          onDownload={() => void handleDownloadItem(item)}
                           onDelete={() => void handleDeleteItem(item)}
                         />
                       ))}
@@ -1448,13 +1218,34 @@ export function GalleryView({
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-[var(--cg-ink)] truncate">{item.name}</div>
+                      <div className="font-medium text-[var(--cg-ink)] truncate flex items-center gap-1.5">
+                        <span className="truncate">{item.name}</span>
+                        {isAnimatedGalleryItem(item) && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)] text-[9px] font-mono uppercase shrink-0">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            Anim
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] font-mono text-[var(--cg-ink-muted)] truncate">
                         {item.kind === 'video' ? `Vídeo · ${formatDuration(item.duration)}` : 'Foto'} ·{' '}
                         {formatBytesPt(item.size)}
                         {item.personIds.length > 0 ? ` · ${item.personIds.length} pessoa(s)` : ''}
                       </div>
                     </div>
+                    <AccessibleTooltip content="Baixar para o dispositivo" side="left">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDownloadItem(item);
+                        }}
+                        aria-label={`Baixar ${item.name}`}
+                        className="p-1.5 text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
                     <AccessibleTooltip content="Excluir item" side="left">
                       <button
                         type="button"
@@ -1479,6 +1270,7 @@ export function GalleryView({
                     item={item}
                     people={data.people}
                     onOpen={() => setLightboxId(item.id)}
+                    onDownload={() => void handleDownloadItem(item)}
                     onDelete={() => void handleDeleteItem(item)}
                   />
                 ))}
@@ -1647,7 +1439,7 @@ export function GalleryView({
                           <button
                             type="button"
                             onClick={() => {
-                              setPersonFilter(person.id);
+                              setQuery(`@pessoa ${person.name}`);
                               setIncludeSubfolders(true);
                               setTab('midia');
                             }}
@@ -1761,7 +1553,6 @@ export function GalleryView({
             } else {
               createdFolder = {
                 id: generateId('gf'),
-                galleryId: activeGalleryId,
                 name: albumName,
                 parentId: currentFolderId,
                 color: imported.some((imp) => imp.source === 'pinterest') ? '#E60023' : '#3B82F6',
@@ -1791,7 +1582,6 @@ export function GalleryView({
             }
             created.push({
               id: itemId,
-              galleryId: activeGalleryId,
               folderId: targetFolderId,
               name: imp.name,
               relativePath: albumName ? `${albumName}/${imp.name}` : imp.name,
@@ -1868,17 +1658,17 @@ export function GalleryView({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar..."
-                aria-label="Buscar fotos e vídeos"
+                placeholder="@imagem, @video, @pessoa..."
+                aria-label="Buscar mídias (@imagem, @video, @pessoa nome)"
                 className="w-full h-9 pl-8 pr-2.5 text-xs rounded-xl bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               />
             </div>
 
             <MobileCompactToggleButton
               testId="mobile-gallery-filter-toggle"
-              ariaLabel="Visualização e filtros (toque alterna visualização · segure filtros)"
-              title="Visualização e filtros"
-              active={kindFilter !== 'all' || personFilter !== 'all'}
+              ariaLabel="Visualização (toque alterna grade/linha do tempo/lista)"
+              title="Visualização"
+              active={parsedSearch.kindFilter !== 'all' || parsedSearch.personQueries.length > 0}
               activeStyle="outline"
               widthClass="w-9"
               heightClass="h-9"
@@ -1916,27 +1706,6 @@ export function GalleryView({
                   icon: List,
                   active: viewMode === 'list',
                   onSelect: () => onUpdateData((prev) => ({ ...prev, viewMode: 'list' })),
-                },
-                {
-                  id: 'kind-all',
-                  label: 'Tudo',
-                  icon: SlidersHorizontal,
-                  active: kindFilter === 'all',
-                  onSelect: () => setKindFilter('all'),
-                },
-                {
-                  id: 'kind-image',
-                  label: 'Fotos',
-                  icon: ImageIcon,
-                  active: kindFilter === 'image',
-                  onSelect: () => setKindFilter('image'),
-                },
-                {
-                  id: 'kind-video',
-                  label: 'Vídeos',
-                  icon: Film,
-                  active: kindFilter === 'video',
-                  onSelect: () => setKindFilter('video'),
                 },
               ]}
             />
@@ -2046,14 +1815,17 @@ function MediaTile({
   item,
   people,
   onOpen,
+  onDownload,
   onDelete,
 }: {
   item: GalleryMediaItem;
   people: GenealogyMember[];
   onOpen: () => void;
+  onDownload: () => void;
   onDelete: () => void;
 }) {
   const taggedCount = item.personIds.filter((id) => people.some((p) => p.id === id)).length;
+  const isAnim = isAnimatedGalleryItem(item);
   return (
     <div
       draggable
@@ -2075,12 +1847,17 @@ function MediaTile({
         </div>
       )}
 
-      {item.kind === 'video' && (
+      {item.kind === 'video' ? (
         <div className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white">
           <Play className="w-2.5 h-2.5" fill="currentColor" />
           <span>{formatDuration(item.duration)}</span>
         </div>
-      )}
+      ) : isAnim ? (
+        <div className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-mono uppercase text-white">
+          <Sparkles className="w-2.5 h-2.5 text-[var(--cg-accent-text)]" />
+          <span>Anim</span>
+        </div>
+      ) : null}
 
       {taggedCount > 0 && (
         <div className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/70 text-[10px] text-white/90">
@@ -2089,7 +1866,20 @@ function MediaTile({
         </div>
       )}
 
-      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+      <div className={`absolute top-1.5 right-1.5 flex items-center gap-1 transition-opacity ${isAnim ? 'opacity-100' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'}`}>
+        <AccessibleTooltip content="Baixar para o dispositivo" side="top">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDownload();
+            }}
+            aria-label={`Baixar ${item.name}`}
+            className="p-1 rounded-md bg-black/75 text-white/85 hover:text-white cursor-pointer"
+          >
+            <Download className="w-3 h-3" />
+          </button>
+        </AccessibleTooltip>
         <AccessibleTooltip content="Excluir item" side="top">
           <button
             type="button"
@@ -2205,7 +1995,13 @@ function GalleryLightbox({
       });
     }
     if (blob) {
-      if (item.kind === 'image' && item.mimeType !== 'image/svg+xml' && !/\.svg$/i.test(item.name)) {
+      const isAnim = isAnimatedGalleryItem(item);
+      if (
+        !isAnim &&
+        item.kind === 'image' &&
+        item.mimeType !== 'image/svg+xml' &&
+        !/\.svg$/i.test(item.name)
+      ) {
         await downloadImageAsWebp(item.name, blob);
       } else {
         triggerBlobDownload(item.name, blob);

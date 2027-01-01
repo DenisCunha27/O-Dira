@@ -48,7 +48,7 @@ export function AudioModeView({
           onUpdateData={onUpdateStudio}
           onNotify={onNotify}
           domain="audio"
-          accentHex="#34D399"
+          accentHex="#F472B6"
           defaultTab="sound"
         />
       }
@@ -56,7 +56,7 @@ export function AudioModeView({
       <Suspense
         fallback={
           <div className="flex-1 flex items-center justify-center bg-transparent">
-            <div className="w-5 h-5 rounded-full border-2 border-[var(--cg-border)] border-t-[#34D399] animate-spin" />
+            <div className="w-5 h-5 rounded-full border-2 border-[var(--cg-border)] border-t-[#F472B6] animate-spin" />
           </div>
         }
       >

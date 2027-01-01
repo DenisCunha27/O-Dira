@@ -18,6 +18,16 @@ import type { GachaPoseEntry, Matrix6 } from './gachaNebulaLoader';
 export type GachaEditToolMode = 'mover' | 'rotacionar' | 'escalar';
 export type GachaPoseToolMode = 'rotacionar' | 'mover';
 export type GachaCanvasMode = 'visualizar' | 'editar' | 'posar' | 'animar';
+export type GachaGizmoHandle =
+  | 'body'
+  | 'rotate'
+  | 'scale'
+  | 'scaleX'
+  | 'scaleY'
+  | 'scaleLeft'
+  | 'scaleRight'
+  | 'scaleTop'
+  | 'scaleBottom';
 
 export const DEFAULT_RIG_OVERRIDE: GachaRigBoneOverride = {
   dx: 0,
@@ -45,6 +55,8 @@ export const GACHA_SLOT_LABELS: Record<GachaAdjustableSlotId, string> = {
   mouth: 'Boca',
   nose: 'Nariz',
   blush: 'Blush',
+  faceShadow: 'Sombra Facial',
+  eyeHighlight: 'Brilho dos Olhos',
   earLeft: 'Orelha Esq.',
   earRight: 'Orelha Dir.',
   hat: 'Chapéu',
@@ -477,6 +489,7 @@ export const GACHA_SLOT_PARENT_PART: Partial<
   sideHairRight: 'headSkin',
   ahoge: 'headSkin',
   blush: 'headSkin',
+  faceShadow: 'headSkin',
   // Mouth extras follow mouth until directly edited
   braces: 'mouth',
   fangs: 'mouth',
@@ -598,6 +611,54 @@ export function applySlotScaleDrag(
     }
   }
   return next;
+}
+
+/**
+ * Scales a piece from one of its 4 edges while anchoring the OPPOSITE edge in parent space.
+ * When `symmetric` (Shift key) is true, stretches both sides symmetrically around the pivot/center
+ * without translating dx/dy.
+ */
+export function applyAnchoredSideScale(
+  orig: Pick<GachaPartAdjustment, 'dx' | 'dy' | 'sx' | 'sy' | 'rot' | 'flipX'>,
+  side: 'left' | 'right' | 'top' | 'bottom',
+  deltaLocal: number,
+  bbox: { x: number; y: number; w: number; h: number } | null,
+  symmetric: boolean
+): { dx: number; dy: number; sx: number; sy: number } {
+  const isHoriz = side === 'left' || side === 'right';
+  const sign = side === 'right' || side === 'bottom' ? 1 : -1;
+  const fx = orig.flipX ? -1 : 1;
+
+  // Sensitivity scales naturally with piece size so small and large pieces both feel responsive
+  const rawDelta = deltaLocal * sign * 0.012;
+  const nextSx = isHoriz ? round2(clamp(orig.sx + rawDelta, 0.25, 2.5)) : orig.sx;
+  const nextSy = isHoriz ? orig.sy : round2(clamp(orig.sy + rawDelta, 0.25, 2.5));
+
+  if (symmetric || !bbox) {
+    return { dx: orig.dx, dy: orig.dy, sx: nextSx, sy: nextSy };
+  }
+
+  // Opposite edge coordinate in unscaled local space stays fixed in parent space
+  const anchorLocalX = isHoriz ? (side === 'right' ? bbox.x : bbox.x + bbox.w) : 0;
+  const anchorLocalY = isHoriz ? 0 : side === 'bottom' ? bbox.y : bbox.y + bbox.h;
+
+  const dsx = nextSx - orig.sx;
+  const dsy = nextSy - orig.sy;
+  const shiftLocalX = -anchorLocalX * dsx * fx;
+  const shiftLocalY = -anchorLocalY * dsy;
+
+  const rad = (orig.rot * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const ddx = cos * shiftLocalX - sin * shiftLocalY;
+  const ddy = sin * shiftLocalX + cos * shiftLocalY;
+
+  return {
+    dx: round1(clamp(orig.dx + ddx, -140, 140)),
+    dy: round1(clamp(orig.dy + ddy, -140, 140)),
+    sx: nextSx,
+    sy: nextSy,
+  };
 }
 
 export function applySlotRotateDrag(

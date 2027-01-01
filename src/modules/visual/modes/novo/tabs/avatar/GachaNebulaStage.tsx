@@ -64,6 +64,7 @@ import {
 } from '../../../../../../shared/utils/gachaKeyframes';
 import { GachaKeyframeBar } from './GachaKeyframeBar';
 import {
+  applyAnchoredSideScale,
   applyRigBoneMoveDrag,
   applyRigBoneRotateDrag,
   applySlotArrowNudge,
@@ -75,6 +76,7 @@ import {
   getRigBoneOverride,
   getSlotAdjustment,
   type GachaCanvasMode,
+  type GachaGizmoHandle,
 } from '../../../../../../shared/utils/gachaDirectEdit';
 import { AccessibleTooltip } from '../../../../../../shared/ui';
 import { useCustomization } from '../../../../../../core/contexts/CustomizationProvider';
@@ -160,7 +162,17 @@ type ActiveDragState =
       kind: 'slot';
       pointerId: number;
       slot: GachaAdjustableSlotId;
-      action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY';
+      action:
+        | 'move'
+        | 'rotate'
+        | 'scale'
+        | 'scaleX'
+        | 'scaleY'
+        | 'scaleLeft'
+        | 'scaleRight'
+        | 'scaleTop'
+        | 'scaleBottom';
+      localBBox?: { x: number; y: number; w: number; h: number } | null;
       startClientX: number;
       startClientY: number;
       startSvg: { x: number; y: number };
@@ -173,7 +185,17 @@ type ActiveDragState =
       kind: 'extra';
       pointerId: number;
       id: string;
-      action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY';
+      action:
+        | 'move'
+        | 'rotate'
+        | 'scale'
+        | 'scaleX'
+        | 'scaleY'
+        | 'scaleLeft'
+        | 'scaleRight'
+        | 'scaleTop'
+        | 'scaleBottom';
+      localBBox?: { x: number; y: number; w: number; h: number } | null;
       startClientX: number;
       startClientY: number;
       startSvg: { x: number; y: number };
@@ -486,8 +508,9 @@ export function GachaNebulaStage({
   const handleSlotPointerDown = useCallback(
     (
       slot: GachaAdjustableSlotId,
-      handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
-      e: ReactPointerEvent<SVGElement>
+      handle: GachaGizmoHandle,
+      e: ReactPointerEvent<SVGElement>,
+      localBBox?: { x: number; y: number; w: number; h: number } | null
     ) => {
       if (e.button !== 0 || dragRef.current) return;
       const svg = localSvgRef.current;
@@ -500,16 +523,7 @@ export function GachaNebulaStage({
       onSelectSlot(slot);
       stage.setPointerCapture(e.pointerId);
 
-      const action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' =
-        handle === 'rotate'
-          ? 'rotate'
-          : handle === 'scaleX'
-            ? 'scaleX'
-            : handle === 'scaleY'
-              ? 'scaleY'
-              : handle === 'scale'
-                ? 'scale'
-                : 'move';
+      const action = handle === 'body' ? 'move' : handle;
 
       const origAdj = getSlotAdjustment(gacha.adjustments, slot);
       dragRef.current = {
@@ -517,6 +531,7 @@ export function GachaNebulaStage({
         pointerId: e.pointerId,
         slot,
         action,
+        localBBox: localBBox ?? null,
         startClientX: e.clientX,
         startClientY: e.clientY,
         startSvg: svgPt,
@@ -532,8 +547,9 @@ export function GachaNebulaStage({
   const handleExtraPointerDown = useCallback(
     (
       id: string,
-      handle: 'body' | 'scale' | 'scaleX' | 'scaleY' | 'rotate',
-      e: ReactPointerEvent<SVGElement>
+      handle: GachaGizmoHandle,
+      e: ReactPointerEvent<SVGElement>,
+      localBBox?: { x: number; y: number; w: number; h: number } | null
     ) => {
       if (e.button !== 0 || dragRef.current) return;
       const svg = localSvgRef.current;
@@ -549,22 +565,14 @@ export function GachaNebulaStage({
       onSelectExtra(id);
       stage.setPointerCapture(e.pointerId);
 
-      const action: 'move' | 'rotate' | 'scale' | 'scaleX' | 'scaleY' =
-        handle === 'rotate'
-          ? 'rotate'
-          : handle === 'scaleX'
-            ? 'scaleX'
-            : handle === 'scaleY'
-              ? 'scaleY'
-              : handle === 'scale'
-                ? 'scale'
-                : 'move';
+      const action = handle === 'body' ? 'move' : handle;
 
       dragRef.current = {
         kind: 'extra',
         pointerId: e.pointerId,
         id,
         action,
+        localBBox: localBBox ?? null,
         startClientX: e.clientX,
         startClientY: e.clientY,
         startSvg: svgPt,
@@ -735,6 +743,46 @@ export function GachaNebulaStage({
             deltaDeg,
             e.shiftKey
           );
+        } else if (
+          drag.action === 'scaleLeft' ||
+          drag.action === 'scaleRight' ||
+          drag.action === 'scaleTop' ||
+          drag.action === 'scaleBottom'
+        ) {
+          const side =
+            drag.action === 'scaleLeft'
+              ? 'left'
+              : drag.action === 'scaleRight'
+                ? 'right'
+                : drag.action === 'scaleTop'
+                  ? 'top'
+                  : 'bottom';
+          const rotRad = (drag.origAdj.rot * Math.PI) / 180;
+          const cos = Math.cos(rotRad);
+          const sin = Math.sin(rotRad);
+          const axisFlip = drag.origAdj.flipX ? -1 : 1;
+          // Project Flash delta onto the piece's own rotated local axis
+          const deltaLocal =
+            side === 'left' || side === 'right'
+              ? (flashDx * cos + flashDy * sin) * axisFlip
+              : -flashDx * sin + flashDy * cos;
+          const scaled = applyAnchoredSideScale(
+            drag.origAdj,
+            side,
+            deltaLocal,
+            drag.localBBox ?? null,
+            e.shiftKey
+          );
+          nextAdj = {
+            ...drag.baseAdjustments,
+            [drag.slot]: {
+              ...drag.origAdj,
+              dx: scaled.dx,
+              dy: scaled.dy,
+              sx: scaled.sx,
+              sy: scaled.sy,
+            },
+          };
         } else if (drag.action === 'scaleX') {
           const axisFlip = flipMul * (drag.origAdj.flipX ? -1 : 1);
           nextAdj = applySlotScaleDrag(
@@ -790,6 +838,43 @@ export function GachaNebulaStage({
           if (drag.action === 'rotate') {
             const rot = Math.max(-180, Math.min(180, Math.round(drag.origItem.rot + screenDx * 0.9 * flipMul)));
             return { ...drag.origItem, rot };
+          }
+          if (
+            drag.action === 'scaleLeft' ||
+            drag.action === 'scaleRight' ||
+            drag.action === 'scaleTop' ||
+            drag.action === 'scaleBottom'
+          ) {
+            const side =
+              drag.action === 'scaleLeft'
+                ? 'left'
+                : drag.action === 'scaleRight'
+                  ? 'right'
+                  : drag.action === 'scaleTop'
+                    ? 'top'
+                    : 'bottom';
+            const rotRad = (drag.origItem.rot * Math.PI) / 180;
+            const cos = Math.cos(rotRad);
+            const sin = Math.sin(rotRad);
+            const axisFlip = drag.origItem.flipX ? -1 : 1;
+            const deltaLocal =
+              side === 'left' || side === 'right'
+                ? (flashDx * cos + flashDy * sin) * axisFlip
+                : -flashDx * sin + flashDy * cos;
+            const scaled = applyAnchoredSideScale(
+              drag.origItem,
+              side,
+              deltaLocal,
+              drag.localBBox ?? null,
+              e.shiftKey
+            );
+            return {
+              ...drag.origItem,
+              dx: scaled.dx,
+              dy: scaled.dy,
+              sx: scaled.sx,
+              sy: scaled.sy,
+            };
           }
           if (drag.action === 'scaleX') {
             const axisFlip = flipMul * (drag.origItem.flipX ? -1 : 1);

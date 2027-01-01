@@ -147,7 +147,7 @@ export function MidiAndVoiceRack({
           >
             <span
               tabIndex={0}
-              className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[10px] text-amber-200 cursor-help"
+              className="px-2 py-0.5 rounded bg-pink-500/10 border border-pink-400/30 text-[10px] text-pink-200 cursor-help"
             >
               BT MIDI: latência 10–30 ms
             </span>

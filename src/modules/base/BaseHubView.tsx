@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowUpRight,
   BookOpen,
   Check,
   CheckSquare,
@@ -243,60 +242,49 @@ export function BaseHubView({
           </p>
         </header>
 
-        {/* Direct Module Access Grid (2-col on mobile, 3-col on tablet, 5-col on desktop) */}
+        {/* Symmetric Icon-Only Module Access Grid (equal size across all breakpoints) */}
         <section aria-label="Módulos disponíveis">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4 auto-rows-fr">
             {HUB_MODULES.map((mod) => {
               const Icon = mod.icon;
               const modColor = getModuleAccentCss(mod.id);
               const count = moduleCounts[mod.id as Exclude<ArtModuleId, 'base'>];
               return (
-                <button
+                <AccessibleTooltip
                   key={mod.id}
-                  type="button"
-                  data-testid={`inicio-module-btn-${mod.id}`}
-                  onClick={() => onJumpToModule(mod.id)}
-                  className="group relative flex flex-col justify-between gap-3 sm:gap-5 p-3.5 sm:p-5 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:bg-[var(--cg-surface-soft)] text-left transition-[transform,border-color,background-color,opacity] duration-200 hover:-translate-y-0.5 cursor-pointer overflow-hidden"
-                  style={{
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03)',
-                  }}
+                  content={`${mod.label} (${count})`}
+                  side="top"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 top-0 h-[3px] opacity-70 group-hover:opacity-100 transition-opacity"
-                    style={{ backgroundColor: modColor }}
-                  />
-
-                  <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-testid={`inicio-module-btn-${mod.id}`}
+                    aria-label={mod.label}
+                    onClick={() => onJumpToModule(mod.id)}
+                    className="group relative w-full h-full min-h-[112px] sm:min-h-[132px] flex flex-col items-center justify-center gap-2.5 px-2 py-4 rounded-2xl border border-[var(--cg-border)] bg-[var(--cg-surface)] hover:bg-[var(--cg-surface-soft)] transition-[transform,border-color,background-color,opacity] duration-200 hover:-translate-y-0.5 cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+                    style={{
+                      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.03)',
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-[3px] opacity-75 group-hover:opacity-100 transition-opacity"
+                      style={{ backgroundColor: modColor }}
+                    />
                     <div
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
+                      className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110"
                       style={{
                         backgroundColor: `color-mix(in srgb, ${modColor} 16%, transparent)`,
                         color: modColor,
                         border: `1px solid color-mix(in srgb, ${modColor} 32%, transparent)`,
                       }}
                     >
-                      <Icon className="w-5 h-5" strokeWidth={1.8} />
+                      <Icon className="w-6 h-6" strokeWidth={1.85} />
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-xs font-semibold tabular-nums text-[var(--cg-ink-muted)]">
-                        {count}
-                      </span>
-                      <span className="hidden sm:flex w-7 h-7 rounded-lg items-center justify-center text-[var(--cg-ink-muted)] group-hover:text-[var(--cg-ink)] group-hover:bg-white/[0.05] transition-colors">
-                        <ArrowUpRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <h2 className="text-sm sm:text-base font-bold tracking-tight text-[var(--cg-ink)] transition-colors">
+                    <span className="text-xs sm:text-[13px] font-semibold tracking-tight text-[var(--cg-ink)] truncate max-w-full">
                       {mod.label}
-                    </h2>
-                    <p className="hidden sm:block text-xs text-[var(--cg-ink-muted)] leading-relaxed line-clamp-2">
-                      {mod.subtitle}
-                    </p>
-                  </div>
-                </button>
+                    </span>
+                  </button>
+                </AccessibleTooltip>
               );
             })}
           </div>

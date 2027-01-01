@@ -26,7 +26,7 @@ import {
   syncUniverseConlangFonts,
 } from '../../../../../shared/utils/ttfFontBuilder';
 import { AccessibleTooltip } from '../../../../../shared/ui';
-import { WbBottomSheet } from '../WorldBuildingPrimitives';
+import { WbModal } from '../WorldBuildingPrimitives';
 
 interface ConlangAlphabetStudioDrawerProps {
   open: boolean;
@@ -377,11 +377,13 @@ export function ConlangAlphabetStudioDrawer({
   }, [selectedChar]);
 
   return (
-    <WbBottomSheet
+    <WbModal
       open={open}
       onClose={onClose}
       title={`Estúdio de Tipografia (.TTF) — ${dictionary.name}`}
       subtitle="Desenhe maiúsculas, minúsculas e pontuação. Aplique no O-Dirã ao salvar ou exporte em .TTF."
+      icon={<Type className="w-4 h-4" />}
+      maxWidthClass="max-w-5xl"
     >
       <div className="space-y-4">
         {/* Font Header & Global Apply Controls */}
@@ -778,6 +780,6 @@ export function ConlangAlphabetStudioDrawer({
           </div>
         </div>
       </div>
-    </WbBottomSheet>
+    </WbModal>
   );
 }

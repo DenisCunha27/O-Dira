@@ -99,7 +99,7 @@ type StudioSubView = MusicStudioSubViewId;
 const MUSIC_TABS = MUSIC_MODES;
 
 const VINYL_COLORS = ['#111827', '#1E1B4B', '#3F1D2B', '#0F2922', '#292524', '#172554'];
-const LABEL_COLORS = ['#F59E0B', '#EC4899', '#3B82F6', '#10B981', '#A855F7', '#EF4444'];
+const LABEL_COLORS = ['#F59E0B', '#EC4899', '#3B82F6', '#EC4899', '#A855F7', '#EF4444'];
 
 export function renderSfxGlyph(iconId: SfxIconId, className = 'w-4 h-4') {
   switch (iconId) {
@@ -180,7 +180,7 @@ function VinylTonearmSvg({ playing }: { playing: boolean }) {
         />
         <g transform="translate(21, 126) rotate(24)">
           <rect x="-5" y="-2" width="10" height="18" rx="2" fill="#18181b" stroke="#a1a1aa" strokeWidth="1" />
-          <rect x="-2.5" y="14" width="5" height="5" rx="1" fill="#34D399" />
+          <rect x="-2.5" y="14" width="5" height="5" rx="1" fill="#F472B6" />
           <line x1="0" y1="19" x2="0" y2="23" stroke="#f8fafc" strokeWidth="1.5" strokeLinecap="round" />
         </g>
       </g>
@@ -253,7 +253,7 @@ export function MusicModuleView({
         2,
         Math.round((clip.duration / (60 / Math.max(40, clip.bpm || 120))) * 4) / 4
       );
-      const colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
+      const colors = ['#6366f1', '#EC4899', '#f59e0b', '#ec4899', '#06b6d4', '#a855f7'];
       onUpdateData((prev) => {
         const cur = normalizeMusicStudioState(prev.studio);
         const existingTracks = cur.daw.tracks || [];
@@ -566,7 +566,7 @@ export function MusicModuleView({
         name: payload.name,
         folderId: resolvedFolderId,
         iconId: payload.iconId || 'spark',
-        color: '#34D399',
+        color: '#F472B6',
         blobId,
         duration: Number(payload.duration.toFixed(2)),
         source: 'estudio',
@@ -748,7 +748,7 @@ export function MusicModuleView({
       header={
         <div className="hidden md:flex h-12 px-4 border-b border-[var(--cg-border)] bg-[var(--cg-surface)] items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <activeTabMeta.icon className="h-4 w-4 text-[#34D399] shrink-0" />
+          <activeTabMeta.icon className="h-4 w-4 text-[#F472B6] shrink-0" />
           <span className="text-sm font-semibold tracking-tight text-[var(--cg-ink)] truncate">
             {activeTabMeta.label}
           </span>
@@ -767,7 +767,7 @@ export function MusicModuleView({
                   type="button"
                   onClick={() => void togglePlayPause()}
                   aria-label={isPlaying ? 'Pausar vinil' : 'Tocar vinil'}
-                  className="rounded-full bg-[#34D399] p-1 text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.95] shrink-0"
+                  className="rounded-full bg-[#F472B6] p-1 text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.95] shrink-0"
                 >
                   {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
                 </button>
@@ -775,9 +775,9 @@ export function MusicModuleView({
               <span className="hidden sm:inline max-w-[140px] truncate font-medium text-[var(--cg-ink)]">{currentTrack.title}</span>
               {isPlaying && (
                 <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
-                  <span className="w-0.5 bg-[#34D399] h-2" />
-                  <span className="w-0.5 bg-[#34D399] h-3" />
-                  <span className="w-0.5 bg-[#34D399] h-1.5" />
+                  <span className="w-0.5 bg-[#F472B6] h-2" />
+                  <span className="w-0.5 bg-[#F472B6] h-3" />
+                  <span className="w-0.5 bg-[#F472B6] h-1.5" />
                 </span>
               )}
             </div>
@@ -835,13 +835,13 @@ export function MusicModuleView({
                     aria-pressed={isSelected}
                     className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left transition-[transform,background-color,border-color,color] duration-150 cursor-pointer active:scale-[0.98] ${
                       isSelected
-                        ? 'bg-[#34D399]/16 text-[var(--cg-ink)] shadow-xs border border-[#34D399]/40'
+                        ? 'bg-[#F472B6]/16 text-[var(--cg-ink)] shadow-xs border border-[#F472B6]/40'
                         : 'border border-transparent text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]'
                     }`}
                   >
                     <span
                       className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
-                        isSelected ? 'bg-[#34D399] text-zinc-950' : 'bg-[#34D399]/12 text-[#34D399]'
+                        isSelected ? 'bg-[#F472B6] text-zinc-950' : 'bg-[#F472B6]/12 text-[#F472B6]'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -913,7 +913,7 @@ export function MusicModuleView({
           <div className="odira-surface-card flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#34D399]">O-DIRÃ Vitrola</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#F472B6]">O-DIRÃ Vitrola</div>
                 <div className="truncate text-sm font-bold text-[var(--cg-ink)]">
                   {activeAlbum?.title || 'Selecione um Vinil'}
                 </div>
@@ -923,7 +923,7 @@ export function MusicModuleView({
                   <button
                     type="button"
                     onClick={() => setRpm((r) => (r === '33' ? '45' : '33'))}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1 text-[10px] font-mono text-[#34D399] hover:border-[#34D399]/40 transition-colors cursor-pointer"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2 py-1 text-[10px] font-mono text-[#F472B6] hover:border-[#F472B6]/40 transition-colors cursor-pointer"
                   >
                     {rpm === '33' ? '33⅓ RPM' : '45 RPM'}
                   </button>
@@ -934,7 +934,7 @@ export function MusicModuleView({
                     onClick={() => setCrackleEnabled((v) => !v)}
                     className={`rounded-lg border px-2 py-1 text-[10px] transition-colors cursor-pointer ${
                       crackleEnabled
-                        ? 'border-[#34D399]/50 bg-[#34D399]/18 text-[#34D399] font-medium'
+                        ? 'border-[#F472B6]/50 bg-[#F472B6]/18 text-[#F472B6] font-medium'
                         : 'border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
                     }`}
                   >
@@ -959,7 +959,7 @@ export function MusicModuleView({
                 {/* Circular Album Art Label */}
                 <div
                   className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full border-2 border-zinc-900 shadow-md"
-                  style={{ backgroundColor: activeAlbum?.labelColor || '#34D399' }}
+                  style={{ backgroundColor: activeAlbum?.labelColor || '#F472B6' }}
                 >
                   {activeAlbum?.coverUrl ? (
                     <img
@@ -999,7 +999,7 @@ export function MusicModuleView({
                   value={Math.min(currentTimeSec, Math.max(1, durationSec || currentTrack?.duration || 100))}
                   onChange={(e) => handleSeek(Number(e.target.value))}
                   aria-label="Linha do tempo da faixa"
-                  className="w-full accent-[#34D399]"
+                  className="w-full accent-[#F472B6]"
                 />
               </AccessibleTooltip>
             </div>
@@ -1022,7 +1022,7 @@ export function MusicModuleView({
                     type="button"
                     onClick={() => void togglePlayPause()}
                     aria-label={isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-zinc-950 hover:brightness-105 transition-all active:scale-[0.97] cursor-pointer"
+                    className="flex items-center gap-1.5 rounded-lg bg-[#F472B6] px-4 py-2 text-xs font-bold text-zinc-950 hover:brightness-105 transition-all active:scale-[0.97] cursor-pointer"
                   >
                     {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                     {isPlaying ? 'Parar Vinil' : 'Tocar Vinil'}
@@ -1051,7 +1051,7 @@ export function MusicModuleView({
                     value={volume}
                     onChange={(e) => setVolume(Number(e.target.value))}
                     aria-label="Volume da Vitrola"
-                    className="w-20 accent-[#34D399]"
+                    className="w-20 accent-[#F472B6]"
                   />
                 </AccessibleTooltip>
               </div>
@@ -1087,7 +1087,7 @@ export function MusicModuleView({
                   type="button"
                   onClick={handleCreateVinyl}
                   aria-label="Criar novo vinil"
-                  className="flex items-center gap-1.5 rounded-xl bg-[#34D399] px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:brightness-105 cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-xl bg-[#F472B6] px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:brightness-105 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Novo Vinil
@@ -1121,10 +1121,10 @@ export function MusicModuleView({
                     }}
                     className={`odira-surface-card group relative flex cursor-pointer items-center gap-3 rounded-2xl border p-3 transition ${
                       dragOverAlbumId === album.id
-                        ? 'border-emerald-400 bg-emerald-500/15'
+                        ? 'border-pink-400 bg-pink-500/15'
                         : isSelected
-                          ? 'border-[#34D399]/70 bg-[#34D399]/10'
-                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#34D399]/45'
+                          ? 'border-[#F472B6]/70 bg-[#F472B6]/10'
+                          : 'border-[var(--cg-border)] bg-[var(--cg-surface)] hover:border-[#F472B6]/45'
                     }`}
                   >
                     {/* Album sleeve with vinyl peeking out */}
@@ -1139,7 +1139,7 @@ export function MusicModuleView({
                         {album.coverUrl ? (
                           <img src={album.coverUrl} alt={album.title} className="h-full w-full object-cover" />
                         ) : (
-                          <Disc3 className="h-6 w-6 text-[#34D399]/75" />
+                          <Disc3 className="h-6 w-6 text-[#F472B6]/75" />
                         )}
                       </div>
                     </div>
@@ -1148,7 +1148,7 @@ export function MusicModuleView({
                       <div className="truncate text-xs font-bold text-[var(--cg-ink)]">{album.title}</div>
                       <div className="truncate text-[11px] text-[var(--cg-ink-muted)]">{album.artist}</div>
                       {album.linkedSceneRef && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 max-w-full rounded-md bg-[#34D399]/12 px-1.5 py-0.5 text-[10px] text-[#34D399]">
+                        <div className="mt-0.5 inline-flex items-center gap-1 max-w-full rounded-md bg-[#F472B6]/12 px-1.5 py-0.5 text-[10px] text-[#F472B6]">
                           <Link2 className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">{album.linkedSceneRef}</span>
                         </div>
@@ -1168,7 +1168,7 @@ export function MusicModuleView({
                             className={`flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                               isThisPlaying
                                 ? 'bg-rose-600 text-white'
-                                : 'bg-[#34D399] text-zinc-950 hover:brightness-105'
+                                : 'bg-[#F472B6] text-zinc-950 hover:brightness-105'
                             }`}
                           >
                             {isThisPlaying ? <Pause className="h-2.5 w-2.5 shrink-0" /> : <Play className="h-2.5 w-2.5 shrink-0" />}
@@ -1258,7 +1258,7 @@ export function MusicModuleView({
                       side="bottom"
                     >
                       <div className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1">
-                        <Link2 className="h-3 w-3 text-[#34D399] shrink-0" />
+                        <Link2 className="h-3 w-3 text-[#F472B6] shrink-0" />
                         <input
                           type="text"
                           value={activeAlbum.linkedSceneRef || ''}
@@ -1270,7 +1270,7 @@ export function MusicModuleView({
                       </div>
                     </AccessibleTooltip>
                     <AccessibleTooltip content="Adicionar músicas do computador (.mp3/.wav/.ogg) à lista de faixas deste álbum" side="left">
-                      <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#34D399]/40 bg-[#34D399]/12 px-2.5 py-1 text-[11px] font-medium text-[#34D399] hover:bg-[#34D399]/20">
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#F472B6]/40 bg-[#F472B6]/12 px-2.5 py-1 text-[11px] font-medium text-[#F472B6] hover:bg-[#F472B6]/20">
                         <Upload className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">Vincular Áudios Offline</span>
                         <span className="sm:hidden">Áudios</span>
@@ -1306,7 +1306,7 @@ export function MusicModuleView({
                           onClick={() => void togglePlayPause(activeAlbum.id, idx)}
                           className={`group flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs transition ${
                             isCur
-                              ? 'bg-[#34D399]/16 text-[var(--cg-ink)] font-semibold'
+                              ? 'bg-[#F472B6]/16 text-[var(--cg-ink)] font-semibold'
                               : 'hover:bg-[var(--cg-surface-soft)] text-[var(--cg-ink)]'
                           }`}
                         >
@@ -1314,7 +1314,7 @@ export function MusicModuleView({
                             <span className="w-5 font-mono text-[10px] text-[var(--cg-ink-muted)] tabular-nums">{idx + 1}.</span>
                             <span className="truncate font-medium">{trk.title}</span>
                             {trk.blobId && (
-                              <span className="text-[10px] font-medium text-[#34D399]">
+                              <span className="text-[10px] font-medium text-[#F472B6]">
                                 · Offline
                               </span>
                             )}
@@ -1322,9 +1322,9 @@ export function MusicModuleView({
                           <div className="flex items-center gap-2">
                             {isCur && isPlaying && (
                               <span className="flex h-3 items-end gap-0.5">
-                                <span className="h-2 w-0.5 animate-pulse bg-[#34D399]" />
-                                <span className="h-3 w-0.5 animate-pulse bg-[#34D399]" />
-                                <span className="h-1.5 w-0.5 animate-pulse bg-[#34D399]" />
+                                <span className="h-2 w-0.5 animate-pulse bg-[#F472B6]" />
+                                <span className="h-3 w-0.5 animate-pulse bg-[#F472B6]" />
+                                <span className="h-1.5 w-0.5 animate-pulse bg-[#F472B6]" />
                               </span>
                             )}
                             <span className="font-mono text-[10px] text-[var(--cg-ink-muted)] tabular-nums">
@@ -1338,7 +1338,7 @@ export function MusicModuleView({
                                     e.stopPropagation();
                                     void handleSendVinylTrackToDaw(trk);
                                   }}
-                                  className="rounded p-1 text-[var(--cg-ink-muted)] opacity-75 transition hover:bg-[#34D399]/20 hover:text-[#34D399] group-hover:opacity-100 cursor-pointer"
+                                  className="rounded p-1 text-[var(--cg-ink-muted)] opacity-75 transition hover:bg-[#F472B6]/20 hover:text-[#F472B6] group-hover:opacity-100 cursor-pointer"
                                   aria-label={`Enviar faixa ${trk.title} para a DAW`}
                                 >
                                   <AudioLines className="h-3 w-3" />
@@ -1381,12 +1381,12 @@ export function MusicModuleView({
                 href={portal.url}
                 target="_blank"
                 rel="noreferrer"
-                className="group flex items-start justify-between gap-2.5 rounded-xl border border-[#34D399]/30 bg-[var(--bg-surface)] px-3 py-2.5 hover:border-[#34D399]/70 hover:bg-[#34D399]/[0.06] transition-all"
+                className="group flex items-start justify-between gap-2.5 rounded-xl border border-[#F472B6]/30 bg-[var(--bg-surface)] px-3 py-2.5 hover:border-[#F472B6]/70 hover:bg-[#F472B6]/[0.06] transition-all"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#34D399] shrink-0" aria-hidden="true" />
-                    <span className="truncate text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[#34D399] transition-colors">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#F472B6] shrink-0" aria-hidden="true" />
+                    <span className="truncate text-xs font-semibold text-[var(--cg-ink)] group-hover:text-[#F472B6] transition-colors">
                       {portal.name}
                     </span>
                   </div>
@@ -1394,7 +1394,7 @@ export function MusicModuleView({
                     {portal.desc}
                   </p>
                 </div>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#34D399] opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all mt-0.5" />
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#F472B6] opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all mt-0.5" />
               </a>
             ))}
           </div>
@@ -1420,7 +1420,7 @@ export function MusicModuleView({
                               id: generateId('sfxf'),
                               name,
                               parentId: null,
-                              color: '#34D399',
+                              color: '#F472B6',
                               createdAt: new Date().toISOString(),
                             },
                           ],
@@ -1430,7 +1430,7 @@ export function MusicModuleView({
                     }}
                     placeholder="Nova pasta..."
                     aria-label="Nome da nova pasta de SFX"
-                    className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#34D399]"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] px-2.5 py-1.5 text-xs text-[var(--cg-ink)] focus:outline-none focus:border-[#F472B6]"
                   />
                 </AccessibleTooltip>
                 <AccessibleTooltip content="Criar nova pasta de efeitos sonoros" side="top">
@@ -1447,7 +1447,7 @@ export function MusicModuleView({
                             id: generateId('sfxf'),
                             name,
                             parentId: null,
-                            color: '#34D399',
+                            color: '#F472B6',
                             createdAt: new Date().toISOString(),
                           },
                         ],
@@ -1455,7 +1455,7 @@ export function MusicModuleView({
                       setNewFolderName('');
                     }}
                     aria-label="Criar pasta de SFX"
-                    className="rounded-lg bg-[#34D399] p-1.5 text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.96]"
+                    className="rounded-lg bg-[#F472B6] p-1.5 text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.96]"
                   >
                     <FolderPlus className="h-4 w-4" />
                   </button>
@@ -1468,7 +1468,7 @@ export function MusicModuleView({
                 aria-pressed={selectedFolderId === null}
                 className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
                   selectedFolderId === null
-                    ? 'bg-[#34D399]/16 text-[#34D399] font-semibold'
+                    ? 'bg-[#F472B6]/16 text-[#F472B6] font-semibold'
                     : 'text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]'
                 }`}
               >
@@ -1490,7 +1490,7 @@ export function MusicModuleView({
                     aria-pressed={selectedFolderId === f.id}
                     className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer ${
                       selectedFolderId === f.id
-                        ? 'bg-[#34D399]/16 text-[#34D399] font-semibold'
+                        ? 'bg-[#F472B6]/16 text-[#F472B6] font-semibold'
                         : 'text-[var(--cg-ink-muted)] hover:bg-[var(--hover-tint)] hover:text-[var(--cg-ink)]'
                     }`}
                   >
@@ -1519,10 +1519,10 @@ export function MusicModuleView({
                     {filteredFolderSfx.map((sfx, idx) => (
                       <div
                         key={sfx.id}
-                        className="odira-surface-card group flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#34D399]/45 p-2.5 transition"
+                        className="odira-surface-card group flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#F472B6]/45 p-2.5 transition"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-lg bg-[#34D399]/14 text-[#34D399] flex items-center justify-center shrink-0">
+                          <div className="w-9 h-9 rounded-lg bg-[#F472B6]/14 text-[#F472B6] flex items-center justify-center shrink-0">
                             {renderSfxGlyph(sfx.iconId, 'h-4 w-4')}
                           </div>
                           <div className="min-w-0">
@@ -1533,7 +1533,7 @@ export function MusicModuleView({
                                 {[50, 90, 60, 80, 45].map((h, i) => (
                                   <span
                                     key={i}
-                                    className="w-[2px] rounded-full bg-[#34D399]"
+                                    className="w-[2px] rounded-full bg-[#F472B6]"
                                     style={{ height: `${((h + idx * 13) % 70) + 30}%` }}
                                   />
                                 ))}
@@ -1602,10 +1602,10 @@ export function MusicModuleView({
                     {filteredCatalogSfx.map((item, idx) => (
                       <div
                         key={item.id}
-                        className="odira-surface-card group flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#34D399]/45 p-2.5 transition"
+                        className="odira-surface-card group flex items-center justify-between gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[#F472B6]/45 p-2.5 transition"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-lg bg-[#34D399]/14 text-[#34D399] flex items-center justify-center shrink-0">
+                          <div className="w-9 h-9 rounded-lg bg-[#F472B6]/14 text-[#F472B6] flex items-center justify-center shrink-0">
                             {renderSfxGlyph(item.iconId, 'h-4 w-4')}
                           </div>
                           <div className="min-w-0">
@@ -1616,7 +1616,7 @@ export function MusicModuleView({
                                 {[40, 85, 55, 100, 65, 35, 75].map((h, i) => (
                                   <span
                                     key={i}
-                                    className="w-[2px] rounded-full bg-[#34D399]"
+                                    className="w-[2px] rounded-full bg-[#F472B6]"
                                     style={{ height: `${((h + idx * 17) % 75) + 25}%` }}
                                   />
                                 ))}
@@ -1630,7 +1630,7 @@ export function MusicModuleView({
                               type="button"
                               onClick={() => void handlePreviewOnlineSfx(item)}
                               aria-label={`Ouvir ${item.name}`}
-                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[#34D399] hover:border-[#34D399]/50 cursor-pointer"
+                              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--cg-surface-soft)] p-1.5 text-[#F472B6] hover:border-[#F472B6]/50 cursor-pointer"
                             >
                               <Play className="h-3.5 w-3.5" />
                             </button>
@@ -1650,7 +1650,7 @@ export function MusicModuleView({
                                 });
                               }}
                               aria-label={`Salvar ${item.name} na pasta`}
-                              className="rounded-lg bg-[#34D399] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.97]"
+                              className="rounded-lg bg-[#F472B6] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:brightness-105 cursor-pointer transition-transform active:scale-[0.97]"
                             >
                               Salvar
                             </button>
@@ -1664,7 +1664,7 @@ export function MusicModuleView({
 
               {filteredFolderSfx.length === 0 && filteredCatalogSfx.length === 0 && (
                 <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 p-8 text-center gap-2">
-                  <div className="w-11 h-11 rounded-xl bg-[#34D399]/12 text-[#34D399] flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-xl bg-[#F472B6]/12 text-[#F472B6] flex items-center justify-center">
                     <Folder className="w-5 h-5" />
                   </div>
                   <p className="text-sm font-semibold text-[var(--cg-ink)]">Pasta vazia</p>

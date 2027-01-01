@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Ban, ChevronLeft, ChevronRight, Plus, Search, Tag, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Search, Tag, X } from 'lucide-react';
 import type {
   GachaPartCategoryKey,
   GachaSlotColors,
@@ -29,6 +29,12 @@ export interface GachaAssetGridProps {
 
 const PAGE_SIZE = 35;
 const LARGE_CATALOG_THRESHOLD = 40;
+
+/** Assets explicitly hidden from selection grids */
+const HIDDEN_ASSET_INDICES: Partial<Record<GachaPartCategoryKey, ReadonlySet<number>>> = {
+  headShape: new Set([21]),
+  hands: new Set([38]),
+};
 
 function normalizeSearchText(str: string): string {
   return str
@@ -110,12 +116,22 @@ export function GachaAssetGrid({
       .map(([tag]) => tag);
   }, [allAssetTags, category]);
 
+  const availableIndices = useMemo(() => {
+    const hidden = HIDDEN_ASSET_INDICES[category];
+    const list: number[] = [];
+    for (let idx = 1; idx <= safeTotal; idx += 1) {
+      if (hidden?.has(idx)) continue;
+      list.push(idx);
+    }
+    return list;
+  }, [category, safeTotal]);
+
   const filteredIndices = useMemo(() => {
     const q = normalizeSearchText(searchQuery);
     if (!q) return null;
     const numericOnly = q.replace(/^#/, '');
     const list: number[] = [];
-    for (let idx = 1; idx <= safeTotal; idx += 1) {
+    for (const idx of availableIndices) {
       if (numericOnly && String(idx).includes(numericOnly)) {
         list.push(idx);
         continue;
@@ -126,9 +142,9 @@ export function GachaAssetGrid({
       }
     }
     return list;
-  }, [searchQuery, safeTotal, allAssetTags, category]);
+  }, [searchQuery, availableIndices, allAssetTags, category]);
 
-  const effectiveTotal = filteredIndices ? filteredIndices.length : safeTotal;
+  const effectiveTotal = filteredIndices ? filteredIndices.length : availableIndices.length;
   const totalPages = Math.max(1, Math.ceil(effectiveTotal / PAGE_SIZE));
 
   const [page, setPage] = useState<number>(() => computePageForValue(value, totalPages));
@@ -182,14 +198,8 @@ export function GachaAssetGrid({
     if (filteredIndices) {
       return filteredIndices.slice(start, start + PAGE_SIZE);
     }
-    const startIdx = start + 1;
-    const endIdx = Math.min(safeTotal, page * PAGE_SIZE);
-    const list: number[] = [];
-    for (let idx = startIdx; idx <= endIdx; idx += 1) {
-      list.push(idx);
-    }
-    return list;
-  }, [page, safeTotal, filteredIndices]);
+    return availableIndices.slice(start, start + PAGE_SIZE);
+  }, [page, availableIndices, filteredIndices]);
 
   const openContextMenuAt = (idx: number, clientX: number, clientY: number) => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 400;
@@ -319,14 +329,14 @@ export function GachaAssetGrid({
                     aria-label={`Limpar ${label}`}
                     className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:border-[var(--cg-accent)] cursor-pointer transition-[transform,opacity] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cg-accent)]"
                   >
-                    <Ban className="w-3 h-3" strokeWidth={2} />
+                    <X className="w-3.5 h-3.5" strokeWidth={2.25} />
                   </button>
                 </AccessibleTooltip>
               )}
             </div>
           ) : (
             <span className="text-[10px] text-[var(--cg-ink-muted)] tabular-nums">
-              {safeTotal} opções
+              {availableIndices.length} opções
             </span>
           )}
 
@@ -409,7 +419,7 @@ export function GachaAssetGrid({
                   : 'border-[var(--cg-border)] bg-[var(--cg-surface-soft)] text-[var(--cg-ink-muted)] hover:border-[var(--cg-accent)]/60 hover:text-[var(--cg-ink)]'
               }`}
             >
-              <Ban className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <X className="w-6 h-6" strokeWidth={2.5} />
             </button>
           </AccessibleTooltip>
         )}
