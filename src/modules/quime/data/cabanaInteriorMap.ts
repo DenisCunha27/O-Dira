@@ -1,7 +1,7 @@
 import type { MapPropInstance, QuimeMapData, TileRef } from '../types';
 
-const MAP_W = 14;
-const MAP_H = 10;
+const MAP_W = 16;
+const MAP_H = 11;
 const TILE = 48;
 
 const IA5 = 'Inside_A5';
@@ -36,50 +36,50 @@ function buildGround(): Array<Array<TileRef | null>> {
       }
     }
   }
-  // Doorway mat tile leading back out
-  g[8][6] = T.woodFloorAlt;
-  g[8][7] = T.woodFloorAlt;
+  g[9][7] = T.woodFloorAlt;
+  g[9][8] = T.woodFloorAlt;
   return g;
 }
 
 function buildGroundDetails(): Array<Array<TileRef | null>> {
   const d = emptyGrid(MAP_W, MAP_H);
 
-  // Cozy central woven rug
-  for (let x = 4; x <= 9; x++) {
-    d[5][x] = x === 4 || x === 9 ? T.rugEdge : T.rug;
-    d[6][x] = x === 4 || x === 9 ? T.rugEdge : T.rug;
+  // Tapete central do saguão do Hotel
+  for (let x = 4; x <= 11; x++) {
+    d[5][x] = x === 4 || x === 11 ? T.rugEdge : T.rug;
+    d[6][x] = x === 4 || x === 11 ? T.rugEdge : T.rug;
+    d[7][x] = x === 4 || x === 11 ? T.rugEdge : T.rug;
   }
 
-  // Wall decorations: landscape painting, world map & green-curtain windows
+  // Quadros e janelas do Hotel
   d[1][2] = { sheet: IB, tx: 10, ty: 0 };
   d[1][3] = { sheet: IB, tx: 11, ty: 0 };
-  d[1][8] = { sheet: IB, tx: 8, ty: 0 };
-  d[1][9] = { sheet: IB, tx: 9, ty: 0 };
+  d[1][11] = { sheet: IB, tx: 8, ty: 0 };
+  d[1][12] = { sheet: IB, tx: 9, ty: 0 };
   d[2][2] = { sheet: IB, tx: 2, ty: 8 };
-  d[2][11] = { sheet: IB, tx: 3, ty: 8 };
+  d[2][13] = { sheet: IB, tx: 3, ty: 8 };
 
   return d;
 }
 
 function buildProps(): MapPropInstance[] {
   return [
-    // Fireplace in the center back wall
+    // Lareira central do Hotel
     {
-      id: 'fireplace',
+      id: 'hotel-fireplace',
       sheet: IB,
       tx: 14,
       ty: 7,
       tw: 2,
       th: 2,
-      x: 6,
+      x: 7,
       y: 1.1,
       sortYOffset: 90,
       collision: { ox: 4, oy: 48, w: 88, h: 40 },
     },
-    // Cozy double bed on the left
+    // Camas de hóspedes à esquerda
     {
-      id: 'cottage-bed',
+      id: 'hotel-bed-1',
       sheet: IB,
       tx: 9,
       ty: 5,
@@ -91,106 +91,128 @@ function buildProps(): MapPropInstance[] {
       shadow: true,
       collision: { ox: 6, oy: 24, w: 84, h: 64 },
     },
-    // Bookshelf against back-right wall
+    // Estante do saguão
     {
-      id: 'bookshelf-right',
+      id: 'hotel-bookshelf',
       sheet: IB,
       tx: 14,
       ty: 3,
       tw: 2,
       th: 2,
-      x: 10.6,
+      x: 12.6,
       y: 1.2,
       sortYOffset: 88,
       collision: { ox: 2, oy: 40, w: 92, h: 44 },
     },
-    // Kitchen pantry shelf (cups & jars)
+    // Copa / Chás do Hotel
     {
-      id: 'pantry-shelf',
+      id: 'hotel-tea-shelf',
       sheet: IB,
       tx: 12,
       ty: 1,
       tw: 2,
       th: 2,
-      x: 3.4,
+      x: 4.0,
       y: 1.2,
       sortYOffset: 88,
       collision: { ox: 2, oy: 40, w: 92, h: 44 },
     },
-    // Center wooden table with flower vase
+    // MESA 1 DO HOTEL: Jogo da Velha (Esquerda do tapete)
     {
-      id: 'flower-table',
+      id: 'hotel-table-tictactoe',
       sheet: IB,
       tx: 4,
       ty: 15,
       tw: 1,
       th: 1,
-      x: 6.5,
-      y: 5.1,
+      x: 5.0,
+      y: 5.8,
       shadow: true,
       collision: { ox: 4, oy: 12, w: 40, h: 30 },
     },
-    // Wooden stools beside the table
     {
-      id: 'stool-left',
+      id: 'hotel-stool-ttt-l',
       sheet: IB,
       tx: 0,
       ty: 15,
       tw: 1,
       th: 1,
-      x: 5.4,
-      y: 5.2,
+      x: 4.0,
+      y: 5.9,
       shadow: true,
     },
     {
-      id: 'stool-right',
+      id: 'hotel-stool-ttt-r',
       sheet: IB,
       tx: 0,
       ty: 15,
       tw: 1,
       th: 1,
-      x: 7.6,
-      y: 5.2,
+      x: 6.0,
+      y: 5.9,
       shadow: true,
     },
-    // Grandfather clock near the corner
+    // MESA 2 DO HOTEL: Jogo da Memória (Direita do tapete)
     {
-      id: 'grandfather-clock',
+      id: 'hotel-table-memory',
+      sheet: IB,
+      tx: 3,
+      ty: 15,
+      tw: 1,
+      th: 1,
+      x: 10.0,
+      y: 5.8,
+      hue: 260,
+      shadow: true,
+      collision: { ox: 4, oy: 12, w: 40, h: 30 },
+    },
+    {
+      id: 'hotel-stool-mem-l',
+      sheet: IB,
+      tx: 0,
+      ty: 15,
+      tw: 1,
+      th: 1,
+      x: 9.0,
+      y: 5.9,
+      shadow: true,
+    },
+    {
+      id: 'hotel-stool-mem-r',
+      sheet: IB,
+      tx: 0,
+      ty: 15,
+      tw: 1,
+      th: 1,
+      x: 11.0,
+      y: 5.9,
+      shadow: true,
+    },
+    // Relógio de pêndulo
+    {
+      id: 'hotel-clock',
       sheet: IB,
       tx: 5,
       ty: 14,
       tw: 1,
       th: 2,
-      x: 11.7,
-      y: 5.0,
+      x: 13.7,
+      y: 5.5,
       sortYOffset: 88,
       shadow: true,
       collision: { ox: 6, oy: 56, w: 36, h: 30 },
-    },
-    // Kitchen counter / sink along the bottom-right wall
-    {
-      id: 'kitchen-counter',
-      sheet: IB,
-      tx: 8,
-      ty: 9,
-      tw: 3,
-      th: 1,
-      x: 9.4,
-      y: 7.4,
-      sortYOffset: 44,
-      shadow: true,
-      collision: { ox: 2, oy: 12, w: 140, h: 34 },
     },
   ];
 }
 
 export const CABANA_INTERIOR_MAP: QuimeMapData = {
   id: 'cabana-interior',
-  name: 'Cabana da Vila',
+  name: 'Hotel da Vila',
   isIndoor: true,
   lightSources: [
-    [7.0, 2.5],
-    [7.0, 5.4],
+    [8.0, 2.5],
+    [5.5, 6.0],
+    [10.5, 6.0],
   ],
   width: MAP_W,
   height: MAP_H,
@@ -204,61 +226,60 @@ export const CABANA_INTERIOR_MAP: QuimeMapData = {
   propsYSort: buildProps(),
   overhead: [],
   collisions: [
-    // Solid walls border
     { tx: 0, ty: 0, tw: MAP_W, th: 2.7 },
     { tx: 0, ty: 0, tw: 1, th: MAP_H },
     { tx: MAP_W - 1, ty: 0, tw: 1, th: MAP_H },
-    { tx: 0, ty: 9, tw: 6, th: 1 },
-    { tx: 8, ty: 9, tw: 6, th: 1 },
+    { tx: 0, ty: 10, tw: 7, th: 1 },
+    { tx: 9, ty: 10, tw: 7, th: 1 },
   ],
   portals: [
     {
       id: 'exit-cabana',
-      tx: 6,
-      ty: 8.6,
+      tx: 7,
+      ty: 9.5,
       tw: 2,
       th: 0.6,
       targetMapId: 'vila-quime-pracinha',
-      targetTx: 11.1,
-      targetTy: 8.4,
+      targetTx: 7.4,
+      targetTy: 8.6,
       targetDirection: 'down',
-      label: 'Sair para a Pracinha',
+      label: 'Sair para a Vila do Quimê',
     },
   ],
   interactables: [
     {
-      id: 'int-bed',
-      label: 'Cama aconchegante',
-      tx: 2.2,
-      ty: 3.8,
+      id: 'hotel-mg-tictactoe',
+      label: 'Jogo da Velha',
+      tx: 5.5,
+      ty: 6.3,
       radiusPx: 68,
-      lines: [
-        'Os cobertores têm cheiro de lavanda fresca e sol da manhã.',
-        'Um bom lugar para descansar na Fase 3 (ciclo de dias).',
-      ],
+      minigameId: 'tictactoe',
+      linkedPropId: 'hotel-table-tictactoe',
+      lines: [],
     },
     {
-      id: 'int-books',
-      label: 'Estante de livros',
-      tx: 11.6,
-      ty: 2.6,
+      id: 'hotel-mg-memory',
+      label: 'Memória do Vale',
+      tx: 10.5,
+      ty: 6.3,
       radiusPx: 68,
-      lines: [
-        'Diários antigos de botânica, mapas desenhados à mão e receitas de chá.',
-      ],
+      minigameId: 'memory',
+      linkedPropId: 'hotel-table-memory',
+      lines: [],
     },
     {
-      id: 'int-fireplace',
-      label: 'Lareira',
-      tx: 7.0,
+      id: 'int-hotel-fireplace',
+      label: 'Lareira do Hotel',
+      tx: 8.0,
       ty: 2.8,
       radiusPx: 72,
-      lines: ['O calor suave da lenha deixa a cabana ainda mais acolhedora.'],
+      linkedPropId: 'hotel-fireplace',
+      lines: ['O saguão do Hotel está quentinho, com mesas de tabuleiro prontas para jogar.'],
     },
   ],
   playerSpawn: {
-    tx: 6.5,
-    ty: 7.6,
+    tx: 7.5,
+    ty: 8.4,
     direction: 'up',
   },
   npcs: [
@@ -267,34 +288,28 @@ export const CABANA_INTERIOR_MAP: QuimeMapData = {
       name: 'Lina',
       character: { path: '/assets/quime/characters/People1.png', index: 3 },
       face: { path: '/assets/quime/faces/People1.png', index: 3, isExpressionSheet: false },
-      x: 8.8 * TILE,
+      x: 8.0 * TILE,
       y: 4.3 * TILE,
-      direction: 'left',
+      direction: 'down',
       defaultEmote: 'heart',
-      personality: 'Acolhedora, leitora curiosa e apaixonada por chás de ervas e livros antigos.',
-      wanderBounds: { minX: 7.8, maxX: 10.4, minY: 3.4, maxY: 4.7 },
+      personality: 'Anfitriã acolhedora do Hotel da Vila; serve chás e cuida das mesas de Velha e Memória.',
+      wanderBounds: { minX: 6.4, maxX: 9.8, minY: 3.5, maxY: 4.8 },
       dialogue: [
-        'Fique à vontade na cabana! A lareira já está quentinha.',
-        'Estou organizando os diários de botânica da prateleira.',
+        'Bem-vindo ao Hotel da Vila! Fique à vontade no saguão.',
+        'A mesa esquerda tem Jogo da Velha e a mesa roxa à direita tem Jogo da Memória!',
       ],
       dialogueByTime: {
         manha: [
-          { text: 'Bom dia! Acabei de passar um chá de camomila bem cheiroso.', emote: 'heart', mood: 'happy' },
-          {
-            text: 'Os livros da estante direita guardam mapas antigos do vale.',
-            emote: 'dots',
-          },
+          { text: 'Bom dia! Preparei chá quentinho para quem vier jogar no saguão do Hotel.', emote: 'heart', mood: 'happy' },
+          { text: 'Jogo da Velha na mesa esquerda e Memória na mesa direita!', emote: 'music' },
         ],
         tarde: [
-          { text: 'A luz da janela nessa hora é perfeita para ler um capítulo.', mood: 'happy' },
-          { text: 'O relógio de pêndulo faz a tarde passar mais devagar.' },
+          { text: 'À tarde o saguão do Hotel fica calminho — ótimo para treinar a memória.', mood: 'happy' },
+          { text: 'Já testou o modo Batalha RPG na mesa da Memória?', emote: 'question' },
         ],
         noite: [
-          { text: 'Lá fora esfriou, né? Ainda bem que a lareira está acesa.', emote: 'music', mood: 'happy' },
-          {
-            text: 'Se quiser descansar, a cama ao lado é toda sua.',
-            emote: 'heart',
-          },
+          { text: 'Lá fora esfriou, né? Puxe um banquinho perto da lareira.', emote: 'music', mood: 'happy' },
+          { text: 'Os quartos do Hotel estão sempre prontos para receber viajantes.', emote: 'heart' },
         ],
       },
     },

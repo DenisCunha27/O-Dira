@@ -1,8 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Crown, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  Bot,
+  Clock,
+  Crown,
+  EyeOff,
+  Flame,
+  RotateCcw,
+  Shield,
+  Snowflake,
+  Sparkles,
+  Undo2,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { PixelIconButton } from '../components/PixelUi';
+import '../quime.css';
 
 type PieceColor = 'w' | 'b';
 type PieceKind = 'P' | 'R' | 'N' | 'B' | 'Q' | 'K';
+type OpponentMode = 'ai' | 'local';
+type ChessDifficulty = 'facil' | 'medio' | 'mestre';
+type ClockMode = 'livre' | 'blitz5' | 'rapido10';
+type ChaosCardId = 'freeze_piece' | 'royal_shield' | 'double_advance';
+type GameResult =
+  | 'ongoing'
+  | 'white_win'
+  | 'black_win'
+  | 'draw'
+  | 'white_timeout'
+  | 'black_timeout';
 
 interface Piece {
   color: PieceColor;
@@ -14,15 +40,64 @@ interface SquarePos {
   c: number;
 }
 
+interface CastlingRights {
+  wK: boolean;
+  wQ: boolean;
+  bK: boolean;
+  bQ: boolean;
+}
+
 interface ChessMove {
   from: SquarePos;
   to: SquarePos;
   captured: Piece | null;
-  promotedToQueen: boolean;
+  promotion?: PieceKind;
 }
 
 type BoardState = (Piece | null)[][];
-type GameResult = 'ongoing' | 'white_win' | 'black_win' | 'draw';
+
+interface ChessSnapshot {
+  board: BoardState;
+  turn: PieceColor;
+  castling: CastlingRights;
+  lastMove: ChessMove | null;
+  notation: string[];
+  capturedByWhite: Piece[];
+  capturedByBlack: Piece[];
+  whiteClock: number;
+  blackClock: number;
+  whiteCards: ChaosCardId[];
+  blackCards: ChaosCardId[];
+  whiteMoveCount: number;
+  blackMoveCount: number;
+  frozenSq: SquarePos | null;
+  royalShieldColor: PieceColor | null;
+  chaosNotice: string | null;
+}
+
+interface ChaosCardMeta {
+  id: ChaosCardId;
+  label: string;
+  desc: string;
+}
+
+const CHAOS_CARDS: ReadonlyArray<ChaosCardMeta> = [
+  { id: 'freeze_piece', label: 'Congelar Peça', desc: 'Congela uma peça inimiga (não-Rei) por 1 turno.' },
+  { id: 'royal_shield', label: 'Escudo Real', desc: 'Protege sua peça mais valiosa contra captura no próximo turno.' },
+  { id: 'double_advance', label: 'Avanço Duplo', desc: 'Avança um peão seu até 2 casas à frente se o caminho estiver livre.' },
+];
+
+const CLOCK_OPTIONS: ReadonlyArray<{ id: ClockMode; label: string; seconds: number | null }> = [
+  { id: 'livre', label: 'Livre', seconds: null },
+  { id: 'blitz5', label: 'Blitz 5m', seconds: 300 },
+  { id: 'rapido10', label: 'Rápido 10m', seconds: 600 },
+];
+
+const DIFFICULTIES: ReadonlyArray<{ id: ChessDifficulty; label: string }> = [
+  { id: 'facil', label: 'Fácil' },
+  { id: 'medio', label: 'Médio' },
+  { id: 'mestre', label: 'Mestre' },
+];
 
 const PIECE_VALUE: Record<PieceKind, number> = {
   P: 100,
@@ -31,6 +106,15 @@ const PIECE_VALUE: Record<PieceKind, number> = {
   R: 500,
   Q: 900,
   K: 20000,
+};
+
+const MATERIAL_POINTS: Record<PieceKind, number> = {
+  P: 1,
+  N: 3,
+  B: 3,
+  R: 5,
+  Q: 9,
+  K: 0,
 };
 
 const PIECE_LABELS_PT: Record<PieceKind, string> = {
@@ -42,7 +126,53 @@ const PIECE_LABELS_PT: Record<PieceKind, string> = {
   K: 'Rei',
 };
 
+const NOTATION_PREFIX: Record<PieceKind, string> = {
+  P: '',
+  N: 'C',
+  B: 'B',
+  R: 'T',
+  Q: 'D',
+  K: 'R',
+};
+
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+
+const PAWN_PST: ReadonlyArray<ReadonlyArray<number>> = [
+  [0, 0, 0, 0, 0, 0, 0, 0],
+  [50, 50, 50, 50, 50, 50, 50, 50],
+  [10, 10, 20, 30, 30, 20, 10, 10],
+  [5, 5, 10, 27, 27, 10, 5, 5],
+  [0, 0, 0, 24, 24, 0, 0, 0],
+  [5, -5, -10, 0, 0, -10, -5, 5],
+  [5, 10, 10, -20, -20, 10, 10, 5],
+  [0, 0, 0, 0, 0, 0, 0, 0],
+];
+
+const KNIGHT_PST: ReadonlyArray<ReadonlyArray<number>> = [
+  [-50, -40, -30, -30, -30, -30, -40, -50],
+  [-40, -20, 0, 0, 0, 0, -20, -40],
+  [-30, 0, 12, 16, 16, 12, 0, -30],
+  [-30, 5, 16, 22, 22, 16, 5, -30],
+  [-30, 0, 16, 22, 22, 16, 0, -30],
+  [-30, 5, 12, 16, 16, 12, 5, -30],
+  [-40, -20, 0, 5, 5, 0, -20, -40],
+  [-50, -40, -30, -30, -30, -30, -40, -50],
+];
+
+const BISHOP_PST: ReadonlyArray<ReadonlyArray<number>> = [
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+  [-10, 0, 0, 0, 0, 0, 0, -10],
+  [-10, 0, 8, 12, 12, 8, 0, -10],
+  [-10, 6, 8, 12, 12, 8, 6, -10],
+  [-10, 0, 12, 12, 12, 12, 0, -10],
+  [-10, 10, 10, 10, 10, 10, 10, -10],
+  [-10, 6, 0, 0, 0, 0, 6, -10],
+  [-20, -10, -10, -10, -10, -10, -10, -20],
+];
+
+function createInitialCastling(): CastlingRights {
+  return { wK: true, wQ: true, bK: true, bQ: true };
+}
 
 function createInitialBoard(): BoardState {
   const backRank: PieceKind[] = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
@@ -67,6 +197,17 @@ function inBounds(r: number, c: number): boolean {
   return r >= 0 && r < 8 && c >= 0 && c < 8;
 }
 
+function formatCoord(pos: SquarePos): string {
+  return `${FILES[pos.c]}${8 - pos.r}`;
+}
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 function getPseudoMovesForSquare(board: BoardState, r: number, c: number): ChessMove[] {
   const piece = board[r][c];
   if (!piece) return [];
@@ -74,12 +215,12 @@ function getPseudoMovesForSquare(board: BoardState, r: number, c: number): Chess
   const moves: ChessMove[] = [];
   const enemy: PieceColor = piece.color === 'w' ? 'b' : 'w';
 
-  const pushMove = (tr: number, tc: number, promotedToQueen = false) => {
+  const pushMove = (tr: number, tc: number, promo?: PieceKind) => {
     moves.push({
       from: { r, c },
       to: { r: tr, c: tc },
       captured: board[tr][tc],
-      promotedToQueen,
+      promotion: promo,
     });
   };
 
@@ -90,11 +231,11 @@ function getPseudoMovesForSquare(board: BoardState, r: number, c: number): Chess
 
     const oneAhead = r + dir;
     if (inBounds(oneAhead, c) && !board[oneAhead][c]) {
-      pushMove(oneAhead, c, oneAhead === promoRow);
+      pushMove(oneAhead, c, oneAhead === promoRow ? 'Q' : undefined);
 
       const twoAhead = r + dir * 2;
       if (r === startRow && inBounds(twoAhead, c) && !board[twoAhead][c]) {
-        pushMove(twoAhead, c, false);
+        pushMove(twoAhead, c);
       }
     }
 
@@ -103,7 +244,7 @@ function getPseudoMovesForSquare(board: BoardState, r: number, c: number): Chess
       if (inBounds(oneAhead, tc)) {
         const target = board[oneAhead][tc];
         if (target && target.color === enemy) {
-          pushMove(oneAhead, tc, oneAhead === promoRow);
+          pushMove(oneAhead, tc, oneAhead === promoRow ? 'Q' : undefined);
         }
       }
     }
@@ -111,7 +252,7 @@ function getPseudoMovesForSquare(board: BoardState, r: number, c: number): Chess
   }
 
   if (piece.kind === 'N') {
-    const jumps: [number, number][] = [
+    const jumps: ReadonlyArray<readonly [number, number]> = [
       [-2, -1],
       [-2, 1],
       [-1, -2],
@@ -229,274 +370,754 @@ function applyMove(board: BoardState, move: ChessMove): BoardState {
   const next = cloneBoard(board);
   const moving = next[move.from.r][move.from.c];
   next[move.from.r][move.from.c] = null;
-  if (moving) {
-    next[move.to.r][move.to.c] = {
-      color: moving.color,
-      kind: move.promotedToQueen ? 'Q' : moving.kind,
-    };
+  if (!moving) return next;
+
+  // Castling rook slide
+  if (moving.kind === 'K' && move.from.r === move.to.r && Math.abs(move.to.c - move.from.c) === 2) {
+    const row = move.from.r;
+    if (move.to.c === 6 && next[row][7]?.kind === 'R') {
+      next[row][5] = next[row][7];
+      next[row][7] = null;
+    } else if (move.to.c === 2 && next[row][0]?.kind === 'R') {
+      next[row][3] = next[row][0];
+      next[row][0] = null;
+    }
   }
+
+  const promoRow = moving.color === 'w' ? 0 : 7;
+  const finalKind: PieceKind =
+    moving.kind === 'P' && move.to.r === promoRow ? move.promotion ?? 'Q' : moving.kind;
+
+  next[move.to.r][move.to.c] = { color: moving.color, kind: finalKind };
   return next;
 }
 
-function getLegalMovesForColor(board: BoardState, color: PieceColor): ChessMove[] {
+function updateCastlingRights(
+  rights: CastlingRights,
+  move: ChessMove,
+  movingPiece: Piece | null,
+): CastlingRights {
+  const next: CastlingRights = { ...rights };
+  if (!movingPiece) return next;
+  const { r: fr, c: fc } = move.from;
+  const { r: tr, c: tc } = move.to;
+
+  if (movingPiece.kind === 'K') {
+    if (movingPiece.color === 'w') {
+      next.wK = false;
+      next.wQ = false;
+    } else {
+      next.bK = false;
+      next.bQ = false;
+    }
+  }
+
+  if ((fr === 7 && fc === 7) || (tr === 7 && tc === 7)) next.wK = false;
+  if ((fr === 7 && fc === 0) || (tr === 7 && tc === 0)) next.wQ = false;
+  if ((fr === 0 && fc === 7) || (tr === 0 && tc === 7)) next.bK = false;
+  if ((fr === 0 && fc === 0) || (tr === 0 && tc === 0)) next.bQ = false;
+
+  return next;
+}
+
+function findRoyalShieldTarget(board: BoardState, color: PieceColor): SquarePos | null {
+  let bestPos: SquarePos | null = null;
+  let bestVal = -1;
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = board[r][c];
+      if (!p || p.color !== color || p.kind === 'K') continue;
+      const val = PIECE_VALUE[p.kind];
+      if (val > bestVal) {
+        bestVal = val;
+        bestPos = { r, c };
+      }
+    }
+  }
+  return bestPos;
+}
+
+function getLegalMovesForSquare(
+  board: BoardState,
+  r: number,
+  c: number,
+  castling: CastlingRights,
+  frozenSq?: SquarePos | null,
+  royalShieldColor?: PieceColor | null,
+): ChessMove[] {
+  const piece = board[r][c];
+  if (!piece) return [];
+  if (frozenSq && frozenSq.r === r && frozenSq.c === c) return [];
+
+  const shieldedPos =
+    royalShieldColor && royalShieldColor !== piece.color
+      ? findRoyalShieldTarget(board, royalShieldColor)
+      : null;
+
+  const legal: ChessMove[] = [];
+  for (const move of getPseudoMovesForSquare(board, r, c)) {
+    if (shieldedPos && move.to.r === shieldedPos.r && move.to.c === shieldedPos.c) {
+      continue;
+    }
+    const nextBoard = applyMove(board, move);
+    if (!isKingInCheck(nextBoard, piece.color)) {
+      legal.push(move);
+    }
+  }
+
+  // Castling (O-O and O-O-O)
+  if (piece.kind === 'K') {
+    const homeRow = piece.color === 'w' ? 7 : 0;
+    const opp: PieceColor = piece.color === 'w' ? 'b' : 'w';
+    if (r === homeRow && c === 4 && !isKingInCheck(board, piece.color)) {
+      const canK = piece.color === 'w' ? castling.wK : castling.bK;
+      const canQ = piece.color === 'w' ? castling.wQ : castling.bQ;
+
+      if (
+        canK &&
+        board[homeRow][7]?.kind === 'R' &&
+        board[homeRow][7]?.color === piece.color &&
+        !board[homeRow][5] &&
+        !board[homeRow][6] &&
+        !isSquareAttackedBy(board, homeRow, 5, opp) &&
+        !isSquareAttackedBy(board, homeRow, 6, opp)
+      ) {
+        legal.push({ from: { r, c }, to: { r: homeRow, c: 6 }, captured: null });
+      }
+
+      if (
+        canQ &&
+        board[homeRow][0]?.kind === 'R' &&
+        board[homeRow][0]?.color === piece.color &&
+        !board[homeRow][1] &&
+        !board[homeRow][2] &&
+        !board[homeRow][3] &&
+        !isSquareAttackedBy(board, homeRow, 3, opp) &&
+        !isSquareAttackedBy(board, homeRow, 2, opp)
+      ) {
+        legal.push({ from: { r, c }, to: { r: homeRow, c: 2 }, captured: null });
+      }
+    }
+  }
+
+  return legal;
+}
+
+function getAllLegalMoves(
+  board: BoardState,
+  color: PieceColor,
+  castling: CastlingRights,
+  frozenSq?: SquarePos | null,
+  royalShieldColor?: PieceColor | null,
+): ChessMove[] {
   const legal: ChessMove[] = [];
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
-      const cell = board[r][c];
-      if (!cell || cell.color !== color) continue;
-      const pseudo = getPseudoMovesForSquare(board, r, c);
-      for (const move of pseudo) {
-        const nextBoard = applyMove(board, move);
-        if (!isKingInCheck(nextBoard, color)) {
-          legal.push(move);
-        }
-      }
+      if (board[r][c]?.color !== color) continue;
+      legal.push(
+        ...getLegalMovesForSquare(board, r, c, castling, frozenSq, royalShieldColor),
+      );
     }
   }
   return legal;
 }
 
-function centerBonus(r: number, c: number): number {
-  const distR = Math.abs(r - 3.5);
-  const distC = Math.abs(c - 3.5);
-  return Math.round((7 - (distR + distC)) * 8);
+function getPstBonus(kind: PieceKind, color: PieceColor, r: number, c: number): number {
+  const row = color === 'w' ? r : 7 - r;
+  if (kind === 'P') return PAWN_PST[row][c];
+  if (kind === 'N') return KNIGHT_PST[row][c];
+  if (kind === 'B') return BISHOP_PST[row][c];
+  if (kind === 'Q' || kind === 'R') {
+    const centerDist = Math.abs(3.5 - r) + Math.abs(3.5 - c);
+    return Math.round((7 - centerDist) * 2.5);
+  }
+  return 0;
 }
 
-function evaluateBoardForBlack(board: BoardState): number {
+function evaluateBoard(board: BoardState, perspective: PieceColor): number {
   let score = 0;
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const cell = board[r][c];
       if (!cell) continue;
-      const base = PIECE_VALUE[cell.kind];
-      const pos =
-        cell.kind === 'K'
-          ? 0
-          : centerBonus(r, c) +
-            (cell.kind === 'P' ? (cell.color === 'b' ? r * 6 : (7 - r) * 6) : 0);
-      const total = base + pos;
-      score += cell.color === 'b' ? total : -total;
+      const val = PIECE_VALUE[cell.kind] + getPstBonus(cell.kind, cell.color, r, c);
+      score += cell.color === perspective ? val : -val;
     }
   }
   return score;
 }
 
-function chooseBestBlackMove(board: BoardState): ChessMove | null {
-  const blackMoves = getLegalMovesForColor(board, 'b');
-  if (blackMoves.length === 0) return null;
+function alphaBeta(
+  board: BoardState,
+  depth: number,
+  alpha: number,
+  beta: number,
+  maximizing: boolean,
+  turn: PieceColor,
+  rootColor: PieceColor,
+  castling: CastlingRights,
+): number {
+  const moves = getAllLegalMoves(board, turn, castling);
+  if (moves.length === 0) {
+    if (isKingInCheck(board, turn)) {
+      return turn === rootColor ? -99999 - depth : 99999 + depth;
+    }
+    return 0;
+  }
+  if (depth === 0) {
+    return evaluateBoard(board, rootColor);
+  }
 
+  moves.sort((a, b) => {
+    const capA = a.captured ? PIECE_VALUE[a.captured.kind] : 0;
+    const capB = b.captured ? PIECE_VALUE[b.captured.kind] : 0;
+    return capB - capA;
+  });
+
+  const nextTurn: PieceColor = turn === 'w' ? 'b' : 'w';
+  if (maximizing) {
+    let best = -Infinity;
+    for (const move of moves) {
+      const nextBoard = applyMove(board, move);
+      const nextCast = updateCastlingRights(castling, move, board[move.from.r][move.from.c]);
+      const val = alphaBeta(nextBoard, depth - 1, alpha, beta, false, nextTurn, rootColor, nextCast);
+      if (val > best) best = val;
+      if (best > alpha) alpha = best;
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+
+  let best = Infinity;
+  for (const move of moves) {
+    const nextBoard = applyMove(board, move);
+    const nextCast = updateCastlingRights(castling, move, board[move.from.r][move.from.c]);
+    const val = alphaBeta(nextBoard, depth - 1, alpha, beta, true, nextTurn, rootColor, nextCast);
+    if (val < best) best = val;
+    if (best < beta) beta = best;
+    if (beta <= alpha) break;
+  }
+  return best;
+}
+
+function chooseBotMove(
+  board: BoardState,
+  botColor: PieceColor,
+  difficulty: ChessDifficulty,
+  castling: CastlingRights,
+  frozenSq: SquarePos | null,
+  royalShieldColor: PieceColor | null,
+): ChessMove | null {
+  const moves = getAllLegalMoves(board, botColor, castling, frozenSq, royalShieldColor);
+  if (moves.length === 0) return null;
+
+  if (difficulty === 'facil') {
+    const captures = moves.filter((m) => m.captured !== null);
+    if (captures.length > 0 && Math.random() < 0.65) {
+      return captures[Math.floor(Math.random() * captures.length)];
+    }
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
+
+  const opp: PieceColor = botColor === 'w' ? 'b' : 'w';
   let bestScore = -Infinity;
   let bestMoves: ChessMove[] = [];
 
-  for (const move of blackMoves) {
-    const afterBlack = applyMove(board, move);
-    const whiteReplies = getLegalMovesForColor(afterBlack, 'w');
+  for (const move of moves) {
+    const nextBoard = applyMove(board, move);
+    const nextCast = updateCastlingRights(castling, move, board[move.from.r][move.from.c]);
+    let score =
+      difficulty === 'mestre'
+        ? alphaBeta(nextBoard, 1, -Infinity, Infinity, false, opp, botColor, nextCast)
+        : evaluateBoard(nextBoard, botColor) + (isKingInCheck(nextBoard, opp) ? 35 : 0);
 
-    // Immediate checkmate or stalemate check
-    if (whiteReplies.length === 0) {
-      if (isKingInCheck(afterBlack, 'w')) {
-        return move; // Winning checkmate immediately
-      }
-      // Stalemate score
-      const stalemateScore = 0;
-      if (stalemateScore > bestScore) {
-        bestScore = stalemateScore;
-        bestMoves = [move];
-      }
-      continue;
+    if (difficulty === 'medio') {
+      score += Math.random() * 6;
     }
 
-    // Tactical bonus for captures + center control + check
-    let immediateBonus = 0;
-    if (move.captured) {
-      immediateBonus += PIECE_VALUE[move.captured.kind] * 0.2;
-    }
-    immediateBonus += centerBonus(move.to.r, move.to.c) * 0.35;
-    if (isKingInCheck(afterBlack, 'w')) {
-      immediateBonus += 25;
-    }
-
-    // 1-ply lookahead: find White's strongest reply
-    let worstForBlack = Infinity;
-    for (const reply of whiteReplies) {
-      const afterWhite = applyMove(afterBlack, reply);
-      const evalScore = evaluateBoardForBlack(afterWhite);
-      if (evalScore < worstForBlack) {
-        worstForBlack = evalScore;
-      }
-    }
-
-    const totalScore = worstForBlack + immediateBonus;
-    if (totalScore > bestScore) {
-      bestScore = totalScore;
+    if (score > bestScore + 0.5) {
+      bestScore = score;
       bestMoves = [move];
-    } else if (totalScore === bestScore) {
+    } else if (Math.abs(score - bestScore) <= 0.5) {
       bestMoves.push(move);
     }
   }
 
-  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? blackMoves[0];
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)] ?? moves[0];
 }
 
-const PieceSvg: React.FC<{ piece: Piece }> = ({ piece }) => {
-  const fill = piece.color === 'w' ? '#fef3c7' : '#291d16';
-  const stroke = piece.color === 'w' ? '#3f2a1d' : '#f59e0b';
-  const strokeWidth = piece.color === 'w' ? 1.6 : 1.4;
+function formatMoveNotation(
+  boardBefore: BoardState,
+  move: ChessMove,
+  boardAfter: BoardState,
+  nextCastling: CastlingRights,
+): string {
+  const piece = boardBefore[move.from.r][move.from.c];
+  if (!piece) return '';
+  if (piece.kind === 'K' && Math.abs(move.to.c - move.from.c) === 2) {
+    return move.to.c === 6 ? 'O-O' : 'O-O-O';
+  }
+  const captured = boardBefore[move.to.r][move.to.c] !== null;
+  const opp: PieceColor = piece.color === 'w' ? 'b' : 'w';
+  const inCheck = isKingInCheck(boardAfter, opp);
+  const noMoves = getAllLegalMoves(boardAfter, opp, nextCastling).length === 0;
+  const suffix = inCheck ? (noMoves ? '#' : '+') : '';
+  const promo = move.promotion ? `=${NOTATION_PREFIX[move.promotion]}` : '';
+  const prefix =
+    piece.kind === 'P' ? (captured ? FILES[move.from.c] : '') : NOTATION_PREFIX[piece.kind];
+  return `${prefix}${captured ? 'x' : ''}${formatCoord(move.to)}${promo}${suffix}`;
+}
+
+function PixelChessPieceSvg({ piece, compact = false }: { piece: Piece; compact?: boolean }) {
+  const isW = piece.color === 'w';
+  const fill = isW ? '#fef3c7' : '#261b16';
+  const stroke = isW ? '#291c14' : '#f59e0b';
+  const shade = isW ? '#d4c09e' : '#4a3326';
 
   return (
     <svg
-      viewBox="0 0 36 36"
-      className="w-7 h-7 sm:w-8 sm:h-8 drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]"
+      viewBox="0 0 16 16"
+      shapeRendering="crispEdges"
+      className={
+        compact
+          ? 'w-4 h-4 pointer-events-none select-none'
+          : 'w-[82%] h-[82%] pointer-events-none select-none'
+      }
       aria-hidden="true"
     >
       {piece.kind === 'P' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <circle cx="18" cy="11" r="4.5" />
-          <path d="M13 28h10l-1.5-8.5c-0.4-2.1-1.7-3.5-3.5-3.5s-3.1 1.4-3.5 3.5L13 28z" />
-          <rect x="10" y="28" width="16" height="3.5" rx="1.2" />
+        <g>
+          <rect x="6" y="3" width="4" height="1" fill={stroke} />
+          <rect x="5" y="4" width="6" height="3" fill={stroke} />
+          <rect x="6" y="7" width="4" height="1" fill={stroke} />
+          <rect x="5" y="8" width="6" height="3" fill={stroke} />
+          <rect x="4" y="11" width="8" height="1" fill={stroke} />
+          <rect x="3" y="12" width="10" height="3" fill={stroke} />
+          <rect x="6" y="4" width="4" height="3" fill={fill} />
+          <rect x="7" y="7" width="2" height="1" fill={shade} />
+          <rect x="6" y="8" width="4" height="3" fill={fill} />
+          <rect x="8" y="8" width="2" height="3" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="5" y="12" width="6" height="1" fill={shade} />
         </g>
       )}
       {piece.kind === 'R' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <path d="M10 8h3v3h3V8h4v3h3V8h3v6l-2 2v11H12V16l-2-2V8z" />
-          <rect x="9" y="27" width="18" height="4" rx="1.2" />
+        <g>
+          <rect x="3" y="2" width="3" height="3" fill={stroke} />
+          <rect x="6" y="3" width="4" height="2" fill={stroke} />
+          <rect x="10" y="2" width="3" height="3" fill={stroke} />
+          <rect x="3" y="5" width="10" height="2" fill={stroke} />
+          <rect x="4" y="7" width="8" height="4" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="4" y="3" width="1" height="2" fill={fill} />
+          <rect x="7" y="4" width="2" height="1" fill={fill} />
+          <rect x="11" y="3" width="1" height="2" fill={fill} />
+          <rect x="4" y="5" width="8" height="1" fill={fill} />
+          <rect x="5" y="6" width="6" height="5" fill={fill} />
+          <rect x="9" y="6" width="2" height="5" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="4" y="11" width="8" height="1" fill={shade} />
         </g>
       )}
       {piece.kind === 'N' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <path d="M11 27c0-5 2-8 5-10-1.5-1.5-2.5-1-4-1 0-3 2.5-6 6-7l1-3 3 2c4 1 6 5 5 11l-3 1-1-3c-2 2-3 5-2 10H11z" />
-          <rect x="9" y="27" width="18" height="4" rx="1.2" />
+        <g>
+          <rect x="7" y="2" width="3" height="1" fill={stroke} />
+          <rect x="5" y="3" width="6" height="2" fill={stroke} />
+          <rect x="3" y="5" width="9" height="3" fill={stroke} />
+          <rect x="3" y="8" width="4" height="1" fill={stroke} />
+          <rect x="6" y="8" width="6" height="3" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="8" y="3" width="2" height="1" fill={fill} />
+          <rect x="6" y="4" width="4" height="2" fill={fill} />
+          <rect x="4" y="6" width="7" height="1" fill={fill} />
+          <rect x="4" y="7" width="2" height="1" fill={fill} />
+          <rect x="7" y="7" width="4" height="4" fill={fill} />
+          <rect x="9" y="5" width="2" height="6" fill={shade} />
+          <rect x="6" y="5" width="1" height="1" fill={stroke} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
+          <rect x="5" y="11" width="6" height="1" fill={shade} />
         </g>
       )}
       {piece.kind === 'B' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <circle cx="18" cy="6.5" r="2" />
-          <path d="M18 9c-4 3-5.5 7.5-4 12l-2 6h12l-2-6c1.5-4.5 0-9-4-12z" />
-          <path d="M15.5 14.5l5 5" stroke={stroke} strokeWidth={strokeWidth} />
-          <rect x="10" y="27" width="16" height="4" rx="1.2" />
+        <g>
+          <rect x="7" y="1" width="2" height="2" fill={stroke} />
+          <rect x="6" y="3" width="4" height="2" fill={stroke} />
+          <rect x="4" y="5" width="8" height="4" fill={stroke} />
+          <rect x="5" y="9" width="6" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="7" y="2" width="2" height="1" fill={shade} />
+          <rect x="7" y="4" width="2" height="1" fill={fill} />
+          <rect x="5" y="5" width="6" height="4" fill={fill} />
+          <rect x="9" y="5" width="2" height="4" fill={shade} />
+          <rect x="7" y="6" width="2" height="2" fill={stroke} />
+          <rect x="6" y="10" width="4" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
       {piece.kind === 'Q' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <circle cx="8" cy="11" r="1.8" />
-          <circle cx="13" cy="8.5" r="1.8" />
-          <circle cx="18" cy="7.5" r="2" />
-          <circle cx="23" cy="8.5" r="1.8" />
-          <circle cx="28" cy="11" r="1.8" />
-          <path d="M9 13l4 14h10l4-14-4.5 5L18 10l-4.5 8L9 13z" />
-          <rect x="10" y="27" width="16" height="4" rx="1.2" />
+        <g>
+          <rect x="2" y="3" width="2" height="2" fill={stroke} />
+          <rect x="5" y="2" width="2" height="2" fill={stroke} />
+          <rect x="9" y="2" width="2" height="2" fill={stroke} />
+          <rect x="12" y="3" width="2" height="2" fill={stroke} />
+          <rect x="3" y="4" width="10" height="5" fill={stroke} />
+          <rect x="4" y="9" width="8" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="3" y="4" width="1" height="2" fill={fill} />
+          <rect x="6" y="3" width="1" height="3" fill={fill} />
+          <rect x="9" y="3" width="1" height="3" fill={fill} />
+          <rect x="12" y="4" width="1" height="2" fill={fill} />
+          <rect x="4" y="6" width="8" height="3" fill={fill} />
+          <rect x="9" y="6" width="3" height="3" fill={shade} />
+          <rect x="5" y="9" width="6" height="2" fill={fill} />
+          <rect x="5" y="10" width="6" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
       {piece.kind === 'K' && (
-        <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round">
-          <path d="M18 5v6M15 8h6" stroke={stroke} strokeWidth={2} strokeLinecap="round" />
-          <path d="M11 16c0-3 3-5 7-5s7 2 7 5c0 4-2 7-3 11H14c-1-4-3-7-3-11z" />
-          <rect x="10" y="27" width="16" height="4" rx="1.2" />
+        <g>
+          <rect x="7" y="1" width="2" height="4" fill={stroke} />
+          <rect x="5" y="2" width="6" height="2" fill={stroke} />
+          <rect x="3" y="5" width="10" height="4" fill={stroke} />
+          <rect x="4" y="9" width="8" height="2" fill={stroke} />
+          <rect x="3" y="11" width="10" height="4" fill={stroke} />
+          <rect x="7" y="2" width="2" height="2" fill={shade} />
+          <rect x="4" y="6" width="8" height="3" fill={fill} />
+          <rect x="9" y="6" width="3" height="3" fill={shade} />
+          <rect x="5" y="9" width="6" height="2" fill={fill} />
+          <rect x="5" y="10" width="6" height="1" fill={shade} />
+          <rect x="4" y="12" width="8" height="2" fill={fill} />
         </g>
       )}
     </svg>
   );
-};
+}
 
 export const ChessMinigame: React.FC = () => {
   const [board, setBoard] = useState<BoardState>(createInitialBoard);
   const [turn, setTurn] = useState<PieceColor>('w');
+  const [castling, setCastling] = useState<CastlingRights>(createInitialCastling);
+  const [opponentMode, setOpponentMode] = useState<OpponentMode>('ai');
+  const [difficulty, setDifficulty] = useState<ChessDifficulty>('medio');
+  const [clockMode, setClockMode] = useState<ClockMode>('livre');
+  const [whiteClock, setWhiteClock] = useState<number>(300);
+  const [blackClock, setBlackClock] = useState<number>(300);
   const [selected, setSelected] = useState<SquarePos | null>(null);
   const [lastMove, setLastMove] = useState<ChessMove | null>(null);
+  const [history, setHistory] = useState<ChessSnapshot[]>([]);
+  const [notation, setNotation] = useState<string[]>([]);
   const [capturedByWhite, setCapturedByWhite] = useState<Piece[]>([]);
   const [capturedByBlack, setCapturedByBlack] = useState<Piece[]>([]);
+  const [pendingPromo, setPendingPromo] = useState<{ from: SquarePos; to: SquarePos } | null>(null);
   const [result, setResult] = useState<GameResult>('ongoing');
-  const [moveCount, setMoveCount] = useState<number>(0);
 
-  const whiteLegalMoves = useMemo(
-    () => (turn === 'w' && result === 'ongoing' ? getLegalMovesForColor(board, 'w') : []),
-    [board, result, turn],
-  );
+  // Modo Névoa de Guerra & Modo Caótico
+  const [fogOfWar, setFogOfWar] = useState(false);
+  const [chaosMode, setChaosMode] = useState(false);
+  const [whiteCards, setWhiteCards] = useState<ChaosCardId[]>([]);
+  const [blackCards, setBlackCards] = useState<ChaosCardId[]>([]);
+  const [whiteMoveCount, setWhiteMoveCount] = useState(0);
+  const [blackMoveCount, setBlackMoveCount] = useState(0);
+  const [frozenSq, setFrozenSq] = useState<SquarePos | null>(null);
+  const [royalShieldColor, setRoyalShieldColor] = useState<PieceColor | null>(null);
+  const [chaosNotice, setChaosNotice] = useState<string | null>(null);
+
+  const clockSpec = CLOCK_OPTIONS.find((c) => c.id === clockMode) ?? CLOCK_OPTIONS[0];
 
   const selectedMoves = useMemo(() => {
-    if (!selected) return [];
-    return whiteLegalMoves.filter(
-      (m) => m.from.r === selected.r && m.from.c === selected.c,
+    if (!selected || result !== 'ongoing') return [];
+    if (opponentMode === 'ai' && turn === 'b') return [];
+    return getLegalMovesForSquare(
+      board,
+      selected.r,
+      selected.c,
+      castling,
+      frozenSq,
+      royalShieldColor,
     );
-  }, [selected, whiteLegalMoves]);
+  }, [board, castling, frozenSq, opponentMode, result, royalShieldColor, selected, turn]);
 
   const inCheckColor: PieceColor | null = useMemo(() => {
-    if (isKingInCheck(board, 'w')) return 'w';
-    if (isKingInCheck(board, 'b')) return 'b';
+    if (result !== 'ongoing') return null;
+    if (isKingInCheck(board, turn)) return turn;
     return null;
+  }, [board, result, turn]);
+
+  // Material balance (+N) from active pieces on board
+  const materialDelta = useMemo(() => {
+    let wMat = 0;
+    let bMat = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const cell = board[r][c];
+        if (!cell) continue;
+        if (cell.color === 'w') wMat += MATERIAL_POINTS[cell.kind];
+        else bMat += MATERIAL_POINTS[cell.kind];
+      }
+    }
+    return wMat - bMat;
   }, [board]);
 
-  const resetGame = useCallback(() => {
-    setBoard(createInitialBoard());
-    setTurn('w');
-    setSelected(null);
-    setLastMove(null);
-    setCapturedByWhite([]);
-    setCapturedByBlack([]);
-    setResult('ongoing');
-    setMoveCount(0);
-  }, []);
+  const shieldedPos = useMemo(
+    () => (royalShieldColor ? findRoyalShieldTarget(board, royalShieldColor) : null),
+    [board, royalShieldColor],
+  );
 
-  const executeMove = useCallback(
-    (currentBoard: BoardState, move: ChessMove, mover: PieceColor) => {
-      const nextBoard = applyMove(currentBoard, move);
-      const nextColor: PieceColor = mover === 'w' ? 'b' : 'w';
-      const opponentMoves = getLegalMovesForColor(nextBoard, nextColor);
+  // Fog of war visible squares for the viewer
+  const fogViewer: PieceColor = opponentMode === 'ai' ? 'w' : turn;
+  const visibleSquares = useMemo(() => {
+    if (!fogOfWar) return null;
+    const vis = new Set<string>();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const cell = board[r][c];
+        if (!cell || cell.color !== fogViewer) continue;
+        vis.add(`${r}-${c}`);
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (inBounds(nr, nc)) vis.add(`${nr}-${nc}`);
+          }
+        }
+        const pieceMoves = getLegalMovesForSquare(board, r, c, castling);
+        for (const m of pieceMoves) {
+          vis.add(`${m.to.r}-${m.to.c}`);
+        }
+      }
+    }
+    return vis;
+  }, [board, castling, fogOfWar, fogViewer]);
 
-      if (move.captured) {
-        const cap = move.captured;
-        if (mover === 'w') {
-          setCapturedByWhite((prev) => [...prev, cap]);
+  const resetGame = useCallback(
+    (nextClock?: ClockMode, nextOpponent?: OpponentMode) => {
+      const targetClock = nextClock ?? clockMode;
+      const targetOpp = nextOpponent ?? opponentMode;
+      const seconds = CLOCK_OPTIONS.find((c) => c.id === targetClock)?.seconds ?? 300;
+      setClockMode(targetClock);
+      setOpponentMode(targetOpp);
+      setBoard(createInitialBoard());
+      setTurn('w');
+      setCastling(createInitialCastling());
+      setWhiteClock(seconds);
+      setBlackClock(seconds);
+      setSelected(null);
+      setLastMove(null);
+      setHistory([]);
+      setNotation([]);
+      setCapturedByWhite([]);
+      setCapturedByBlack([]);
+      setPendingPromo(null);
+      setResult('ongoing');
+      setWhiteCards([]);
+      setBlackCards([]);
+      setWhiteMoveCount(0);
+      setBlackMoveCount(0);
+      setFrozenSq(null);
+      setRoyalShieldColor(null);
+      setChaosNotice(null);
+    },
+    [clockMode, opponentMode],
+  );
+
+  const commitMove = useCallback(
+    (move: ChessMove, saveSnapshot: boolean) => {
+      const movingPiece = board[move.from.r][move.from.c];
+      const targetPiece = board[move.to.r][move.to.c];
+      if (!movingPiece) return;
+
+      if (saveSnapshot) {
+        const snap: ChessSnapshot = {
+          board: cloneBoard(board),
+          turn,
+          castling: { ...castling },
+          lastMove,
+          notation: [...notation],
+          capturedByWhite: [...capturedByWhite],
+          capturedByBlack: [...capturedByBlack],
+          whiteClock,
+          blackClock,
+          whiteCards: [...whiteCards],
+          blackCards: [...blackCards],
+          whiteMoveCount,
+          blackMoveCount,
+          frozenSq,
+          royalShieldColor,
+          chaosNotice,
+        };
+        setHistory((prev) => [...prev.slice(-30), snap]);
+      }
+
+      const nextBoard = applyMove(board, move);
+      const nextCastling = updateCastlingRights(castling, move, movingPiece);
+      const note = formatMoveNotation(board, move, nextBoard, nextCastling);
+      const nextTurn: PieceColor = turn === 'w' ? 'b' : 'w';
+
+      if (targetPiece) {
+        if (movingPiece.color === 'w') {
+          setCapturedByWhite((prev) => [...prev, targetPiece]);
         } else {
-          setCapturedByBlack((prev) => [...prev, cap]);
+          setCapturedByBlack((prev) => [...prev, targetPiece]);
+        }
+      }
+
+      // Clear temporary chaos effects once the affected side finishes its turn or the frozen square is captured
+      const nextFrozen =
+        frozenSq &&
+        (board[frozenSq.r][frozenSq.c]?.color === turn ||
+          (move.to.r === frozenSq.r && move.to.c === frozenSq.c))
+          ? null
+          : frozenSq;
+      const nextShield = royalShieldColor === nextTurn ? null : royalShieldColor;
+
+      setFrozenSq(nextFrozen);
+      setRoyalShieldColor(nextShield);
+
+      // Grant tactical card every 3 turns of a player in Chaos Mode
+      if (chaosMode) {
+        if (turn === 'w') {
+          const nextWCount = whiteMoveCount + 1;
+          setWhiteMoveCount(nextWCount);
+          if (nextWCount % 3 === 0) {
+            const drawn = CHAOS_CARDS[Math.floor(Math.random() * CHAOS_CARDS.length)];
+            setWhiteCards((prev) => (prev.length < 3 ? [...prev, drawn.id] : prev));
+            setChaosNotice(`Brancas ganharam carta: ${drawn.label}!`);
+          }
+        } else {
+          const nextBCount = blackMoveCount + 1;
+          setBlackMoveCount(nextBCount);
+          if (opponentMode === 'local' && nextBCount % 3 === 0) {
+            const drawn = CHAOS_CARDS[Math.floor(Math.random() * CHAOS_CARDS.length)];
+            setBlackCards((prev) => (prev.length < 3 ? [...prev, drawn.id] : prev));
+            setChaosNotice(`Pretas ganharam carta: ${drawn.label}!`);
+          }
         }
       }
 
       setBoard(nextBoard);
+      setCastling(nextCastling);
       setLastMove(move);
+      setNotation((prev) => [...prev, note]);
       setSelected(null);
-      setMoveCount((prev) => prev + 1);
 
+      const opponentMoves = getAllLegalMoves(
+        nextBoard,
+        nextTurn,
+        nextCastling,
+        nextFrozen,
+        nextShield,
+      );
       if (opponentMoves.length === 0) {
-        if (isKingInCheck(nextBoard, nextColor)) {
-          setResult(mover === 'w' ? 'white_win' : 'black_win');
+        if (isKingInCheck(nextBoard, nextTurn)) {
+          setResult(turn === 'w' ? 'white_win' : 'black_win');
         } else {
           setResult('draw');
         }
       } else {
-        setTurn(nextColor);
+        setTurn(nextTurn);
       }
     },
-    [],
+    [
+      blackCards,
+      blackClock,
+      blackMoveCount,
+      board,
+      capturedByBlack,
+      capturedByWhite,
+      castling,
+      chaosMode,
+      chaosNotice,
+      frozenSq,
+      lastMove,
+      notation,
+      opponentMode,
+      royalShieldColor,
+      turn,
+      whiteCards,
+      whiteClock,
+      whiteMoveCount,
+    ],
   );
 
-  // Smart tactical AI response after 250ms
+  // Match clock countdown (begins after first move)
   useEffect(() => {
-    if (turn !== 'b' || result !== 'ongoing') return;
+    if (clockSpec.seconds === null || result !== 'ongoing' || notation.length === 0) return;
+
+    const timerId = window.setInterval(() => {
+      if (turn === 'w') {
+        setWhiteClock((prev) => {
+          if (prev <= 1) {
+            setResult('white_timeout');
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setBlackClock((prev) => {
+          if (prev <= 1) {
+            setResult('black_timeout');
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timerId);
+  }, [clockSpec.seconds, notation.length, result, turn]);
+
+  // AI turn (Black)
+  useEffect(() => {
+    if (opponentMode !== 'ai' || turn !== 'b' || result !== 'ongoing' || pendingPromo) return;
 
     const timerId = window.setTimeout(() => {
-      const aiMove = chooseBestBlackMove(board);
+      const aiMove = chooseBotMove(
+        board,
+        'b',
+        difficulty,
+        castling,
+        frozenSq,
+        royalShieldColor,
+      );
       if (!aiMove) {
         setResult(isKingInCheck(board, 'b') ? 'white_win' : 'draw');
         return;
       }
-      executeMove(board, aiMove, 'b');
-    }, 250);
+      commitMove(aiMove, false);
+    }, 260);
 
     return () => window.clearTimeout(timerId);
-  }, [board, executeMove, result, turn]);
+  }, [
+    board,
+    castling,
+    commitMove,
+    difficulty,
+    frozenSq,
+    opponentMode,
+    pendingPromo,
+    result,
+    royalShieldColor,
+    turn,
+  ]);
 
   const handleSquareClick = (r: number, c: number) => {
-    if (turn !== 'w' || result !== 'ongoing') return;
+    if (result !== 'ongoing' || pendingPromo) return;
+    if (opponentMode === 'ai' && turn === 'b') return;
 
     const matchingMove = selectedMoves.find((m) => m.to.r === r && m.to.c === c);
     if (matchingMove) {
-      executeMove(board, matchingMove, 'w');
+      const movingPiece = board[matchingMove.from.r][matchingMove.from.c];
+      const promoRow = turn === 'w' ? 0 : 7;
+      if (movingPiece?.kind === 'P' && r === promoRow) {
+        setPendingPromo({ from: matchingMove.from, to: matchingMove.to });
+        return;
+      }
+      commitMove(matchingMove, true);
       return;
     }
 
     const clickedPiece = board[r][c];
-    if (clickedPiece && clickedPiece.color === 'w') {
+    if (clickedPiece && clickedPiece.color === turn) {
       if (selected && selected.r === r && selected.c === c) {
         setSelected(null);
       } else {
@@ -508,33 +1129,161 @@ export const ChessMinigame: React.FC = () => {
     setSelected(null);
   };
 
+  const handleUndo = () => {
+    if (history.length === 0) return;
+    const snap = history[history.length - 1];
+    setBoard(snap.board);
+    setTurn(snap.turn);
+    setCastling(snap.castling);
+    setLastMove(snap.lastMove);
+    setNotation(snap.notation);
+    setCapturedByWhite(snap.capturedByWhite);
+    setCapturedByBlack(snap.capturedByBlack);
+    setWhiteClock(snap.whiteClock);
+    setBlackClock(snap.blackClock);
+    setWhiteCards(snap.whiteCards);
+    setBlackCards(snap.blackCards);
+    setWhiteMoveCount(snap.whiteMoveCount);
+    setBlackMoveCount(snap.blackMoveCount);
+    setFrozenSq(snap.frozenSq);
+    setRoyalShieldColor(snap.royalShieldColor);
+    setChaosNotice(snap.chaosNotice);
+    setHistory((prev) => prev.slice(0, -1));
+    setSelected(null);
+    setPendingPromo(null);
+    setResult('ongoing');
+  };
+
+  const useChaosCard = (cardId: ChaosCardId, idx: number) => {
+    if (result !== 'ongoing' || pendingPromo) return;
+    if (opponentMode === 'ai' && turn === 'b') return;
+
+    const nextBoard = cloneBoard(board);
+    let applied = false;
+
+    if (cardId === 'freeze_piece') {
+      const opp: PieceColor = turn === 'w' ? 'b' : 'w';
+      const candidates: SquarePos[] = [];
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = nextBoard[r][c];
+          if (p && p.color === opp && p.kind !== 'K') {
+            candidates.push({ r, c });
+          }
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort(
+          (a, b) =>
+            PIECE_VALUE[nextBoard[b.r][b.c]!.kind] - PIECE_VALUE[nextBoard[a.r][a.c]!.kind],
+        );
+        const topPool = candidates.slice(0, Math.min(3, candidates.length));
+        const pick = topPool[Math.floor(Math.random() * topPool.length)];
+        setFrozenSq(pick);
+        setChaosNotice(`Congelar Peça: ${formatCoord(pick)} congelada por 1 turno!`);
+        applied = true;
+      } else {
+        setChaosNotice('Nenhuma peça inimiga disponível para congelar.');
+      }
+    } else if (cardId === 'royal_shield') {
+      const target = findRoyalShieldTarget(nextBoard, turn);
+      if (target) {
+        setRoyalShieldColor(turn);
+        const piece = nextBoard[target.r][target.c];
+        const label = piece ? PIECE_LABELS_PT[piece.kind] : 'Peça';
+        setChaosNotice(`Escudo Real: ${label} em ${formatCoord(target)} protegida!`);
+        applied = true;
+      } else {
+        setChaosNotice('Sem peças aliadas além do Rei para proteger.');
+      }
+    } else if (cardId === 'double_advance') {
+      const dir = turn === 'w' ? -1 : 1;
+      const promoRow = turn === 'w' ? 0 : 7;
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = nextBoard[r][c];
+          if (!p || p.color !== turn || p.kind !== 'P') continue;
+          const step1 = r + dir;
+          const step2 = r + dir * 2;
+          if (
+            inBounds(step2, c) &&
+            !nextBoard[step1][c] &&
+            !nextBoard[step2][c]
+          ) {
+            nextBoard[step2][c] = { color: turn, kind: step2 === promoRow ? 'Q' : 'P' };
+            nextBoard[r][c] = null;
+            if (!isKingInCheck(nextBoard, turn)) {
+              setBoard(nextBoard);
+              setLastMove({ from: { r, c }, to: { r: step2, c }, captured: null });
+              setChaosNotice(
+                `Avanço Duplo: Peão saltou de ${formatCoord({ r, c })} para ${formatCoord({ r: step2, c })}!`,
+              );
+              applied = true;
+              break;
+            }
+            nextBoard[r][c] = { color: turn, kind: 'P' };
+            nextBoard[step2][c] = null;
+          }
+        }
+        if (applied) break;
+      }
+      if (!applied) {
+        setChaosNotice('Nenhum peão possui 2 casas livres à frente.');
+      }
+    }
+
+    if (applied) {
+      if (turn === 'w') {
+        setWhiteCards((prev) => prev.filter((_, i) => i !== idx));
+      } else {
+        setBlackCards((prev) => prev.filter((_, i) => i !== idx));
+      }
+    }
+  };
+
+  const activeCards = turn === 'w' ? whiteCards : blackCards;
+  const activeTurnMoves = turn === 'w' ? whiteMoveCount : blackMoveCount;
+  const nextCardIn = 3 - (activeTurnMoves % 3);
+
   const statusText = useMemo(() => {
-    if (result === 'white_win') return 'Xeque-mate! Você venceu!';
-    if (result === 'black_win') return 'Xeque-mate! A praça venceu.';
+    if (result === 'white_win') return 'Xeque-mate! Brancas venceram!';
+    if (result === 'black_win') {
+      return opponentMode === 'ai' ? 'Xeque-mate! A IA venceu.' : 'Xeque-mate! Pretas venceram!';
+    }
+    if (result === 'white_timeout') return 'Tempo esgotado das Brancas!';
+    if (result === 'black_timeout') return 'Tempo esgotado das Pretas! Brancas venceram!';
     if (result === 'draw') return 'Empate por afogamento.';
-    if (turn === 'b') return 'IA pensando...';
-    if (inCheckColor === 'w') return 'Seu Rei está em Xeque!';
-    if (inCheckColor === 'b') return 'Rei adversário em Xeque!';
-    return 'Sua vez (Brancas)';
-  }, [inCheckColor, result, turn]);
+    if (opponentMode === 'ai' && turn === 'b') return 'IA pensando...';
+    if (inCheckColor === 'w') return 'Xeque no Rei Branco!';
+    if (inCheckColor === 'b') return 'Xeque no Rei Preto!';
+    if (opponentMode === 'ai') return 'Sua vez (Brancas)';
+    return turn === 'w' ? 'Vez das Brancas' : 'Vez das Pretas';
+  }, [inCheckColor, opponentMode, result, turn]);
 
   return (
-    <div className="w-full max-w-[460px] mx-auto flex flex-col gap-2.5 select-none text-amber-50">
+    <section
+      aria-label="Xadrez da Praça"
+      className="quime-pixel-root w-full quime-pixel-panel p-2.5 sm:p-3 text-amber-50 select-none flex flex-col gap-2"
+    >
       {/* Header / Status Bar */}
-      <div className="flex items-center justify-between gap-2 rounded-xl bg-[#1e1713] border border-amber-200/20 px-3 py-2">
+      <header className="quime-pixel-panel-dark px-2.5 py-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Crown className="w-4 h-4 text-amber-300 shrink-0" strokeWidth={1.75} />
-          <div className="truncate">
-            <h3 className="text-sm font-semibold tracking-tight text-amber-50 truncate">
+          <span className="w-7 h-7 quime-pixel-slot inline-flex items-center justify-center shrink-0">
+            <Crown className="w-4 h-4 text-amber-300 pointer-events-none" strokeWidth={1.75} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-amber-200 truncate">
               Xadrez da Praça
-            </h3>
+            </h2>
             <p
-              className={`text-[11px] font-medium truncate ${
-                result === 'white_win'
-                  ? 'text-emerald-400'
-                  : inCheckColor === 'w' || result === 'black_win'
-                    ? 'text-amber-300'
-                    : 'text-amber-200/75'
+              role="status"
+              aria-live="polite"
+              className={`quime-pixel-text text-sm leading-none truncate ${
+                result === 'white_win' || result === 'black_timeout'
+                  ? 'text-emerald-300'
+                  : inCheckColor || result === 'black_win' || result === 'white_timeout'
+                    ? 'text-rose-300'
+                    : 'text-amber-100/80'
               }`}
             >
               {statusText}
@@ -542,44 +1291,212 @@ export const ChessMinigame: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <span className="text-[11px] text-amber-200/70 tabular-nums">
-            Lances: <strong className="text-amber-100">{Math.ceil(moveCount / 2)}</strong>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="quime-pixel-slot px-2 py-1 text-[10px] font-bold text-amber-200 tabular-nums">
+            L:{Math.ceil(notation.length / 2)}
           </span>
-          <button
-            type="button"
-            onClick={resetGame}
-            aria-label="Reiniciar partida de xadrez"
-            className="p-2 rounded-lg bg-amber-200/10 hover:bg-amber-200/20 border border-amber-200/20 text-amber-100 transition-colors cursor-pointer"
+          <PixelIconButton
+            label="Desfazer último lance"
+            size="sm"
+            disabled={history.length === 0}
+            onClick={handleUndo}
           >
-            <RotateCcw className="w-4 h-4" strokeWidth={1.75} />
-          </button>
+            <Undo2 className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
+          </PixelIconButton>
+          <PixelIconButton
+            label="Reiniciar partida de xadrez"
+            size="sm"
+            onClick={() => resetGame()}
+          >
+            <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
+          </PixelIconButton>
+        </div>
+      </header>
+
+      {/* Modes, Difficulty, Clock & Mutators */}
+      <div className="quime-pixel-panel-dark px-2.5 py-2 flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div role="group" aria-label="Modo de oponente" className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => resetGame(clockMode, 'ai')}
+              aria-pressed={opponentMode === 'ai'}
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+                opponentMode === 'ai' ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+              }`}
+            >
+              <Bot className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              <span>vs IA</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => resetGame(clockMode, 'local')}
+              aria-pressed={opponentMode === 'local'}
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+                opponentMode === 'local' ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+              }`}
+            >
+              <Users className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              <span>2P Local</span>
+            </button>
+          </div>
+
+          {opponentMode === 'ai' && (
+            <div role="group" aria-label="Nível da IA" className="flex items-center gap-1">
+              {DIFFICULTIES.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setDifficulty(d.id)}
+                  aria-pressed={difficulty === d.id}
+                  className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                    difficulty === d.id ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div role="group" aria-label="Relógio da partida" className="flex items-center gap-1">
+            <Clock className="w-3 h-3 text-amber-300 shrink-0 pointer-events-none" strokeWidth={1.75} />
+            {CLOCK_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => resetGame(opt.id)}
+                aria-pressed={clockMode === opt.id}
+                className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                  clockMode === opt.id ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setFogOfWar((v) => !v)}
+              aria-pressed={fogOfWar}
+              aria-label="Alternar Névoa de Guerra"
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+                fogOfWar ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+              }`}
+            >
+              <EyeOff className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              <span>Névoa</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setChaosMode((v) => !v)}
+              aria-pressed={chaosMode}
+              aria-label="Alternar Modo Caótico"
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+                chaosMode ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+              }`}
+            >
+              <Flame className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              <span>Caótico</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Captured by Black (AI) */}
-      <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-[#1e1713] border border-amber-200/15 min-h-[28px]">
-        <span className="text-[11px] text-amber-200/70">Adversário (Pretas)</span>
-        <div className="flex items-center gap-0.5 flex-wrap justify-end">
-          {capturedByBlack.length === 0 ? (
-            <span className="text-[10px] text-amber-200/40">Sem capturas</span>
-          ) : (
-            capturedByBlack.map((p, idx) => (
-              <span
-                key={`cb-${idx}`}
-                className="inline-flex items-center justify-center w-4 h-4 text-[10px] font-bold rounded bg-amber-100/15 text-amber-100"
-              >
-                {p.kind}
+      {/* Chaos Mode Tactical Cards */}
+      {chaosMode && (
+        <div className="quime-pixel-panel-dark px-2.5 py-2 space-y-1.5 border-amber-500/60">
+          <div className="flex items-center justify-between text-[10px] font-bold">
+            <span className="text-amber-300 inline-flex items-center gap-1 uppercase">
+              <Sparkles className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              Cartas ({turn === 'w' ? 'Brancas' : 'Pretas'})
+            </span>
+            <span className="text-amber-200/70 tabular-nums">
+              Próx. em {nextCardIn} turno(s)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {activeCards.length === 0 ? (
+              <span className="quime-pixel-text text-sm text-amber-200/70">
+                Jogue 3 turnos para ganhar uma carta tática.
               </span>
-            ))
+            ) : (
+              activeCards.map((cid, idx) => {
+                const meta = CHAOS_CARDS.find((c) => c.id === cid);
+                if (!meta) return null;
+                return (
+                  <button
+                    key={`${cid}-${idx}`}
+                    type="button"
+                    onClick={() => useChaosCard(cid, idx)}
+                    aria-label={`${meta.label}: ${meta.desc}`}
+                    className="quime-pixel-btn px-2 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {cid === 'freeze_piece' ? (
+                      <Snowflake className="w-3 h-3 text-cyan-300 pointer-events-none" strokeWidth={1.75} />
+                    ) : cid === 'royal_shield' ? (
+                      <Shield className="w-3 h-3 text-amber-300 pointer-events-none" strokeWidth={1.75} />
+                    ) : (
+                      <Zap className="w-3 h-3 text-emerald-300 pointer-events-none" strokeWidth={1.75} />
+                    )}
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {chaosNotice && (
+            <p className="quime-pixel-text text-sm leading-tight text-emerald-300">{chaosNotice}</p>
+          )}
+        </div>
+      )}
+
+      {/* Black HUD Bar */}
+      <div className="quime-pixel-slot px-2.5 py-1.5 flex items-center justify-between gap-2 min-h-[30px]">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold uppercase text-amber-200/80">
+            {opponentMode === 'ai' ? 'IA (Pretas)' : 'Pretas'}
+          </span>
+          {materialDelta < 0 && (
+            <span className="px-1.5 py-0.5 bg-amber-300 text-[#090705] text-[10px] font-bold tabular-nums">
+              +{Math.abs(materialDelta)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5 flex-wrap justify-end">
+            {capturedByBlack.map((p, idx) => (
+              <PixelChessPieceSvg key={`cb-${idx}`} piece={p} compact />
+            ))}
+          </div>
+          {clockSpec.seconds !== null && (
+            <span
+              className={`px-2 py-0.5 text-xs font-bold tabular-nums border-2 ${
+                turn === 'b' && result === 'ongoing'
+                  ? blackClock <= 30
+                    ? 'bg-[#4c1515] border-[#ef4444] text-rose-200'
+                    : 'bg-[#362614] border-amber-300 text-amber-200'
+                  : 'bg-[#120d0a] border-[#3c2d21] text-amber-200/70'
+              }`}
+            >
+              {formatClock(blackClock)}
+            </span>
           )}
         </div>
       </div>
 
-      {/* 8x8 Chessboard */}
-      <div className="relative rounded-xl overflow-hidden border-2 border-amber-200/25 bg-[#3b281c] p-1 shadow-inner">
+      {/* 8x8 Pixel Chessboard */}
+      <div className="relative w-full max-w-[388px] mx-auto quime-pixel-panel p-2">
         <div
-          className="grid grid-cols-8 aspect-square w-full rounded-lg overflow-hidden"
+          className="grid grid-cols-8 aspect-square w-full border-2 border-[#090705]"
           role="grid"
           aria-label="Tabuleiro de Xadrez da Praça 8 por 8"
         >
@@ -591,24 +1508,29 @@ export const ChessMinigame: React.FC = () => {
               const isLastSquare =
                 (lastMove?.from.r === r && lastMove.from.c === c) ||
                 (lastMove?.to.r === r && lastMove.to.c === c);
-              const isCheckedKing =
-                cell?.kind === 'K' && cell.color === inCheckColor;
+              const isCheckedKing = cell?.kind === 'K' && cell.color === inCheckColor;
+              const isFogged = visibleSquares !== null && !visibleSquares.has(`${r}-${c}`);
+              const isFrozen = frozenSq !== null && frozenSq.r === r && frozenSq.c === c;
+              const isShielded =
+                shieldedPos !== null && shieldedPos.r === r && shieldedPos.c === c;
 
-              let squareBg = isLight ? 'bg-[#caa77b]' : 'bg-[#734d34]';
-              if (isLastSquare) {
-                squareBg = isLight ? 'bg-[#d9be78]' : 'bg-[#8d6b38]';
+              let squareBg = isLight ? 'bg-[#d8be98]' : 'bg-[#734d34]';
+              if (isLastSquare && !isFogged) {
+                squareBg = isLight ? 'bg-[#e3c66b]' : 'bg-[#947236]';
               }
               if (isSelected) {
-                squareBg = 'bg-emerald-500/65';
+                squareBg = 'bg-[#2a7d4c]';
               }
-              if (isCheckedKing) {
-                squareBg = 'bg-red-500/75';
+              if (isCheckedKing && !isFogged) {
+                squareBg = 'bg-[#b91c1c]';
               }
 
               const coord = `${FILES[c]}${8 - r}`;
-              const ariaDesc = cell
-                ? `${coord} - ${PIECE_LABELS_PT[cell.kind]} ${cell.color === 'w' ? 'branca' : 'preta'}`
-                : `${coord} - casa vazia`;
+              const ariaDesc = isFogged
+                ? `${coord} - coberta por névoa`
+                : cell
+                  ? `${coord} - ${PIECE_LABELS_PT[cell.kind]} ${cell.color === 'w' ? 'branca' : 'preta'}`
+                  : `${coord} - casa vazia`;
 
               return (
                 <button
@@ -616,16 +1538,54 @@ export const ChessMinigame: React.FC = () => {
                   type="button"
                   onClick={() => handleSquareClick(r, c)}
                   aria-label={ariaDesc}
-                  className={`relative flex items-center justify-center aspect-square transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${squareBg}`}
+                  className={`relative flex items-center justify-center aspect-square cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${squareBg}`}
                 >
-                  {cell && <PieceSvg piece={cell} />}
-
-                  {/* Valid move indicator */}
-                  {validTarget && !cell && (
-                    <span className="absolute w-3 h-3 rounded-full bg-emerald-400/90 shadow-sm pointer-events-none" />
+                  {c === 0 && (
+                    <span
+                      className={`absolute top-0.5 left-0.5 text-[8px] font-bold leading-none pointer-events-none ${
+                        isLight ? 'text-[#5a3b27]' : 'text-[#e7d4b8]'
+                      }`}
+                    >
+                      {8 - r}
+                    </span>
                   )}
-                  {validTarget && cell && (
-                    <span className="absolute inset-1 rounded-full border-2 border-emerald-400 pointer-events-none" />
+                  {r === 7 && (
+                    <span
+                      className={`absolute bottom-0.5 right-0.5 text-[8px] font-bold leading-none pointer-events-none ${
+                        isLight ? 'text-[#5a3b27]' : 'text-[#e7d4b8]'
+                      }`}
+                    >
+                      {FILES[c]}
+                    </span>
+                  )}
+
+                  {isFogged ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-[#0d0a08]/95 border border-[#1f1712] pointer-events-none"
+                    />
+                  ) : (
+                    <>
+                      {isFrozen && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-cyan-400/25 border-2 border-cyan-300 pointer-events-none"
+                        />
+                      )}
+                      {isShielded && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-amber-400/20 border-2 border-amber-300 pointer-events-none"
+                        />
+                      )}
+                      {cell && <PixelChessPieceSvg piece={cell} />}
+                      {validTarget && !cell && (
+                        <span className="absolute w-2.5 h-2.5 bg-emerald-400 border border-[#090705] pointer-events-none" />
+                      )}
+                      {validTarget && cell && (
+                        <span className="absolute inset-0.5 border-2 border-rose-400 pointer-events-none" />
+                      )}
+                    </>
                   )}
                 </button>
               );
@@ -633,40 +1593,127 @@ export const ChessMinigame: React.FC = () => {
           )}
         </div>
 
+        {/* Pawn Promotion Picker Overlay */}
+        {pendingPromo && (
+          <div className="absolute inset-0 bg-[#090705]/85 flex items-center justify-center p-3 z-20">
+            <div className="quime-pixel-panel p-3 text-center">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2.5">
+                Promover Peão
+              </p>
+              <div className="flex items-center justify-center gap-2">
+                {(['Q', 'R', 'B', 'N'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-label={`Promover peão para ${PIECE_LABELS_PT[kind]}`}
+                    onClick={() => {
+                      const move: ChessMove = {
+                        from: pendingPromo.from,
+                        to: pendingPromo.to,
+                        captured: board[pendingPromo.to.r][pendingPromo.to.c],
+                        promotion: kind,
+                      };
+                      setPendingPromo(null);
+                      commitMove(move, true);
+                    }}
+                    className="quime-pixel-btn w-12 h-12 p-1.5 flex items-center justify-center cursor-pointer"
+                  >
+                    <PixelChessPieceSvg piece={{ color: turn, kind }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Endgame Overlay */}
         {result !== 'ongoing' && (
-          <div className="absolute inset-0 bg-[#1e1713]/80 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-            <Sparkles className="w-6 h-6 text-amber-300" strokeWidth={1.75} />
-            <p className="text-base font-bold text-amber-50">{statusText}</p>
-            <button
-              type="button"
-              onClick={resetGame}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Nova partida</span>
-            </button>
+          <div className="absolute inset-0 bg-[#090705]/85 flex flex-col items-center justify-center gap-2.5 p-4 text-center z-20">
+            <div className="quime-pixel-panel p-3.5 flex flex-col items-center gap-2.5">
+              <Sparkles className="w-5 h-5 text-amber-300 pointer-events-none" strokeWidth={1.75} />
+              <p className="text-xs sm:text-sm font-bold text-amber-100">{statusText}</p>
+              <div className="flex items-center gap-2">
+                {history.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    className="quime-pixel-btn px-3 py-1.5 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Undo2 className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+                    <span>Desfazer</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => resetGame()}
+                  className="quime-pixel-btn-active px-3 py-1.5 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+                  <span>Nova partida</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Captured by White (Player) */}
-      <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-[#1e1713] border border-amber-200/15 min-h-[28px]">
-        <span className="text-[11px] text-emerald-400 font-medium">Você (Brancas)</span>
-        <div className="flex items-center gap-0.5 flex-wrap justify-end">
-          {capturedByWhite.length === 0 ? (
-            <span className="text-[10px] text-amber-200/40">Sem capturas</span>
+      {/* White HUD Bar */}
+      <div className="quime-pixel-slot px-2.5 py-1.5 flex items-center justify-between gap-2 min-h-[30px]">
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-bold uppercase text-emerald-300">
+            {opponentMode === 'ai' ? 'Você (Brancas)' : 'Brancas'}
+          </span>
+          {materialDelta > 0 && (
+            <span className="px-1.5 py-0.5 bg-emerald-400 text-[#090705] text-[10px] font-bold tabular-nums">
+              +{materialDelta}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5 flex-wrap justify-end">
+            {capturedByWhite.map((p, idx) => (
+              <PixelChessPieceSvg key={`cw-${idx}`} piece={p} compact />
+            ))}
+          </div>
+          {clockSpec.seconds !== null && (
+            <span
+              className={`px-2 py-0.5 text-xs font-bold tabular-nums border-2 ${
+                turn === 'w' && result === 'ongoing'
+                  ? whiteClock <= 30
+                    ? 'bg-[#4c1515] border-[#ef4444] text-rose-200'
+                    : 'bg-[#193826] border-emerald-400 text-emerald-200'
+                  : 'bg-[#120d0a] border-[#3c2d21] text-amber-200/70'
+              }`}
+            >
+              {formatClock(whiteClock)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Algebraic Move History */}
+      <div className="quime-pixel-slot px-2.5 py-1.5">
+        <div className="flex items-center justify-between text-[10px] font-bold text-amber-200/70 mb-1">
+          <span>Histórico (Roque O-O / O-O-O suportado)</span>
+          <span className="tabular-nums">{notation.length} lances</span>
+        </div>
+        <div className="max-h-16 overflow-y-auto flex flex-wrap gap-x-2.5 gap-y-0.5 quime-pixel-text text-sm leading-tight">
+          {notation.length === 0 ? (
+            <span className="text-amber-200/45">Mova uma peça branca para iniciar.</span>
           ) : (
-            capturedByWhite.map((p, idx) => (
-              <span
-                key={`cw-${idx}`}
-                className="inline-flex items-center justify-center w-4 h-4 text-[10px] font-bold rounded bg-amber-300/20 text-amber-300"
-              >
-                {p.kind}
+            Array.from({ length: Math.ceil(notation.length / 2) }).map((_, i) => (
+              <span key={i} className="tabular-nums">
+                <span className="text-amber-300">{i + 1}.</span>{' '}
+                <span className="text-amber-50">{notation[i * 2]}</span>{' '}
+                {notation[i * 2 + 1] ? (
+                  <span className="text-amber-200/80">{notation[i * 2 + 1]}</span>
+                ) : null}
               </span>
             ))
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 };

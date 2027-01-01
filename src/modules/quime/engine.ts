@@ -1,4 +1,8 @@
-import { getTintedAsset } from './hueCache';
+import {
+  composeCharacterWalkSheet,
+  getCachedWalkSheet,
+} from './characterComposer';
+import { getTintedAsset, normalizeHue } from './hueCache';
 import {
   buildStaticColliderRects,
   findNearestWalkableTile,
@@ -13,11 +17,13 @@ import {
 } from './mzAssets';
 import type {
   ActiveDialogueState,
+  CharacterLayerRecipe,
   CollisionRect,
   DialogueLine,
   Direction,
   InteractionPrompt,
   LiteraryCharacterSummary,
+  MapLightObject,
   MapNpcSpawn,
   MapPortal,
   MapPropInstance,
@@ -29,6 +35,16 @@ import type {
   TimeOfDay,
   ZoomLevel,
 } from './types';
+
+export type DraggableEntityKind = 'prop' | 'light' | 'npc' | 'portal';
+
+export interface EditorDragUpdate {
+  kind: DraggableEntityKind;
+  id: string;
+  x: number;
+  y: number;
+  phase: 'start' | 'move' | 'end';
+}
 
 interface Firefly {
   x: number;
@@ -70,7 +86,9 @@ export interface QuimeEngineOptions {
   onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
-  onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move') => void;
+  onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => void;
+  onEditorSelect?: (sel: { propId: string | null; lightId: string | null }) => void;
+  onEditorDrag?: (drag: EditorDragUpdate) => void;
 }
 
 const PLAYER_SPEED_PX_PER_SEC = 168;
@@ -99,12 +117,15 @@ export class QuimeEngine {
   private playerIndex: number;
   private playerHue = 0;
   private playerSaturation = 100;
+  private playerRecipe?: CharacterLayerRecipe;
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   private readonly onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
+  private readonly onEditorSelect?: QuimeEngineOptions['onEditorSelect'];
+  private readonly onEditorDrag?: QuimeEngineOptions['onEditorDrag'];
 
   private map: QuimeMapData;
   private staticColliders: CollisionRect[] = [];
@@ -114,6 +135,12 @@ export class QuimeEngine {
   private allMapsRef: Record<string, QuimeMapData> = {};
   private editorState: QuimeEditorState | null = null;
   private hoverTile: { tx: number; ty: number } | null = null;
+  private activeDrag: {
+    kind: DraggableEntityKind;
+    id: string;
+    grabOffsetX: number;
+    grabOffsetY: number;
+  } | null = null;
   /** Anti-loop: impede reativar o portal de chegada até o jogador sair dele. */
   private blockedPortalIds = new Set<string>();
 
@@ -172,6 +199,8 @@ export class QuimeEngine {
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
+    this.onEditorSelect = options.onEditorSelect;
+    this.onEditorDrag = options.onEditorDrag;
 
     this.playerX = (this.map.playerSpawn.tx + 0.5) * this.map.tileSize;
     this.playerY = (this.map.playerSpawn.ty + 0.5) * this.map.tileSize;
@@ -256,8 +285,11 @@ export class QuimeEngine {
     const tasks: Array<Promise<unknown>> = [
       ...map.tilesets.map((spec) => this.assets.loadTileset(spec)),
       this.assets.loadCharacter(this.playerPath),
+      ...(this.playerRecipe?.enabled ? [composeCharacterWalkSheet(this.playerRecipe)] : []),
       ...map.npcs.map((npc) =>
-        this.assets.loadCharacter(npc.character.path, npc.character.isSingle)
+        npc.character.recipe?.enabled
+          ? composeCharacterWalkSheet(npc.character.recipe)
+          : this.assets.loadCharacter(npc.character.path, npc.character.isSingle)
       ),
     ];
     await Promise.all(tasks);
@@ -381,13 +413,19 @@ export class QuimeEngine {
     path: string,
     index: number,
     hue = 0,
-    saturation = 100
+    saturation = 100,
+    recipe?: CharacterLayerRecipe
   ): Promise<void> {
     this.playerPath = path;
     this.playerIndex = index;
     this.playerHue = hue;
     this.playerSaturation = saturation;
-    await this.assets.loadCharacter(path);
+    this.playerRecipe = recipe;
+    if (recipe?.enabled) {
+      await composeCharacterWalkSheet(recipe);
+    } else {
+      await this.assets.loadCharacter(path);
+    }
   }
 
   async replaceCurrentMapData(nextMap: QuimeMapData): Promise<void> {
@@ -402,10 +440,16 @@ export class QuimeEngine {
     this.emitHud();
   }
 
-  screenToTile(clientX: number, clientY: number): { tx: number; ty: number } | null {
+  screenToWorld(clientX: number, clientY: number): { wx: number; wy: number } {
     const rect = this.canvas.getBoundingClientRect();
-    const wx = (clientX - rect.left) / this.zoom + Math.round(this.camX);
-    const wy = (clientY - rect.top) / this.zoom + Math.round(this.camY);
+    return {
+      wx: (clientX - rect.left) / this.zoom + Math.round(this.camX),
+      wy: (clientY - rect.top) / this.zoom + Math.round(this.camY),
+    };
+  }
+
+  screenToTile(clientX: number, clientY: number): { tx: number; ty: number } | null {
+    const { wx, wy } = this.screenToWorld(clientX, clientY);
     const tx = Math.floor(wx / this.map.tileSize);
     const ty = Math.floor(wy / this.map.tileSize);
     if (tx < 0 || ty < 0 || tx >= this.map.width || ty >= this.map.height) return null;
@@ -421,12 +465,172 @@ export class QuimeEngine {
     this.hoverTile = this.screenToTile(clientX, clientY);
   }
 
-  handleEditorPointer(clientX: number, clientY: number, phase: 'down' | 'move'): void {
-    if (!this.editorState?.active || !this.onEditorCellAction) return;
-    const cell = this.screenToTile(clientX, clientY);
-    this.hoverTile = cell;
-    if (cell) {
-      this.onEditorCellAction(cell.tx, cell.ty, phase);
+  private hitTestDraggable(
+    wx: number,
+    wy: number
+  ): { kind: DraggableEntityKind; id: string; ox: number; oy: number } | null {
+    const t = this.map.tileSize;
+    const layer = this.editorState?.layer;
+    const isSelectTool = this.editorState?.tool === 'select';
+
+    // 1. Lights
+    if (isSelectTool || layer === 'lights') {
+      for (const l of this.map.lights ?? []) {
+        const lx = l.x * t;
+        const ly = l.y * t;
+        if (Math.hypot(wx - lx, wy - ly) <= 18) {
+          return { kind: 'light', id: l.id, ox: wx - lx, oy: wy - ly };
+        }
+      }
+    }
+
+    // 2. Portals
+    if (isSelectTool || layer === 'portals') {
+      for (const p of this.map.portals ?? []) {
+        const px = p.tx * t;
+        const py = p.ty * t;
+        if (wx >= px && wx <= px + p.tw * t && wy >= py && wy <= py + p.th * t) {
+          return { kind: 'portal', id: p.id, ox: wx - px, oy: wy - py };
+        }
+      }
+    }
+
+    // 3. NPCs
+    if (isSelectTool) {
+      for (const npc of this.map.npcs) {
+        if (wx >= npc.x - 20 && wx <= npc.x + 20 && wy >= npc.y - 44 && wy <= npc.y + 6) {
+          return { kind: 'npc', id: npc.id, ox: wx - npc.x, oy: wy - npc.y };
+        }
+      }
+    }
+
+    // 4. Props (from topmost/frontmost to backmost)
+    if (isSelectTool || layer === 'propsYSort') {
+      const sorted = [...this.map.propsYSort].sort(
+        (a, b) =>
+          b.y * t + (b.sortYOffset ?? b.th * t) - (a.y * t + (a.sortYOffset ?? a.th * t))
+      );
+      for (const prop of sorted) {
+        const px = prop.x * t;
+        const py = prop.y * t;
+        if (wx >= px && wx <= px + prop.tw * t && wy >= py && wy <= py + prop.th * t) {
+          return { kind: 'prop', id: prop.id, ox: wx - px, oy: wy - py };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  handleEditorPointerDown(clientX: number, clientY: number, shiftKey: boolean): void {
+    if (!this.editorState?.active) return;
+    const { wx, wy } = this.screenToWorld(clientX, clientY);
+    const t = this.map.tileSize;
+    this.hoverTile = this.screenToTile(clientX, clientY);
+
+    if (!this.editorState.placingNpcId) {
+      const allowDrag =
+        this.editorState.tool === 'select' ||
+        (this.editorState.tool === 'brush' &&
+          (this.editorState.layer === 'lights' || this.editorState.layer === 'portals'));
+      const hit = allowDrag ? this.hitTestDraggable(wx, wy) : null;
+
+      if (hit) {
+        this.activeDrag = {
+          kind: hit.kind,
+          id: hit.id,
+          grabOffsetX: hit.ox,
+          grabOffsetY: hit.oy,
+        };
+        this.onEditorSelect?.({
+          propId: hit.kind === 'prop' ? hit.id : null,
+          lightId: hit.kind === 'light' ? hit.id : null,
+        });
+        const rawX = wx - hit.ox;
+        const rawY = wy - hit.oy;
+        const coordX =
+          hit.kind === 'npc'
+            ? shiftKey
+              ? Math.round(rawX)
+              : Math.round(rawX / t - 0.5) * t + t * 0.5
+            : shiftKey
+              ? Math.round(rawX) / t
+              : Math.round(rawX / t);
+        const coordY =
+          hit.kind === 'npc'
+            ? shiftKey
+              ? Math.round(rawY)
+              : Math.round(rawY / t - 0.85) * t + t * 0.85
+            : shiftKey
+              ? Math.round(rawY) / t
+              : Math.round(rawY / t);
+        this.onEditorDrag?.({ kind: hit.kind, id: hit.id, x: coordX, y: coordY, phase: 'start' });
+        return;
+      }
+
+      if (this.editorState.tool === 'select') {
+        // Check if user clicked any prop even while on another layer
+        const anyHit = this.hitTestDraggable(wx, wy);
+        this.onEditorSelect?.({
+          propId: anyHit?.kind === 'prop' ? anyHit.id : null,
+          lightId: anyHit?.kind === 'light' ? anyHit.id : null,
+        });
+        return;
+      }
+    }
+
+    if (this.hoverTile && this.onEditorCellAction) {
+      const exactX = shiftKey ? Math.round(wx) / t : this.hoverTile.tx;
+      const exactY = shiftKey ? Math.round(wy) / t : this.hoverTile.ty;
+      this.onEditorCellAction(this.hoverTile.tx, this.hoverTile.ty, 'down', exactX, exactY);
+    }
+  }
+
+  handleEditorPointerMove(clientX: number, clientY: number, isDown: boolean, shiftKey: boolean): void {
+    if (!this.editorState?.active) return;
+    const { wx, wy } = this.screenToWorld(clientX, clientY);
+    const t = this.map.tileSize;
+    this.hoverTile = this.screenToTile(clientX, clientY);
+
+    if (isDown && this.activeDrag) {
+      const rawX = wx - this.activeDrag.grabOffsetX;
+      const rawY = wy - this.activeDrag.grabOffsetY;
+      const coordX =
+        this.activeDrag.kind === 'npc'
+          ? shiftKey
+            ? Math.round(rawX)
+            : Math.round(rawX / t - 0.5) * t + t * 0.5
+          : shiftKey
+            ? Math.round(rawX) / t
+            : Math.round(rawX / t);
+      const coordY =
+        this.activeDrag.kind === 'npc'
+          ? shiftKey
+            ? Math.round(rawY)
+            : Math.round(rawY / t - 0.85) * t + t * 0.85
+          : shiftKey
+            ? Math.round(rawY) / t
+            : Math.round(rawY / t);
+      this.onEditorDrag?.({
+        kind: this.activeDrag.kind,
+        id: this.activeDrag.id,
+        x: coordX,
+        y: coordY,
+        phase: 'move',
+      });
+      return;
+    }
+
+    if (isDown && this.editorState.tool !== 'select' && this.hoverTile && this.onEditorCellAction) {
+      const exactX = shiftKey ? Math.round(wx) / t : this.hoverTile.tx;
+      const exactY = shiftKey ? Math.round(wy) / t : this.hoverTile.ty;
+      this.onEditorCellAction(this.hoverTile.tx, this.hoverTile.ty, 'move', exactX, exactY);
+    }
+  }
+
+  handleEditorPointerUp(): void {
+    if (this.activeDrag) {
+      this.activeDrag = null;
     }
   }
 
@@ -1053,15 +1257,34 @@ export class QuimeEngine {
     direction: Direction,
     animStep: 0 | 1 | 2,
     hue?: number,
-    saturation?: number
+    saturation?: number,
+    recipe?: CharacterLayerRecipe
   ): void {
-    const asset = this.assets.getCharacter(path);
-    if (!asset) return;
-
     ctx.fillStyle = 'rgba(15, 22, 14, 0.28)';
     ctx.beginPath();
     ctx.ellipse(Math.round(footX), Math.round(footY - 2), 13, 6, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    if (recipe?.enabled) {
+      const composed = getCachedWalkSheet(recipe);
+      if (!composed) {
+        void composeCharacterWalkSheet(recipe);
+        return;
+      }
+      const r = getCharacterFrameRect(
+        { source: composed, width: 144, height: 192, isFallback: false },
+        { path: '$custom.png', index: 0, isSingle: true },
+        direction,
+        animStep
+      );
+      const dx = Math.round(footX - r.sw / 2);
+      const dy = Math.round(footY - r.sh + 3);
+      ctx.drawImage(composed, r.sx, r.sy, r.sw, r.sh, dx, dy, r.sw, r.sh);
+      return;
+    }
+
+    const asset = this.assets.getCharacter(path);
+    if (!asset) return;
 
     const src = getTintedAsset(`ch:${path}`, asset.source, hue, saturation);
     const r = getCharacterFrameRect(asset, { path, index, isSingle }, direction, animStep);
@@ -1141,11 +1364,57 @@ export class QuimeEngine {
     }
   }
 
+  private resolveMapLights(): MapLightObject[] {
+    if (this.map.lights && this.map.lights.length > 0) return this.map.lights;
+    return (this.map.lightSources ?? []).map(([x, y], i) => ({
+      id: `legacy-${i}`,
+      x,
+      y,
+      radius: this.map.isIndoor ? 104 : 94,
+      hue: 0,
+      intensity: this.map.isIndoor ? 0.36 : 0.44,
+    }));
+  }
+
+  private drawLightHalos(
+    ctx: CanvasRenderingContext2D,
+    lights: MapLightObject[],
+    elapsedSec: number
+  ): void {
+    if (lights.length === 0) return;
+    const t = this.map.tileSize;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const light of lights) {
+      const gx = light.x * t;
+      const gy = light.y * t;
+      const pulse = 1 + Math.sin(elapsedSec * 2.6 + light.x) * 0.045;
+      const radius = Math.max(36, light.radius) * pulse;
+      const alpha = Math.max(0.1, Math.min(0.9, light.intensity ?? 0.42));
+      const h = normalizeHue(light.hue);
+      const grad = ctx.createRadialGradient(gx, gy, 4, gx, gy, radius);
+      if (h === 0) {
+        grad.addColorStop(0, `rgba(255, 212, 118, ${alpha.toFixed(2)})`);
+        grad.addColorStop(0.5, `rgba(255, 174, 82, ${(alpha * 0.38).toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(255, 160, 64, 0)');
+      } else {
+        const baseHue = (38 + h) % 360;
+        grad.addColorStop(0, `hsla(${baseHue}, 95%, 72%, ${alpha.toFixed(2)})`);
+        grad.addColorStop(0.5, `hsla(${baseHue}, 90%, 60%, ${(alpha * 0.38).toFixed(2)})`);
+        grad.addColorStop(1, `hsla(${baseHue}, 90%, 50%, 0)`);
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawLighting(ctx: CanvasRenderingContext2D, elapsedSec: number): void {
     const worldW = this.map.width * this.map.tileSize;
     const worldH = this.map.height * this.map.tileSize;
-    const t = this.map.tileSize;
-    const lights = this.map.lightSources ?? [];
+    const lights = this.resolveMapLights();
 
     if (this.map.isIndoor) {
       ctx.fillStyle =
@@ -1155,26 +1424,7 @@ export class QuimeEngine {
             ? 'rgba(244, 152, 68, 0.14)'
             : 'rgba(255, 244, 214, 0.05)';
       ctx.fillRect(0, 0, worldW, worldH);
-
-      if (lights.length > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        for (const [lx, ly] of lights) {
-          const gx = lx * t;
-          const gy = ly * t;
-          const pulse = 1 + Math.sin(elapsedSec * 3.1 + lx) * 0.05;
-          const radius = this.timeOfDay === 'noite' ? 120 * pulse : 86 * pulse;
-          const grad = ctx.createRadialGradient(gx, gy, 6, gx, gy, radius);
-          grad.addColorStop(0, 'rgba(255, 200, 108, 0.34)');
-          grad.addColorStop(0.55, 'rgba(255, 162, 74, 0.12)');
-          grad.addColorStop(1, 'rgba(255, 148, 56, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(gx, gy, radius, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
+      this.drawLightHalos(ctx, lights, elapsedSec);
       return;
     }
 
@@ -1187,28 +1437,18 @@ export class QuimeEngine {
     if (this.timeOfDay === 'tarde') {
       ctx.fillStyle = 'rgba(244, 140, 56, 0.22)';
       ctx.fillRect(0, 0, worldW, worldH);
+      if (Boolean(this.editorState?.active)) {
+        this.drawLightHalos(ctx, lights, elapsedSec);
+      }
       return;
     }
 
     ctx.fillStyle = 'rgba(12, 22, 58, 0.56)';
     ctx.fillRect(0, 0, worldW, worldH);
+    this.drawLightHalos(ctx, lights, elapsedSec);
 
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (const [lx, ly] of lights) {
-      const gx = lx * t;
-      const gy = ly * t;
-      const pulse = 1 + Math.sin(elapsedSec * 2.4 + lx) * 0.04;
-      const grad = ctx.createRadialGradient(gx, gy, 4, gx, gy, 92 * pulse);
-      grad.addColorStop(0, 'rgba(255, 212, 118, 0.42)');
-      grad.addColorStop(0.5, 'rgba(255, 178, 86, 0.16)');
-      grad.addColorStop(1, 'rgba(255, 160, 64, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(gx, gy, 92 * pulse, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
     for (const f of this.fireflies) {
       const alpha = 0.25 + (Math.sin(elapsedSec * 2.8 + f.phase) * 0.5 + 0.5) * 0.7;
       ctx.fillStyle = `rgba(253, 240, 138, ${alpha.toFixed(2)})`;
@@ -1273,7 +1513,8 @@ export class QuimeEngine {
             npc.direction,
             step,
             npc.spawn.character.hue,
-            npc.spawn.character.saturation
+            npc.spawn.character.saturation,
+            npc.spawn.character.recipe
           ),
       });
     }
@@ -1295,7 +1536,8 @@ export class QuimeEngine {
           this.playerDir,
           animStep,
           this.playerHue,
-          this.playerSaturation
+          this.playerSaturation,
+          this.playerRecipe
         ),
     });
 
@@ -1359,7 +1601,49 @@ export class QuimeEngine {
         }
       }
 
-      // Indicador discreto de descrições/interações ativas nos tiles no modo edição
+      // Indicador visual de Fontes de Luz e Objeto Selecionado no modo edição
+      if (editing) {
+        for (const l of this.resolveMapLights()) {
+          const lx = Math.round(l.x * t);
+          const ly = Math.round(l.y * t);
+          const selected = this.editorState?.selectedLightId === l.id;
+          if (selected || this.editorState?.layer === 'lights') {
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = selected ? '#fde047' : 'rgba(253, 224, 71, 0.45)';
+            ctx.lineWidth = selected ? 2 : 1;
+            ctx.beginPath();
+            ctx.arc(lx, ly, l.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          // Crisp pixel lantern marker
+          ctx.fillStyle = '#090705';
+          ctx.fillRect(lx - 7, ly - 7, 14, 14);
+          ctx.fillStyle = selected ? '#4ade80' : '#fde047';
+          ctx.fillRect(lx - 5, ly - 5, 10, 10);
+          ctx.fillStyle = '#fffbeb';
+          ctx.fillRect(lx - 2, ly - 2, 4, 4);
+        }
+
+        if (this.editorState?.selectedPropId) {
+          const sp = this.map.propsYSort.find((p) => p.id === this.editorState?.selectedPropId);
+          if (sp) {
+            const sx = Math.round(sp.x * t);
+            const sy = Math.round(sp.y * t);
+            const sw = sp.tw * t;
+            const sh = sp.th * t;
+            ctx.strokeStyle = '#4ade80';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sx - 1, sy - 1, sw + 2, sh + 2);
+            ctx.fillStyle = '#4ade80';
+            ctx.fillRect(sx - 3, sy - 3, 6, 6);
+            ctx.fillRect(sx + sw - 3, sy - 3, 6, 6);
+            ctx.fillRect(sx - 3, sy + sh - 3, 6, 6);
+            ctx.fillRect(sx + sw - 3, sy + sh - 3, 6, 6);
+          }
+        }
+      }
       if (editing && this.map.interactables) {
         for (const obj of this.map.interactables) {
           const cx = obj.tx * t;

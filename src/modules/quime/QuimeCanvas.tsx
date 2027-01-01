@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { QuimeEngine } from './engine';
+import { QuimeEngine, type EditorDragUpdate } from './engine';
 import { generateNpcLineWithGemma } from './gemmaDialogue';
 import type {
   ActiveDialogueState,
@@ -34,7 +34,15 @@ export interface QuimeCanvasProps {
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
   onOpenMinigame: (minigameId: MinigameId, label: string) => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
-  onEditorCellAction: (tx: number, ty: number, phase: 'down' | 'move') => void;
+  onEditorCellAction: (
+    tx: number,
+    ty: number,
+    phase: 'down' | 'move',
+    exactX: number,
+    exactY: number
+  ) => void;
+  onEditorSelect: (sel: { propId: string | null; lightId: string | null }) => void;
+  onEditorDrag: (drag: EditorDragUpdate) => void;
 }
 
 export function QuimeCanvas({
@@ -57,19 +65,23 @@ export function QuimeCanvas({
   onOpenMinigame,
   onPortalTransition,
   onEditorCellAction,
+  onEditorSelect,
+  onEditorDrag,
 }: QuimeCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<QuimeEngine | null>(null);
   const activeMapIdRef = useRef(currentMap.id);
   const allMapsRef = useRef(allMaps);
-  const isPaintingRef = useRef(false);
+  const isPointerDownRef = useRef(false);
   const isPanningRef = useRef<{ x: number; y: number } | null>(null);
 
   const onOpenDialogueRef = useRef(onOpenDialogue);
   const onOpenMinigameRef = useRef(onOpenMinigame);
   const onPortalTransitionRef = useRef(onPortalTransition);
   const onEditorCellActionRef = useRef(onEditorCellAction);
+  const onEditorSelectRef = useRef(onEditorSelect);
+  const onEditorDragRef = useRef(onEditorDrag);
   const gemmaEnabledRef = useRef(gemmaEnabled);
 
   allMapsRef.current = allMaps;
@@ -77,6 +89,8 @@ export function QuimeCanvas({
   onOpenMinigameRef.current = onOpenMinigame;
   onPortalTransitionRef.current = onPortalTransition;
   onEditorCellActionRef.current = onEditorCellAction;
+  onEditorSelectRef.current = onEditorSelect;
+  onEditorDragRef.current = onEditorDrag;
   gemmaEnabledRef.current = gemmaEnabled;
 
   useEffect(() => {
@@ -117,9 +131,11 @@ export function QuimeCanvas({
           mapName,
         });
       },
-      onEditorCellAction: (tx, ty, phase) => {
-        onEditorCellActionRef.current(tx, ty, phase);
+      onEditorCellAction: (tx, ty, phase, exactX, exactY) => {
+        onEditorCellActionRef.current(tx, ty, phase, exactX, exactY);
       },
+      onEditorSelect: (sel) => onEditorSelectRef.current(sel),
+      onEditorDrag: (drag) => onEditorDragRef.current(drag),
     });
     engineRef.current = engine;
 
@@ -142,8 +158,9 @@ export function QuimeCanvas({
 
     const onKeyUp = (e: KeyboardEvent) => engine.handleKeyUp(e.code);
     const onBlur = () => {
-      isPaintingRef.current = false;
+      isPointerDownRef.current = false;
       isPanningRef.current = null;
+      engine.handleEditorPointerUp();
       engine.clearKeys();
     };
 
@@ -161,11 +178,9 @@ export function QuimeCanvas({
       engine.dispose();
       engineRef.current = null;
     };
-    // Inicializa uma única vez; atualizações de mapa/sprite passam pelos métodos dedicados do engine
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sincroniza troca de mapa (seletor no editor) ou edições no mapa atual
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -187,13 +202,15 @@ export function QuimeCanvas({
       player.character.path,
       player.character.index,
       player.character.hue ?? 0,
-      player.character.saturation ?? 100
+      player.character.saturation ?? 100,
+      player.character.recipe
     );
   }, [
     player.character.path,
     player.character.index,
     player.character.hue,
     player.character.saturation,
+    player.character.recipe,
   ]);
 
   useEffect(() => {
@@ -258,8 +275,8 @@ export function QuimeCanvas({
             isPanningRef.current = { x: e.clientX, y: e.clientY };
             return;
           }
-          isPaintingRef.current = true;
-          engineRef.current?.handleEditorPointer(e.clientX, e.clientY, 'down');
+          isPointerDownRef.current = true;
+          engineRef.current?.handleEditorPointerDown(e.clientX, e.clientY, e.shiftKey);
         }}
         onPointerMove={(e) => {
           if (!editor.active) return;
@@ -271,25 +288,34 @@ export function QuimeCanvas({
             isPanningRef.current = { x: e.clientX, y: e.clientY };
             return;
           }
-          if (isPaintingRef.current) {
-            engineRef.current?.handleEditorPointer(e.clientX, e.clientY, 'move');
-          } else {
-            engineRef.current?.handlePointerHover(e.clientX, e.clientY);
-          }
+          engineRef.current?.handleEditorPointerMove(
+            e.clientX,
+            e.clientY,
+            isPointerDownRef.current,
+            e.shiftKey
+          );
         }}
         onPointerUp={() => {
-          isPaintingRef.current = false;
+          isPointerDownRef.current = false;
           isPanningRef.current = null;
+          engineRef.current?.handleEditorPointerUp();
         }}
         onPointerLeave={() => {
-          isPaintingRef.current = false;
+          isPointerDownRef.current = false;
           isPanningRef.current = null;
+          engineRef.current?.handleEditorPointerUp();
         }}
         onClick={(e) => {
           if (editor.active) return;
           engineRef.current?.handleCanvasClick(e.clientX, e.clientY);
         }}
-        className={`block w-full h-full ${editor.active ? 'cursor-crosshair' : 'cursor-pointer'}`}
+        className={`block w-full h-full ${
+          editor.active
+            ? editor.tool === 'select'
+              ? 'cursor-grab active:cursor-grabbing'
+              : 'cursor-crosshair'
+            : 'cursor-pointer'
+        }`}
         style={{ imageRendering: 'pixelated' }}
         aria-label={`Mapa jogável de Quimê: ${currentMap.name}`}
       />

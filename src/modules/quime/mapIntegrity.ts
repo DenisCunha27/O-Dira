@@ -1,13 +1,92 @@
 import type {
   CollisionRect,
   Direction,
+  MapLightObject,
   MapPortal,
+  MapPropInstance,
   QuimeMapData,
 } from './types';
 
 export interface TileCoord {
   tx: number;
   ty: number;
+}
+
+/**
+ * Infere automaticamente uma caixa de colisão sólida na base de novos props colocados no editor,
+ * exceto para elementos planos/atravessáveis (flores, grama baixa, pedrinhas, colheitas baixas).
+ */
+export function inferDefaultPropCollision(
+  sheet: string,
+  tx: number,
+  ty: number,
+  tw: number,
+  th: number
+): MapPropInstance['collision'] {
+  // Elementos planos de Outside_B (graminhas, flores, pedrinhas, cogumelos, vitória-régia)
+  if (sheet === 'Outside_B' && tw === 1 && th === 1) {
+    const isFlat =
+      (ty === 3 && tx >= 8 && tx <= 11) || // graminhas/musgo
+      (ty === 4 && tx >= 8 && tx <= 11) || // flores
+      (ty === 1 && tx === 12) || // pedras de passo
+      (ty === 5 && tx >= 11 && tx <= 15) || // pedrinhas e plantações baixas
+      (ty >= 14 && tx >= 10 && tx <= 11) || // cogumelos pequenos
+      (ty === 15 && tx >= 10); // folhas/flores aquáticas
+    if (isFlat) return undefined;
+  }
+
+  // Elementos planos de Inside_B (quadros de parede na linha 0 e banquetas pequenas)
+  if (sheet === 'Inside_B' && ty === 0) {
+    return undefined;
+  }
+
+  // Árvore grande 2x2 de Outside_B
+  if (sheet === 'Outside_B' && tx === 8 && ty === 6 && tw === 2 && th === 2) {
+    return { ox: 22, oy: 58, w: 52, h: 28 };
+  }
+
+  // Árvore fina 1x2 de Outside_B
+  if (sheet === 'Outside_B' && tx === 13 && ty === 3 && tw === 1 && th === 2) {
+    return { ox: 12, oy: 60, w: 24, h: 24 };
+  }
+
+  if (th >= 2) {
+    const w = Math.max(22, tw * 48 - 16);
+    return {
+      ox: Math.round((tw * 48 - w) / 2),
+      oy: (th - 1) * 48 + 16,
+      w,
+      h: 26,
+    };
+  }
+
+  // Prop 1x1 sólido padrão (arbusto, pedra, barril, caixa, cerca, poste, mesa, buraco)
+  const w = Math.max(24, tw * 48 - 14);
+  return {
+    ox: Math.round((tw * 48 - w) / 2),
+    oy: 18,
+    w,
+    h: 24,
+  };
+}
+
+/**
+ * Garante que `map.lights` exista, migrando `lightSources` legado caso necessário.
+ */
+export function normalizeMapLights(map: QuimeMapData): QuimeMapData {
+  if (map.lights && map.lights.length > 0) return map;
+  if (!map.lightSources || map.lightSources.length === 0) {
+    return { ...map, lights: map.lights ?? [] };
+  }
+  const migrated: MapLightObject[] = map.lightSources.map(([x, y], idx) => ({
+    id: `light-${idx + 1}`,
+    x,
+    y,
+    radius: map.isIndoor ? 104 : 94,
+    hue: 0,
+    intensity: map.isIndoor ? 0.36 : 0.44,
+  }));
+  return { ...map, lights: migrated };
 }
 
 export function buildStaticColliderRects(map: QuimeMapData): CollisionRect[] {

@@ -38,10 +38,25 @@ export type MinigameId =
   | 'dino'
   | 'chess';
 
+export interface CharacterLayerRecipe {
+  enabled: boolean;
+  /** 0..5: ajuste de tom de pele (brilho/matiz sutil). */
+  skinTone: number;
+  eyesStyle: 1 | 2 | 3 | 4;
+  eyesHue: number;
+  mouthStyle: 1 | 3 | 4;
+  hairStyle: 1 | 2 | 3 | 4 | 5;
+  hairHue: number;
+  clothingStyle: 1 | 2 | 3 | 4 | 5;
+  clothingHue: number;
+  accessory: 'none' | 'glasses1' | 'glasses2' | 'ribbon' | 'flower' | 'ears';
+  accessoryHue: number;
+}
+
 export interface MzCharacterRef {
   /** Caminho da folha em public/assets/quime/characters/... */
   path: string;
-  /** Índice do personagem (0–7) em folhas 12×8. Ignorado em arquivos `$nome.png`. */
+  /** Índice do personagem (0–7) em folhas 12×8. Ignorado em arquivos `$nome.png` ou receita customizada. */
   index: number;
   /** Quando true, força leitura 3×4 (mesmo comportamento automático de arquivos `$nome.png`). */
   isSingle?: boolean;
@@ -49,17 +64,17 @@ export interface MzCharacterRef {
   hue?: number;
   /** Ajuste opcional de saturação (40–160%, padrão 100). */
   saturation?: number;
+  /** Receita opcional em camadas do Generator do RPG Maker MZ (composta em Canvas offscreen). */
+  recipe?: CharacterLayerRecipe;
 }
 
 export interface MzFacesetRef {
   path: string;
   /** Índice do rosto (0–7) em grade 4×2 de 144×144px. */
   index: number;
-  /**
-   * Em folhas padrão 4×2 do RPG Maker MZ, cada célula é um personagem diferente.
-   * Só permita alterar `index` entre falas quando isto for explicitamente `true`.
-   */
   isExpressionSheet?: boolean;
+  /** Receita opcional em camadas do Generator do RPG Maker MZ para compor o retrato 144×144px. */
+  recipe?: CharacterLayerRecipe;
 }
 
 export interface DialogueLine {
@@ -167,6 +182,8 @@ export interface MapInteractable {
   speaker?: string;
   /** Quando definido, interagir abre este minigame no Host unificado do Quimê. */
   minigameId?: MinigameId;
+  /** ID do prop físico vinculado (move/apaga junto com o prop no Modo Edição). */
+  linkedPropId?: string;
   /** Quando true, não é removida automaticamente mesmo se o tile não tiver prop/detalhe. */
   isInvisibleTrigger?: boolean;
 }
@@ -178,11 +195,27 @@ export interface CollisionRect {
   h: number;
 }
 
+export interface MapLightObject {
+  id: string;
+  /** Coordenada em tiles (suporta frações/pixels livres com Shift). */
+  x: number;
+  y: number;
+  /** Raio da luz em pixels (ex.: 60 a 220). */
+  radius: number;
+  /** Matiz da luz (0 = âmbar quente padrão; >0 aplica cor customizada). */
+  hue?: number;
+  /** Intensidade 0.15 a 0.9 (padrão 0.44). */
+  intensity?: number;
+}
+
 export interface QuimeMapData {
   id: string;
   name: string;
   isIndoor?: boolean;
+  /** Legado: lista simples [x, y]. Migrado automaticamente para `lights`. */
   lightSources?: ReadonlyArray<[number, number]>;
+  /** Objetos de fonte de luz arrastáveis e configuráveis no mapa. */
+  lights?: MapLightObject[];
   width: number;
   height: number;
   tileSize: number;
@@ -220,11 +253,12 @@ export type EditorLayer =
   | 'ground'
   | 'groundDetails'
   | 'propsYSort'
+  | 'lights'
   | 'overhead'
   | 'collisions'
   | 'portals';
 
-export type EditorTool = 'brush' | 'eraser' | 'eyedropper';
+export type EditorTool = 'select' | 'brush' | 'eraser' | 'eyedropper';
 
 export interface TileSelection {
   sheet: string;
@@ -241,6 +275,8 @@ export interface QuimeEditorState {
   tool: EditorTool;
   selection: TileSelection;
   placingNpcId: string | null;
+  selectedPropId: string | null;
+  selectedLightId: string | null;
 }
 
 export interface QuimeProjectSave {

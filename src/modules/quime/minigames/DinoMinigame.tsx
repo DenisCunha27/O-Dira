@@ -1,14 +1,58 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Play, RotateCcw, Trophy } from 'lucide-react';
+import { ArrowDown, ArrowUp, Flame, Magnet, Play, RotateCcw, Shield, Sparkles, Trophy } from 'lucide-react';
+import { AccessibleTooltip } from '../../../shared/ui';
+import '../quime.css';
 
 type RunnerStatus = 'ready' | 'running' | 'gameover';
-type ObstacleKind = 'cactus-sm' | 'cactus-lg' | 'cactus-pair' | 'rock';
+type BiomeId = 'deserto' | 'floresta_neon' | 'espaco';
+type ObstacleKind = 'cactus-sm' | 'cactus-lg' | 'cactus-pair' | 'rock' | 'ptero-high' | 'ptero-low';
+type PickupKind = 'star' | 'shield' | 'magnet';
+
+interface DinoSkin {
+  id: string;
+  name: string;
+  bodyColor: string;
+  bellyColor: string;
+  accentColor: string;
+  unlockScore: number;
+}
 
 interface Obstacle {
   x: number;
+  y: number;
   width: number;
   height: number;
   kind: ObstacleKind;
+  wingPhase: number;
+}
+
+interface Pickup {
+  x: number;
+  y: number;
+  kind: PickupKind;
+}
+
+interface BossAttack {
+  lane: 'high' | 'low';
+  telegraph: number;
+  active: number;
+}
+
+interface DustParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  color: string;
+}
+
+interface FloatingPopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
 }
 
 interface Cloud {
@@ -18,17 +62,94 @@ interface Cloud {
   speed: number;
 }
 
-const CANVAS_W = 384;
-const CANVAS_H = 168;
-const GROUND_Y = 136;
-const DINO_X = 36;
-const DINO_W = 20;
-const DINO_H = 22;
-const JUMP_VELOCITY = -345;
-const GRAVITY = 1080;
-const BASE_SPEED = 152;
-const MAX_SPEED = 320;
+const CANVAS_W = 480;
+const CANVAS_H = 192;
+const GROUND_Y = 156;
+const DINO_X = 44;
+const DINO_STAND_W = 22;
+const DINO_STAND_H = 28;
+const DINO_DUCK_W = 28;
+const DINO_DUCK_H = 16;
+
+const JUMP_PRIMARY_VY = -375;
+const JUMP_DOUBLE_VY = -325;
+const FAST_FALL_VY = 320;
+const GRAVITY_NORMAL = 1080;
+const GRAVITY_SPACE = 680;
+const BASE_SPEED = 185;
+const MAX_SPEED = 390;
+
 const HI_STORAGE_KEY = 'quime_dino_highscore_v1';
+const SKIN_STORAGE_KEY = 'quime_dino_skin_v1';
+
+const DINO_SKINS: readonly DinoSkin[] = [
+  {
+    id: 'classico',
+    name: 'T-Rex Clássico',
+    bodyColor: '#34d399',
+    bellyColor: '#a7f3d0',
+    accentColor: '#059669',
+    unlockScore: 0,
+  },
+  {
+    id: 'cyber',
+    name: 'Cyber Néon',
+    bodyColor: '#06b6d4',
+    bellyColor: '#67e8f9',
+    accentColor: '#ec4899',
+    unlockScore: 150,
+  },
+  {
+    id: 'vulcao',
+    name: 'Magma Rubi',
+    bodyColor: '#ef4444',
+    bellyColor: '#fde047',
+    accentColor: '#991b1b',
+    unlockScore: 300,
+  },
+  {
+    id: 'arkanis',
+    name: 'Draco Arkanis',
+    bodyColor: '#a855f7',
+    bellyColor: '#e9d5ff',
+    accentColor: '#f59e0b',
+    unlockScore: 500,
+  },
+  {
+    id: 'astral',
+    name: 'Sombra Dourada',
+    bodyColor: '#fbbf24',
+    bellyColor: '#fef3c7',
+    accentColor: '#334155',
+    unlockScore: 800,
+  },
+  {
+    id: 'fantasma',
+    name: 'Espectro Gélido',
+    bodyColor: '#e2e8f0',
+    bellyColor: '#93c5fd',
+    accentColor: '#3b82f6',
+    unlockScore: 1200,
+  },
+];
+
+const BIOME_META: Record<BiomeId, { label: string; hint: string; badgeClass: string }> = {
+  deserto: {
+    label: 'Deserto',
+    hint: 'Gravidade padrão · Cactos e dunas',
+    badgeClass: 'bg-amber-500/20 border-amber-400 text-amber-300',
+  },
+  floresta_neon: {
+    label: 'Floresta Néon',
+    hint: 'Selva luminosa · Velocidade crescente',
+    badgeClass: 'bg-emerald-500/20 border-emerald-400 text-emerald-300',
+  },
+  espaco: {
+    label: 'Espaço Baixa-Gravidade',
+    hint: 'Pulo mais leve · Gravidade reduzida!',
+    badgeClass: 'bg-violet-500/20 border-violet-400 text-violet-300',
+  },
+};
 
 function readHighScore(): number {
   try {
@@ -49,87 +170,165 @@ function writeHighScore(score: number): void {
   }
 }
 
-function createObstacle(spawnX: number): Obstacle {
+function readSelectedSkin(): string {
+  try {
+    const raw = window.localStorage.getItem(SKIN_STORAGE_KEY);
+    return raw && DINO_SKINS.some((s) => s.id === raw) ? raw : 'classico';
+  } catch {
+    return 'classico';
+  }
+}
+
+function writeSelectedSkin(skinId: string): void {
+  try {
+    window.localStorage.setItem(SKIN_STORAGE_KEY, skinId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function createObstacle(spawnX: number, score: number): Obstacle {
   const roll = Math.random();
-  if (roll < 0.3) {
-    return { x: spawnX, width: 12, height: 22, kind: 'cactus-sm' };
+  if (score >= 60 && roll < 0.34) {
+    const high = Math.random() < 0.55;
+    return {
+      x: spawnX,
+      y: high ? GROUND_Y - 36 : GROUND_Y - 18,
+      width: 24,
+      height: 15,
+      kind: high ? 'ptero-high' : 'ptero-low',
+      wingPhase: 0,
+    };
   }
-  if (roll < 0.6) {
-    return { x: spawnX, width: 14, height: 30, kind: 'cactus-lg' };
+  if (roll < 0.52) {
+    return { x: spawnX, y: GROUND_Y - 22, width: 12, height: 22, kind: 'cactus-sm', wingPhase: 0 };
   }
-  if (roll < 0.82) {
-    return { x: spawnX, width: 22, height: 24, kind: 'cactus-pair' };
+  if (roll < 0.72) {
+    return { x: spawnX, y: GROUND_Y - 30, width: 14, height: 30, kind: 'cactus-lg', wingPhase: 0 };
   }
-  return { x: spawnX, width: 20, height: 15, kind: 'rock' };
+  if (roll < 0.88) {
+    return { x: spawnX, y: GROUND_Y - 24, width: 22, height: 24, kind: 'cactus-pair', wingPhase: 0 };
+  }
+  return { x: spawnX, y: GROUND_Y - 15, width: 20, height: 15, kind: 'rock', wingPhase: 0 };
 }
 
 function drawPixelDino(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
+  ducking: boolean,
   grounded: boolean,
   stepPhase: number,
   dead: boolean,
+  skin: DinoSkin,
+  hasShield: boolean,
+  hasMagnet: boolean,
+  nowMs: number,
 ): void {
   const px = Math.round(x);
   const py = Math.round(y);
+  const bodyColor = dead ? '#f87171' : skin.bodyColor;
+  const bellyColor = dead ? '#fecaca' : skin.bellyColor;
+  const ridgeColor = dead ? '#dc2626' : skin.accentColor;
 
-  const bodyColor = dead ? '#f87171' : '#34d399';
-  const bellyColor = dead ? '#fecaca' : '#a7f3d0';
-  const ridgeColor = dead ? '#dc2626' : '#059669';
+  if (hasMagnet) {
+    const pulse = Math.floor(nowMs / 120) % 2 === 0 ? 1 : 0;
+    const w = (ducking ? DINO_DUCK_W : DINO_STAND_W) + 6 + pulse * 2;
+    const h = (ducking ? DINO_DUCK_H : DINO_STAND_H) + 6 + pulse * 2;
+    const mx = px - 3 - pulse;
+    const my = py - 3 - pulse;
+    ctx.fillStyle = '#f472b6';
+    ctx.fillRect(mx, my, 5, 2);
+    ctx.fillRect(mx + w - 5, my, 5, 2);
+    ctx.fillRect(mx, my + h - 2, 5, 2);
+    ctx.fillRect(mx + w - 5, my + h - 2, 5, 2);
+  }
+
+  if (hasShield) {
+    const w = (ducking ? DINO_DUCK_W : DINO_STAND_W) + 8;
+    const h = (ducking ? DINO_DUCK_H : DINO_STAND_H) + 8;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px - 4, py - 4, w, h);
+  }
+
+  if (ducking && grounded) {
+    // Low-profile horizontal sprint pose
+    ctx.fillStyle = bodyColor;
+    ctx.fillRect(px - 4, py + 5, 7, 4);
+    ctx.fillRect(px + 3, py + 3, 15, 9);
+    ctx.fillRect(px + 17, py + 1, 11, 8);
+    ctx.fillStyle = bellyColor;
+    ctx.fillRect(px + 6, py + 8, 10, 4);
+    ctx.fillStyle = ridgeColor;
+    ctx.fillRect(px + 5, py + 1, 3, 2);
+    ctx.fillRect(px + 10, py + 1, 3, 2);
+    ctx.fillStyle = '#090705';
+    ctx.fillRect(px + 22, py + 3, 2, 2);
+
+    ctx.fillStyle = bodyColor;
+    if (stepPhase % 2 === 0) {
+      ctx.fillRect(px + 6, py + 12, 3, 4);
+      ctx.fillRect(px + 13, py + 12, 3, 2);
+    } else {
+      ctx.fillRect(px + 6, py + 12, 3, 2);
+      ctx.fillRect(px + 13, py + 12, 3, 4);
+    }
+    return;
+  }
 
   // Tail
   ctx.fillStyle = bodyColor;
-  ctx.fillRect(px, py + 9, 4, 5);
-  ctx.fillRect(px - 2, py + 7, 3, 4);
+  ctx.fillRect(px, py + 12, 5, 6);
+  ctx.fillRect(px - 3, py + 9, 4, 5);
 
   // Torso
-  ctx.fillRect(px + 4, py + 8, 10, 9);
-  ctx.fillRect(px + 6, py + 6, 8, 11);
+  ctx.fillRect(px + 5, py + 10, 11, 12);
+  ctx.fillRect(px + 7, py + 8, 9, 14);
 
   // Belly highlight
   ctx.fillStyle = bellyColor;
-  ctx.fillRect(px + 10, py + 10, 3, 6);
+  ctx.fillRect(px + 11, py + 12, 4, 8);
 
   // Head & snout
   ctx.fillStyle = bodyColor;
-  ctx.fillRect(px + 9, py + 1, 10, 7);
-  ctx.fillRect(px + 11, py, 7, 2);
-  // Jaw
-  ctx.fillRect(px + 12, py + 7, 6, 2);
+  ctx.fillRect(px + 10, py + 1, 12, 9);
+  ctx.fillRect(px + 12, py, 8, 2);
+  ctx.fillRect(px + 14, py + 9, 7, 2);
 
   // Back pixel spikes
   ctx.fillStyle = ridgeColor;
-  ctx.fillRect(px + 7, py + 2, 2, 3);
-  ctx.fillRect(px + 5, py + 5, 2, 3);
+  ctx.fillRect(px + 8, py + 3, 2, 3);
+  ctx.fillRect(px + 5, py + 7, 2, 3);
+  ctx.fillRect(px + 3, py + 11, 2, 3);
 
   // Little arm
   ctx.fillStyle = bodyColor;
-  ctx.fillRect(px + 14, py + 11, 3, 2);
+  ctx.fillRect(px + 16, py + 14, 3, 2);
 
   // Eye
-  ctx.fillStyle = '#1e1713';
+  ctx.fillStyle = '#090705';
   if (dead) {
-    ctx.fillRect(px + 12, py + 2, 1, 1);
-    ctx.fillRect(px + 14, py + 2, 1, 1);
-    ctx.fillRect(px + 13, py + 3, 1, 1);
-    ctx.fillRect(px + 12, py + 4, 1, 1);
-    ctx.fillRect(px + 14, py + 4, 1, 1);
+    ctx.fillRect(px + 14, py + 3, 1, 1);
+    ctx.fillRect(px + 16, py + 3, 1, 1);
+    ctx.fillRect(px + 15, py + 4, 1, 1);
+    ctx.fillRect(px + 14, py + 5, 1, 1);
+    ctx.fillRect(px + 16, py + 5, 1, 1);
   } else {
-    ctx.fillRect(px + 13, py + 2, 2, 2);
+    ctx.fillRect(px + 15, py + 3, 2, 2);
   }
 
   // Legs
   ctx.fillStyle = bodyColor;
   if (!grounded) {
-    ctx.fillRect(px + 6, py + 17, 3, 4);
-    ctx.fillRect(px + 11, py + 16, 3, 4);
+    ctx.fillRect(px + 7, py + 22, 3, 5);
+    ctx.fillRect(px + 12, py + 21, 3, 5);
   } else if (stepPhase % 2 === 0) {
-    ctx.fillRect(px + 6, py + 17, 3, 5);
-    ctx.fillRect(px + 11, py + 17, 3, 3);
+    ctx.fillRect(px + 7, py + 22, 3, 6);
+    ctx.fillRect(px + 12, py + 22, 3, 3);
   } else {
-    ctx.fillRect(px + 6, py + 17, 3, 3);
-    ctx.fillRect(px + 11, py + 17, 3, 5);
+    ctx.fillRect(px + 7, py + 22, 3, 3);
+    ctx.fillRect(px + 12, py + 22, 3, 6);
   }
 }
 
@@ -139,115 +338,239 @@ function drawSingleCactus(
   bottomY: number,
   w: number,
   h: number,
+  biome: BiomeId,
 ): void {
   const px = Math.round(x);
   const topY = bottomY - h;
+  const mainCol = biome === 'espaco' ? '#a855f7' : biome === 'floresta_neon' ? '#22c55e' : '#10b981';
+  const darkCol = biome === 'espaco' ? '#6b21a8' : '#047857';
+  const spineCol = biome === 'espaco' ? '#f0abfc' : '#a7f3d0';
 
-  // Trunk
-  ctx.fillStyle = '#10b981';
+  ctx.fillStyle = mainCol;
   ctx.fillRect(px + Math.floor(w / 2) - 2, topY + 1, 5, h - 1);
   ctx.fillRect(px + Math.floor(w / 2) - 1, topY, 3, 2);
-
-  // Arms
   ctx.fillRect(px, topY + 6, 3, 7);
   ctx.fillRect(px + 2, topY + 11, 3, 2);
   ctx.fillRect(px + w - 3, topY + 4, 3, 8);
   ctx.fillRect(px + w - 5, topY + 10, 3, 2);
 
-  // Pixel shading & spines
-  ctx.fillStyle = '#047857';
+  ctx.fillStyle = darkCol;
   ctx.fillRect(px + Math.floor(w / 2) + 1, topY + 2, 2, h - 2);
-  ctx.fillStyle = '#a7f3d0';
+  ctx.fillStyle = spineCol;
   ctx.fillRect(px + Math.floor(w / 2) - 2, topY + 4, 1, 1);
   ctx.fillRect(px + Math.floor(w / 2) - 2, topY + 12, 1, 1);
 }
 
-function drawObstacle(ctx: CanvasRenderingContext2D, obs: Obstacle): void {
+function drawObstacle(ctx: CanvasRenderingContext2D, obs: Obstacle, biome: BiomeId): void {
   const px = Math.round(obs.x);
+  if (obs.kind === 'ptero-high' || obs.kind === 'ptero-low') {
+    const py = Math.round(obs.y);
+    const wingUp = Math.sin(obs.wingPhase) >= 0;
+    // Beak & body
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(px + 6, py + 5, 13, 6);
+    ctx.fillStyle = '#fda4af';
+    ctx.fillRect(px, py + 6, 7, 3);
+    ctx.fillStyle = '#9f1239';
+    ctx.fillRect(px + 10, py + 3, 5, 2);
+    ctx.fillRect(px + 19, py + 7, 5, 2);
+    // Wing flap
+    ctx.fillStyle = wingUp ? '#fb7185' : '#be123c';
+    if (wingUp) {
+      ctx.fillRect(px + 9, py - 4, 6, 9);
+    } else {
+      ctx.fillRect(px + 9, py + 9, 6, 8);
+    }
+    // Eye
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(px + 6, py + 6, 2, 2);
+    return;
+  }
+
   if (obs.kind === 'cactus-sm' || obs.kind === 'cactus-lg') {
-    drawSingleCactus(ctx, px, GROUND_Y, obs.width, obs.height);
+    drawSingleCactus(ctx, px, GROUND_Y, obs.width, obs.height, biome);
   } else if (obs.kind === 'cactus-pair') {
-    drawSingleCactus(ctx, px, GROUND_Y, 10, 24);
-    drawSingleCactus(ctx, px + 11, GROUND_Y, 10, 18);
+    drawSingleCactus(ctx, px, GROUND_Y, 10, 24, biome);
+    drawSingleCactus(ctx, px + 11, GROUND_Y, 10, 18, biome);
   } else {
-    // Pixel rock
     const topY = GROUND_Y - obs.height;
     ctx.fillStyle = '#78716c';
     ctx.fillRect(px + 3, topY + 2, 14, obs.height - 2);
     ctx.fillRect(px + 1, topY + 5, 18, obs.height - 5);
     ctx.fillRect(px + 6, topY, 8, 3);
-
-    // Rock highlight & moss
     ctx.fillStyle = '#a8a29e';
     ctx.fillRect(px + 6, topY + 1, 5, 2);
-    ctx.fillRect(px + 3, topY + 6, 4, 3);
-
     ctx.fillStyle = '#44403c';
     ctx.fillRect(px + 11, topY + 7, 7, obs.height - 7);
-
-    ctx.fillStyle = '#34d399';
+    ctx.fillStyle = biome === 'espaco' ? '#a855f7' : '#34d399';
     ctx.fillRect(px + 4, topY + 2, 4, 2);
+  }
+}
+
+function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, nowMs: number): void {
+  const px = Math.round(pk.x);
+  const py = Math.round(pk.y + Math.sin(nowMs / 150) * 2);
+  const borderCol =
+    pk.kind === 'shield' ? '#38bdf8' : pk.kind === 'magnet' ? '#f472b6' : '#fbbf24';
+
+  ctx.fillStyle = borderCol;
+  ctx.fillRect(px - 7, py - 7, 14, 14);
+  ctx.fillStyle = '#090705';
+  ctx.fillRect(px - 5, py - 5, 10, 10);
+
+  if (pk.kind === 'shield') {
+    ctx.fillStyle = '#7dd3fc';
+    ctx.fillRect(px - 3, py - 3, 6, 4);
+    ctx.fillRect(px - 2, py + 1, 4, 2);
+    ctx.fillRect(px - 1, py + 3, 2, 1);
+  } else if (pk.kind === 'magnet') {
+    ctx.fillStyle = '#f472b6';
+    ctx.fillRect(px - 3, py - 3, 2, 5);
+    ctx.fillRect(px + 1, py - 3, 2, 5);
+    ctx.fillRect(px - 3, py + 1, 6, 2);
+  } else {
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(px - 1, py - 4, 2, 8);
+    ctx.fillRect(px - 4, py - 1, 8, 2);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(px - 2, py - 2, 4, 4);
   }
 }
 
 export const DinoMinigame: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const statusRef = useRef<RunnerStatus>('ready');
-  const dinoYRef = useRef<number>(GROUND_Y - DINO_H);
+  const dinoYRef = useRef<number>(GROUND_Y - DINO_STAND_H);
   const dinoVyRef = useRef<number>(0);
+  const jumpsLeftRef = useRef<number>(2);
+  const duckingRef = useRef<boolean>(false);
+  const shieldRef = useRef<boolean>(false);
+  const magnetTimerRef = useRef<number>(0);
+  const invulnRef = useRef<number>(0);
   const speedRef = useRef<number>(BASE_SPEED);
-  const distanceRef = useRef<number>(0);
-  const obstaclesRef = useRef<Obstacle[]>([]);
-  const nextSpawnGapRef = useRef<number>(170);
+  const distanceScoreRef = useRef<number>(0);
   const groundScrollRef = useRef<number>(0);
+  const biomeRef = useRef<BiomeId>('deserto');
+  const obstaclesRef = useRef<Obstacle[]>([]);
+  const pickupsRef = useRef<Pickup[]>([]);
+  const nextSpawnGapRef = useRef<number>(175);
+  const pickupCooldownRef = useRef<number>(2.5);
+  const bossTimerRef = useRef<number>(0);
+  const bossAttackCdRef = useRef<number>(1.3);
+  const nextBossAtRef = useRef<number>(1000);
+  const bossAttacksRef = useRef<BossAttack[]>([]);
+  const dustRef = useRef<DustParticle[]>([]);
+  const popupsRef = useRef<FloatingPopup[]>([]);
   const cloudsRef = useRef<Cloud[]>([
-    { x: 64, y: 26, w: 28, speed: 14 },
-    { x: 205, y: 42, w: 34, speed: 10 },
-    { x: 320, y: 22, w: 24, speed: 17 },
+    { x: 70, y: 26, w: 30, speed: 14 },
+    { x: 220, y: 42, w: 36, speed: 10 },
+    { x: 370, y: 22, w: 26, speed: 17 },
   ]);
   const collisionTimeRef = useRef<number>(0);
-  const scoreRef = useRef<number>(0);
-  const hiScoreRef = useRef<number>(readHighScore());
 
   const [status, setStatus] = useState<RunnerStatus>('ready');
   const [score, setScore] = useState<number>(0);
-  const [highScore, setHighScore] = useState<number>(hiScoreRef.current);
+  const [highScore, setHighScore] = useState<number>(() => readHighScore());
+  const [selectedSkinId, setSelectedSkinId] = useState<string>(() => readSelectedSkin());
+  const [biome, setBiome] = useState<BiomeId>('deserto');
+  const [hasShield, setHasShield] = useState<boolean>(false);
+  const [magnetSec, setMagnetSec] = useState<number>(0);
+  const [bossActive, setBossActive] = useState<boolean>(false);
+
+  const hiScoreRef = useRef<number>(highScore);
+  const skinRef = useRef<DinoSkin>(
+    DINO_SKINS.find((s) => s.id === selectedSkinId) ?? DINO_SKINS[0],
+  );
+
+  useEffect(() => {
+    skinRef.current = DINO_SKINS.find((s) => s.id === selectedSkinId) ?? DINO_SKINS[0];
+    writeSelectedSkin(selectedSkinId);
+  }, [selectedSkinId]);
+
+  const spawnDust = useCallback((x: number, y: number, color: string, count = 5) => {
+    for (let i = 0; i < count; i++) {
+      dustRef.current.push({
+        x,
+        y,
+        vx: -45 - Math.random() * 65,
+        vy: -18 - Math.random() * 44,
+        life: 0.25 + Math.random() * 0.2,
+        color,
+      });
+    }
+    if (dustRef.current.length > 48) {
+      dustRef.current.splice(0, dustRef.current.length - 48);
+    }
+  }, []);
+
+  const addPopup = useCallback((x: number, y: number, text: string, color: string) => {
+    popupsRef.current.push({ x, y, text, color, life: 1.05 });
+  }, []);
 
   const resetAndStart = useCallback(() => {
-    dinoYRef.current = GROUND_Y - DINO_H;
+    dinoYRef.current = GROUND_Y - DINO_STAND_H;
     dinoVyRef.current = 0;
+    jumpsLeftRef.current = 2;
+    duckingRef.current = false;
+    shieldRef.current = false;
+    magnetTimerRef.current = 0;
+    invulnRef.current = 0;
     speedRef.current = BASE_SPEED;
-    distanceRef.current = 0;
-    obstaclesRef.current = [createObstacle(CANVAS_W + 40)];
+    distanceScoreRef.current = 0;
+    biomeRef.current = 'deserto';
+    obstaclesRef.current = [createObstacle(CANVAS_W + 40, 0)];
+    pickupsRef.current = [];
     nextSpawnGapRef.current = 180;
-    scoreRef.current = 0;
+    pickupCooldownRef.current = 2.4;
+    bossTimerRef.current = 0;
+    bossAttackCdRef.current = 1.4;
+    nextBossAtRef.current = 1000;
+    bossAttacksRef.current = [];
+    dustRef.current = [];
+    popupsRef.current = [];
     statusRef.current = 'running';
+
     setScore(0);
+    setBiome('deserto');
+    setHasShield(false);
+    setMagnetSec(0);
+    setBossActive(false);
     setStatus('running');
   }, []);
 
   const triggerJumpOrRestart = useCallback(() => {
     if (statusRef.current === 'ready') {
       resetAndStart();
-      dinoVyRef.current = JUMP_VELOCITY;
+      dinoVyRef.current = JUMP_PRIMARY_VY;
+      jumpsLeftRef.current = 1;
       return;
     }
 
     if (statusRef.current === 'gameover') {
-      // Short 140ms guard so a mid-air tap right at collision doesn't skip the restart
       if (performance.now() - collisionTimeRef.current >= 140) {
         resetAndStart();
       }
       return;
     }
 
-    const isGrounded = dinoYRef.current >= GROUND_Y - DINO_H - 0.5;
-    if (isGrounded) {
-      dinoVyRef.current = JUMP_VELOCITY;
+    if (jumpsLeftRef.current > 0) {
+      dinoVyRef.current = jumpsLeftRef.current === 2 ? JUMP_PRIMARY_VY : JUMP_DOUBLE_VY;
+      jumpsLeftRef.current -= 1;
+      spawnDust(DINO_X + 10, GROUND_Y - 2, skinRef.current.bellyColor, 6);
     }
-  }, [resetAndStart]);
+  }, [resetAndStart, spawnDust]);
 
-  // Keyboard listener (stopPropagation so village movement doesn't trigger)
+  const setDuckState = useCallback((isDown: boolean) => {
+    duckingRef.current = isDown;
+    if (isDown && statusRef.current === 'running') {
+      const targetGroundY = GROUND_Y - DINO_STAND_H;
+      if (dinoYRef.current < targetGroundY - 1) {
+        dinoVyRef.current = Math.max(dinoVyRef.current, FAST_FALL_VY);
+      }
+    }
+  }, []);
+
+  // Capture-phase keydown + keyup so village movement is blocked
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
@@ -255,98 +578,350 @@ export const DinoMinigame: React.FC = () => {
         e.preventDefault();
         e.stopPropagation();
         triggerJumpOrRestart();
+      } else if (key === 'arrowdown' || key === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        setDuckState(true);
       } else if (key === 'r' && statusRef.current === 'gameover') {
         e.preventDefault();
         e.stopPropagation();
         resetAndStart();
+      } else if (key === 'enter' && statusRef.current !== 'running') {
+        e.preventDefault();
+        e.stopPropagation();
+        triggerJumpOrRestart();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === 'arrowdown' || key === 's') {
+        e.preventDefault();
+        e.stopPropagation();
+        setDuckState(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [resetAndStart, triggerJumpOrRestart]);
+    window.addEventListener('keyup', handleKeyUp, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+      window.removeEventListener('keyup', handleKeyUp, { capture: true });
+    };
+  }, [resetAndStart, setDuckState, triggerJumpOrRestart]);
 
   // Main animation loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
+    let uiSyncAccum = 0;
 
-    const renderScene = () => {
+    const recordGameOver = () => {
+      statusRef.current = 'gameover';
+      collisionTimeRef.current = performance.now();
+      const finalScore = Math.floor(distanceScoreRef.current);
+      setScore(finalScore);
+      setMagnetSec(0);
+      setBossActive(false);
+      if (finalScore > hiScoreRef.current) {
+        hiScoreRef.current = finalScore;
+        setHighScore(finalScore);
+        writeHighScore(finalScore);
+      }
+      setStatus('gameover');
+    };
+
+    const renderScene = (nowMs: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
       ctx.imageSmoothingEnabled = false;
+      const curBiome = biomeRef.current;
 
-      // Sky gradient (warm night/twilight wood tone)
-      ctx.fillStyle = '#18120f';
-      ctx.fillRect(0, 0, CANVAS_W, GROUND_Y);
+      // Stepped pixel sky bands per biome
+      const skyBands =
+        curBiome === 'floresta_neon'
+          ? ['#061a14', '#0b2b20', '#113a2a']
+          : curBiome === 'espaco'
+            ? ['#0c0a1d', '#171436', '#251e4f']
+            : ['#1c1410', '#2a1c14', '#3d2518'];
+      const bandH = Math.ceil(GROUND_Y / skyBands.length);
+      for (let i = 0; i < skyBands.length; i++) {
+        ctx.fillStyle = skyBands[i];
+        ctx.fillRect(0, i * bandH, CANVAS_W, bandH + 1);
+      }
 
-      // Crescent moon + pixel stars
-      ctx.fillStyle = '#fde68a';
-      ctx.fillRect(334, 18, 10, 10);
-      ctx.fillStyle = '#18120f';
-      ctx.fillRect(338, 18, 7, 7);
-
-      ctx.fillStyle = 'rgba(253, 230, 138, 0.45)';
-      ctx.fillRect(46, 20, 2, 2);
-      ctx.fillRect(140, 14, 2, 2);
-      ctx.fillRect(256, 30, 2, 2);
-      ctx.fillRect(298, 16, 2, 2);
+      // Celestial / Biome Backdrop
+      if (curBiome === 'espaco') {
+        // Twinkling stars & ringed pixel planet
+        ctx.fillStyle = '#e0e7ff';
+        for (let i = 0; i < 18; i++) {
+          const sx = (i * 53 + 17) % (CANVAS_W - 12);
+          const sy = (i * 31 + 11) % (GROUND_Y - 36);
+          if ((Math.floor(nowMs / 300) + i) % 3 !== 0) {
+            ctx.fillRect(sx, sy, 2, 2);
+          }
+        }
+        ctx.fillStyle = '#4c1d95';
+        ctx.fillRect(116, 26, 24, 24);
+        ctx.fillStyle = '#7c3aed';
+        ctx.fillRect(120, 30, 14, 14);
+        ctx.fillStyle = '#c4b5fd';
+        ctx.fillRect(106, 36, 44, 4);
+      } else if (curBiome === 'floresta_neon') {
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(420, 18, 14, 14);
+        ctx.fillStyle = '#061a14';
+        ctx.fillRect(424, 18, 9, 9);
+        const scrollM = Math.floor(groundScrollRef.current * 0.25) % 96;
+        for (let mx = -scrollM; mx < CANVAS_W + 96; mx += 96) {
+          ctx.fillStyle = '#064e3b';
+          ctx.fillRect(mx + 14, GROUND_Y - 34, 26, 34);
+          ctx.fillRect(mx + 20, GROUND_Y - 48, 14, 14);
+          ctx.fillStyle = '#10b981';
+          ctx.fillRect(mx + 26, GROUND_Y - 52, 2, 52);
+        }
+      } else {
+        // Desert crescent moon + pixel mesas
+        ctx.fillStyle = '#fde68a';
+        ctx.fillRect(418, 18, 12, 12);
+        ctx.fillStyle = skyBands[0];
+        ctx.fillRect(422, 18, 8, 8);
+        const scrollM = Math.floor(groundScrollRef.current * 0.2) % 120;
+        for (let mx = -scrollM; mx < CANVAS_W + 120; mx += 120) {
+          ctx.fillStyle = '#4a2c18';
+          ctx.fillRect(mx + 12, GROUND_Y - 22, 68, 22);
+          ctx.fillRect(mx + 24, GROUND_Y - 34, 40, 12);
+        }
+      }
 
       // Pixel clouds
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+      ctx.fillStyle =
+        curBiome === 'espaco'
+          ? 'rgba(196, 181, 253, 0.16)'
+          : curBiome === 'floresta_neon'
+            ? 'rgba(52, 211, 153, 0.16)'
+            : 'rgba(253, 230, 138, 0.18)';
       for (const cloud of cloudsRef.current) {
         const cx = Math.round(cloud.x);
         ctx.fillRect(cx + 4, cloud.y, cloud.w - 8, 5);
         ctx.fillRect(cx, cloud.y + 3, cloud.w, 4);
       }
 
-      // Ground earth
-      ctx.fillStyle = '#291e17';
+      // Ground earth per biome
+      ctx.fillStyle =
+        curBiome === 'espaco'
+          ? '#1e1b4b'
+          : curBiome === 'floresta_neon'
+            ? '#052e16'
+            : '#291e17';
       ctx.fillRect(0, GROUND_Y, CANVAS_W, CANVAS_H - GROUND_Y);
-      ctx.fillStyle = '#a16207';
+
+      ctx.fillStyle =
+        curBiome === 'espaco'
+          ? '#8b5cf6'
+          : curBiome === 'floresta_neon'
+            ? '#4ade80'
+            : '#d97706';
       ctx.fillRect(0, GROUND_Y, CANVAS_W, 2);
 
-      // Scrolling pebbles/grass pixels
       const scroll = Math.floor(groundScrollRef.current);
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 20; i++) {
         const gx = ((i * 28 - scroll) % CANVAS_W + CANVAS_W) % CANVAS_W;
-        ctx.fillStyle = i % 3 === 0 ? '#34d399' : '#78350f';
-        ctx.fillRect(gx, GROUND_Y - 1, 3, 1);
-        ctx.fillStyle = '#573b2a';
-        ctx.fillRect((gx + 11) % CANVAS_W, GROUND_Y + 7 + (i % 4) * 3, 4, 2);
+        ctx.fillStyle =
+          curBiome === 'espaco'
+            ? '#6366f1'
+            : curBiome === 'floresta_neon'
+              ? '#22c55e'
+              : '#78350f';
+        ctx.fillRect(gx, GROUND_Y + 6 + (i % 4) * 5, 6, 2);
+      }
+
+      // Pickups
+      for (const pk of pickupsRef.current) {
+        drawPickup(ctx, pk, nowMs);
       }
 
       // Obstacles
       for (const obs of obstaclesRef.current) {
-        drawObstacle(ctx, obs);
+        drawObstacle(ctx, obs, curBiome);
+      }
+
+      // MECHA-REX Boss & Telegraphed Lane Beams
+      if (bossTimerRef.current > 0) {
+        const bx = CANVAS_W - 56;
+        const by = Math.round(72 + Math.sin(nowMs * 0.006) * 7);
+        const flameLen = Math.floor(nowMs / 80) % 2 === 0 ? 10 : 16;
+
+        // Thruster flame
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(bx + 14, by + 4, flameLen, 8);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(bx + 14, by + 6, flameLen - 4, 4);
+
+        // Mecha-Rex head
+        ctx.fillStyle = '#090705';
+        ctx.fillRect(bx - 22, by - 16, 38, 22);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(bx - 20, by - 14, 34, 18);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(bx - 20, by - 14, 34, 4);
+        // Crimson visor
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(bx - 16, by - 9, 14, 5);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(bx - 13, by - 8, 6, 2);
+        // Mechanical jaw teeth
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(bx - 18, by + 4, 28, 7);
+        ctx.fillStyle = '#fef3c7';
+        for (let tx = -15; tx <= 3; tx += 6) {
+          ctx.fillRect(bx + tx, by + 4, 3, 4);
+        }
+
+        ctx.font = 'bold 9px "Silkscreen", monospace';
+        ctx.fillStyle = '#fda4af';
+        ctx.textAlign = 'center';
+        ctx.fillText('MECHA-REX', bx - 4, by + 22);
+      }
+
+      for (const ba of bossAttacksRef.current) {
+        const laneY = ba.lane === 'high' ? GROUND_Y - 36 : GROUND_Y - 18;
+        if (ba.telegraph > 0) {
+          ctx.fillStyle = 'rgba(244, 63, 94, 0.25)';
+          ctx.fillRect(0, laneY, CANVAS_W, 16);
+          ctx.fillStyle = '#fb7185';
+          for (let dx = 0; dx < CANVAS_W; dx += 16) {
+            ctx.fillRect(dx, laneY, 8, 2);
+            ctx.fillRect(dx, laneY + 14, 8, 2);
+          }
+          ctx.font = 'bold 9px "Silkscreen", monospace';
+          ctx.fillStyle = '#fef3c7';
+          ctx.textAlign = 'left';
+          ctx.fillText(
+            ba.lane === 'high' ? 'ABAIXE! (S / ↓)' : 'PULE! (↑)',
+            12,
+            laneY + 11,
+          );
+        } else {
+          ctx.fillStyle = '#f43f5e';
+          ctx.fillRect(0, laneY + 1, CANVAS_W, 14);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(0, laneY + 5, CANVAS_W, 6);
+        }
       }
 
       // Dino
-      const grounded = dinoYRef.current >= GROUND_Y - DINO_H - 0.5;
-      const stepPhase = Math.floor(distanceRef.current / 18);
+      const isDuck = duckingRef.current && jumpsLeftRef.current === 2;
+      const dinoH = isDuck ? DINO_DUCK_H : DINO_STAND_H;
+      const grounded = dinoYRef.current >= GROUND_Y - dinoH - 0.5;
+      const stepPhase = Math.floor(groundScrollRef.current / 18);
+
+      ctx.save();
+      if (invulnRef.current > 0 && Math.floor(nowMs / 65) % 2 === 0) {
+        ctx.globalAlpha = 0.45;
+      }
       drawPixelDino(
         ctx,
         DINO_X,
         dinoYRef.current,
+        isDuck,
         grounded,
         stepPhase,
         statusRef.current === 'gameover',
+        skinRef.current,
+        shieldRef.current,
+        magnetTimerRef.current > 0,
+        nowMs,
       );
+      ctx.restore();
+
+      // Dust particles
+      for (const p of dustRef.current) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life * 2.5);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);
+        ctx.restore();
+      }
+
+      // Floating popups
+      ctx.font = 'bold 10px "Silkscreen", monospace';
+      ctx.textAlign = 'center';
+      for (const pp of popupsRef.current) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, pp.life * 1.4);
+        ctx.fillStyle = '#090705';
+        ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
+        ctx.fillStyle = pp.color;
+        ctx.fillText(pp.text, Math.round(pp.x), Math.round(pp.y));
+        ctx.restore();
+      }
     };
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (statusRef.current === 'running') {
-        // Speed ramp
-        speedRef.current = Math.min(MAX_SPEED, BASE_SPEED + distanceRef.current * 0.022);
+        speedRef.current = Math.min(MAX_SPEED, speedRef.current + dt * 6.5);
         const movePx = speedRef.current * dt;
-        distanceRef.current += movePx;
         groundScrollRef.current += movePx;
+        distanceScoreRef.current += dt * 18;
+
+        // Dynamic Biome every 400 pts
+        const cycle = distanceScoreRef.current % 1200;
+        const nextBiome: BiomeId =
+          cycle < 400 ? 'deserto' : cycle < 800 ? 'floresta_neon' : 'espaco';
+        if (nextBiome !== biomeRef.current) {
+          biomeRef.current = nextBiome;
+          setBiome(nextBiome);
+          addPopup(
+            CANVAS_W / 2,
+            52,
+            `BIOMA: ${BIOME_META[nextBiome].label.toUpperCase()}`,
+            nextBiome === 'espaco'
+              ? '#c4b5fd'
+              : nextBiome === 'floresta_neon'
+                ? '#4ade80'
+                : '#fbbf24',
+          );
+        }
+
+        // Boss Event every 1000 pts (MECHA-REX)
+        if (distanceScoreRef.current >= nextBossAtRef.current && bossTimerRef.current <= 0) {
+          bossTimerRef.current = 10.5;
+          bossAttackCdRef.current = 1.1;
+          nextBossAtRef.current += 1000;
+          setBossActive(true);
+          addPopup(CANVAS_W / 2, 68, 'CHEFE: MECHA-REX!', '#fb7185');
+        }
+
+        if (bossTimerRef.current > 0) {
+          bossTimerRef.current -= dt;
+          bossAttackCdRef.current -= dt;
+          if (bossAttackCdRef.current <= 0) {
+            bossAttackCdRef.current = 2.05;
+            bossAttacksRef.current.push({
+              lane: Math.random() < 0.5 ? 'high' : 'low',
+              telegraph: 0.85,
+              active: 0.45,
+            });
+          }
+          if (bossTimerRef.current <= 0) {
+            bossTimerRef.current = 0;
+            setBossActive(false);
+            distanceScoreRef.current += 250;
+            addPopup(CANVAS_W / 2, 62, 'MECHA-REX DERROTADO! +250', '#fde047');
+          }
+        }
+
+        if (invulnRef.current > 0) invulnRef.current = Math.max(0, invulnRef.current - dt);
+        if (magnetTimerRef.current > 0) {
+          magnetTimerRef.current = Math.max(0, magnetTimerRef.current - dt);
+        }
 
         // Clouds
         for (const cloud of cloudsRef.current) {
@@ -356,43 +931,67 @@ export const DinoMinigame: React.FC = () => {
           }
         }
 
-        // Dino physics
-        dinoVyRef.current += GRAVITY * dt;
+        // Dino physics (low-gravity in Space biome!)
+        const isGrounded = jumpsLeftRef.current === 2;
+        const dinoH = duckingRef.current && isGrounded ? DINO_DUCK_H : DINO_STAND_H;
+        const dinoW = duckingRef.current && isGrounded ? DINO_DUCK_W : DINO_STAND_W;
+        const gravity = biomeRef.current === 'espaco' ? GRAVITY_SPACE : GRAVITY_NORMAL;
+
+        dinoVyRef.current += gravity * dt;
         dinoYRef.current += dinoVyRef.current * dt;
-        if (dinoYRef.current >= GROUND_Y - DINO_H) {
-          dinoYRef.current = GROUND_Y - DINO_H;
+        if (dinoYRef.current >= GROUND_Y - dinoH) {
+          dinoYRef.current = GROUND_Y - dinoH;
           dinoVyRef.current = 0;
+          jumpsLeftRef.current = 2;
         }
 
-        // Obstacles move & spawn
+        // Obstacles move & spawn (pause spawning during active Mecha-Rex boss event)
         const nextObstacles: Obstacle[] = [];
         for (const obs of obstaclesRef.current) {
           obs.x -= movePx;
-          if (obs.x + obs.width > -10) {
+          obs.wingPhase += dt * 11;
+          if (obs.x + obs.width > -12) {
             nextObstacles.push(obs);
           }
         }
         obstaclesRef.current = nextObstacles;
 
-        const lastObs = nextObstacles[nextObstacles.length - 1];
-        if (!lastObs || CANVAS_W - (lastObs.x + lastObs.width) >= nextSpawnGapRef.current) {
-          obstaclesRef.current.push(createObstacle(CANVAS_W + 16));
-          const minGap = 105 + (speedRef.current - BASE_SPEED) * 0.35;
-          nextSpawnGapRef.current = minGap + Math.random() * 110;
+        if (bossTimerRef.current <= 0) {
+          const lastObs = nextObstacles[nextObstacles.length - 1];
+          if (!lastObs || CANVAS_W - (lastObs.x + lastObs.width) >= nextSpawnGapRef.current) {
+            obstaclesRef.current.push(createObstacle(CANVAS_W + 16, distanceScoreRef.current));
+            const minGap = 110 + (speedRef.current - BASE_SPEED) * 0.34;
+            nextSpawnGapRef.current = minGap + Math.random() * 105;
+          }
         }
 
-        // Forgiving hitbox collision
+        // Pickups spawn
+        pickupCooldownRef.current -= dt;
+        if (pickupCooldownRef.current <= 0) {
+          pickupCooldownRef.current = 3.0 + Math.random() * 2.4;
+          const roll = Math.random();
+          let kind: PickupKind = 'star';
+          if (!shieldRef.current && roll < 0.22) kind = 'shield';
+          else if (magnetTimerRef.current <= 0 && roll >= 0.22 && roll < 0.44) kind = 'magnet';
+          pickupsRef.current.push({
+            x: CANVAS_W + 24,
+            y: GROUND_Y - 26 - Math.random() * 44,
+            kind,
+          });
+        }
+
+        // Collision checks
         const dinoBox = {
-          x: DINO_X + 5,
-          y: dinoYRef.current + 4,
-          w: DINO_W - 8,
-          h: DINO_H - 6,
+          x: DINO_X + 4,
+          y: dinoYRef.current + 3,
+          w: dinoW - 8,
+          h: dinoH - 5,
         };
 
         for (const obs of obstaclesRef.current) {
           const obsBox = {
             x: obs.x + 2,
-            y: GROUND_Y - obs.height + 3,
+            y: obs.y + 2,
             w: obs.width - 4,
             h: obs.height - 4,
           };
@@ -403,72 +1002,199 @@ export const DinoMinigame: React.FC = () => {
             dinoBox.y < obsBox.y + obsBox.h &&
             dinoBox.y + dinoBox.h > obsBox.y;
 
-          if (overlapped) {
-            statusRef.current = 'gameover';
-            collisionTimeRef.current = performance.now();
-            setStatus('gameover');
-            break;
+          if (overlapped && invulnRef.current <= 0) {
+            if (shieldRef.current) {
+              shieldRef.current = false;
+              invulnRef.current = 0.9;
+              setHasShield(false);
+              spawnDust(obs.x, obs.y + 6, '#38bdf8', 12);
+              addPopup(DINO_X + 12, dinoYRef.current - 6, 'ESCUDO!', '#38bdf8');
+              obs.x = -200;
+            } else {
+              recordGameOver();
+              break;
+            }
           }
         }
 
-        // Score update
-        const currentScore = Math.floor(distanceRef.current / 10);
-        if (currentScore !== scoreRef.current) {
-          scoreRef.current = currentScore;
-          setScore(currentScore);
-          if (currentScore > hiScoreRef.current) {
-            hiScoreRef.current = currentScore;
-            setHighScore(currentScore);
-            writeHighScore(currentScore);
+        // Boss attacks collision
+        for (const ba of bossAttacksRef.current) {
+          if (ba.telegraph > 0) {
+            ba.telegraph -= dt;
+          } else {
+            ba.active -= dt;
+            const laneY = ba.lane === 'high' ? GROUND_Y - 36 : GROUND_Y - 18;
+            const laneH = 16;
+            const hitBoss =
+              invulnRef.current <= 0 &&
+              dinoBox.y < laneY + laneH &&
+              dinoBox.y + dinoBox.h > laneY;
+            if (hitBoss) {
+              if (shieldRef.current) {
+                shieldRef.current = false;
+                invulnRef.current = 0.9;
+                setHasShield(false);
+                addPopup(DINO_X + 12, dinoYRef.current - 6, 'ESCUDO!', '#38bdf8');
+              } else {
+                recordGameOver();
+                break;
+              }
+            }
+          }
+        }
+        bossAttacksRef.current = bossAttacksRef.current.filter((ba) => ba.active > 0);
+
+        // Pickups update + magnet attraction
+        const dinoCx = DINO_X + dinoW / 2;
+        const dinoCy = dinoYRef.current + dinoH / 2;
+        const keptPickups: Pickup[] = [];
+        for (const pk of pickupsRef.current) {
+          if (magnetTimerRef.current > 0 && pk.kind === 'star') {
+            const dx = dinoCx - pk.x;
+            const dy = dinoCy - pk.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 190 && dist > 1) {
+              pk.x += (dx / dist) * 320 * dt;
+              pk.y += (dy / dist) * 320 * dt;
+            } else {
+              pk.x -= movePx;
+            }
+          } else {
+            pk.x -= movePx;
+          }
+
+          if (Math.hypot(pk.x - dinoCx, pk.y - dinoCy) < 20) {
+            if (pk.kind === 'shield') {
+              shieldRef.current = true;
+              setHasShield(true);
+              spawnDust(pk.x, pk.y, '#38bdf8', 10);
+              addPopup(pk.x, pk.y - 6, 'ESCUDO!', '#38bdf8');
+            } else if (pk.kind === 'magnet') {
+              magnetTimerRef.current = 8.0;
+              setMagnetSec(8);
+              spawnDust(pk.x, pk.y, '#f472b6', 10);
+              addPopup(pk.x, pk.y - 6, 'ÍMÃ 8s!', '#f472b6');
+            } else {
+              const bonus = magnetTimerRef.current > 0 ? 75 : 50;
+              distanceScoreRef.current += bonus;
+              spawnDust(pk.x, pk.y, '#fde047', 8);
+              addPopup(pk.x, pk.y - 6, `+${bonus} ★`, '#fde047');
+            }
+            continue;
+          }
+          if (pk.x > -24) keptPickups.push(pk);
+        }
+        pickupsRef.current = keptPickups;
+
+        // Sync score & HUD timers
+        uiSyncAccum += dt;
+        if (uiSyncAccum >= 0.08) {
+          uiSyncAccum = 0;
+          const curScore = Math.floor(distanceScoreRef.current);
+          setScore(curScore);
+          setMagnetSec(Math.ceil(magnetTimerRef.current));
+          if (curScore > hiScoreRef.current) {
+            hiScoreRef.current = curScore;
+            setHighScore(curScore);
+            writeHighScore(curScore);
           }
         }
       }
 
-      renderScene();
+      // Dust & popups decay
+      dustRef.current = dustRef.current.filter((p) => {
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        return p.life > 0;
+      });
+      popupsRef.current = popupsRef.current.filter((pp) => {
+        pp.life -= dt;
+        pp.y -= 26 * dt;
+        return pp.life > 0;
+      });
+
+      renderScene(now);
       rafId = window.requestAnimationFrame(tick);
     };
 
-    renderScene();
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, []);
+  }, [addPopup, spawnDust]);
+
+  const biomeMeta = BIOME_META[biome];
+  const bestForUnlock = Math.max(highScore, score);
 
   return (
-    <div className="w-full max-w-[480px] mx-auto flex flex-col gap-3 select-none text-amber-50">
-      {/* HUD */}
-      <div className="flex items-center justify-between gap-2 rounded-xl bg-[#1e1713] border border-amber-200/20 px-3 py-2">
+    <div className="quime-pixel-root w-full max-w-[500px] mx-auto flex flex-col gap-2.5 select-none text-amber-50">
+      {/* Arcade Header HUD */}
+      <div className="quime-pixel-panel px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0" />
-          <div className="truncate">
-            <h3 className="text-sm font-semibold tracking-tight text-amber-50 truncate">
+          <span className="inline-block w-2.5 h-2.5 bg-emerald-400 border border-[#090705] shrink-0" />
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-100 truncate">
               Jurassir · Dino Run
             </h3>
-            <p className="text-[11px] text-amber-200/70">Espaço, Seta ↑ ou Toque para pular</p>
+            <p className="quime-pixel-text text-sm leading-none text-amber-200/75 truncate">
+              Espaço / ↑: Pulo Duplo · S / ↓: Abaixar
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-amber-200/60">Distância</div>
-            <div className="text-sm font-bold tabular-nums text-emerald-400">{score}</div>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="quime-pixel-slot px-2 py-1 text-right">
+            <div className="text-[9px] uppercase text-amber-200/70">Pontos</div>
+            <div className="text-xs font-bold tabular-nums text-emerald-400">{score}</div>
           </div>
-          <div className="text-right">
-            <div className="text-[10px] uppercase tracking-wider text-amber-200/60 flex items-center justify-end gap-1">
-              <Trophy className="w-3 h-3 text-amber-300" strokeWidth={1.75} />
-              <span>Recorde</span>
+          <div className="quime-pixel-slot px-2 py-1 text-right">
+            <div className="text-[9px] uppercase text-amber-200/70 flex items-center justify-end gap-1">
+              <Trophy className="w-2.5 h-2.5 text-amber-300" strokeWidth={2} />
+              <span>Rec</span>
             </div>
-            <div className="text-sm font-bold tabular-nums text-amber-300">{highScore}</div>
+            <div className="text-xs font-bold tabular-nums text-amber-300">{highScore}</div>
           </div>
 
-          <button
-            type="button"
-            onClick={resetAndStart}
-            aria-label="Reiniciar Jurassir Dino Run"
-            className="p-2 rounded-lg bg-amber-200/10 hover:bg-amber-200/20 border border-amber-200/20 text-amber-100 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" strokeWidth={1.75} />
-          </button>
+          <AccessibleTooltip content="Reiniciar Jurassir Dino Run" side="bottom">
+            <button
+              type="button"
+              onClick={resetAndStart}
+              aria-label="Reiniciar Jurassir Dino Run"
+              className="quime-pixel-btn w-8 h-8 inline-flex items-center justify-center cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" strokeWidth={2} />
+            </button>
+          </AccessibleTooltip>
         </div>
+      </div>
+
+      {/* Biome / Boss / Powerup Strip */}
+      <div className="quime-pixel-panel-dark px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className={`px-1.5 py-0.5 border font-bold uppercase ${biomeMeta.badgeClass}`}>
+            {biomeMeta.label}
+          </span>
+          {bossActive && (
+            <span className="px-1.5 py-0.5 bg-rose-500/25 border border-rose-400 text-rose-200 font-bold uppercase inline-flex items-center gap-1">
+              <Flame className="w-3 h-3" strokeWidth={2} />
+              <span>MECHA-REX</span>
+            </span>
+          )}
+          {hasShield && (
+            <span className="px-1.5 py-0.5 bg-sky-500/20 border border-sky-400 text-sky-200 font-bold uppercase inline-flex items-center gap-1">
+              <Shield className="w-3 h-3" strokeWidth={2} />
+              <span>ESCUDO</span>
+            </span>
+          )}
+          {magnetSec > 0 && (
+            <span className="px-1.5 py-0.5 bg-fuchsia-500/20 border border-fuchsia-400 text-fuchsia-200 font-bold uppercase inline-flex items-center gap-1">
+              <Magnet className="w-3 h-3" strokeWidth={2} />
+              <span>ÍMÃ {magnetSec}s</span>
+            </span>
+          )}
+        </div>
+        <span className="quime-pixel-text text-sm leading-none text-amber-200/75">
+          {biomeMeta.hint}
+        </span>
       </div>
 
       {/* Pixel Canvas */}
@@ -477,59 +1203,127 @@ export const DinoMinigame: React.FC = () => {
           e.preventDefault();
           triggerJumpOrRestart();
         }}
-        className="relative rounded-xl overflow-hidden bg-[#18120f] border-2 border-amber-200/25 shadow-inner cursor-pointer touch-manipulation"
+        className="relative quime-pixel-panel-dark p-1 overflow-hidden cursor-pointer touch-manipulation"
       >
         <canvas
           ref={canvasRef}
           width={CANVAS_W}
           height={CANVAS_H}
           style={{ imageRendering: 'pixelated' }}
-          className="block w-full aspect-[16/7]"
+          className="block w-full aspect-[5/2] bg-[#1c1410]"
         />
 
-        {status === 'ready' && (
-          <div className="absolute inset-0 bg-[#1e1713]/65 flex flex-col items-center justify-center gap-2 p-3 text-center">
-            <p className="text-xs sm:text-sm font-medium text-amber-100">
-              Pule cactos e pedras pelo caminho da vila
-            </p>
-            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold">
-              <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Toque ou aperte Espaço</span>
-            </span>
-          </div>
-        )}
-
-        {status === 'gameover' && (
-          <div className="absolute inset-0 bg-[#1e1713]/75 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 p-3 text-center">
-            <p className="text-base font-bold text-amber-300">Jurassir tropeçou!</p>
-            <p className="text-xs text-amber-100/80 tabular-nums">
-              Distância: <strong className="text-emerald-400">{score}</strong>
-            </p>
-            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold">
-              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-              <span>Toque ou aperte Espaço para recomeçar</span>
-            </span>
+        {status !== 'running' && (
+          <div className="absolute inset-0 bg-[#0d0907]/80 flex flex-col items-center justify-center p-3 text-center">
+            <div className="quime-pixel-panel p-3.5 max-w-[320px] w-full flex flex-col items-center gap-2">
+              {status === 'gameover' ? (
+                <>
+                  <p className="text-sm font-bold uppercase text-rose-400">
+                    Jurassir tropeçou!
+                  </p>
+                  <p className="quime-pixel-text text-lg text-amber-100 tabular-nums">
+                    Pontuação: <strong className="text-emerald-400">{score}</strong>
+                  </p>
+                  <span className="quime-pixel-btn-active px-3.5 py-1.5 text-xs font-bold uppercase inline-flex items-center gap-1.5">
+                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>Toque ou Espaço para correr</span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs font-bold uppercase text-amber-300">
+                    Biomas, Chefes e Pulo Duplo!
+                  </p>
+                  <p className="quime-pixel-text text-base leading-tight text-amber-100/85">
+                    Estrelas (+50), Escudo, Ímã, Pterodáctilos e Mecha-Rex a cada 1000 pts.
+                  </p>
+                  <span className="quime-pixel-btn-active px-3.5 py-1.5 text-xs font-bold uppercase inline-flex items-center gap-1.5">
+                    <Play className="w-3.5 h-3.5" strokeWidth={2} />
+                    <span>Toque ou aperte Espaço</span>
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Mobile Jump Button */}
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-[#1e1713] border border-amber-200/20 px-3 py-2">
-        <span className="text-[11px] text-amber-200/75">
-          Velocidade aumenta conforme você corre mais longe.
+      {/* Mobile Duck & Jump Bar */}
+      <div className="quime-pixel-panel px-3 py-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setDuckState(true);
+          }}
+          onPointerUp={() => setDuckState(false)}
+          onPointerLeave={() => setDuckState(false)}
+          onPointerCancel={() => setDuckState(false)}
+          aria-label="Abaixar ou cair rápido"
+          className="quime-pixel-btn px-3.5 py-2 text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
+        >
+          <ArrowDown className="w-4 h-4" strokeWidth={2} />
+          <span>Abaixar</span>
+        </button>
+
+        <span className="quime-pixel-text text-sm text-amber-200/75 hidden sm:inline">
+          Desbloqueie skins batendo recordes
         </span>
+
         <button
           type="button"
           onPointerDown={(e) => {
             e.preventDefault();
             triggerJumpOrRestart();
           }}
-          aria-label="Pular ou reiniciar corrida"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500/20 active:bg-emerald-500/35 border border-emerald-400/40 text-emerald-300 text-xs font-semibold shrink-0 cursor-pointer touch-manipulation"
+          aria-label="Pular duplo ou reiniciar corrida"
+          className="quime-pixel-btn-active px-4 py-2 text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer touch-manipulation"
         >
-          <ArrowUp className="w-4 h-4" strokeWidth={1.75} />
-          <span>{status === 'gameover' ? 'Recomeçar' : 'Pular'}</span>
+          <ArrowUp className="w-4 h-4" strokeWidth={2} />
+          <span>{status === 'gameover' ? 'Recomeçar' : 'Pular (x2)'}</span>
         </button>
+      </div>
+
+      {/* Unlockable Skin Selector */}
+      <div className="quime-pixel-panel px-3 py-2">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-200 mb-2 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-amber-300" strokeWidth={2} />
+          <span>Paleta / Skin do Dino</span>
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+          {DINO_SKINS.map((skin) => {
+            const unlocked = bestForUnlock >= skin.unlockScore;
+            const active = selectedSkinId === skin.id;
+            return (
+              <button
+                key={skin.id}
+                type="button"
+                disabled={!unlocked}
+                onClick={() => setSelectedSkinId(skin.id)}
+                className={`p-1.5 text-left flex flex-col gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  active ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+                }`}
+              >
+                <div className="flex items-center gap-1">
+                  <span
+                    className="w-3.5 h-3.5 border border-[#090705]"
+                    style={{ backgroundColor: skin.bodyColor }}
+                  />
+                  <span
+                    className="w-2.5 h-2.5 border border-[#090705]"
+                    style={{ backgroundColor: skin.accentColor }}
+                  />
+                </div>
+                <span className="text-[9px] font-bold leading-tight truncate w-full">
+                  {skin.name}
+                </span>
+                <span className="quime-pixel-text text-xs leading-none opacity-85">
+                  {unlocked ? (active ? 'Em uso' : 'Livre') : `${skin.unlockScore} pts`}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

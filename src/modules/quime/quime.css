@@ -1,3 +1,110 @@
+@import url('https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=VT323&display=swap');
+
+.quime-pixel-root {
+  font-family: 'Silkscreen', 'Courier New', monospace;
+  image-rendering: pixelated;
+  letter-spacing: 0.01em;
+}
+
+.quime-pixel-text {
+  font-family: 'VT323', 'Courier New', monospace;
+  letter-spacing: 0.02em;
+}
+
+.quime-pixel-panel {
+  background-color: #1c1510;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 0 0 2px #6b5039,
+    inset 0 0 0 4px #2a2018,
+    4px 4px 0 0 #090705;
+  border-radius: 0;
+}
+
+.quime-pixel-panel-dark {
+  background-color: #130e0b;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 0 0 2px #4a3728,
+    3px 3px 0 0 #090705;
+  border-radius: 0;
+}
+
+.quime-pixel-slot {
+  background-color: #120d0a;
+  border: 2px solid #3c2d21;
+  box-shadow: inset 2px 2px 0 0 #080605;
+  border-radius: 0;
+}
+
+.quime-pixel-slot-active {
+  background-color: #162a1e;
+  border: 2px solid #4ade80;
+  box-shadow:
+    inset 0 0 0 1px #14532d,
+    2px 2px 0 0 #090705;
+  border-radius: 0;
+}
+
+.quime-pixel-btn {
+  background-color: #2c2119;
+  color: #fef3c7;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 2px 0 0 #6b5039,
+    inset 0 -2px 0 0 #18110d,
+    0 3px 0 0 #090705;
+  border-radius: 0;
+  transition: transform 80ms steps(2);
+}
+
+.quime-pixel-btn:hover:not(:disabled) {
+  background-color: #3a2b20;
+  color: #ffffff;
+}
+
+.quime-pixel-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 0 0 #4a3728,
+    0 1px 0 0 #090705;
+}
+
+.quime-pixel-btn-active {
+  background-color: #193826;
+  color: #86efac;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 0 0 2px #4ade80,
+    0 3px 0 0 #090705;
+  border-radius: 0;
+}
+
+.quime-pixel-btn-danger {
+  background-color: #3b1616;
+  color: #fecaca;
+  border: 2px solid #090705;
+  box-shadow:
+    inset 0 2px 0 0 #991b1b,
+    0 3px 0 0 #090705;
+  border-radius: 0;
+}
+
+.quime-pixel-input {
+  background-color: #100c09;
+  color: #fef3c7;
+  border: 2px solid #4a3728;
+  box-shadow: inset 2px 2px 0 0 #070504;
+  border-radius: 0;
+  font-family: 'VT323', 'Courier New', monospace;
+  font-size: 16px;
+}
+
+.quime-pixel-input:focus {
+  outline: none;
+  border-color: #4ade80;
+}
+
 @keyframes quime-portrait-happy {
   0%, 100% {
     transform: translateY(0);
@@ -6,7 +113,7 @@
     transform: translateY(-4px);
   }
   70% {
-    transform: translateY(-1px);
+    transform: translateY(-2px);
   }
 }
 
@@ -14,31 +121,30 @@
   0%, 100% {
     transform: translateX(0);
   }
-  20% {
+  25% {
     transform: translateX(-3px);
   }
-  40% {
+  50% {
     transform: translateX(3px);
   }
-  60% {
+  75% {
     transform: translateX(-2px);
-  }
-  80% {
-    transform: translateX(2px);
   }
 }
 
 .quime-mood-happy {
-  animation: quime-portrait-happy 0.42s ease-out 1;
+  animation: quime-portrait-happy 0.36s steps(3) 1;
 }
 
 .quime-mood-surprised {
-  animation: quime-portrait-surprised 0.34s ease-out 1;
+  animation: quime-portrait-surprised 0.32s steps(3) 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .quime-mood-happy,
-  .quime-mood-surprised {
+  .quime-mood-surprised,
+  .quime-pixel-btn {
     animation: none;
+    transition: none;
   }
 }

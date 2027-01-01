@@ -7,7 +7,6 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  Gamepad2,
   MessageCircle,
   Moon,
   PencilRuler,
@@ -19,16 +18,19 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { VaultNote } from '../../core/types/vault';
-import { AccessibleTooltip } from '../../shared/ui';
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import { MapEditorPanel } from './components/MapEditorPanel';
+import { PixelIconButton } from './components/PixelUi';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
+import type { EditorDragUpdate } from './engine';
 import {
+  inferDefaultPropCollision,
+  normalizeMapLights,
   removeInteractablesInTileRect,
   removeOrphanedPortals,
   sanitizeMapInteractables,
 } from './mapIntegrity';
-import { MinigameHostModal } from './minigames/MinigameHostModal';
+import { MINIGAME_REGISTRY, MinigameHostModal } from './minigames/MinigameHostModal';
 import { QuimeCanvas } from './QuimeCanvas';
 import {
   cloneData,
@@ -46,8 +48,10 @@ import type {
   Direction,
   LiteraryCharacterSummary,
   MapInteractable,
+  MapLightObject,
   MapNpcSpawn,
   MapPortal,
+  MapPropInstance,
   MinigameId,
   NpcEmoteKind,
   PlayerAppearance,
@@ -58,6 +62,7 @@ import type {
   TimeOfDay,
   ZoomLevel,
 } from './types';
+import './quime.css';
 
 const TIME_ORDER: ReadonlyArray<TimeOfDay> = ['manha', 'tarde', 'noite'];
 
@@ -69,12 +74,12 @@ const TIME_META: Record<TimeOfDay, { label: string }> = {
 
 function TimeIcon({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   if (timeOfDay === 'tarde') {
-    return <Sunset className="w-[15px] h-[15px]" strokeWidth={1.75} />;
+    return <Sunset className="w-[15px] h-[15px]" strokeWidth={2} />;
   }
   if (timeOfDay === 'noite') {
-    return <Moon className="w-[15px] h-[15px]" strokeWidth={1.75} />;
+    return <Moon className="w-[15px] h-[15px]" strokeWidth={2} />;
   }
-  return <Sun className="w-[15px] h-[15px]" strokeWidth={1.75} />;
+  return <Sun className="w-[15px] h-[15px]" strokeWidth={2} />;
 }
 
 export interface QuimeModuleViewProps {
@@ -114,10 +119,12 @@ export function QuimeModuleView({
   const [virtualDir, setVirtualDir] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const [editor, setEditor] = useState<QuimeEditorState>({
     active: false,
-    layer: 'ground',
-    tool: 'brush',
-    selection: { sheet: 'Outside_A5', tx: 0, ty: 2, tw: 1, th: 1 },
+    layer: 'propsYSort',
+    tool: 'select',
+    selection: { sheet: 'Outside_B', tx: 8, ty: 6, tw: 2, th: 2 },
     placingNpcId: null,
+    selectedPropId: null,
+    selectedLightId: null,
   });
 
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
@@ -138,7 +145,6 @@ export function QuimeModuleView({
     prompt: null,
   });
 
-  // Persist save automatically whenever project changes
   useEffect(() => {
     saveQuimeProject(storageKey, save);
   }, [storageKey, save]);
@@ -199,20 +205,77 @@ export function QuimeModuleView({
     });
   }, []);
 
+  /**
+   * Drag-and-drop direto no Canvas:
+   * - Padrão: snap-to-grid (48x48px)
+   * - Segurando Shift: posicionamento livre em pixels (coordenadas exatas salvas no JSON)
+   * Move automaticamente o vínculo de minigame/descrição junto ao prop sem deixar fantasmas.
+   */
+  const handleEditorDrag = useCallback(
+    (drag: EditorDragUpdate) => {
+      const pushUndo = drag.phase === 'start';
+      mutateCurrentMap((map) => {
+        if (drag.kind === 'prop') {
+          const targetProp = map.propsYSort.find((p) => p.id === drag.id);
+          if (!targetProp) return map;
+          const oldCenterX = targetProp.x + targetProp.tw * 0.5;
+          const oldCenterY = targetProp.y + targetProp.th * 0.5;
+          const newCenterX = drag.x + targetProp.tw * 0.5;
+          const newCenterY = drag.y + targetProp.th * 0.5;
+
+          map.propsYSort = map.propsYSort.map((p) =>
+            p.id === drag.id ? { ...p, x: drag.x, y: drag.y } : p
+          );
+          if (map.interactables) {
+            map.interactables = map.interactables.map((i) => {
+              const isLinked =
+                i.linkedPropId === drag.id ||
+                (Math.abs(i.tx - oldCenterX) < 0.75 && Math.abs(i.ty - oldCenterY) < 0.75);
+              if (!isLinked) return i;
+              return { ...i, linkedPropId: drag.id, tx: newCenterX, ty: newCenterY };
+            });
+          }
+          return map;
+        }
+
+        if (drag.kind === 'light') {
+          map.lights = (map.lights ?? []).map((l) =>
+            l.id === drag.id ? { ...l, x: drag.x + 0.5, y: drag.y + 0.5 } : l
+          );
+          return map;
+        }
+
+        if (drag.kind === 'portal') {
+          map.portals = (map.portals ?? []).map((p) =>
+            p.id === drag.id ? { ...p, tx: drag.x, ty: drag.y } : p
+          );
+          return map;
+        }
+
+        if (drag.kind === 'npc') {
+          map.npcs = map.npcs.map((n) =>
+            n.id === drag.id ? { ...n, x: drag.x, y: drag.y } : n
+          );
+        }
+        return map;
+      }, pushUndo);
+    },
+    [mutateCurrentMap]
+  );
+
   const handleEditorCellAction = useCallback(
-    (tx: number, ty: number, phase: 'down' | 'move') => {
+    (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => {
       const cellKey = `${tx}:${ty}`;
       if (phase === 'move' && lastStrokeCellRef.current === cellKey) return;
       lastStrokeCellRef.current = cellKey;
 
-      // Posicionar NPC clicando direto no mapa
       if (editor.placingNpcId && phase === 'down') {
         const npcId = editor.placingNpcId;
         mutateCurrentMap((map) => ({
           ...map,
           npcs: map.npcs.map((n) =>
             n.id === npcId
-              ? { ...n, x: (tx + 0.5) * map.tileSize, y: (ty + 0.85) * map.tileSize }
+              ? { ...n, x: (exactX + 0.5) * map.tileSize, y: (exactY + 0.85) * map.tileSize }
               : n
           ),
         }));
@@ -232,12 +295,17 @@ export function QuimeModuleView({
           }
         } else if (editor.layer === 'propsYSort') {
           const prop = currentMap.propsYSort.find(
-            (p) => tx >= Math.floor(p.x) && tx < Math.floor(p.x) + p.tw && ty >= Math.floor(p.y) && ty < Math.floor(p.y) + p.th
+            (p) =>
+              tx >= Math.floor(p.x) &&
+              tx < Math.ceil(p.x + p.tw) &&
+              ty >= Math.floor(p.y) &&
+              ty < Math.ceil(p.y + p.th)
           );
           if (prop) {
             setEditor((prev) => ({
               ...prev,
               tool: 'brush',
+              selectedPropId: prop.id,
               selection: {
                 sheet: prop.sheet,
                 tx: prop.tx,
@@ -257,6 +325,27 @@ export function QuimeModuleView({
 
       mutateCurrentMap((map) => {
         const withTs = ensureMapHasTileset(map, sel.sheet);
+
+        if (editor.layer === 'lights' && phase === 'down') {
+          const lights = withTs.lights ?? [];
+          if (editor.tool === 'eraser') {
+            withTs.lights = lights.filter(
+              (l) => Math.hypot(l.x - (tx + 0.5), l.y - (ty + 0.5)) > 1.0
+            );
+          } else {
+            const newLight: MapLightObject = {
+              id: `light-${Date.now().toString(36)}`,
+              x: exactX + 0.5,
+              y: exactY + 0.5,
+              radius: withTs.isIndoor ? 104 : 96,
+              hue: sel.hue || 0,
+              intensity: 0.44,
+            };
+            withTs.lights = [...lights, newLight];
+            setEditor((prev) => ({ ...prev, selectedLightId: newLight.id }));
+          }
+          return withTs;
+        }
 
         if (editor.layer === 'ground' || editor.layer === 'groundDetails') {
           const grid = withTs[editor.layer];
@@ -289,27 +378,39 @@ export function QuimeModuleView({
 
         if (editor.layer === 'propsYSort') {
           if (editor.tool === 'eraser') {
-            withTs.propsYSort = withTs.propsYSort.filter(
-              (p) => !(tx >= Math.floor(p.x) && tx < Math.floor(p.x) + p.tw && ty >= Math.floor(p.y) && ty < Math.floor(p.y) + p.th)
-            );
+            const removedIds = new Set<string>();
+            withTs.propsYSort = withTs.propsYSort.filter((p) => {
+              const hit =
+                tx >= Math.floor(p.x) &&
+                tx < Math.ceil(p.x + p.tw) &&
+                ty >= Math.floor(p.y) &&
+                ty < Math.ceil(p.y + p.th);
+              if (hit) removedIds.add(p.id);
+              return !hit;
+            });
+            if (withTs.interactables && removedIds.size > 0) {
+              withTs.interactables = withTs.interactables.filter(
+                (i) => !i.linkedPropId || !removedIds.has(i.linkedPropId)
+              );
+            }
             return removeInteractablesInTileRect(withTs, tx, ty, 1, 1);
-          } else if (phase === 'down') {
+          }
+          if (phase === 'down') {
+            const newId = `prop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
             withTs.propsYSort.push({
-              id: `prop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+              id: newId,
               sheet: sel.sheet,
               tx: sel.tx,
               ty: sel.ty,
               tw: sel.tw,
               th: sel.th,
-              x: tx,
-              y: ty,
+              x: exactX,
+              y: exactY,
               hue: sel.hue || undefined,
               shadow: true,
-              collision:
-                sel.th >= 2
-                  ? { ox: 8, oy: (sel.th - 1) * 48 + 14, w: Math.max(24, sel.tw * 48 - 16), h: 28 }
-                  : undefined,
+              collision: inferDefaultPropCollision(sel.sheet, sel.tx, sel.ty, sel.tw, sel.th),
             });
+            setEditor((prev) => ({ ...prev, selectedPropId: newId }));
             return removeInteractablesInTileRect(withTs, tx, ty, sel.tw, sel.th);
           }
           return withTs;
@@ -327,8 +428,8 @@ export function QuimeModuleView({
               ty: sel.ty,
               tw: sel.tw,
               th: sel.th,
-              x: tx,
-              y: ty,
+              x: exactX,
+              y: exactY,
               hue: sel.hue || undefined,
             });
           }
@@ -362,8 +463,8 @@ export function QuimeModuleView({
             if (otherMap) {
               portals.push({
                 id: `portal-${Date.now().toString(36)}`,
-                tx,
-                ty,
+                tx: exactX,
+                ty: exactY,
                 tw: 1,
                 th: 1,
                 targetMapId: otherMap.id,
@@ -380,6 +481,143 @@ export function QuimeModuleView({
       }, shouldPushUndo);
     },
     [editor, currentMap, mutateCurrentMap, save.maps]
+  );
+
+  const handleSolidifyAllProps = useCallback(() => {
+    mutateCurrentMap((map) => ({
+      ...map,
+      propsYSort: map.propsYSort.map((p) => ({
+        ...p,
+        collision:
+          p.collision ?? inferDefaultPropCollision(p.sheet, p.tx, p.ty, p.tw, p.th),
+      })),
+    }));
+  }, [mutateCurrentMap]);
+
+  const handleUpdateProp = useCallback(
+    (propId: string, patch: Partial<MapPropInstance>) => {
+      mutateCurrentMap(
+        (map) => ({
+          ...map,
+          propsYSort: map.propsYSort.map((p) => (p.id === propId ? { ...p, ...patch } : p)),
+        }),
+        false
+      );
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleDeleteProp = useCallback(
+    (propId: string) => {
+      mutateCurrentMap((map) => ({
+        ...map,
+        propsYSort: map.propsYSort.filter((p) => p.id !== propId),
+        interactables: (map.interactables ?? []).filter((i) => i.linkedPropId !== propId),
+      }));
+      setEditor((prev) => ({
+        ...prev,
+        selectedPropId: prev.selectedPropId === propId ? null : prev.selectedPropId,
+      }));
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleBindPropMinigame = useCallback(
+    (prop: MapPropInstance, gameId: MinigameId | null) => {
+      const cx = prop.x + prop.tw * 0.5;
+      const cy = prop.y + prop.th * 0.5;
+      const meta = gameId ? MINIGAME_REGISTRY.find((m) => m.id === gameId) : undefined;
+      mutateCurrentMap((map) => {
+        const rest = (map.interactables ?? []).filter(
+          (i) =>
+            i.linkedPropId !== prop.id &&
+            !(Math.abs(i.tx - cx) < 0.75 && Math.abs(i.ty - cy) < 0.75)
+        );
+        if (!gameId) {
+          return { ...map, interactables: rest };
+        }
+        return {
+          ...map,
+          interactables: [
+            ...rest,
+            {
+              id: `mg-${prop.id}`,
+              label: meta?.title ?? gameId,
+              tx: cx,
+              ty: cy,
+              radiusPx: 68,
+              minigameId: gameId,
+              linkedPropId: prop.id,
+              lines: [],
+            },
+          ],
+        };
+      });
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleBindPropDescription = useCallback(
+    (prop: MapPropInstance, text: string) => {
+      const cx = prop.x + prop.tw * 0.5;
+      const cy = prop.y + prop.th * 0.5;
+      mutateCurrentMap(
+        (map) => {
+          const rest = (map.interactables ?? []).filter(
+            (i) =>
+              i.linkedPropId !== prop.id &&
+              !(Math.abs(i.tx - cx) < 0.75 && Math.abs(i.ty - cy) < 0.75)
+          );
+          if (!text.trim()) {
+            return { ...map, interactables: rest };
+          }
+          return {
+            ...map,
+            interactables: [
+              ...rest,
+              {
+                id: `desc-${prop.id}`,
+                label: 'Objeto',
+                tx: cx,
+                ty: cy,
+                radiusPx: 66,
+                linkedPropId: prop.id,
+                lines: [text],
+              },
+            ],
+          };
+        },
+        false
+      );
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleUpdateLight = useCallback(
+    (lightId: string, patch: Partial<MapLightObject>) => {
+      mutateCurrentMap(
+        (map) => ({
+          ...map,
+          lights: (map.lights ?? []).map((l) => (l.id === lightId ? { ...l, ...patch } : l)),
+        }),
+        false
+      );
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleDeleteLight = useCallback(
+    (lightId: string) => {
+      mutateCurrentMap((map) => ({
+        ...map,
+        lights: (map.lights ?? []).filter((l) => l.id !== lightId),
+      }));
+      setEditor((prev) => ({
+        ...prev,
+        selectedLightId: prev.selectedLightId === lightId ? null : prev.selectedLightId,
+      }));
+    },
+    [mutateCurrentMap]
   );
 
   const handleCycleTime = useCallback(() => {
@@ -407,6 +645,7 @@ export function QuimeModuleView({
   const handlePortalTransition = useCallback(
     (portal: MapPortal, applySwap: () => Promise<void>) => {
       setDialogue(null);
+      setActiveMinigame(null);
       setFading(true);
       window.setTimeout(() => {
         void applySwap().finally(() => {
@@ -599,35 +838,38 @@ export function QuimeModuleView({
     [mutateCurrentMap]
   );
 
-  const handleImportMap = useCallback(async (file: File) => {
-    const imported = await readJsonFile<QuimeMapData | QuimeProjectSave>(file);
-    if (!imported || typeof imported !== 'object') return;
-    if ('maps' in imported && imported.maps) {
-      const cleanedMaps: Record<string, QuimeMapData> = {};
-      for (const [id, m] of Object.entries(imported.maps)) {
-        cleanedMaps[id] = sanitizeMapInteractables(m);
+  const handleImportMap = useCallback(
+    async (file: File) => {
+      const imported = await readJsonFile<QuimeMapData | QuimeProjectSave>(file);
+      if (!imported || typeof imported !== 'object') return;
+      if ('maps' in imported && imported.maps) {
+        const cleanedMaps: Record<string, QuimeMapData> = {};
+        for (const [id, m] of Object.entries(imported.maps)) {
+          cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
+        }
+        setSave({
+          version: 3,
+          player: imported.player ?? save.player,
+          maps: removeOrphanedPortals(cleanedMaps),
+          npcAssignments: imported.npcAssignments ?? {},
+        });
+        const firstId = Object.keys(cleanedMaps)[0];
+        if (firstId) setActiveMapId(firstId);
+        setUndoStack([]);
+        return;
       }
-      setSave({
-        version: 1,
-        player: imported.player ?? save.player,
-        maps: removeOrphanedPortals(cleanedMaps),
-        npcAssignments: imported.npcAssignments ?? {},
-      });
-      const firstId = Object.keys(cleanedMaps)[0];
-      if (firstId) setActiveMapId(firstId);
-      setUndoStack([]);
-      return;
-    }
-    if ('ground' in imported && 'id' in imported) {
-      const cleaned = sanitizeMapInteractables(imported);
-      setSave((prev) => ({
-        ...prev,
-        maps: removeOrphanedPortals({ ...prev.maps, [cleaned.id]: cleaned }),
-      }));
-      setActiveMapId(cleaned.id);
-      setUndoStack([]);
-    }
-  }, [save.player]);
+      if ('ground' in imported && 'id' in imported) {
+        const cleaned = normalizeMapLights(sanitizeMapInteractables(imported));
+        setSave((prev) => ({
+          ...prev,
+          maps: removeOrphanedPortals({ ...prev.maps, [cleaned.id]: cleaned }),
+        }));
+        setActiveMapId(cleaned.id);
+        setUndoStack([]);
+      }
+    },
+    [save.player]
+  );
 
   const handleResetDefaults = useCallback(() => {
     const fresh = createDefaultSave();
@@ -636,7 +878,6 @@ export function QuimeModuleView({
     setUndoStack([]);
   }, []);
 
-  // Keyboard shortcuts for dialogue advance & Ctrl+Z undo in edit mode
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -662,15 +903,12 @@ export function QuimeModuleView({
     return () => window.removeEventListener('keydown', onKey);
   }, [dialogue, editor.active, handleAdvanceDialogue, handleUndo]);
 
-  const iconBtnCls =
-    'w-8 h-8 max-md:w-9 max-md:h-9 inline-flex items-center justify-center rounded-lg border border-white/15 bg-black/45 hover:bg-black/65 text-white/85 hover:text-white backdrop-blur-md transition-[transform,background-color,color] active:scale-[0.95] cursor-pointer shrink-0';
-
   const padBtnCls =
-    'w-9 h-9 inline-flex items-center justify-center rounded-xl border border-white/15 bg-black/45 text-white/90 active:bg-emerald-500/35 active:scale-[0.94] backdrop-blur-md touch-none';
+    'w-9 h-9 inline-flex items-center justify-center quime-pixel-btn text-amber-50 touch-none';
 
   return (
     <section
-      className="relative w-full h-full overflow-hidden flex bg-[#182419]"
+      className="quime-pixel-root relative w-full h-full overflow-hidden flex bg-[#182419]"
       aria-label="Módulo Quimê"
       data-testid="quime-module"
     >
@@ -698,6 +936,14 @@ export function QuimeModuleView({
           }}
           onPortalTransition={handlePortalTransition}
           onEditorCellAction={handleEditorCellAction}
+          onEditorSelect={({ propId, lightId }) =>
+            setEditor((prev) => ({
+              ...prev,
+              selectedPropId: propId,
+              selectedLightId: lightId,
+            }))
+          }
+          onEditorDrag={handleEditorDrag}
         />
 
         {/* Smooth fade overlay for Exterior <-> Interior transitions */}
@@ -708,163 +954,117 @@ export function QuimeModuleView({
           aria-hidden="true"
         />
 
-        {/* Compact top-left map tag + coords */}
-        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 h-8 rounded-lg border border-white/15 bg-black/45 backdrop-blur-md text-xs text-white/90">
-          <span className="font-semibold tracking-tight">{hud.mapName}</span>
+        {/* Pixel/Arcade top-left map tag + coords */}
+        <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 h-8 quime-pixel-panel text-[10px] text-amber-100">
+          <span className="font-bold uppercase tracking-wider">{hud.mapName}</span>
           {editor.active && (
-            <span className="px-1.5 py-px rounded bg-emerald-400/20 text-[10px] font-semibold text-emerald-200">
-              {editor.placingNpcId ? 'Posicionar NPC' : 'Edição'}
+            <span className="px-1.5 py-px quime-pixel-slot-active text-[9px] font-bold text-emerald-300">
+              EDIT
             </span>
           )}
           <span
-            className="text-[11px] text-white/60"
+            className="text-[10px] text-amber-200/75"
             style={{ fontVariantNumeric: 'tabular-nums' }}
           >
             {hud.playerTileX},{hud.playerTileY}
           </span>
         </div>
 
-        {/* Single compact icon-only toolbar */}
+        {/* Pure Pixel/Arcade Icon-Only HUD Toolbar (no global minigame menu!) */}
         <div
-          className="absolute top-3 right-3 z-20 flex items-center gap-1 p-1 rounded-xl border border-white/15 bg-black/40 backdrop-blur-md shadow-lg"
+          className="absolute top-3 right-3 z-20 flex items-center gap-1 p-1 quime-pixel-panel"
           role="toolbar"
           aria-label="Controles de Quimê"
         >
-          <AccessibleTooltip
-            content={editor.active ? 'Voltar ao modo Jogar' : 'Editar mapa e personagens'}
-            side="bottom"
+          <PixelIconButton
+            label={editor.active ? 'Modo Jogar' : 'Modo Editar'}
+            active={editor.active}
+            onClick={() => {
+              setDialogue(null);
+              setActiveMinigame(null);
+              setEditor((prev) => ({
+                ...prev,
+                active: !prev.active,
+                placingNpcId: null,
+                selectedPropId: null,
+                selectedLightId: null,
+              }));
+            }}
+            data-testid="quime-editor-toggle"
           >
-            <button
-              type="button"
-              onClick={() => {
-                setDialogue(null);
-                setActiveMinigame(null);
-                setEditor((prev) => ({ ...prev, active: !prev.active, placingNpcId: null }));
-              }}
-              aria-label={editor.active ? 'Alternar para modo Jogar' : 'Alternar para modo Editar'}
-              data-testid="quime-editor-toggle"
-              className={`${iconBtnCls} ${
-                editor.active ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200' : ''
-              }`}
-            >
-              {editor.active ? (
-                <Play className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              ) : (
-                <PencilRuler className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              )}
-            </button>
-          </AccessibleTooltip>
+            {editor.active ? (
+              <Play className="w-[14px] h-[14px]" strokeWidth={2} />
+            ) : (
+              <PencilRuler className="w-[14px] h-[14px]" strokeWidth={2} />
+            )}
+          </PixelIconButton>
 
-          <AccessibleTooltip content="Minigames da Vila" side="bottom">
-            <button
-              type="button"
-              onClick={() => {
-                setDialogue(null);
-                setEditor((prev) => ({ ...prev, active: false, placingNpcId: null }));
-                setActiveMinigame((prev) => (prev ? null : 'chess'));
-              }}
-              aria-label="Abrir central de minigames da vila"
-              data-testid="quime-minigames-toggle"
-              className={`${iconBtnCls} ${
-                activeMinigame ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200' : ''
-              }`}
-            >
-              <Gamepad2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip content={`Horário: ${TIME_META[timeOfDay].label}`} side="bottom">
-            <button
-              type="button"
-              onClick={handleCycleTime}
-              aria-label={`Alternar horário (atual: ${TIME_META[timeOfDay].label})`}
-              data-testid="quime-time-toggle"
-              className={iconBtnCls}
-            >
-              <TimeIcon timeOfDay={timeOfDay} />
-            </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip content={zoom === 1 ? 'Zoom 2x' : 'Zoom 1x'} side="bottom">
-            <button
-              type="button"
-              onClick={handleToggleZoom}
-              aria-label={zoom === 1 ? 'Aumentar zoom para 2x' : 'Reduzir zoom para 1x'}
-              data-testid="quime-zoom-toggle"
-              className={iconBtnCls}
-            >
-              {zoom === 1 ? (
-                <ZoomIn className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              ) : (
-                <ZoomOut className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              )}
-            </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip
-            content={gemmaEnabled ? 'Gemma local ativo (fallback fixo)' : 'Falas via Gemma local'}
-            side="bottom"
+          <PixelIconButton
+            label={`Horário: ${TIME_META[timeOfDay].label}`}
+            onClick={handleCycleTime}
+            data-testid="quime-time-toggle"
           >
-            <button
-              type="button"
-              onClick={() => setGemmaEnabled((v) => !v)}
-              aria-label={gemmaEnabled ? 'Desativar falas via Gemma local' : 'Ativar falas via Gemma local'}
-              data-testid="quime-gemma-toggle"
-              className={`${iconBtnCls} ${
-                gemmaEnabled ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-200' : ''
-              }`}
-            >
-              <Sparkles className="w-[15px] h-[15px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
+            <TimeIcon timeOfDay={timeOfDay} />
+          </PixelIconButton>
 
-          <AccessibleTooltip content="Centralizar câmera" side="bottom">
-            <button
-              type="button"
-              onClick={() => setRecenterSignal((n) => n + 1)}
-              aria-label="Centralizar câmera no personagem"
-              className={iconBtnCls}
-            >
-              <Crosshair className="w-[15px] h-[15px]" strokeWidth={1.75} />
-            </button>
-          </AccessibleTooltip>
-
-          <AccessibleTooltip
-            content={showDebugHitboxes ? 'Ocultar colisões' : 'Ver colisões'}
-            side="bottom"
+          <PixelIconButton
+            label={zoom === 1 ? 'Zoom 2x' : 'Zoom 1x'}
+            onClick={handleToggleZoom}
+            data-testid="quime-zoom-toggle"
           >
-            <button
-              type="button"
-              onClick={() => setShowDebugHitboxes((v) => !v)}
-              aria-label={showDebugHitboxes ? 'Ocultar colisões' : 'Exibir colisões'}
-              className={iconBtnCls}
-            >
-              {showDebugHitboxes ? (
-                <EyeOff className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              ) : (
-                <Eye className="w-[15px] h-[15px]" strokeWidth={1.75} />
-              )}
-            </button>
-          </AccessibleTooltip>
+            {zoom === 1 ? (
+              <ZoomIn className="w-[15px] h-[15px]" strokeWidth={2} />
+            ) : (
+              <ZoomOut className="w-[15px] h-[15px]" strokeWidth={2} />
+            )}
+          </PixelIconButton>
+
+          <PixelIconButton
+            label={gemmaEnabled ? 'Gemma local ativo' : 'Falas via Gemma local'}
+            active={gemmaEnabled}
+            onClick={() => setGemmaEnabled((v) => !v)}
+            data-testid="quime-gemma-toggle"
+          >
+            <Sparkles className="w-[14px] h-[14px]" strokeWidth={2} />
+          </PixelIconButton>
+
+          <PixelIconButton
+            label="Centralizar câmera"
+            onClick={() => setRecenterSignal((n) => n + 1)}
+          >
+            <Crosshair className="w-[14px] h-[14px]" strokeWidth={2} />
+          </PixelIconButton>
+
+          <PixelIconButton
+            label={showDebugHitboxes ? 'Ocultar colisões' : 'Ver colisões'}
+            active={showDebugHitboxes}
+            onClick={() => setShowDebugHitboxes((v) => !v)}
+          >
+            {showDebugHitboxes ? (
+              <EyeOff className="w-[14px] h-[14px]" strokeWidth={2} />
+            ) : (
+              <Eye className="w-[14px] h-[14px]" strokeWidth={2} />
+            )}
+          </PixelIconButton>
         </div>
 
-        {/* Context-sensitive interaction pill (Play mode only) */}
+        {/* Pixel/Arcade Context Interaction Prompt */}
         {!editor.active && !dialogue && !activeMinigame && hud.prompt && (
           <button
             type="button"
             onClick={() => setInteractSignal((n) => n + 1)}
             aria-label={hud.prompt.label}
             data-testid="quime-interact-btn"
-            className="absolute bottom-14 md:bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 h-8 rounded-full border border-emerald-300/35 bg-[#121c15]/88 hover:bg-[#19281d] text-xs font-medium text-emerald-100 backdrop-blur-md shadow-lg transition-[transform,background-color] active:scale-[0.96] cursor-pointer"
+            className="absolute bottom-14 md:bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 h-8 quime-pixel-btn quime-pixel-btn-active text-[11px] font-bold uppercase cursor-pointer"
           >
-            <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-[10px] font-bold text-emerald-200">
+            <span className="px-1.5 py-0.5 bg-emerald-400 text-[#090705] text-[9px] font-bold">
               E
             </span>
             <span>{hud.prompt.label}</span>
           </button>
         )}
 
-        {/* Active cozy dialogue box */}
+        {/* Active Pixel/Arcade Dialogue Box */}
         {!editor.active && !activeMinigame && dialogue && (
           <DialogueBox
             ref={dialogueBoxRef}
@@ -873,16 +1073,15 @@ export function QuimeModuleView({
           />
         )}
 
-        {/* Unified Cozy Minigame Host Modal */}
+        {/* Unified Pixel/Arcade Minigame Cabinet Modal */}
         {!editor.active && activeMinigame && (
           <MinigameHostModal
             activeGameId={activeMinigame}
-            onSelectGame={setActiveMinigame}
             onClose={() => setActiveMinigame(null)}
           />
         )}
 
-        {/* Compact touch D-pad & interact button (mobile play mode only) */}
+        {/* Pixel/Arcade Mobile D-Pad */}
         {!editor.active && !dialogue && !activeMinigame && (
           <>
             <div
@@ -899,7 +1098,7 @@ export function QuimeModuleView({
                 onPointerCancel={() => setVirtualDir({ dx: 0, dy: 0 })}
                 onPointerLeave={() => setVirtualDir({ dx: 0, dy: 0 })}
               >
-                <ChevronUp className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                <ChevronUp className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
               <div />
               <button
@@ -911,7 +1110,7 @@ export function QuimeModuleView({
                 onPointerCancel={() => setVirtualDir({ dx: 0, dy: 0 })}
                 onPointerLeave={() => setVirtualDir({ dx: 0, dy: 0 })}
               >
-                <ChevronLeft className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                <ChevronLeft className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
               <button
                 type="button"
@@ -922,7 +1121,7 @@ export function QuimeModuleView({
                 onPointerCancel={() => setVirtualDir({ dx: 0, dy: 0 })}
                 onPointerLeave={() => setVirtualDir({ dx: 0, dy: 0 })}
               >
-                <ChevronDown className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                <ChevronDown className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
               <button
                 type="button"
@@ -933,7 +1132,7 @@ export function QuimeModuleView({
                 onPointerCancel={() => setVirtualDir({ dx: 0, dy: 0 })}
                 onPointerLeave={() => setVirtualDir({ dx: 0, dy: 0 })}
               >
-                <ChevronRight className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                <ChevronRight className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
             </div>
 
@@ -942,26 +1141,26 @@ export function QuimeModuleView({
                 type="button"
                 aria-label={hud.prompt.label}
                 onClick={() => setInteractSignal((n) => n + 1)}
-                className="md:hidden absolute bottom-6 right-4 z-20 w-11 h-11 inline-flex items-center justify-center rounded-full border border-emerald-300/40 bg-emerald-500/25 text-emerald-100 backdrop-blur-md active:scale-[0.94]"
+                className="md:hidden absolute bottom-6 right-4 z-20 w-11 h-11 inline-flex items-center justify-center quime-pixel-btn quime-pixel-btn-active"
               >
-                <MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                <MessageCircle className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
             )}
           </>
         )}
 
-        {/* Subtle bottom-left status badge (desktop) */}
+        {/* Compact Pixel Status Strip */}
         <div
-          className="pointer-events-none hidden md:flex absolute bottom-3 left-3 z-20 px-2 h-6 rounded-md border border-white/10 bg-black/40 backdrop-blur-sm items-center text-[10px] font-medium text-white/75 tracking-wide"
+          className="pointer-events-none hidden md:flex absolute bottom-3 left-3 z-20 px-2 h-6 quime-pixel-panel-dark items-center text-[9px] font-bold text-amber-200/80 uppercase"
           style={{ fontVariantNumeric: 'tabular-nums' }}
         >
           {editor.active
-            ? 'Arraste para pintar · Alt/Botão direito move câmera · Ctrl+Z desfaz'
-            : `WASD / Setas · E interagir · ${zoom}x · ${hud.fps} FPS`}
+            ? 'ARRASTAR: GRID · SHIFT: PIXEL LIVRE · ALT: CÂMERA · CTRL+Z'
+            : `WASD · E · ${zoom}X · ${hud.fps} FPS`}
         </div>
       </div>
 
-      {/* Collapsible Visual Map & Character Editor Sidebar */}
+      {/* Collapsible Visual Pixel/Arcade Editor */}
       {editor.active && (
         <MapEditorPanel
           maps={Object.values(save.maps)}
@@ -971,7 +1170,15 @@ export function QuimeModuleView({
           player={save.player}
           literaryCharacters={literaryCharacters}
           npcAssignments={save.npcAssignments}
-          onClose={() => setEditor((prev) => ({ ...prev, active: false, placingNpcId: null }))}
+          onClose={() =>
+            setEditor((prev) => ({
+              ...prev,
+              active: false,
+              placingNpcId: null,
+              selectedPropId: null,
+              selectedLightId: null,
+            }))
+          }
           onSelectMap={(id) => {
             setActiveMapId(id);
             setUndoStack([]);
@@ -979,6 +1186,13 @@ export function QuimeModuleView({
           onCreateMap={handleCreateMap}
           onDeleteMap={handleDeleteMap}
           onResizeMap={handleResizeMap}
+          onSolidifyAllProps={handleSolidifyAllProps}
+          onUpdateProp={handleUpdateProp}
+          onDeleteProp={handleDeleteProp}
+          onBindPropMinigame={handleBindPropMinigame}
+          onBindPropDescription={handleBindPropDescription}
+          onUpdateLight={handleUpdateLight}
+          onDeleteLight={handleDeleteLight}
           onUpdatePortal={handleUpdatePortal}
           onDeletePortal={handleDeletePortal}
           onCreateReturnPortal={handleCreateReturnPortal}

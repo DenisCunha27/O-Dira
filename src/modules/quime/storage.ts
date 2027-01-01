@@ -1,7 +1,11 @@
 import { CABANA_INTERIOR_MAP } from './data/cabanaInteriorMap';
 import { CASA_PERSONAGEM_MAP } from './data/casaPersonagemMap';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
-import { removeOrphanedPortals, sanitizeMapInteractables } from './mapIntegrity';
+import {
+  normalizeMapLights,
+  removeOrphanedPortals,
+  sanitizeMapInteractables,
+} from './mapIntegrity';
 import type {
   MzGridTilesetSpec,
   PlayerAppearance,
@@ -10,7 +14,7 @@ import type {
   TileRef,
 } from './types';
 
-const STORAGE_KEY_PREFIX = 'odira_quime_save_v2_';
+const STORAGE_KEY_PREFIX = 'odira_quime_save_v3_';
 
 export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearance = {
   name: 'Viajante',
@@ -44,12 +48,12 @@ export function cloneData<T>(value: T): T {
 
 export function createDefaultSave(): QuimeProjectSave {
   return {
-    version: 2,
+    version: 3,
     player: cloneData(DEFAULT_PLAYER_APPEARANCE),
     maps: {
-      [VILA_QUIME_MAP.id]: cloneData(VILA_QUIME_MAP),
-      [CASA_PERSONAGEM_MAP.id]: cloneData(CASA_PERSONAGEM_MAP),
-      [CABANA_INTERIOR_MAP.id]: cloneData(CABANA_INTERIOR_MAP),
+      [VILA_QUIME_MAP.id]: normalizeMapLights(cloneData(VILA_QUIME_MAP)),
+      [CASA_PERSONAGEM_MAP.id]: normalizeMapLights(cloneData(CASA_PERSONAGEM_MAP)),
+      [CABANA_INTERIOR_MAP.id]: normalizeMapLights(cloneData(CABANA_INTERIOR_MAP)),
     },
     npcAssignments: {},
   };
@@ -65,7 +69,7 @@ export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
     }
     const cleanedMaps: Record<string, QuimeMapData> = {};
     for (const [id, m] of Object.entries(parsed.maps)) {
-      cleanedMaps[id] = sanitizeMapInteractables(m);
+      cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
     }
     return {
       version: 1,
@@ -82,7 +86,7 @@ export function saveQuimeProject(workspaceKey: string, save: QuimeProjectSave): 
   try {
     const sanitizedMaps: Record<string, QuimeMapData> = {};
     for (const [id, m] of Object.entries(save.maps)) {
-      sanitizedMaps[id] = sanitizeMapInteractables(m);
+      sanitizedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
     }
     const sanitizedSave: QuimeProjectSave = {
       ...save,
