@@ -283,8 +283,8 @@ export function buildMultiplayerResidentialMap(
   const maxLotIdx = houseList.reduce((acc, h) => Math.max(acc, h.lotIndex), 3);
   const totalRows = Math.max(2, Math.floor(maxLotIdx / 2) + 1);
   const totalLots = totalRows * 2;
-  const mapW = 32;
-  const mapH = 8 + totalRows * 8; // 24 para 2 fileiras (4 lotes), 32 para 3 fileiras (6 lotes), etc.
+  const mapW = Math.max(32, baseTemplate.width || 32);
+  const mapH = Math.max(baseTemplate.height || 24, 8 + totalRows * 8); // Expande se > 4 lotes
 
   const grass: TileRef = { sheet: 'Outside_A5', tx: 0, ty: 2 };
   const grassAlt: TileRef = { sheet: 'Outside_A5', tx: 4, ty: 2 };
@@ -294,32 +294,52 @@ export function buildMultiplayerResidentialMap(
   const flowerBlue: TileRef = { sheet: 'Outside_B', tx: 10, ty: 4 };
   const flowerGold: TileRef = { sheet: 'Outside_B', tx: 11, ty: 4 };
 
-  const ground: Array<Array<TileRef | null>> = Array.from({ length: mapH }, (_, y) =>
-    Array.from({ length: mapW }, (__, x) => ((x * 3 + y * 5) % 7 === 0 ? { ...grassAlt } : { ...grass }))
-  );
-  const groundDetails: Array<Array<TileRef | null>> = Array.from({ length: mapH }, () =>
-    Array.from({ length: mapW }, () => null)
-  );
+  // Preserva o terreno editado pelo Admin; preenche apenas linhas novas se o mapa expandir
+  const ground: Array<Array<TileRef | null>> = Array.from({ length: mapH }, (_, y) => {
+    const existingRow = baseTemplate.ground?.[y];
+    if (existingRow && existingRow.length > 0) {
+      return Array.from({ length: mapW }, (__, x) =>
+        existingRow[x]
+          ? { ...existingRow[x]! }
+          : (x * 3 + y * 5) % 7 === 0
+            ? { ...grassAlt }
+            : { ...grass }
+      );
+    }
+    return Array.from({ length: mapW }, (__, x) =>
+      (x * 3 + y * 5) % 7 === 0 ? { ...grassAlt } : { ...grass }
+    );
+  });
 
-  for (let y = 3; y < mapH; y++) {
-    ground[y][15] = { ...cobble };
-    ground[y][16] = { ...cobble };
-  }
+  const groundDetails: Array<Array<TileRef | null>> = Array.from({ length: mapH }, (_, y) => {
+    const existingRow = baseTemplate.groundDetails?.[y];
+    return Array.from({ length: mapW }, (__, x) =>
+      existingRow?.[x] ? { ...existingRow[x]! } : null
+    );
+  });
 
-  for (let r = 0; r < totalRows; r++) {
-    const streetY = 9 + r * 8;
-    if (streetY < mapH) {
-      for (let x = 5; x <= 26; x++) {
-        ground[streetY][x] = { ...cobble };
+  // Se o mapa precisou expandir além da altura base, desenha apenas a rua extra
+  const baseH = baseTemplate.height || 0;
+  if (mapH > baseH) {
+    for (let y = baseH; y < mapH; y++) {
+      ground[y][15] = { ...cobble };
+      ground[y][16] = { ...cobble };
+    }
+    for (let r = Math.floor(Math.max(0, baseH - 8) / 8); r < totalRows; r++) {
+      const streetY = 9 + r * 8;
+      if (streetY >= baseH && streetY < mapH) {
+        for (let x = 5; x <= 26; x++) {
+          ground[streetY][x] = { ...cobble };
+        }
       }
-    }
-    if (streetY - 1 >= 0) {
-      groundDetails[streetY - 1][8] = { ...stepStone };
-      groundDetails[streetY - 1][23] = { ...stepStone };
-    }
-    if (streetY + 1 < mapH) {
-      groundDetails[streetY + 1][12] = r % 2 === 0 ? { ...flowerPink } : { ...flowerGold };
-      groundDetails[streetY + 1][19] = r % 2 === 0 ? { ...flowerBlue } : { ...flowerPink };
+      if (streetY - 1 >= baseH && streetY - 1 < mapH) {
+        groundDetails[streetY - 1][8] = { ...stepStone };
+        groundDetails[streetY - 1][23] = { ...stepStone };
+      }
+      if (streetY + 1 >= baseH && streetY + 1 < mapH) {
+        groundDetails[streetY + 1][12] = r % 2 === 0 ? { ...flowerPink } : { ...flowerGold };
+        groundDetails[streetY + 1][19] = r % 2 === 0 ? { ...flowerBlue } : { ...flowerPink };
+      }
     }
   }
 
@@ -328,11 +348,32 @@ export function buildMultiplayerResidentialMap(
     byLot.set(h.lotIndex, h);
   }
 
-  const propsYSort: MapPropInstance[] = [];
-  const interactables: MapInteractable[] = [];
-  const lights: MapLightObject[] = [];
-  const portals: MapPortal[] = [
-    {
+  const isDynamicLotPropId = (id: string) =>
+    id.startsWith('dyn-lot-') || id.startsWith('for-sale-lot-') || /^lot-[1-4]-/.test(id);
+  const isDynamicLotInteractableId = (id: string) =>
+    id.startsWith('int-dyn-lot-') || id.startsWith('for-sale-lot-') || /^int-lot[1-4]-sign$/.test(id);
+  const isDynamicLotLightId = (id: string) =>
+    id.startsWith('res-lot-light-') || /^res-light-lot[1-4]$/.test(id);
+  const isDynamicLotPortalId = (id: string) =>
+    id.startsWith('enter-house-') || id === 'enter-casa-padrao';
+
+  // Mantém TODOS os props, luzes, interações e portais customizados/editados pelo Admin
+  const propsYSort: MapPropInstance[] = (baseTemplate.propsYSort ?? []).filter(
+    (p) => !isDynamicLotPropId(p.id)
+  );
+  const interactables: MapInteractable[] = (baseTemplate.interactables ?? []).filter(
+    (it) => !isDynamicLotInteractableId(it.id)
+  );
+  const lights: MapLightObject[] = (baseTemplate.lights ?? []).filter(
+    (l) => !isDynamicLotLightId(l.id)
+  );
+  const portals: MapPortal[] = (baseTemplate.portals ?? []).filter(
+    (p) => !isDynamicLotPortalId(p.id)
+  );
+
+  // Garante o portal de retorno ao Sul para a Vila do Quimê caso não exista no template
+  if (!portals.some((p) => p.id === 'south-to-vila' || p.targetMapId === 'vila-quime-pracinha')) {
+    portals.push({
       id: 'south-to-vila',
       tx: 15,
       ty: mapH - 0.9,
@@ -343,8 +384,8 @@ export function buildMultiplayerResidentialMap(
       targetTy: 1.65,
       targetDirection: 'down',
       label: 'Voltar para Vila do Quimê',
-    },
-  ];
+    });
+  }
 
   for (let idx = 0; idx < totalLots; idx++) {
     const house = byLot.get(idx);
@@ -406,124 +447,125 @@ export function buildMultiplayerResidentialMap(
     }
   }
 
-  // Bancos sentáveis e postes ao longo da avenida
-  for (let r = 0; r < totalRows; r++) {
-    const lampY = 7.6 + r * 8;
+  // Apenas se o mapa base estiver totalmente vazio (ex.: sem árvores/lâmpadas), popula decoração inicial
+  if (propsYSort.every((p) => isDynamicLotPropId(p.id))) {
+    for (let r = 0; r < totalRows; r++) {
+      const lampY = 7.6 + r * 8;
+      propsYSort.push(
+        {
+          id: `res-lamp-l-${r}`,
+          sheet: 'Outside_B',
+          tx: 0,
+          ty: 3,
+          tw: 1,
+          th: 2,
+          x: 14,
+          y: lampY,
+          hue: 330,
+          collision: { ox: 14, oy: 64, w: 20, h: 22 },
+        },
+        {
+          id: `res-lamp-r-${r}`,
+          sheet: 'Outside_B',
+          tx: 0,
+          ty: 3,
+          tw: 1,
+          th: 2,
+          x: 17,
+          y: lampY,
+          hue: 330,
+          collision: { ox: 14, oy: 64, w: 20, h: 22 },
+        }
+      );
+      lights.push(
+        { id: `res-ave-l-${r}`, x: 14.5, y: lampY + 0.6, radius: 112, hue: 0, intensity: 0.46 },
+        { id: `res-ave-r-${r}`, x: 17.5, y: lampY + 0.6, radius: 112, hue: 0, intensity: 0.46 }
+      );
+    }
+
     propsYSort.push(
       {
-        id: `res-lamp-l-${r}`,
-        sheet: 'Outside_B',
+        id: 'res-bench-north',
+        sheet: 'Inside_B',
         tx: 0,
-        ty: 3,
-        tw: 1,
-        th: 2,
-        x: 14,
-        y: lampY,
-        hue: 330,
-        collision: { ox: 14, oy: 64, w: 20, h: 22 },
+        ty: 14,
+        tw: 2,
+        th: 1,
+        x: 14.5,
+        y: 3.2,
+        shadow: true,
+        objectAction: 'seat',
+        collision: { ox: 6, oy: 18, w: 84, h: 24 },
       },
       {
-        id: `res-lamp-r-${r}`,
+        id: 'res-welcome-sign',
         sheet: 'Outside_B',
-        tx: 0,
-        ty: 3,
+        tx: 9,
+        ty: 1,
         tw: 1,
-        th: 2,
-        x: 17,
-        y: lampY,
-        hue: 330,
-        collision: { ox: 14, oy: 64, w: 20, h: 22 },
+        th: 1,
+        x: 17.3,
+        y: mapH - 3.7,
+        shadow: true,
+        objectAction: 'sign',
+        description: 'ÁREA RESIDENCIAL — Casas dos Moradores · Sul: Vila do Quimê.',
+        collision: { ox: 10, oy: 20, w: 28, h: 22 },
       }
     );
-    lights.push(
-      { id: `res-ave-l-${r}`, x: 14.5, y: lampY + 0.6, radius: 112, hue: 0, intensity: 0.46 },
-      { id: `res-ave-r-${r}`, x: 17.5, y: lampY + 0.6, radius: 112, hue: 0, intensity: 0.46 }
-    );
-  }
-
-  propsYSort.push(
-    {
-      id: 'res-bench-north',
-      sheet: 'Inside_B',
-      tx: 0,
-      ty: 14,
-      tw: 2,
-      th: 1,
-      x: 14.5,
-      y: 3.2,
-      shadow: true,
-      objectAction: 'seat',
-      collision: { ox: 6, oy: 18, w: 84, h: 24 },
-    },
-    {
-      id: 'res-welcome-sign',
-      sheet: 'Outside_B',
-      tx: 9,
-      ty: 1,
-      tw: 1,
-      th: 1,
-      x: 17.3,
-      y: mapH - 3.7,
-      shadow: true,
-      objectAction: 'sign',
-      description: 'ÁREA RESIDENCIAL — Casas dos Moradores · Sul: Vila do Quimê.',
-      collision: { ox: 10, oy: 20, w: 28, h: 22 },
-    }
-  );
-  interactables.push(
-    {
-      id: 'int-res-bench-north',
-      label: 'Sentar no Banco',
-      tx: 15.5,
-      ty: 3.7,
-      radiusPx: 68,
-      objectAction: 'seat',
-      linkedPropId: 'res-bench-north',
-      lines: [],
-    },
-    {
-      id: 'int-res-welcome',
-      label: 'Placa da Vizinhança',
-      tx: 17.8,
-      ty: mapH - 3.2,
-      radiusPx: 68,
-      objectAction: 'sign',
-      linkedPropId: 'res-welcome-sign',
-      lines: ['ÁREA RESIDENCIAL — Casas dos Moradores · Sul: Vila do Quimê.'],
-    }
-  );
-
-  // Árvores laterais acompanhando toda a extensão da rua
-  for (let ty = 1; ty < mapH - 3; ty += 4.4) {
-    const idx = Math.round(ty * 10);
-    propsYSort.push(
+    interactables.push(
       {
-        id: `res-border-tree-l-${idx}`,
-        sheet: 'Outside_B',
-        tx: 8,
-        ty: 6,
-        tw: 2,
-        th: 2,
-        x: 1,
-        y: ty,
-        hue: idx % 2 === 0 ? 120 : undefined,
-        shadow: true,
-        collision: { ox: 22, oy: 58, w: 52, h: 28 },
+        id: 'int-res-bench-north',
+        label: 'Sentar no Banco',
+        tx: 15.5,
+        ty: 3.7,
+        radiusPx: 68,
+        objectAction: 'seat',
+        linkedPropId: 'res-bench-north',
+        lines: [],
       },
       {
-        id: `res-border-tree-r-${idx}`,
-        sheet: 'Outside_B',
-        tx: 8,
-        ty: 6,
-        tw: 2,
-        th: 2,
-        x: 29,
-        y: ty,
-        hue: idx % 2 === 0 ? 335 : undefined,
-        shadow: true,
-        collision: { ox: 22, oy: 58, w: 52, h: 28 },
+        id: 'int-res-welcome',
+        label: 'Placa da Vizinhança',
+        tx: 17.8,
+        ty: mapH - 3.2,
+        radiusPx: 68,
+        objectAction: 'sign',
+        linkedPropId: 'res-welcome-sign',
+        lines: ['ÁREA RESIDENCIAL — Casas dos Moradores · Sul: Vila do Quimê.'],
       }
     );
+
+    for (let ty = 1; ty < mapH - 3; ty += 4.4) {
+      const idx = Math.round(ty * 10);
+      propsYSort.push(
+        {
+          id: `res-border-tree-l-${idx}`,
+          sheet: 'Outside_B',
+          tx: 8,
+          ty: 6,
+          tw: 2,
+          th: 2,
+          x: 1,
+          y: ty,
+          hue: idx % 2 === 0 ? 120 : undefined,
+          shadow: true,
+          collision: { ox: 22, oy: 58, w: 52, h: 28 },
+        },
+        {
+          id: `res-border-tree-r-${idx}`,
+          sheet: 'Outside_B',
+          tx: 8,
+          ty: 6,
+          tw: 2,
+          th: 2,
+          x: 29,
+          y: ty,
+          hue: idx % 2 === 0 ? 335 : undefined,
+          shadow: true,
+          collision: { ox: 22, oy: 58, w: 52, h: 28 },
+        }
+      );
+    }
   }
 
   return normalizeMapLights({
