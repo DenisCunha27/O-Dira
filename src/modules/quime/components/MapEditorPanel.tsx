@@ -26,8 +26,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { normalizeHue } from '../hueCache';
-import { isPortalTargetValid } from '../mapIntegrity';
+import { normalizeHue, normalizeRotation } from '../hueCache';
+import { ACTION_DEFAULT_LABELS, isPortalTargetValid } from '../mapIntegrity';
 import { MINIGAME_REGISTRY } from '../minigames/MinigameHostModal';
 import { AVAILABLE_TILESETS } from '../storage';
 import type {
@@ -40,6 +40,7 @@ import type {
   MapPortal,
   MapPropInstance,
   MinigameId,
+  ObjectActionKind,
   PlayerAppearance,
   QuimeEditorState,
   QuimeMapData,
@@ -81,6 +82,7 @@ export interface MapEditorPanelProps {
   onUpdateProp: (propId: string, patch: Partial<MapPropInstance>) => void;
   onDeleteProp: (propId: string) => void;
   onBindPropMinigame: (prop: MapPropInstance, gameId: MinigameId | null) => void;
+  onBindPropAction: (prop: MapPropInstance, action: ObjectActionKind) => void;
   onBindPropDescription: (prop: MapPropInstance, text: string) => void;
   onUpdateLight: (lightId: string, patch: Partial<MapLightObject>) => void;
   onDeleteLight: (lightId: string) => void;
@@ -246,6 +248,7 @@ export function MapEditorPanel({
   onUpdateProp,
   onDeleteProp,
   onBindPropMinigame,
+  onBindPropAction,
   onBindPropDescription,
   onUpdateLight,
   onDeleteLight,
@@ -357,15 +360,17 @@ export function MapEditorPanel({
                   {m.name}
                 </button>
               ))}
-              <PixelIconButton
-                label="Novo mapa"
-                active={creatingMap}
-                size="sm"
-                onClick={() => setCreatingMap((v) => !v)}
-              >
-                <Plus className="w-[13px] h-[13px]" strokeWidth={2} />
-              </PixelIconButton>
-              {maps.length > 1 && (
+              {!currentMap.id.startsWith('house:') && (
+                <PixelIconButton
+                  label="Novo mapa"
+                  active={creatingMap}
+                  size="sm"
+                  onClick={() => setCreatingMap((v) => !v)}
+                >
+                  <Plus className="w-[13px] h-[13px]" strokeWidth={2} />
+                </PixelIconButton>
+              )}
+              {maps.length > 1 && !currentMap.id.startsWith('house:') && (
                 <PixelIconButton
                   label="Excluir mapa atual"
                   danger
@@ -565,6 +570,88 @@ export function MapEditorPanel({
                   </div>
                 </div>
 
+                {/* Rotation Control (45° snap buttons + free 0°–360° slider + atalho R) */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Girar -45°"
+                    onClick={() =>
+                      onUpdateProp(selectedProp.id, {
+                        rotation: normalizeRotation((selectedProp.rotation ?? 0) - 45) || undefined,
+                      })
+                    }
+                    className="w-6 h-6 quime-pixel-btn text-[10px] font-bold cursor-pointer shrink-0"
+                  >
+                    ↺
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    step={1}
+                    value={normalizeRotation(selectedProp.rotation)}
+                    aria-label="Rotação do objeto (0 a 360 graus)"
+                    onChange={(e) =>
+                      onUpdateProp(selectedProp.id, {
+                        rotation: normalizeRotation(Number(e.target.value)) || undefined,
+                      })
+                    }
+                    className="flex-1 h-1.5 accent-emerald-400 cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Girar +45°"
+                    onClick={() =>
+                      onUpdateProp(selectedProp.id, {
+                        rotation: normalizeRotation((selectedProp.rotation ?? 0) + 45) || undefined,
+                      })
+                    }
+                    className="w-6 h-6 quime-pixel-btn text-[10px] font-bold cursor-pointer shrink-0"
+                  >
+                    ↻
+                  </button>
+                  <span
+                    className="text-[9px] font-bold text-amber-200/80 w-7 text-right shrink-0"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {normalizeRotation(selectedProp.rotation)}°
+                  </span>
+                </div>
+
+                {/* Diegetic Object Action Picker */}
+                <div className="grid grid-cols-7 gap-1">
+                  {([
+                    ['none', '∅'],
+                    ['wardrobe', 'GR'],
+                    ['bed', 'CM'],
+                    ['minigame', 'MG'],
+                    ['seat', 'ST'],
+                    ['jukebox', '♫'],
+                    ['sign', 'PL'],
+                  ] as ReadonlyArray<[ObjectActionKind, string]>).map(([act, code]) => {
+                    const activeAct: ObjectActionKind =
+                      selectedProp.objectAction ??
+                      linkedInteractable?.objectAction ??
+                      (linkedInteractable?.minigameId ? 'minigame' : 'none');
+                    return (
+                      <button
+                        key={act}
+                        type="button"
+                        aria-label={`Ação: ${ACTION_DEFAULT_LABELS[act]}`}
+                        title={ACTION_DEFAULT_LABELS[act]}
+                        onClick={() => onBindPropAction(selectedProp, act)}
+                        className={`h-6 text-[9px] font-bold cursor-pointer ${
+                          activeAct === act
+                            ? 'quime-pixel-btn quime-pixel-btn-active'
+                            : 'quime-pixel-btn'
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Visual Minigame Icon Attachment Picker */}
                 <div className="grid grid-cols-7 gap-1">
                   <PixelIconButton
@@ -596,14 +683,26 @@ export function MapEditorPanel({
                 />
 
                 {!linkedInteractable?.minigameId && (
-                  <input
-                    type="text"
-                    value={linkedInteractable?.lines[0] ?? ''}
-                    onChange={(e) => onBindPropDescription(selectedProp, e.target.value)}
-                    placeholder="DESCRIÇÃO AO INTERAGIR..."
-                    aria-label="Descrição do objeto selecionado"
-                    className="h-7 px-2 quime-pixel-input"
-                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={selectedProp.description ?? linkedInteractable?.lines[0] ?? ''}
+                      onChange={(e) => onBindPropDescription(selectedProp, e.target.value)}
+                      placeholder="DESCRIÇÃO AO INTERAGIR..."
+                      aria-label="Descrição do objeto selecionado"
+                      className="flex-1 min-w-0 h-7 px-2 quime-pixel-input"
+                    />
+                    {(selectedProp.description || linkedInteractable?.lines[0]) && (
+                      <PixelIconButton
+                        label="Remover descrição do objeto"
+                        danger
+                        size="sm"
+                        onClick={() => onBindPropDescription(selectedProp, '')}
+                      >
+                        <Trash2 className="w-[12px] h-[12px]" strokeWidth={2} />
+                      </PixelIconButton>
+                    )}
+                  </div>
                 )}
               </div>
             )}

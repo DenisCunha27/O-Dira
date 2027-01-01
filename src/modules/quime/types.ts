@@ -381,6 +381,43 @@ export interface ActiveDialogueState {
   sourceBadge?: 'ficha' | 'gemma';
 }
 
+export const QUIME_ADMIN_EMAIL = 'orlandocunhagraf@gmail.com';
+export const PROXIMITY_CHAT_RADIUS_PX = 260;
+
+export interface LocalPlayerPose {
+  mapId: string;
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+  isSitting: boolean;
+}
+
+export interface RemotePlayerSnapshot {
+  uid: string;
+  displayName: string;
+  mapId: string;
+  x: number;
+  y: number;
+  direction: Direction;
+  isMoving: boolean;
+  isSitting: boolean;
+  character: MzCharacterRef;
+  emote: NpcEmoteKind | null;
+  bubbleText: string;
+  bubbleId: string;
+  updatedAtMs: number;
+}
+
+export interface QuimeHouseRecord {
+  ownerUid: string;
+  ownerName: string;
+  lotIndex: number;
+  roofHue: number;
+  map: QuimeMapData;
+  updatedAtMs: number;
+}
+
 export interface QuimeHudState {
   mapId: string;
   mapName: string;
@@ -395,4 +432,5 @@ export interface QuimeHudState {
   fps: number;
   showDebugHitboxes: boolean;
   prompt: InteractionPrompt | null;
+  onlinePlayersInMap?: number;
 }

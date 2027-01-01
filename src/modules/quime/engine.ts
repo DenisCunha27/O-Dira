@@ -2,7 +2,7 @@ import {
   composeCharacterWalkSheet,
   getCachedWalkSheet,
 } from './characterComposer';
-import { getTintedAsset, normalizeHue } from './hueCache';
+import { getRotatedTintedTileCanvas, getTintedAsset, normalizeHue, normalizeRotation } from './hueCache';
 import {
   buildStaticColliderRects,
   findNearestWalkableTile,
@@ -15,25 +15,32 @@ import {
   getGridTileRect,
   MzAssetBank,
 } from './mzAssets';
-import type {
-  ActiveDialogueState,
-  CharacterLayerRecipe,
-  CollisionRect,
-  DialogueLine,
-  Direction,
-  InteractionPrompt,
-  LiteraryCharacterSummary,
-  MapLightObject,
-  MapNpcSpawn,
-  MapPortal,
-  MapPropInstance,
-  MinigameId,
-  NpcEmoteKind,
-  QuimeEditorState,
-  QuimeHudState,
-  QuimeMapData,
-  TimeOfDay,
-  ZoomLevel,
+import { isQuimeJukeboxPlaying } from './pixelAudio';
+import { PixelWeatherSystem } from './weatherSystem';
+import {
+  PROXIMITY_CHAT_RADIUS_PX,
+  type ActiveDialogueState,
+  type CharacterLayerRecipe,
+  type CollisionRect,
+  type DialogueLine,
+  type Direction,
+  type InteractionPrompt,
+  type LiteraryCharacterSummary,
+  type LocalPlayerPose,
+  type MapLightObject,
+  type MapNpcSpawn,
+  type MapPortal,
+  type MapPropInstance,
+  type MinigameId,
+  type MzCharacterRef,
+  type NpcEmoteKind,
+  type QuimeEditorState,
+  type QuimeHudState,
+  type QuimeMapData,
+  type RemotePlayerSnapshot,
+  type TimeOfDay,
+  type WeatherKind,
+  type ZoomLevel,
 } from './types';
 
 export type DraggableEntityKind = 'prop' | 'light' | 'npc' | 'portal';
@@ -74,6 +81,25 @@ interface DrawableItem {
   draw: (ctx: CanvasRenderingContext2D) => void;
 }
 
+interface RuntimeRemotePlayer {
+  uid: string;
+  displayName: string;
+  renderX: number;
+  renderY: number;
+  targetX: number;
+  targetY: number;
+  direction: Direction;
+  isMoving: boolean;
+  isSitting: boolean;
+  walkTimer: number;
+  character: MzCharacterRef;
+  seenBubbleId: string;
+  activeBubbleText: string;
+  bubbleTimer: number;
+  activeEmote: NpcEmoteKind | null;
+  emoteTimer: number;
+}
+
 export interface QuimeEngineOptions {
   canvas: HTMLCanvasElement;
   map: QuimeMapData;
@@ -81,14 +107,20 @@ export interface QuimeEngineOptions {
   playerCharacterIndex: number;
   initialZoom: ZoomLevel;
   initialTimeOfDay: TimeOfDay;
+  initialWeather?: WeatherKind;
   onHudUpdate?: (hud: QuimeHudState) => void;
   onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
+  onOpenWardrobe?: () => void;
+  onRestBed?: () => void;
+  onToggleJukebox?: () => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
   onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => void;
   onEditorSelect?: (sel: { propId: string | null; lightId: string | null }) => void;
   onEditorDrag?: (drag: EditorDragUpdate) => void;
+  onEditorRotateProp?: (propId: string, rotation: number) => void;
+  onLocalPoseChange?: (pose: LocalPlayerPose) => void;
 }
 
 const PLAYER_SPEED_PX_PER_SEC = 168;
@@ -121,11 +153,24 @@ export class QuimeEngine {
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   private readonly onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
+  private readonly onOpenWardrobe?: () => void;
+  private readonly onRestBed?: () => void;
+  private readonly onToggleJukebox?: () => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
   private readonly onEditorSelect?: QuimeEngineOptions['onEditorSelect'];
   private readonly onEditorDrag?: QuimeEngineOptions['onEditorDrag'];
+  private readonly onEditorRotateProp?: QuimeEngineOptions['onEditorRotateProp'];
+  private readonly onLocalPoseChange?: QuimeEngineOptions['onLocalPoseChange'];
+  private readonly weatherSystem = new PixelWeatherSystem();
+  private readonly remotePlayers = new Map<string, RuntimeRemotePlayer>();
+  private isSeated = false;
+  private localBubbleText = '';
+  private localBubbleTimer = 0;
+  private localEmote: NpcEmoteKind | null = null;
+  private localEmoteTimer = 0;
+  private lastEmittedPoseKey = '';
 
   private map: QuimeMapData;
   private staticColliders: CollisionRect[] = [];
@@ -196,11 +241,18 @@ export class QuimeEngine {
     this.onHudUpdate = options.onHudUpdate;
     this.onOpenDialogue = options.onOpenDialogue;
     this.onOpenMinigame = options.onOpenMinigame;
+    this.onOpenWardrobe = options.onOpenWardrobe;
+    this.onRestBed = options.onRestBed;
+    this.onToggleJukebox = options.onToggleJukebox;
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
     this.onEditorSelect = options.onEditorSelect;
     this.onEditorDrag = options.onEditorDrag;
+    this.onEditorRotateProp = options.onEditorRotateProp;
+    this.onLocalPoseChange = options.onLocalPoseChange;
+    this.weatherSystem.configureWorld(this.map.width * this.map.tileSize, this.map.height * this.map.tileSize);
+    this.weatherSystem.setWeather(options.initialWeather ?? this.map.weather ?? 'clear');
 
     this.playerX = (this.map.playerSpawn.tx + 0.5) * this.map.tileSize;
     this.playerY = (this.map.playerSpawn.ty + 0.5) * this.map.tileSize;
@@ -303,6 +355,7 @@ export class QuimeEngine {
     this.ensureSafePositions();
     this.centerCameraInstant();
     this.lastTs = performance.now();
+    this.emitLocalPose();
     this.emitHud();
     this.rafId = requestAnimationFrame(this.loop);
   }
@@ -326,6 +379,9 @@ export class QuimeEngine {
     if (this.disposed) return;
 
     this.map = nextMap;
+    this.isSeated = false;
+    this.remotePlayers.clear();
+    this.weatherSystem.configureWorld(nextMap.width * nextMap.tileSize, nextMap.height * nextMap.tileSize);
     this.staticColliders = this.buildStaticColliders();
     this.runtimeNpcs = this.buildRuntimeNpcs();
     this.fireflies = this.createFireflies(26);
@@ -352,6 +408,7 @@ export class QuimeEngine {
     this.portalCooldown = 0.5;
     this.centerCameraInstant();
     this.ready = true;
+    this.emitLocalPose();
     this.emitHud();
   }
 
@@ -382,6 +439,11 @@ export class QuimeEngine {
 
   setTimeOfDay(timeOfDay: TimeOfDay): void {
     this.timeOfDay = timeOfDay;
+    this.emitHud();
+  }
+
+  setWeather(weather: WeatherKind): void {
+    this.weatherSystem.setWeather(weather);
     this.emitHud();
   }
 
@@ -432,6 +494,9 @@ export class QuimeEngine {
     await this.preloadMapAssets(nextMap);
     if (this.disposed) return;
     this.map = nextMap;
+    this.isSeated = false;
+    this.remotePlayers.clear();
+    this.weatherSystem.configureWorld(nextMap.width * nextMap.tileSize, nextMap.height * nextMap.tileSize);
     this.staticColliders = this.buildStaticColliders();
     this.runtimeNpcs = this.buildRuntimeNpcs();
     if (!this.editorState?.active) {
@@ -658,12 +723,134 @@ export class QuimeEngine {
     npc.emoteTimer = 1.9;
   }
 
+  showLocalSpeechBubble(text: string): void {
+    const clean = text.trim().slice(0, 120);
+    if (!clean) return;
+    this.localBubbleText = clean;
+    this.localBubbleTimer = 5.2;
+  }
+
+  showLocalEmote(kind: NpcEmoteKind): void {
+    this.localEmote = kind;
+    this.localEmoteTimer = 3.0;
+  }
+
+  /**
+   * Atualiza os jogadores remotos presentes no mesmo `mapId` aplicando:
+   * - Pré-carregamento assíncrono de spritesheets / receitas customizadas
+   * - Alvos de interpolação suave (`lerp`)
+   * - REGRA ESTRITA DE PROXIMIDADE: bolhas de chat e emotes só são aceitos se o jogador remoto
+   *   estiver dentro de `PROXIMITY_CHAT_RADIUS_PX` (~260px / ~5.4 tiles) no momento do envio.
+   */
+  setRemotePlayers(snapshots: RemotePlayerSnapshot[]): void {
+    const activeIds = new Set<string>();
+
+    for (const snap of snapshots) {
+      if (snap.mapId !== this.map.id) continue;
+      activeIds.add(snap.uid);
+
+      if (snap.character.recipe?.enabled) {
+        if (!getCachedWalkSheet(snap.character.recipe)) {
+          void composeCharacterWalkSheet(snap.character.recipe);
+        }
+      } else if (!this.assets.getCharacter(snap.character.path)) {
+        void this.assets.loadCharacter(snap.character.path);
+      }
+
+      const existing = this.remotePlayers.get(snap.uid);
+      const distToSelf = Math.hypot(this.playerX - snap.x, this.playerY - snap.y);
+      const withinHearingRange = distToSelf <= PROXIMITY_CHAT_RADIUS_PX;
+
+      if (!existing) {
+        const acceptInitialBubble = Boolean(snap.bubbleId && withinHearingRange);
+        this.remotePlayers.set(snap.uid, {
+          uid: snap.uid,
+          displayName: snap.displayName,
+          renderX: snap.x,
+          renderY: snap.y,
+          targetX: snap.x,
+          targetY: snap.y,
+          direction: snap.direction,
+          isMoving: snap.isMoving,
+          isSitting: snap.isSitting,
+          walkTimer: 0,
+          character: snap.character,
+          seenBubbleId: snap.bubbleId,
+          activeBubbleText: acceptInitialBubble ? snap.bubbleText : '',
+          bubbleTimer: acceptInitialBubble && snap.bubbleText ? 5.2 : 0,
+          activeEmote: acceptInitialBubble ? snap.emote : null,
+          emoteTimer: acceptInitialBubble && snap.emote ? 3.0 : 0,
+        });
+      } else {
+        const jumpDist = Math.hypot(snap.x - existing.renderX, snap.y - existing.renderY);
+        if (jumpDist > 240) {
+          existing.renderX = snap.x;
+          existing.renderY = snap.y;
+        }
+        existing.displayName = snap.displayName;
+        existing.targetX = snap.x;
+        existing.targetY = snap.y;
+        existing.direction = snap.direction;
+        existing.isMoving = snap.isMoving;
+        existing.isSitting = snap.isSitting;
+        existing.character = snap.character;
+
+        if (snap.bubbleId && snap.bubbleId !== existing.seenBubbleId) {
+          existing.seenBubbleId = snap.bubbleId;
+          if (withinHearingRange) {
+            if (snap.bubbleText) {
+              existing.activeBubbleText = snap.bubbleText;
+              existing.bubbleTimer = 5.2;
+            }
+            if (snap.emote) {
+              existing.activeEmote = snap.emote;
+              existing.emoteTimer = 3.0;
+            }
+          }
+        }
+      }
+    }
+
+    for (const uid of Array.from(this.remotePlayers.keys())) {
+      if (!activeIds.has(uid)) {
+        this.remotePlayers.delete(uid);
+      }
+    }
+    this.emitHud();
+  }
+
+  private emitLocalPose(): void {
+    if (!this.onLocalPoseChange) return;
+    const rx = Math.round(this.playerX);
+    const ry = Math.round(this.playerY);
+    const key = `${this.map.id}|${rx}|${ry}|${this.playerDir}|${this.isMoving ? 1 : 0}|${this.isSeated ? 1 : 0}`;
+    if (key === this.lastEmittedPoseKey) return;
+    this.lastEmittedPoseKey = key;
+    this.onLocalPoseChange({
+      mapId: this.map.id,
+      x: rx,
+      y: ry,
+      direction: this.playerDir,
+      isMoving: this.isMoving,
+      isSitting: this.isSeated,
+    });
+  }
+
   recenter(): void {
     this.centerCameraInstant();
   }
 
-  handleKeyDown(code: string): boolean {
+  handleKeyDown(code: string, shiftKey = false): boolean {
     if (this.paused) return false;
+    if (this.editorState?.active && code === 'KeyR' && this.editorState.selectedPropId) {
+      const sp = this.map.propsYSort.find((p) => p.id === this.editorState?.selectedPropId);
+      if (sp) {
+        const step = shiftKey ? 5 : 45;
+        const nextRot = normalizeRotation((sp.rotation ?? 0) + step);
+        this.onEditorRotateProp?.(sp.id, nextRot);
+        return true;
+      }
+    }
     if (
       code === 'KeyW' ||
       code === 'KeyA' ||
@@ -677,7 +864,7 @@ export class QuimeEngine {
       this.keys.add(code);
       return true;
     }
-    if (code === 'KeyE' || code === 'Space' || code === 'Enter') {
+    if (code === 'KeyE' || code === 'Space') {
       return this.interact();
     }
     return false;
@@ -815,6 +1002,28 @@ export class QuimeEngine {
         return true;
       }
       return false;
+    }
+
+    if (prompt.kind === 'action') {
+      if (prompt.objectAction === 'wardrobe') {
+        this.onOpenWardrobe?.();
+        return true;
+      }
+      if (prompt.objectAction === 'bed') {
+        this.onRestBed?.();
+        return true;
+      }
+      if (prompt.objectAction === 'jukebox') {
+        this.onToggleJukebox?.();
+        this.emitHud();
+        return true;
+      }
+      if (prompt.objectAction === 'seat') {
+        this.isSeated = !this.isSeated;
+        this.emitLocalPose();
+        this.emitHud();
+        return true;
+      }
     }
 
     if (prompt.kind === 'minigame' && prompt.minigameId) {
@@ -1075,15 +1284,48 @@ export class QuimeEngine {
       }
       if (closestObj) {
         const o = closestObj.obj;
-        if (o.minigameId) {
+        if (o.objectAction === 'wardrobe') {
+          return {
+            kind: 'action',
+            label: o.label || 'Abrir Guarda-Roupas',
+            targetId: o.id,
+            objectAction: 'wardrobe',
+          };
+        }
+        if (o.objectAction === 'bed') {
+          return {
+            kind: 'action',
+            label: o.label || 'Descansar na Cama',
+            targetId: o.id,
+            objectAction: 'bed',
+          };
+        }
+        if (o.objectAction === 'jukebox') {
+          return {
+            kind: 'action',
+            label: isQuimeJukeboxPlaying() ? 'Pausar Música' : o.label || 'Tocar Música',
+            targetId: o.id,
+            objectAction: 'jukebox',
+          };
+        }
+        if (o.objectAction === 'seat') {
+          return {
+            kind: 'action',
+            label: this.isSeated ? 'Levantar' : o.label || 'Sentar',
+            targetId: o.id,
+            objectAction: 'seat',
+          };
+        }
+        if (o.minigameId || o.objectAction === 'minigame') {
           return {
             kind: 'minigame',
             label: `Jogar ${o.label}`,
             targetId: o.id,
+            objectAction: 'minigame',
             minigameId: o.minigameId,
           };
         }
-        return { kind: 'object', label: o.label, targetId: o.id };
+        return { kind: 'object', label: o.label, targetId: o.id, objectAction: o.objectAction };
       }
     }
 
@@ -1144,6 +1386,8 @@ export class QuimeEngine {
       return;
     }
 
+    this.weatherSystem.update(dt, elapsedSec, Boolean(this.map.isIndoor));
+    this.updateRemotePlayersAndBubbles(dt);
     this.updateNpcs(dt);
 
     if (!this.paused) {
@@ -1156,6 +1400,10 @@ export class QuimeEngine {
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inputY += 1;
 
       if (inputX !== 0 || inputY !== 0) {
+        if (this.isSeated) {
+          this.isSeated = false;
+          this.emitHud();
+        }
         const invLen = 1 / Math.hypot(inputX, inputY);
         this.movePlayerWithSlide(
           inputX * invLen * PLAYER_SPEED_PX_PER_SEC * dt,
@@ -1164,10 +1412,17 @@ export class QuimeEngine {
         this.isMoving = true;
         this.walkTimer += dt * 7.2;
         this.playerDir = directionFromDelta(inputX, inputY);
+        this.emitLocalPose();
         this.checkAutoPortal();
       } else {
-        this.isMoving = false;
-        this.walkTimer = 0;
+        if (this.isMoving) {
+          this.isMoving = false;
+          this.walkTimer = 0;
+          this.emitLocalPose();
+        } else {
+          this.isMoving = false;
+          this.walkTimer = 0;
+        }
       }
 
       const nextPrompt = this.detectInteractionPrompt();
@@ -1202,6 +1457,155 @@ export class QuimeEngine {
         if (f.y > worldH) f.y -= worldH;
       }
     }
+  }
+
+  private updateRemotePlayersAndBubbles(dt: number): void {
+    if (this.localBubbleTimer > 0) {
+      this.localBubbleTimer = Math.max(0, this.localBubbleTimer - dt);
+      if (this.localBubbleTimer === 0) this.localBubbleText = '';
+    }
+    if (this.localEmoteTimer > 0) {
+      this.localEmoteTimer = Math.max(0, this.localEmoteTimer - dt);
+      if (this.localEmoteTimer === 0) this.localEmote = null;
+    }
+
+    const lerpAlpha = Math.min(1, dt * 11.5);
+    for (const rp of this.remotePlayers.values()) {
+      const dx = rp.targetX - rp.renderX;
+      const dy = rp.targetY - rp.renderY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.35) {
+        rp.renderX += dx * lerpAlpha;
+        rp.renderY += dy * lerpAlpha;
+      } else {
+        rp.renderX = rp.targetX;
+        rp.renderY = rp.targetY;
+      }
+
+      if (rp.isMoving || dist > 1.5) {
+        rp.walkTimer += dt * 7.2;
+      } else {
+        rp.walkTimer = 0;
+      }
+
+      if (rp.bubbleTimer > 0) {
+        rp.bubbleTimer = Math.max(0, rp.bubbleTimer - dt);
+        if (rp.bubbleTimer === 0) rp.activeBubbleText = '';
+      }
+      if (rp.emoteTimer > 0) {
+        rp.emoteTimer = Math.max(0, rp.emoteTimer - dt);
+        if (rp.emoteTimer === 0) rp.activeEmote = null;
+      }
+    }
+  }
+
+  private drawPlayerNameTag(ctx: CanvasRenderingContext2D, cx: number, footY: number, name: string): void {
+    const label = name.trim().slice(0, 18);
+    if (!label) return;
+    ctx.save();
+    ctx.font = 'bold 9px "Silkscreen", "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const textW = Math.ceil(ctx.measureText(label).width);
+    const padX = 5;
+    const boxW = textW + padX * 2;
+    const boxH = 13;
+    const bx = Math.round(cx - boxW / 2);
+    const by = Math.round(footY + 4);
+
+    ctx.fillStyle = 'rgba(9, 7, 5, 0.82)';
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.fillStyle = '#3b2f26';
+    ctx.fillRect(bx, by, boxW, 1);
+    ctx.fillRect(bx, by + boxH - 1, boxW, 1);
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText(label, Math.round(cx), by + Math.floor(boxH / 2) + 1);
+    ctx.restore();
+  }
+
+  private wrapSpeechBubbleLines(ctx: CanvasRenderingContext2D, text: string, maxWidthPx: number): string[] {
+    const words = text.trim().split(/\s+/);
+    const lines: string[] = [];
+    let current = '';
+
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidthPx) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        current = word.slice(0, 24);
+        if (lines.length >= 2) break;
+      }
+    }
+    if (current && lines.length < 3) {
+      lines.push(current);
+    }
+    return lines.slice(0, 3);
+  }
+
+  private drawPixelSpeechTextBubble(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    headTopY: number,
+    text: string,
+    remainingSec: number
+  ): void {
+    if (!text) return;
+    ctx.save();
+    const alpha = remainingSec < 0.45 ? Math.max(0.15, remainingSec / 0.45) : 1;
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 10px "VT323", "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+
+    const lines = this.wrapSpeechBubbleLines(ctx, text, 148);
+    if (lines.length === 0) {
+      ctx.restore();
+      return;
+    }
+
+    let maxW = 28;
+    for (const ln of lines) {
+      maxW = Math.max(maxW, Math.ceil(ctx.measureText(ln).width));
+    }
+
+    const lineH = 12;
+    const padX = 8;
+    const padY = 5;
+    const boxW = maxW + padX * 2;
+    const boxH = lines.length * lineH + padY * 2;
+    const bx = Math.round(cx - boxW / 2);
+    const by = Math.round(headTopY - boxH - 9);
+
+    // Hard pixel arcade shadow (no blur)
+    ctx.fillStyle = 'rgba(9, 7, 5, 0.65)';
+    ctx.fillRect(bx + 2, by + 2, boxW, boxH);
+
+    // Outer pixel border (stepped corners)
+    ctx.fillStyle = '#090705';
+    ctx.fillRect(bx + 2, by - 2, boxW - 4, boxH + 4);
+    ctx.fillRect(bx - 2, by + 2, boxW + 4, boxH - 4);
+
+    // Inner warm parchment fill
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(bx, by, boxW, boxH);
+
+    // Pixel tail pointing down to character's head
+    const tailX = Math.round(cx - 3);
+    const tailY = by + boxH;
+    ctx.fillStyle = '#090705';
+    ctx.fillRect(tailX - 1, tailY, 8, 4);
+    ctx.fillRect(tailX + 1, tailY + 4, 4, 2);
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(tailX + 1, tailY - 1, 4, 4);
+
+    ctx.fillStyle = '#1c140e';
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], Math.round(cx), by + padY + i * lineH);
+    }
+
+    ctx.restore();
   }
 
   private drawTileLayer(ctx: CanvasRenderingContext2D, layer: QuimeMapData['ground']): void {
@@ -1242,8 +1646,32 @@ export class QuimeEngine {
       ctx.fill();
     }
 
-    const src = getTintedAsset(`ts:${prop.sheet}`, asset.source, prop.hue);
+    const normRot = normalizeRotation(prop.rotation);
     const r = getGridTileRect(prop.tx, prop.ty, prop.tw, prop.th, t);
+    if (normRot !== 0) {
+      const rotated = getRotatedTintedTileCanvas(
+        `ts:${prop.sheet}`,
+        asset.source,
+        r.sx,
+        r.sy,
+        r.sw,
+        r.sh,
+        prop.hue,
+        normRot
+      );
+      if (rotated) {
+        const cx = dx + dw / 2;
+        const cy = dy + dh / 2;
+        ctx.drawImage(
+          rotated,
+          Math.round(cx - rotated.width / 2),
+          Math.round(cy - rotated.height / 2)
+        );
+        return;
+      }
+    }
+
+    const src = getTintedAsset(`ts:${prop.sheet}`, asset.source, prop.hue);
     ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, dx, dy, dw, dh);
   }
 
@@ -1519,9 +1947,37 @@ export class QuimeEngine {
       });
     }
 
+    for (const rp of this.remotePlayers.values()) {
+      const movingNow = rp.isMoving || Math.hypot(rp.targetX - rp.renderX, rp.targetY - rp.renderY) > 1.5;
+      const rStep: 0 | 1 | 2 = movingNow
+        ? WALK_CYCLE[Math.floor(rp.walkTimer) % WALK_CYCLE.length]
+        : 1;
+      const drawFootY = rp.isSitting ? rp.renderY - 3 : rp.renderY;
+      drawables.push({
+        sortY: rp.renderY,
+        draw: (c) => {
+          this.drawCharacter(
+            c,
+            rp.character.path,
+            rp.character.index,
+            rp.character.isSingle,
+            rp.renderX,
+            drawFootY,
+            rp.direction,
+            rStep,
+            rp.character.hue,
+            rp.character.saturation,
+            rp.character.recipe
+          );
+          this.drawPlayerNameTag(c, rp.renderX, rp.renderY, rp.displayName);
+        },
+      });
+    }
+
     const animStep: 0 | 1 | 2 = this.isMoving
       ? WALK_CYCLE[Math.floor(this.walkTimer) % WALK_CYCLE.length]
       : 1;
+    const localDrawFootY = this.isSeated ? this.playerY - 3 : this.playerY;
 
     drawables.push({
       sortY: this.playerY,
@@ -1532,7 +1988,7 @@ export class QuimeEngine {
           this.playerIndex,
           undefined,
           this.playerX,
-          this.playerY,
+          localDrawFootY,
           this.playerDir,
           animStep,
           this.playerHue,
@@ -1641,6 +2097,22 @@ export class QuimeEngine {
             ctx.fillRect(sx + sw - 3, sy - 3, 6, 6);
             ctx.fillRect(sx - 3, sy + sh - 3, 6, 6);
             ctx.fillRect(sx + sw - 3, sy + sh - 3, 6, 6);
+
+            // Alça visual circular de rotação acima do objeto selecionado (atalho R / Shift livre)
+            const rotHandleX = sx + sw / 2;
+            const rotHandleY = sy - 18;
+            ctx.beginPath();
+            ctx.moveTo(rotHandleX, sy - 1);
+            ctx.lineTo(rotHandleX, rotHandleY + 6);
+            ctx.stroke();
+            ctx.fillStyle = '#090705';
+            ctx.beginPath();
+            ctx.arc(rotHandleX, rotHandleY, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = sp.rotation ? '#fbbf24' : '#34d399';
+            ctx.beginPath();
+            ctx.arc(rotHandleX, rotHandleY, 5, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
       }
@@ -1696,6 +2168,9 @@ export class QuimeEngine {
       ctx.strokeRect(this.hoverTile.tx * t, this.hoverTile.ty * t, bw * t, bh * t);
     }
 
+    // Weather particles strictly on outdoor maps ONLY (never inside houses or hotel)
+    this.weatherSystem.render(ctx, elapsedSec, this.timeOfDay, Boolean(this.map.isIndoor));
+
     // Lighting before floating pixel bubbles so indicators stay crisp & readable
     this.drawLighting(ctx, elapsedSec);
 
@@ -1725,6 +2200,27 @@ export class QuimeEngine {
       }
     }
 
+    // Proximity speech bubbles & quick emotes above remote and local players (after lighting for crisp readability)
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.activeBubbleText && rp.bubbleTimer > 0) {
+        this.drawPixelSpeechTextBubble(ctx, rp.renderX, rp.renderY - 48, rp.activeBubbleText, rp.bubbleTimer);
+      } else if (rp.activeEmote && rp.emoteTimer > 0) {
+        this.drawPixelBubble(ctx, rp.renderX, rp.renderY - 48, rp.activeEmote, elapsedSec);
+      }
+    }
+
+    if (this.localBubbleText && this.localBubbleTimer > 0) {
+      this.drawPixelSpeechTextBubble(
+        ctx,
+        this.playerX,
+        this.playerY - 48,
+        this.localBubbleText,
+        this.localBubbleTimer
+      );
+    } else if (this.localEmote && this.localEmoteTimer > 0) {
+      this.drawPixelBubble(ctx, this.playerX, this.playerY - 48, this.localEmote, elapsedSec);
+    }
+
     ctx.restore();
   }
 
@@ -1733,13 +2229,18 @@ export class QuimeEngine {
     this.onHudUpdate({
       mapId: this.map.id,
       mapName: this.map.name,
+      isIndoor: Boolean(this.map.isIndoor),
       zoom: this.zoom,
       timeOfDay: this.timeOfDay,
+      weather: this.weatherSystem.getWeather(),
+      jukeboxPlaying: isQuimeJukeboxPlaying(),
+      isSeated: this.isSeated,
       playerTileX: Math.floor(this.playerX / this.map.tileSize),
       playerTileY: Math.floor(this.playerY / this.map.tileSize),
       fps: this.fps,
       showDebugHitboxes: this.showDebugHitboxes,
       prompt: this.currentPrompt,
+      onlinePlayersInMap: this.remotePlayers.size + 1,
     });
   }
 

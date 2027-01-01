@@ -1,5 +1,27 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+// - /users/{userId}: uid, displayName (1..80), photoURL (<=500), createdAt, updatedAt
+//   - /private/info: uid, email (<=200), updatedAt (owner-only PII)
+//   - /vault/meta: uid, activeUniverseId (<=128), spaceOrder (list<=100), settings (map), updatedAt
+//   - /spaces/{spaceId}: uid, spaceId, name (1..100), modules (list 1..10), universe (map),
+//       notes (list<=400), avatars (list<=100), crossLinks (list<=500), createdAt, updatedAt
+//   - /book_chunks/{chunkId}: uid, bookId, chunkIndex (-1..200), totalChunks (1..200),
+//       mimeType (<=120), data (<=750000), updatedAt
+// - /chat_messages/{messageId}: roomId ('global'), senderId, senderName (1..80), senderPhoto (<=500),
+//       kind ('text'|'file'), text (<=2000), optional attachment fields, createdAt
+// - /quime_global/{docId}: hubId ('global'), kind ('state'|'map'), weather, timeOfDay,
+//       mapId (<=128), mapJson (<=650000), updatedByEmail, updatedAt (Quimê admin write, signed-in read)
+// - /quime_houses/{ownerUid}: hubId ('global'), ownerUid, ownerName (1..80), lotIndex (0..500),
+//       roofHue (0..359), mapJson (<=450000), createdAt, updatedAt (owner write, signed-in read)
+// - /quime_presence/{userId}: hubId ('global'), uid, displayName (1..80), mapId (1..160),
+//       x (-100..10000), y (-100..10000), direction, isMoving, isSitting, characterPath (<=200),
+//       characterIndex (0..15), characterHue (0..359), avatarRecipeJson (<=4000),
+//       emote (<=24), bubbleText (<=160), bubbleId (<=64), updatedAt (owner write/delete, signed-in read)
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
@@ -24,6 +46,10 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isQuimeAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'orlandocunhagraf@gmail.com';
     }
 
     function isValidId(id) {
@@ -111,6 +137,70 @@ service cloud.firestore {
         && data.chunkIndex < data.totalChunks
         && data.mimeType is string && data.mimeType.size() <= 120
         && data.data is string && data.data.size() <= 750000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuimeGlobalDoc(data) {
+      return data.keys().hasAll([
+          'hubId', 'kind', 'weather', 'timeOfDay', 'mapId', 'mapJson', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubId', 'kind', 'weather', 'timeOfDay', 'mapId', 'mapJson', 'updatedByEmail', 'updatedAt'
+        ])
+        && data.hubId is string && data.hubId == 'global'
+        && data.kind is string && (data.kind in ['state', 'map'])
+        && data.weather is string && (data.weather in ['clear', 'cloudy', 'rain', 'storm', 'petals', 'fog', 'snow'])
+        && data.timeOfDay is string && (data.timeOfDay in ['manha', 'tarde', 'noite'])
+        && data.mapId is string && data.mapId.size() <= 128
+        && data.mapJson is string && data.mapJson.size() <= 650000
+        && data.updatedByEmail is string && data.updatedByEmail == 'orlandocunhagraf@gmail.com'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuimeHouseDoc(data, ownerUid) {
+      return data.keys().hasAll([
+          'hubId', 'ownerUid', 'ownerName', 'lotIndex', 'roofHue', 'mapJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubId', 'ownerUid', 'ownerName', 'lotIndex', 'roofHue', 'mapJson', 'createdAt', 'updatedAt'
+        ])
+        && data.hubId is string && data.hubId == 'global'
+        && data.ownerUid is string && data.ownerUid == ownerUid && data.ownerUid == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.lotIndex is int && data.lotIndex >= 0 && data.lotIndex <= 500
+        && data.roofHue is int && data.roofHue >= 0 && data.roofHue <= 359
+        && data.mapJson is string && data.mapJson.size() <= 450000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuimePresenceDoc(data, userId) {
+      return data.keys().hasAll([
+          'hubId', 'uid', 'displayName', 'mapId', 'x', 'y', 'direction', 'isMoving', 'isSitting',
+          'characterPath', 'characterIndex', 'characterHue', 'avatarRecipeJson',
+          'emote', 'bubbleText', 'bubbleId', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubId', 'uid', 'displayName', 'mapId', 'x', 'y', 'direction', 'isMoving', 'isSitting',
+          'characterPath', 'characterIndex', 'characterHue', 'avatarRecipeJson',
+          'emote', 'bubbleText', 'bubbleId', 'updatedAt'
+        ])
+        && data.hubId is string && data.hubId == 'global'
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.mapId is string && data.mapId.size() >= 1 && data.mapId.size() <= 160
+        && data.x is number && data.x >= -100 && data.x <= 10000
+        && data.y is number && data.y >= -100 && data.y <= 10000
+        && data.direction is string && (data.direction in ['down', 'left', 'right', 'up'])
+        && data.isMoving is bool
+        && data.isSitting is bool
+        && data.characterPath is string && data.characterPath.size() <= 200
+        && data.characterIndex is int && data.characterIndex >= 0 && data.characterIndex <= 15
+        && data.characterHue is int && data.characterHue >= 0 && data.characterHue <= 359
+        && data.avatarRecipeJson is string && data.avatarRecipeJson.size() <= 4000
+        && data.emote is string && data.emote.size() <= 24
+        && data.bubbleText is string && data.bubbleText.size() <= 160
+        && data.bubbleId is string && data.bubbleId.size() <= 64
         && data.updatedAt is timestamp;
     }
 
@@ -232,6 +322,69 @@ service cloud.firestore {
       allow delete: if isValidId(messageId)
         && isVerifiedUser()
         && existing().senderId == request.auth.uid;
+    }
+
+    match /quime_global/{docId} {
+      allow get: if isValidId(docId) && isSignedIn();
+      allow list: if isSignedIn() && existing().hubId == 'global';
+      allow create: if isValidId(docId)
+        && isQuimeAdmin()
+        && isValidQuimeGlobalDoc(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isQuimeAdmin()
+        && isValidQuimeGlobalDoc(incoming())
+        && incoming().hubId == existing().hubId
+        && incoming().kind == existing().kind
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['weather', 'timeOfDay', 'mapId', 'mapJson', 'updatedByEmail', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /quime_houses/{ownerUid} {
+      allow get: if isValidId(ownerUid) && isSignedIn();
+      allow list: if isSignedIn() && existing().hubId == 'global';
+      allow create: if isValidId(ownerUid)
+        && isVerifiedUser()
+        && isOwner(ownerUid)
+        && isValidQuimeHouseDoc(incoming(), ownerUid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ownerUid)
+        && isVerifiedUser()
+        && isOwner(ownerUid)
+        && isValidQuimeHouseDoc(incoming(), ownerUid)
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().hubId == existing().hubId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'lotIndex', 'roofHue', 'mapJson', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /quime_presence/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && existing().hubId == 'global';
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidQuimePresenceDoc(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidQuimePresenceDoc(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().hubId == existing().hubId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'mapId', 'x', 'y', 'direction', 'isMoving', 'isSitting',
+          'characterPath', 'characterIndex', 'characterHue', 'avatarRecipeJson',
+          'emote', 'bubbleText', 'bubbleId', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId);
     }
   }
 }

@@ -42,4 +42,15 @@ test('Dirty Dozen & Security Spec invariants are strictly enforced in Firestore 
   assert.match(rulesText, /allow list:\s*if isSignedIn\(\) && existing\(\)\.roomId == 'global'/);
   assert.match(rulesText, /allow list:\s*if isValidId\(userId\) && isOwner\(userId\) && existing\(\)\.uid == request\.auth\.uid/);
   assert.equal(/allow list:\s*if isSignedIn\(\);/.test(rulesText), false);
+
+  // 8. Phase 5B Quimê Multiplayer Hub rules & RBAC invariants
+  assert.match(rulesText, /function isQuimeAdmin\(\)/);
+  assert.match(rulesText, /request\.auth\.token\.email == 'orlandocunhagraf@gmail\.com'/);
+  assert.match(rulesText, /match \/quime_global\/\{docId\}/);
+  assert.match(rulesText, /match \/quime_houses\/\{ownerUid\}/);
+  assert.match(rulesText, /match \/quime_presence\/\{userId\}/);
+  assert.match(rulesText, /function isValidQuimeGlobalDoc\(data\)/);
+  assert.match(rulesText, /function isValidQuimeHouseDoc\(data, ownerUid\)/);
+  assert.match(rulesText, /function isValidQuimePresenceDoc\(data, userId\)/);
+  assert.match(rulesText, /allow list:\s*if isSignedIn\(\) && existing\(\)\.hubId == 'global'/);
 });

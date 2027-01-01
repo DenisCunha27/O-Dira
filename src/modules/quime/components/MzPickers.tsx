@@ -484,19 +484,21 @@ export function CharacterAppearanceStudio({
             </div>
           </div>
 
-          {/* Hair style + color */}
+          {/* Hair front + rear independent + color */}
           <div className="p-1.5 quime-pixel-slot flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-bold uppercase text-amber-200/80">CABELO</span>
-              <div className="flex gap-1">
-                {([1, 2, 3, 4, 5] as const).map((h) => (
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">FRANJA</span>
+              <div className="flex gap-1 flex-wrap justify-end">
+                {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((h) => (
                   <button
                     key={h}
                     type="button"
-                    aria-label={`Cabelo estilo ${h}`}
-                    onClick={() => applyRecipe({ ...recipe, hairStyle: h })}
-                    className={`w-6 h-6 text-[10px] font-bold cursor-pointer ${
-                      recipe.hairStyle === h ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
+                    aria-label={`Franja estilo ${h}`}
+                    onClick={() => applyRecipe({ ...recipe, hairStyle: h, frontHairStyle: h })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.frontHairStyle ?? recipe.hairStyle) === h
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
                     }`}
                   >
                     {h}
@@ -504,29 +506,83 @@ export function CharacterAppearanceStudio({
                 ))}
               </div>
             </div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">TRÁS</span>
+              <div className="flex gap-1 flex-wrap justify-end">
+                {([0, 1, 2, 3, 4, 5, 6, 7, 8] as const).map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    aria-label={h === 0 ? 'Sem cabelo atrás' : `Cabelo atrás ${h}`}
+                    onClick={() => applyRecipe({ ...recipe, rearHairStyle: h })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.rearHairStyle ?? recipe.hairStyle) === h
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {h === 0 ? '–' : h}
+                  </button>
+                ))}
+              </div>
+            </div>
             <ColorSwatchRow
               value={recipe.hairHue}
-              onSelect={(hairHue) => applyRecipe({ ...recipe, hairHue })}
+              onSelect={(hairHue) => applyRecipe({ ...recipe, hairHue, rearHairHue: hairHue })}
               labelPrefix="Cor do cabelo"
             />
           </div>
 
-          {/* Eyes + Mouth */}
+          {/* Eyes + Eyebrows + Mouth */}
           <div className="p-1.5 quime-pixel-slot flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1">
               <span className="text-[9px] font-bold uppercase text-amber-200/80">OLHOS</span>
               <div className="flex gap-1">
-                {([1, 2, 3, 4] as const).map((ey) => (
+                {([1, 2, 3, 4, 5, 6] as const).map((ey) => (
                   <button
                     key={ey}
                     type="button"
                     aria-label={`Olhos estilo ${ey}`}
                     onClick={() => applyRecipe({ ...recipe, eyesStyle: ey })}
-                    className={`w-6 h-6 text-[10px] font-bold cursor-pointer ${
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
                       recipe.eyesStyle === ey ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
                     }`}
                   >
                     {ey}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">SOBR.</span>
+              <div className="flex gap-1">
+                {([1, 2, 3, 4] as const).map((eb) => (
+                  <button
+                    key={eb}
+                    type="button"
+                    aria-label={`Sobrancelha ${eb}`}
+                    onClick={() => applyRecipe({ ...recipe, eyebrowsStyle: eb })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.eyebrowsStyle ?? 1) === eb ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {eb}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[9px] font-bold uppercase text-amber-200/80 ml-1">BOCA</span>
+              <div className="flex gap-1">
+                {([1, 2, 3, 4, 5] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-label={`Boca ${m}`}
+                    onClick={() => applyRecipe({ ...recipe, mouthStyle: m })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      recipe.mouthStyle === m ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {m}
                   </button>
                 ))}
               </div>
@@ -538,18 +594,18 @@ export function CharacterAppearanceStudio({
             />
           </div>
 
-          {/* Clothing style + color */}
+          {/* Clothing style 1..8 + color */}
           <div className="p-1.5 quime-pixel-slot flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-1">
               <span className="text-[9px] font-bold uppercase text-amber-200/80">TRAJE</span>
-              <div className="flex gap-1">
-                {([1, 2, 3, 4, 5] as const).map((cl) => (
+              <div className="flex gap-1 flex-wrap justify-end">
+                {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((cl) => (
                   <button
                     key={cl}
                     type="button"
                     aria-label={`Traje estilo ${cl}`}
                     onClick={() => applyRecipe({ ...recipe, clothingStyle: cl })}
-                    className={`w-6 h-6 text-[10px] font-bold cursor-pointer ${
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
                       recipe.clothingStyle === cl ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
                     }`}
                   >
@@ -565,35 +621,181 @@ export function CharacterAppearanceStudio({
             />
           </div>
 
-          {/* Accessories */}
+          {/* Modular Accessories (Glasses, Hats, Ears, Neck, Back, Details) */}
           <div className="p-1.5 quime-pixel-slot flex flex-col gap-1.5">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[9px] font-bold uppercase text-amber-200/80">EXTRA</span>
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">ÓCULOS</span>
               <div className="flex gap-1">
-                {ACCESSORY_LIST.map((ac) => (
+                {([
+                  ['none', '–'],
+                  ['glasses1', '1'],
+                  ['glasses2', '2'],
+                  ['glasses3', '3'],
+                  ['glasses4', '4'],
+                ] as const).map(([id, code]) => (
                   <button
-                    key={ac.id}
+                    key={id}
                     type="button"
-                    aria-label={ac.label}
-                    onClick={() => applyRecipe({ ...recipe, accessory: ac.id })}
-                    className={`px-1.5 h-6 text-[9px] font-bold cursor-pointer ${
-                      recipe.accessory === ac.id
+                    aria-label={`Óculos ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, glassesStyle: id, accessory: 'none' })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.glassesStyle ?? 'none') === id
                         ? 'quime-pixel-btn quime-pixel-btn-active'
                         : 'quime-pixel-btn'
                     }`}
                   >
-                    {ac.code}
+                    {code}
                   </button>
                 ))}
               </div>
             </div>
-            {recipe.accessory !== 'none' && (
-              <ColorSwatchRow
-                value={recipe.accessoryHue}
-                onSelect={(accessoryHue) => applyRecipe({ ...recipe, accessoryHue })}
-                labelPrefix="Cor do acessório"
-              />
-            )}
+
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">CHAPÉU</span>
+              <div className="flex gap-1 flex-wrap justify-end">
+                {([
+                  ['none', '–'],
+                  ['ribbon', 'L'],
+                  ['flower', 'F'],
+                  ['tiara', 'T'],
+                  ['beret', 'B'],
+                  ['witch', 'M'],
+                  ['cap', 'C'],
+                  ['crown', 'R'],
+                ] as const).map(([id, code]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Chapéu ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, hatStyle: id, accessory: 'none' })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.hatStyle ?? 'none') === id
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">ORELHA</span>
+              <div className="flex gap-1">
+                {([
+                  ['none', '–'],
+                  ['ears1', '1'],
+                  ['ears2', '2'],
+                  ['ears3', '3'],
+                ] as const).map(([id, code]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Orelhas ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, earsStyle: id, accessory: 'none' })}
+                    className={`w-5 h-5 text-[9px] font-bold cursor-pointer ${
+                      (recipe.earsStyle ?? 'none') === id
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[9px] font-bold uppercase text-amber-200/80 ml-1">COSTAS</span>
+              <div className="flex gap-1">
+                {([
+                  ['none', '–'],
+                  ['cloak1', 'C1'],
+                  ['cloak2', 'C2'],
+                  ['wing1', 'A1'],
+                  ['wing2', 'A2'],
+                ] as const).map(([id, code]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Costas ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, backStyle: id })}
+                    className={`px-1 h-5 text-[8px] font-bold cursor-pointer ${
+                      (recipe.backStyle ?? 'none') === id
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-bold uppercase text-amber-200/80">PESCOÇO</span>
+              <div className="flex gap-1">
+                {([
+                  ['none', '–'],
+                  ['choker', 'CH'],
+                  ['necklace', 'CL'],
+                  ['scarf', 'CF'],
+                  ['bowtie', 'LV'],
+                ] as const).map(([id, code]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Pescoço ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, neckStyle: id })}
+                    className={`px-1 h-5 text-[8px] font-bold cursor-pointer ${
+                      (recipe.neckStyle ?? 'none') === id
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[9px] font-bold uppercase text-amber-200/80 ml-1">DET.</span>
+              <div className="flex gap-1">
+                {([
+                  ['none', '–'],
+                  ['blush', 'B'],
+                  ['mark1', '1'],
+                  ['mark2', '2'],
+                ] as const).map(([id, code]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`Detalhe ${id}`}
+                    onClick={() => applyRecipe({ ...recipe, detailStyle: id })}
+                    className={`w-5 h-5 text-[8px] font-bold cursor-pointer ${
+                      (recipe.detailStyle ?? 'none') === id
+                        ? 'quime-pixel-btn quime-pixel-btn-active'
+                        : 'quime-pixel-btn'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <ColorSwatchRow
+              value={recipe.accessoryHue ?? recipe.hatHue ?? 0}
+              onSelect={(hue) =>
+                applyRecipe({
+                  ...recipe,
+                  accessoryHue: hue,
+                  glassesHue: hue,
+                  hatHue: hue,
+                  earsHue: hue,
+                  neckHue: hue,
+                  backHue: hue,
+                  detailHue: hue,
+                })
+              }
+              labelPrefix="Cor dos acessórios"
+            />
           </div>
         </div>
       )}

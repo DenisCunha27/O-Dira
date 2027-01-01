@@ -1,29 +1,49 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Cloud,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
+  CloudUpload,
   Crosshair,
   Eye,
   EyeOff,
+  Flower2,
+  Home,
   MessageCircle,
+  MessageSquare,
   Moon,
+  Music,
   PencilRuler,
   Play,
+  Shirt,
   Sparkles,
   Sun,
   Sunset,
+  Trash2,
+  Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import type { VaultNote } from '../../core/types/vault';
+import { auth } from '../../services/firebaseClient';
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import { MapEditorPanel } from './components/MapEditorPanel';
+import { CharacterAppearanceStudio } from './components/MzPickers';
 import { PixelIconButton } from './components/PixelUi';
+import { ProximityChatBar } from './components/ProximityChatBar';
+import { AREA_RESIDENCIAL_MAP } from './data/areaResidencialMap';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import type { EditorDragUpdate } from './engine';
 import {
+  ACTION_DEFAULT_LABELS,
   inferDefaultPropCollision,
   normalizeMapLights,
   removeInteractablesInTileRect,
@@ -31,6 +51,28 @@ import {
   sanitizeMapInteractables,
 } from './mapIntegrity';
 import { MINIGAME_REGISTRY, MinigameHostModal } from './minigames/MinigameHostModal';
+import {
+  buildMultiplayerResidentialMap,
+  canUserEditQuimeMap,
+  claimUserHouseIfNeeded,
+  createInitialUserHouseMap,
+  getHouseOwnerUidFromMap,
+  HOUSE_MAP_PREFIX,
+  isQuimeAdminUser,
+  makeHouseMapId,
+  publishGlobalMapAsAdmin,
+  publishGlobalWeatherAsAdmin,
+  QuimePresencePublisher,
+  saveOwnHouseToCloud,
+  subscribeMapPresence,
+  subscribeQuimeGlobalWorld,
+  subscribeResidentialHouses,
+} from './multiplayerHub';
+import {
+  isQuimeJukeboxPlaying,
+  playPixelSfx,
+  toggleQuimeJukebox,
+} from './pixelAudio';
 import { QuimeCanvas } from './QuimeCanvas';
 import {
   cloneData,
@@ -47,6 +89,7 @@ import type {
   ActiveDialogueState,
   Direction,
   LiteraryCharacterSummary,
+  LocalPlayerPose,
   MapInteractable,
   MapLightObject,
   MapNpcSpawn,
@@ -54,14 +97,20 @@ import type {
   MapPropInstance,
   MinigameId,
   NpcEmoteKind,
+  ObjectActionKind,
   PlayerAppearance,
   QuimeEditorState,
   QuimeHudState,
+  QuimeHouseRecord,
   QuimeMapData,
   QuimeProjectSave,
+  RemotePlayerSnapshot,
+  SavedWardrobeLook,
   TimeOfDay,
+  WeatherKind,
   ZoomLevel,
 } from './types';
+import { rollNextWeather, WEATHER_META, WEATHER_ORDER } from './weatherSystem';
 import './quime.css';
 
 const TIME_ORDER: ReadonlyArray<TimeOfDay> = ['manha', 'tarde', 'noite'];
@@ -80,6 +129,25 @@ function TimeIcon({ timeOfDay }: { timeOfDay: TimeOfDay }) {
     return <Moon className="w-[15px] h-[15px]" strokeWidth={2} />;
   }
   return <Sun className="w-[15px] h-[15px]" strokeWidth={2} />;
+}
+
+function WeatherIcon({ weather }: { weather: WeatherKind }) {
+  switch (weather) {
+    case 'cloudy':
+      return <Cloud className="w-[15px] h-[15px]" strokeWidth={2} />;
+    case 'rain':
+      return <CloudRain className="w-[15px] h-[15px]" strokeWidth={2} />;
+    case 'storm':
+      return <CloudLightning className="w-[15px] h-[15px]" strokeWidth={2} />;
+    case 'petals':
+      return <Flower2 className="w-[15px] h-[15px]" strokeWidth={2} />;
+    case 'fog':
+      return <CloudFog className="w-[15px] h-[15px]" strokeWidth={2} />;
+    case 'snow':
+      return <CloudSnow className="w-[15px] h-[15px]" strokeWidth={2} />;
+    default:
+      return <Sun className="w-[15px] h-[15px]" strokeWidth={2} />;
+  }
 }
 
 export interface QuimeModuleViewProps {
@@ -103,7 +171,19 @@ export function QuimeModuleView({
 
   const [undoStack, setUndoStack] = useState<QuimeMapData[]>([]);
   const [zoom, setZoom] = useState<ZoomLevel>(1);
-  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('manha');
+  const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(() => loadQuimeSave(storageKey).timeOfDay ?? 'manha');
+  const [weather, setWeather] = useState<WeatherKind>(() => loadQuimeSave(storageKey).weather ?? 'clear');
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [lookNameInput, setLookNameInput] = useState('');
+  const [jukeboxPlaying, setJukeboxPlaying] = useState(() => isQuimeJukeboxPlaying());
+  const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
+  const [remotePlayers, setRemotePlayers] = useState<RemotePlayerSnapshot[]>([]);
+  const [cloudHouses, setCloudHouses] = useState<Record<string, QuimeHouseRecord>>({});
+  const [cloudPublicMaps, setCloudPublicMaps] = useState<Record<string, QuimeMapData>>({});
+  const [localSpeechTrigger, setLocalSpeechTrigger] = useState<{ text: string; seq: number } | null>(null);
+  const [localEmoteTrigger, setLocalEmoteTrigger] = useState<{ kind: NpcEmoteKind; seq: number } | null>(null);
+  const [adminPublishToast, setAdminPublishToast] = useState<string | null>(null);
   const [showDebugHitboxes, setShowDebugHitboxes] = useState(false);
   const [gemmaEnabled, setGemmaEnabled] = useState(false);
   const [recenterSignal, setRecenterSignal] = useState(0);
@@ -129,15 +209,132 @@ export function QuimeModuleView({
 
   const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
   const emoteSeqRef = useRef(0);
+  const speechSeqRef = useRef(0);
   const lastStrokeCellRef = useRef<string>('');
+  const presencePublisherRef = useRef<QuimePresencePublisher | null>(null);
+  const houseSaveTimerRef = useRef<number | null>(null);
 
-  const currentMap = save.maps[activeMapId] ?? Object.values(save.maps)[0] ?? VILA_QUIME_MAP;
+  const isAdmin = isQuimeAdminUser(authUser?.email);
+  const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
+
+  // Merge local official maps + Admin-published cloud maps + dynamic Residential Neighborhood + per-user Houses
+  const allRuntimeMaps = useMemo<Record<string, QuimeMapData>>(() => {
+    const merged: Record<string, QuimeMapData> = {
+      ...save.maps,
+      ...cloudPublicMaps,
+    };
+    const baseResidential = cloudPublicMaps[AREA_RESIDENCIAL_MAP.id] ?? save.maps[AREA_RESIDENCIAL_MAP.id] ?? AREA_RESIDENCIAL_MAP;
+    merged[AREA_RESIDENCIAL_MAP.id] = buildMultiplayerResidentialMap(
+      baseResidential,
+      cloudHouses,
+      authUser?.uid
+    );
+    for (const house of Object.values(cloudHouses)) {
+      const hMapId = makeHouseMapId(house.ownerUid);
+      // If it's the current user's own house and they already have local unsaved edits in save.maps, prefer local while editing
+      const localHouse = house.ownerUid === authUser?.uid ? save.maps[hMapId] : undefined;
+      merged[hMapId] = localHouse ?? house.map;
+    }
+    return merged;
+  }, [save.maps, cloudPublicMaps, cloudHouses, authUser?.uid]);
+
+  const currentMap = allRuntimeMaps[activeMapId] ?? allRuntimeMaps[VILA_QUIME_MAP.id] ?? VILA_QUIME_MAP;
+  const canEditCurrentMap = canUserEditQuimeMap(currentMap, authUser);
+
+  // Hard lock: force-exit Edit Mode immediately whenever currentMap is not editable by current user
+  useEffect(() => {
+    if (editor.active && !canEditCurrentMap) {
+      setEditor((prev) => ({
+        ...prev,
+        active: false,
+        placingNpcId: null,
+        selectedPropId: null,
+        selectedLightId: null,
+      }));
+    }
+  }, [editor.active, canEditCurrentMap]);
+
+  // Auth listener + Presence Publisher lifecycle
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
+      setAuthUser(u);
+    });
+    return () => unsubAuth();
+  }, []);
+
+  useEffect(() => {
+    const publisher = new QuimePresencePublisher();
+    publisher.startHeartbeat();
+    presencePublisherRef.current = publisher;
+
+    const onUnload = () => {
+      void publisher.removePresence();
+    };
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('beforeunload', onUnload);
+      publisher.dispose();
+      presencePublisherRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    presencePublisherRef.current?.setContext(authUser, save.player);
+  }, [authUser, save.player]);
+
+  // Global world weather & Admin public map listener
+  useEffect(() => {
+    if (!isOnlineHubActive) return;
+    return subscribeQuimeGlobalWorld({
+      onWeatherState: (globalWeather) => {
+        setWeather(globalWeather);
+      },
+      onPublicMap: (pubMap) => {
+        setCloudPublicMaps((prev) => ({ ...prev, [pubMap.id]: pubMap }));
+      },
+    });
+  }, [isOnlineHubActive]);
+
+  // Residential houses listener
+  useEffect(() => {
+    if (!isOnlineHubActive) return;
+    return subscribeResidentialHouses((houses) => {
+      setCloudHouses(houses);
+    });
+  }, [isOnlineHubActive]);
+
+  // Automatic lot claim when authenticated user enters Área Residencial for the first time
+  useEffect(() => {
+    if (!isOnlineHubActive || !authUser) return;
+    if (activeMapId !== AREA_RESIDENCIAL_MAP.id) return;
+    if (cloudHouses[authUser.uid]) return;
+    void claimUserHouseIfNeeded(authUser, cloudHouses, save.player.name).then((claimed) => {
+      if (claimed) {
+        setCloudHouses((prev) => ({ ...prev, [claimed.ownerUid]: claimed }));
+      }
+    });
+  }, [isOnlineHubActive, authUser, activeMapId, cloudHouses, save.player.name]);
+
+  // Map-scoped multiplayer presence listener
+  useEffect(() => {
+    if (!isOnlineHubActive || !authUser) {
+      setRemotePlayers([]);
+      return;
+    }
+    return subscribeMapPresence(currentMap.id, authUser.uid, setRemotePlayers);
+  }, [isOnlineHubActive, authUser, currentMap.id]);
 
   const [hud, setHud] = useState<QuimeHudState>({
     mapId: currentMap.id,
     mapName: currentMap.name,
+    isIndoor: Boolean(currentMap.isIndoor),
     zoom: 1,
-    timeOfDay: 'manha',
+    timeOfDay,
+    weather,
+    jukeboxPlaying: false,
+    isSeated: false,
     playerTileX: Math.floor(currentMap.playerSpawn.tx),
     playerTileY: Math.floor(currentMap.playerSpawn.ty),
     fps: 60,
@@ -146,8 +343,16 @@ export function QuimeModuleView({
   });
 
   useEffect(() => {
-    saveQuimeProject(storageKey, save);
-  }, [storageKey, save]);
+    // Persist only non-foreign maps locally so localStorage stays lean
+    const ownHouseId = authUser?.uid ? makeHouseMapId(authUser.uid) : null;
+    const filteredMaps: Record<string, QuimeMapData> = {};
+    for (const [id, m] of Object.entries(save.maps)) {
+      if (!id.startsWith(HOUSE_MAP_PREFIX) || id === ownHouseId) {
+        filteredMaps[id] = m;
+      }
+    }
+    saveQuimeProject(storageKey, { ...save, maps: filteredMaps });
+  }, [storageKey, save, authUser?.uid]);
 
   const literaryCharacters = useMemo<LiteraryCharacterSummary[]>(
     () =>
@@ -171,13 +376,27 @@ export function QuimeModuleView({
 
   const mutateCurrentMap = useCallback(
     (updater: (prev: QuimeMapData) => QuimeMapData, pushUndo = true) => {
+      if (!canUserEditQuimeMap(currentMap, authUser)) return;
       setSave((prev) => {
-        const target = prev.maps[activeMapId];
+        const target = prev.maps[activeMapId] ?? allRuntimeMaps[activeMapId];
         if (!target) return prev;
         if (pushUndo) {
           setUndoStack((stack) => [...stack.slice(-24), cloneData(target)]);
         }
         const nextMap = updater(cloneData(target));
+
+        // Auto-sync user's own house interior edits to Firestore (debounced 700ms)
+        const ownerUid = getHouseOwnerUidFromMap(nextMap);
+        if (authUser && ownerUid && ownerUid === authUser.uid && cloudHouses[authUser.uid]) {
+          const houseRecord = cloudHouses[authUser.uid];
+          if (houseSaveTimerRef.current !== null) {
+            window.clearTimeout(houseSaveTimerRef.current);
+          }
+          houseSaveTimerRef.current = window.setTimeout(() => {
+            void saveOwnHouseToCloud(authUser, houseRecord, nextMap);
+          }, 700);
+        }
+
         return {
           ...prev,
           maps: {
@@ -187,7 +406,7 @@ export function QuimeModuleView({
         };
       });
     },
-    [activeMapId]
+    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap]
   );
 
   const handleUndo = useCallback(() => {
@@ -528,6 +747,15 @@ export function QuimeModuleView({
       const cy = prop.y + prop.th * 0.5;
       const meta = gameId ? MINIGAME_REGISTRY.find((m) => m.id === gameId) : undefined;
       mutateCurrentMap((map) => {
+        map.propsYSort = map.propsYSort.map((p) =>
+          p.id === prop.id
+            ? {
+                ...p,
+                objectAction: gameId ? 'minigame' : p.objectAction === 'minigame' ? undefined : p.objectAction,
+                minigameId: gameId ?? undefined,
+              }
+            : p
+        );
         const rest = (map.interactables ?? []).filter(
           (i) =>
             i.linkedPropId !== prop.id &&
@@ -546,9 +774,54 @@ export function QuimeModuleView({
               tx: cx,
               ty: cy,
               radiusPx: Math.max(68, Math.max(prop.tw, prop.th) * 35),
+              objectAction: 'minigame',
               minigameId: gameId,
               linkedPropId: prop.id,
               lines: [],
+            },
+          ],
+        };
+      });
+    },
+    [mutateCurrentMap]
+  );
+
+  const handleBindPropAction = useCallback(
+    (prop: MapPropInstance, action: ObjectActionKind) => {
+      const cx = prop.x + prop.tw * 0.5;
+      const cy = prop.y + prop.th * 0.5;
+      mutateCurrentMap((map) => {
+        map.propsYSort = map.propsYSort.map((p) =>
+          p.id === prop.id
+            ? {
+                ...p,
+                objectAction: action === 'none' ? undefined : action,
+                minigameId: action === 'minigame' ? p.minigameId : undefined,
+              }
+            : p
+        );
+        const rest = (map.interactables ?? []).filter(
+          (i) =>
+            i.linkedPropId !== prop.id &&
+            !(Math.abs(i.tx - cx) < 0.75 && Math.abs(i.ty - cy) < 0.75)
+        );
+        if (action === 'none') {
+          return { ...map, interactables: rest };
+        }
+        return {
+          ...map,
+          interactables: [
+            ...rest,
+            {
+              id: `act-${prop.id}`,
+              label: ACTION_DEFAULT_LABELS[action],
+              tx: cx,
+              ty: cy,
+              radiusPx: Math.max(72, Math.max(prop.tw, prop.th) * 38),
+              objectAction: action,
+              minigameId: action === 'minigame' ? prop.minigameId : undefined,
+              linkedPropId: prop.id,
+              lines: action === 'sign' && prop.description?.trim() ? [prop.description.trim()] : [],
             },
           ],
         };
@@ -563,6 +836,11 @@ export function QuimeModuleView({
       const cy = prop.y + prop.th * 0.5;
       mutateCurrentMap(
         (map) => {
+          map.propsYSort = map.propsYSort.map((p) =>
+            p.id === prop.id
+              ? { ...p, description: text.trim() ? text : undefined }
+              : p
+          );
           const rest = (map.interactables ?? []).filter(
             (i) =>
               i.linkedPropId !== prop.id &&
@@ -577,10 +855,11 @@ export function QuimeModuleView({
               ...rest,
               {
                 id: `desc-${prop.id}`,
-                label: 'Objeto',
+                label: 'Placa',
                 tx: cx,
                 ty: cy,
                 radiusPx: 66,
+                objectAction: 'sign',
                 linkedPropId: prop.id,
                 lines: [text],
               },
@@ -621,7 +900,129 @@ export function QuimeModuleView({
   );
 
   const handleCycleTime = useCallback(() => {
-    setTimeOfDay((prev) => TIME_ORDER[(TIME_ORDER.indexOf(prev) + 1) % TIME_ORDER.length]);
+    setTimeOfDay((prev) => {
+      const next = TIME_ORDER[(TIME_ORDER.indexOf(prev) + 1) % TIME_ORDER.length];
+      setSave((s) => ({ ...s, timeOfDay: next }));
+      return next;
+    });
+  }, []);
+
+  const handleCycleWeather = useCallback(() => {
+    // Online non-admin players follow the synchronized global weather
+    if (isOnlineHubActive && !isAdmin) return;
+    setWeather((prev) => {
+      const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(prev) + 1) % WEATHER_ORDER.length];
+      setSave((s) => ({ ...s, weather: next }));
+      if (isAdmin && authUser) {
+        void publishGlobalWeatherAsAdmin(authUser, next, timeOfDay);
+      }
+      return next;
+    });
+  }, [authUser, isAdmin, isOnlineHubActive, timeOfDay]);
+
+  const handlePublishPublicMapAsAdmin = useCallback(async () => {
+    if (!isAdmin || !authUser || currentMap.id.startsWith(HOUSE_MAP_PREFIX)) return;
+    const ok = await publishGlobalMapAsAdmin(authUser, currentMap, weather, timeOfDay);
+    void publishGlobalWeatherAsAdmin(authUser, weather, timeOfDay);
+    setAdminPublishToast(ok ? 'MAPA GLOBAL PUBLICADO!' : 'FALHA AO PUBLICAR');
+    playPixelSfx(ok ? 'win' : 'hit');
+    window.setTimeout(() => setAdminPublishToast(null), 2600);
+  }, [authUser, currentMap, isAdmin, timeOfDay, weather]);
+
+  const handleLocalPoseChange = useCallback((pose: LocalPlayerPose) => {
+    presencePublisherRef.current?.updatePose(pose);
+  }, []);
+
+  const handleSendProximityChat = useCallback((text: string) => {
+    const clean = text.trim().slice(0, 120);
+    if (!clean) return;
+    speechSeqRef.current += 1;
+    setLocalSpeechTrigger({ text: clean, seq: speechSeqRef.current });
+    playPixelSfx('click');
+    const publisher = presencePublisherRef.current;
+    if (publisher) {
+      const bid = publisher.sendSpeechBubble(clean);
+      window.setTimeout(() => publisher.clearExpiredVisuals(bid), 5300);
+    }
+  }, []);
+
+  const handleSendQuickEmote = useCallback((kind: NpcEmoteKind) => {
+    speechSeqRef.current += 1;
+    setLocalEmoteTrigger({ kind, seq: speechSeqRef.current });
+    playPixelSfx('pickup');
+    const publisher = presencePublisherRef.current;
+    if (publisher) {
+      const bid = publisher.sendQuickEmote(kind);
+      window.setTimeout(() => publisher.clearExpiredVisuals(bid), 3200);
+    }
+  }, []);
+
+  const handleRestBed = useCallback(() => {
+    playPixelSfx('sleep');
+    setDialogue(null);
+    setFading(true);
+    window.setTimeout(() => {
+      let nextTime: TimeOfDay = 'manha';
+      setTimeOfDay((prev) => {
+        nextTime = TIME_ORDER[(TIME_ORDER.indexOf(prev) + 1) % TIME_ORDER.length];
+        setSave((s) => ({ ...s, timeOfDay: nextTime }));
+        return nextTime;
+      });
+      if (!isOnlineHubActive || isAdmin) {
+        setWeather((prev) => {
+          const next = rollNextWeather(prev);
+          setSave((s) => ({ ...s, weather: next }));
+          if (isAdmin && authUser) {
+            void publishGlobalWeatherAsAdmin(authUser, next, nextTime);
+          }
+          return next;
+        });
+      }
+      window.setTimeout(() => setFading(false), 260);
+    }, 260);
+  }, [authUser, isAdmin, isOnlineHubActive]);
+
+  const handleToggleJukebox = useCallback(() => {
+    const playing = toggleQuimeJukebox();
+    setJukeboxPlaying(playing);
+  }, []);
+
+  const handleSaveWardrobeLook = useCallback(() => {
+    const label = lookNameInput.trim() || `Look ${(save.savedLooks?.length ?? 0) + 1}`;
+    const newLook: SavedWardrobeLook = {
+      id: `look-${Date.now().toString(36)}`,
+      name: label,
+      character: cloneData(save.player.character),
+      face: save.player.face ? cloneData(save.player.face) : undefined,
+      avatarRecipe: save.player.character.recipe ? cloneData(save.player.character.recipe) : undefined,
+    };
+    setSave((prev) => ({
+      ...prev,
+      savedLooks: [...(prev.savedLooks ?? []), newLook],
+    }));
+    setLookNameInput('');
+    playPixelSfx('pickup');
+  }, [lookNameInput, save.player, save.savedLooks]);
+
+  const handleApplyWardrobeLook = useCallback((look: SavedWardrobeLook) => {
+    setSave((prev) => ({
+      ...prev,
+      avatarRecipe: look.avatarRecipe ? cloneData(look.avatarRecipe) : undefined,
+      player: {
+        ...prev.player,
+        character: cloneData(look.character),
+        face: look.face ? cloneData(look.face) : prev.player.face,
+        avatarRecipe: look.avatarRecipe ? cloneData(look.avatarRecipe) : undefined,
+      },
+    }));
+    playPixelSfx('click');
+  }, []);
+
+  const handleDeleteWardrobeLook = useCallback((id: string) => {
+    setSave((prev) => ({
+      ...prev,
+      savedLooks: (prev.savedLooks ?? []).filter((l) => l.id !== id),
+    }));
   }, []);
 
   const handleToggleZoom = useCallback(() => {
@@ -713,18 +1114,23 @@ export function QuimeModuleView({
     }));
   }, []);
 
-  const handleCreateMap = useCallback((name: string, w: number, h: number, isIndoor: boolean) => {
-    const blank = createBlankMap(name, w, h, isIndoor);
-    setSave((prev) => ({
-      ...prev,
-      maps: { ...prev.maps, [blank.id]: blank },
-    }));
-    setActiveMapId(blank.id);
-    setUndoStack([]);
-  }, []);
+  const handleCreateMap = useCallback(
+    (name: string, w: number, h: number, isIndoor: boolean) => {
+      if (!isAdmin) return;
+      const blank = createBlankMap(name, w, h, isIndoor);
+      setSave((prev) => ({
+        ...prev,
+        maps: { ...prev.maps, [blank.id]: blank },
+      }));
+      setActiveMapId(blank.id);
+      setUndoStack([]);
+    },
+    [isAdmin]
+  );
 
   const handleDeleteMap = useCallback(
     (mapId: string) => {
+      if (!isAdmin) return;
       setSave((prev) => {
         const keys = Object.keys(prev.maps);
         if (keys.length <= 1) return prev;
@@ -739,7 +1145,7 @@ export function QuimeModuleView({
       });
       setUndoStack([]);
     },
-    [activeMapId]
+    [activeMapId, isAdmin]
   );
 
   const handleUpdatePortal = useCallback(
@@ -872,11 +1278,30 @@ export function QuimeModuleView({
   );
 
   const handleResetDefaults = useCallback(() => {
+    const houseOwner = getHouseOwnerUidFromMap(currentMap);
+    if (!isAdmin) {
+      if (!authUser || !houseOwner || houseOwner !== authUser.uid) return;
+      const houseRec = cloudHouses[authUser.uid];
+      const freshHouse = createInitialUserHouseMap(
+        authUser.uid,
+        houseRec?.ownerName || authUser.displayName || 'Morador',
+        houseRec?.lotIndex ?? 0
+      );
+      setSave((prev) => ({
+        ...prev,
+        maps: { ...prev.maps, [freshHouse.id]: freshHouse },
+      }));
+      if (houseRec) {
+        void saveOwnHouseToCloud(authUser, houseRec, freshHouse);
+      }
+      setUndoStack([]);
+      return;
+    }
     const fresh = createDefaultSave();
     setSave(fresh);
     setActiveMapId(VILA_QUIME_MAP.id);
     setUndoStack([]);
-  }, []);
+  }, [authUser, cloudHouses, currentMap, isAdmin]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -889,7 +1314,13 @@ export function QuimeModuleView({
         return;
       }
 
-      if (!dialogue) return;
+      if (!dialogue) {
+        if (!editor.active && !activeMinigame && !wardrobeOpen && !chatOpen && e.code === 'Enter') {
+          e.preventDefault();
+          setChatOpen(true);
+        }
+        return;
+      }
       if (e.code === 'Escape') {
         e.preventDefault();
         setDialogue(null);
@@ -901,7 +1332,7 @@ export function QuimeModuleView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogue, editor.active, handleAdvanceDialogue, handleUndo]);
+  }, [activeMinigame, chatOpen, dialogue, editor.active, handleAdvanceDialogue, handleUndo, wardrobeOpen]);
 
   const padBtnCls =
     'w-9 h-9 inline-flex items-center justify-center quime-pixel-btn text-amber-50 touch-none';
@@ -915,25 +1346,41 @@ export function QuimeModuleView({
       <div className="relative flex-1 min-w-0 h-full overflow-hidden">
         <QuimeCanvas
           currentMap={currentMap}
-          allMaps={save.maps}
+          allMaps={allRuntimeMaps}
           player={save.player}
+          remotePlayers={remotePlayers}
           zoom={zoom}
           timeOfDay={timeOfDay}
+          weather={weather}
           showDebugHitboxes={showDebugHitboxes}
-          dialogueOpen={Boolean(dialogue || activeMinigame)}
+          dialogueOpen={Boolean(dialogue || activeMinigame || wardrobeOpen || chatOpen)}
           gemmaEnabled={gemmaEnabled}
           characterLinks={characterLinks}
           editor={editor}
           emoteTrigger={emoteTrigger}
+          localSpeechTrigger={localSpeechTrigger}
+          localEmoteTrigger={localEmoteTrigger}
           recenterSignal={recenterSignal}
           interactSignal={interactSignal}
           virtualDir={virtualDir}
           onHudUpdate={setHud}
+          onLocalPoseChange={handleLocalPoseChange}
           onOpenDialogue={setDialogue}
           onOpenMinigame={(id) => {
             setDialogue(null);
+            setWardrobeOpen(false);
+            setChatOpen(false);
             setActiveMinigame(id);
           }}
+          onOpenWardrobe={() => {
+            setDialogue(null);
+            setActiveMinigame(null);
+            setChatOpen(false);
+            setWardrobeOpen(true);
+            playPixelSfx('click');
+          }}
+          onRestBed={handleRestBed}
+          onToggleJukebox={handleToggleJukebox}
           onPortalTransition={handlePortalTransition}
           onEditorCellAction={handleEditorCellAction}
           onEditorSelect={({ propId, lightId }) =>
@@ -944,6 +1391,9 @@ export function QuimeModuleView({
             }))
           }
           onEditorDrag={handleEditorDrag}
+          onEditorRotateProp={(propId, rotation) =>
+            handleUpdateProp(propId, { rotation: rotation || undefined })
+          }
         />
 
         {/* Smooth fade overlay for Exterior <-> Interior transitions */}
@@ -954,9 +1404,25 @@ export function QuimeModuleView({
           aria-hidden="true"
         />
 
-        {/* Pixel/Arcade top-left map tag + coords */}
+        {/* Pixel/Arcade top-left map tag + online status + coords */}
         <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 h-8 quime-pixel-panel text-[10px] text-amber-100">
           <span className="font-bold uppercase tracking-wider">{hud.mapName}</span>
+          <span
+            className={`px-1.5 py-px text-[8px] font-bold uppercase inline-flex items-center gap-1 ${
+              isOnlineHubActive
+                ? 'quime-pixel-slot-active text-emerald-300'
+                : 'quime-pixel-slot text-amber-200/70'
+            }`}
+            style={{ fontVariantNumeric: 'tabular-nums' }}
+          >
+            <Users className="w-2.5 h-2.5" strokeWidth={2.2} />
+            {isOnlineHubActive ? `${remotePlayers.length + 1}` : 'SOLO'}
+          </span>
+          {isAdmin && (
+            <span className="px-1 py-px bg-amber-400 text-[#090705] text-[8px] font-bold">
+              ADM
+            </span>
+          )}
           {editor.active && (
             <span className="px-1.5 py-px quime-pixel-slot-active text-[9px] font-bold text-emerald-300">
               EDIT
@@ -970,34 +1436,71 @@ export function QuimeModuleView({
           </span>
         </div>
 
-        {/* Pure Pixel/Arcade Icon-Only HUD Toolbar (no global minigame menu!) */}
+        {adminPublishToast && (
+          <div className="pointer-events-none absolute top-13 left-3 z-30 px-2.5 py-1 quime-pixel-panel text-[9px] font-bold text-emerald-300 uppercase">
+            {adminPublishToast}
+          </div>
+        )}
+
+        {/* Pure Pixel/Arcade Icon-Only HUD Toolbar (strict edit permission lock!) */}
         <div
           className="absolute top-3 right-3 z-20 flex items-center gap-1 p-1 quime-pixel-panel"
           role="toolbar"
           aria-label="Controles de Quimê"
         >
-          <PixelIconButton
-            label={editor.active ? 'Modo Jogar' : 'Modo Editar'}
-            active={editor.active}
-            onClick={() => {
-              setDialogue(null);
-              setActiveMinigame(null);
-              setEditor((prev) => ({
-                ...prev,
-                active: !prev.active,
-                placingNpcId: null,
-                selectedPropId: null,
-                selectedLightId: null,
-              }));
-            }}
-            data-testid="quime-editor-toggle"
-          >
-            {editor.active ? (
-              <Play className="w-[14px] h-[14px]" strokeWidth={2} />
-            ) : (
-              <PencilRuler className="w-[14px] h-[14px]" strokeWidth={2} />
-            )}
-          </PixelIconButton>
+          {canEditCurrentMap && (
+            <PixelIconButton
+              label={
+                editor.active
+                  ? 'Modo Jogar'
+                  : currentMap.id.startsWith(HOUSE_MAP_PREFIX)
+                    ? 'Decorar Sua Casa'
+                    : 'Modo Editar (Admin)'
+              }
+              active={editor.active}
+              onClick={() => {
+                if (!canEditCurrentMap) return;
+                setDialogue(null);
+                setActiveMinigame(null);
+                setChatOpen(false);
+                setEditor((prev) => ({
+                  ...prev,
+                  active: !prev.active,
+                  placingNpcId: null,
+                  selectedPropId: null,
+                  selectedLightId: null,
+                }));
+              }}
+              data-testid="quime-editor-toggle"
+            >
+              {editor.active ? (
+                <Play className="w-[14px] h-[14px]" strokeWidth={2} />
+              ) : (
+                <PencilRuler className="w-[14px] h-[14px]" strokeWidth={2} />
+              )}
+            </PixelIconButton>
+          )}
+
+          {isAdmin && editor.active && !currentMap.id.startsWith(HOUSE_MAP_PREFIX) && (
+            <PixelIconButton
+              label="Publicar mapa e clima global no Firebase"
+              active
+              onClick={() => void handlePublishPublicMapAsAdmin()}
+              data-testid="quime-admin-publish-btn"
+            >
+              <CloudUpload className="w-[14px] h-[14px]" strokeWidth={2} />
+            </PixelIconButton>
+          )}
+
+          {isOnlineHubActive && authUser && cloudHouses[authUser.uid] && activeMapId === AREA_RESIDENCIAL_MAP.id && (
+            <PixelIconButton
+              label={`Entrar na sua casa (Lote ${String(cloudHouses[authUser.uid].lotIndex + 1).padStart(2, '0')})`}
+              onClick={() => setActiveMapId(makeHouseMapId(authUser.uid))}
+              data-testid="quime-enter-own-house-btn"
+            >
+              <Home className="w-[14px] h-[14px]" strokeWidth={2} />
+            </PixelIconButton>
+          )}
 
           <PixelIconButton
             label={`Horário: ${TIME_META[timeOfDay].label}`}
@@ -1006,6 +1509,33 @@ export function QuimeModuleView({
           >
             <TimeIcon timeOfDay={timeOfDay} />
           </PixelIconButton>
+
+          <PixelIconButton
+            label={
+              currentMap.isIndoor
+                ? `Clima externo: ${WEATHER_META[weather].label} (interno)`
+                : isOnlineHubActive && !isAdmin
+                  ? `Clima global: ${WEATHER_META[weather].label}`
+                  : `Clima: ${WEATHER_META[weather].label}`
+            }
+            active={!currentMap.isIndoor && weather !== 'clear'}
+            disabled={isOnlineHubActive && !isAdmin}
+            onClick={handleCycleWeather}
+            data-testid="quime-weather-toggle"
+          >
+            <WeatherIcon weather={weather} />
+          </PixelIconButton>
+
+          {jukeboxPlaying && (
+            <PixelIconButton
+              label="Pausar música da Jukebox"
+              active
+              onClick={handleToggleJukebox}
+              data-testid="quime-jukebox-toggle"
+            >
+              <Music className="w-[14px] h-[14px]" strokeWidth={2} />
+            </PixelIconButton>
+          )}
 
           <PixelIconButton
             label={zoom === 1 ? 'Zoom 2x' : 'Zoom 1x'}
@@ -1049,7 +1579,7 @@ export function QuimeModuleView({
         </div>
 
         {/* Pixel/Arcade Context Interaction Prompt */}
-        {!editor.active && !dialogue && !activeMinigame && hud.prompt && (
+        {!editor.active && !dialogue && !activeMinigame && !chatOpen && hud.prompt && (
           <button
             type="button"
             onClick={() => setInteractSignal((n) => n + 1)}
@@ -1064,6 +1594,17 @@ export function QuimeModuleView({
           </button>
         )}
 
+        {/* Proximity Speech-Bubble Chat Prompt (Enter / Esc + Quick Emotes) */}
+        {!editor.active && !dialogue && !activeMinigame && !wardrobeOpen && (
+          <ProximityChatBar
+            open={chatOpen}
+            onOpen={() => setChatOpen(true)}
+            onClose={() => setChatOpen(false)}
+            onSendMessage={handleSendProximityChat}
+            onSendEmote={handleSendQuickEmote}
+          />
+        )}
+
         {/* Active Pixel/Arcade Dialogue Box */}
         {!editor.active && !activeMinigame && dialogue && (
           <DialogueBox
@@ -1071,6 +1612,95 @@ export function QuimeModuleView({
             dialogue={dialogue}
             onAdvance={handleAdvanceDialogue}
           />
+        )}
+
+        {/* Exclusive Wardrobe Character Creator Modal (opened ONLY by interacting with a wardrobe object) */}
+        {!editor.active && wardrobeOpen && (
+          <div
+            className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Guarda-Roupas"
+            data-testid="quime-wardrobe-modal"
+          >
+            <div className="w-full max-w-[380px] max-h-[88vh] quime-pixel-panel flex flex-col overflow-hidden text-amber-50">
+              <div className="h-10 px-3 border-b-2 border-[#090705] bg-[#120d0a] flex items-center justify-between shrink-0">
+                <span className="text-[11px] font-bold uppercase flex items-center gap-1.5 text-emerald-300">
+                  <Shirt className="w-4 h-4" strokeWidth={2} />
+                  Guarda-Roupas
+                </span>
+                <PixelIconButton
+                  label="Fechar guarda-roupas"
+                  size="sm"
+                  tooltipSide="left"
+                  onClick={() => setWardrobeOpen(false)}
+                >
+                  <X className="w-[14px] h-[14px]" strokeWidth={2} />
+                </PixelIconButton>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
+                <CharacterAppearanceStudio
+                  character={save.player.character}
+                  face={save.player.face}
+                  onChange={({ character, face }) =>
+                    handleUpdatePlayer({
+                      ...save.player,
+                      character,
+                      face,
+                      avatarRecipe: character.recipe,
+                    })
+                  }
+                />
+
+                {/* Saved Looks / Cabides */}
+                <div className="p-2 quime-pixel-panel-dark flex flex-col gap-2">
+                  <span className="text-[9px] font-bold uppercase text-amber-200/80">
+                    CABIDES SALVOS ({(save.savedLooks ?? []).length})
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={lookNameInput}
+                      onChange={(e) => setLookNameInput(e.target.value)}
+                      placeholder="NOME DO LOOK..."
+                      aria-label="Nome do look favorito"
+                      className="flex-1 min-w-0 h-7 px-2 quime-pixel-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveWardrobeLook}
+                      className="px-2.5 h-7 quime-pixel-btn quime-pixel-btn-active text-[10px] font-bold uppercase cursor-pointer"
+                    >
+                      SALVAR
+                    </button>
+                  </div>
+                  {(save.savedLooks ?? []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(save.savedLooks ?? []).map((look) => (
+                        <div key={look.id} className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleApplyWardrobeLook(look)}
+                            className="px-2 h-6 quime-pixel-btn text-[10px] font-bold cursor-pointer"
+                          >
+                            {look.name}
+                          </button>
+                          <PixelIconButton
+                            label={`Excluir look ${look.name}`}
+                            danger
+                            size="sm"
+                            onClick={() => handleDeleteWardrobeLook(look.id)}
+                          >
+                            <Trash2 className="w-[11px] h-[11px]" strokeWidth={2} />
+                          </PixelIconButton>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Unified Pixel/Arcade Minigame Cabinet Modal */}
@@ -1136,6 +1766,15 @@ export function QuimeModuleView({
               </button>
             </div>
 
+            <button
+              type="button"
+              aria-label="Falar por proximidade"
+              onClick={() => setChatOpen(true)}
+              className="md:hidden absolute bottom-20 right-4 z-20 w-10 h-10 inline-flex items-center justify-center quime-pixel-btn"
+            >
+              <MessageSquare className="w-[16px] h-[16px]" strokeWidth={2} />
+            </button>
+
             {hud.prompt && (
               <button
                 type="button"
@@ -1155,15 +1794,15 @@ export function QuimeModuleView({
           style={{ fontVariantNumeric: 'tabular-nums' }}
         >
           {editor.active
-            ? 'ARRASTAR: GRID · SHIFT: PIXEL LIVRE · ALT: CÂMERA · CTRL+Z'
-            : `WASD · E · ${zoom}X · ${hud.fps} FPS`}
+            ? 'ARRASTAR: GRID · SHIFT: PIXEL LIVRE · R: GIRAR · CTRL+Z'
+            : `WASD · E: AÇÃO · ENTER: FALAR · ${zoom}X · ${hud.fps} FPS`}
         </div>
       </div>
 
-      {/* Collapsible Visual Pixel/Arcade Editor */}
-      {editor.active && (
+      {/* Collapsible Visual Pixel/Arcade Editor (strictly gated by canEditCurrentMap) */}
+      {editor.active && canEditCurrentMap && (
         <MapEditorPanel
-          maps={Object.values(save.maps)}
+          maps={isAdmin ? Object.values(allRuntimeMaps) : [currentMap]}
           currentMap={currentMap}
           editor={editor}
           canUndo={undoStack.length > 0}
@@ -1190,6 +1829,7 @@ export function QuimeModuleView({
           onUpdateProp={handleUpdateProp}
           onDeleteProp={handleDeleteProp}
           onBindPropMinigame={handleBindPropMinigame}
+          onBindPropAction={handleBindPropAction}
           onBindPropDescription={handleBindPropDescription}
           onUpdateLight={handleUpdateLight}
           onDeleteLight={handleDeleteLight}

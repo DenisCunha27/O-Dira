@@ -4,6 +4,7 @@ import { generateNpcLineWithGemma } from './gemmaDialogue';
 import type {
   ActiveDialogueState,
   LiteraryCharacterSummary,
+  LocalPlayerPose,
   MapPortal,
   MinigameId,
   NpcEmoteKind,
@@ -11,7 +12,9 @@ import type {
   QuimeEditorState,
   QuimeHudState,
   QuimeMapData,
+  RemotePlayerSnapshot,
   TimeOfDay,
+  WeatherKind,
   ZoomLevel,
 } from './types';
 
@@ -19,20 +22,28 @@ export interface QuimeCanvasProps {
   currentMap: QuimeMapData;
   allMaps: Record<string, QuimeMapData>;
   player: PlayerAppearance;
+  remotePlayers: RemotePlayerSnapshot[];
   zoom: ZoomLevel;
   timeOfDay: TimeOfDay;
+  weather: WeatherKind;
   showDebugHitboxes: boolean;
   dialogueOpen: boolean;
   gemmaEnabled: boolean;
   characterLinks: Record<string, LiteraryCharacterSummary | undefined>;
   editor: QuimeEditorState;
   emoteTrigger: { npcId: string; kind: NpcEmoteKind; seq: number } | null;
+  localSpeechTrigger: { text: string; seq: number } | null;
+  localEmoteTrigger: { kind: NpcEmoteKind; seq: number } | null;
   recenterSignal: number;
   interactSignal: number;
   virtualDir: { dx: number; dy: number };
   onHudUpdate: (hud: QuimeHudState) => void;
+  onLocalPoseChange: (pose: LocalPlayerPose) => void;
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
   onOpenMinigame: (minigameId: MinigameId, label: string) => void;
+  onOpenWardrobe: () => void;
+  onRestBed: () => void;
+  onToggleJukebox: () => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
   onEditorCellAction: (
     tx: number,
@@ -43,30 +54,40 @@ export interface QuimeCanvasProps {
   ) => void;
   onEditorSelect: (sel: { propId: string | null; lightId: string | null }) => void;
   onEditorDrag: (drag: EditorDragUpdate) => void;
+  onEditorRotateProp: (propId: string, rotation: number) => void;
 }
 
 export function QuimeCanvas({
   currentMap,
   allMaps,
   player,
+  remotePlayers,
   zoom,
   timeOfDay,
+  weather,
   showDebugHitboxes,
   dialogueOpen,
   gemmaEnabled,
   characterLinks,
   editor,
   emoteTrigger,
+  localSpeechTrigger,
+  localEmoteTrigger,
   recenterSignal,
   interactSignal,
   virtualDir,
   onHudUpdate,
+  onLocalPoseChange,
   onOpenDialogue,
   onOpenMinigame,
+  onOpenWardrobe,
+  onRestBed,
+  onToggleJukebox,
   onPortalTransition,
   onEditorCellAction,
   onEditorSelect,
   onEditorDrag,
+  onEditorRotateProp,
 }: QuimeCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -76,21 +97,31 @@ export function QuimeCanvas({
   const isPointerDownRef = useRef(false);
   const isPanningRef = useRef<{ x: number; y: number } | null>(null);
 
+  const onLocalPoseChangeRef = useRef(onLocalPoseChange);
   const onOpenDialogueRef = useRef(onOpenDialogue);
   const onOpenMinigameRef = useRef(onOpenMinigame);
+  const onOpenWardrobeRef = useRef(onOpenWardrobe);
+  const onRestBedRef = useRef(onRestBed);
+  const onToggleJukeboxRef = useRef(onToggleJukebox);
   const onPortalTransitionRef = useRef(onPortalTransition);
   const onEditorCellActionRef = useRef(onEditorCellAction);
   const onEditorSelectRef = useRef(onEditorSelect);
   const onEditorDragRef = useRef(onEditorDrag);
+  const onEditorRotatePropRef = useRef(onEditorRotateProp);
   const gemmaEnabledRef = useRef(gemmaEnabled);
 
   allMapsRef.current = allMaps;
+  onLocalPoseChangeRef.current = onLocalPoseChange;
   onOpenDialogueRef.current = onOpenDialogue;
   onOpenMinigameRef.current = onOpenMinigame;
+  onOpenWardrobeRef.current = onOpenWardrobe;
+  onRestBedRef.current = onRestBed;
+  onToggleJukeboxRef.current = onToggleJukebox;
   onPortalTransitionRef.current = onPortalTransition;
   onEditorCellActionRef.current = onEditorCellAction;
   onEditorSelectRef.current = onEditorSelect;
   onEditorDragRef.current = onEditorDrag;
+  onEditorRotatePropRef.current = onEditorRotateProp;
   gemmaEnabledRef.current = gemmaEnabled;
 
   useEffect(() => {
@@ -105,9 +136,13 @@ export function QuimeCanvas({
       playerCharacterIndex: player.character.index,
       initialZoom: zoom,
       initialTimeOfDay: timeOfDay,
+      initialWeather: weather,
       onHudUpdate,
       onOpenDialogue: (d) => onOpenDialogueRef.current(d),
       onOpenMinigame: (id, label) => onOpenMinigameRef.current(id, label),
+      onOpenWardrobe: () => onOpenWardrobeRef.current(),
+      onRestBed: () => onRestBedRef.current(),
+      onToggleJukebox: () => onToggleJukeboxRef.current(),
       onPortalEnter: (portal) => {
         const nextMap = allMapsRef.current[portal.targetMapId];
         if (!nextMap) return;
@@ -136,6 +171,8 @@ export function QuimeCanvas({
       },
       onEditorSelect: (sel) => onEditorSelectRef.current(sel),
       onEditorDrag: (drag) => onEditorDragRef.current(drag),
+      onEditorRotateProp: (propId, rotation) => onEditorRotatePropRef.current(propId, rotation),
+      onLocalPoseChange: (pose) => onLocalPoseChangeRef.current(pose),
     });
     engineRef.current = engine;
 
@@ -151,7 +188,7 @@ export function QuimeCanvas({
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (engine.handleKeyDown(e.code)) {
+      if (engine.handleKeyDown(e.code, e.shiftKey)) {
         e.preventDefault();
       }
     };
@@ -222,6 +259,10 @@ export function QuimeCanvas({
   }, [timeOfDay]);
 
   useEffect(() => {
+    engineRef.current?.setWeather(weather);
+  }, [weather]);
+
+  useEffect(() => {
     engineRef.current?.setShowDebugHitboxes(showDebugHitboxes);
   }, [showDebugHitboxes]);
 
@@ -246,10 +287,26 @@ export function QuimeCanvas({
   }, [virtualDir]);
 
   useEffect(() => {
+    engineRef.current?.setRemotePlayers(remotePlayers);
+  }, [remotePlayers]);
+
+  useEffect(() => {
     if (emoteTrigger) {
       engineRef.current?.showNpcEmote(emoteTrigger.npcId, emoteTrigger.kind);
     }
   }, [emoteTrigger]);
+
+  useEffect(() => {
+    if (localSpeechTrigger && localSpeechTrigger.seq > 0) {
+      engineRef.current?.showLocalSpeechBubble(localSpeechTrigger.text);
+    }
+  }, [localSpeechTrigger]);
+
+  useEffect(() => {
+    if (localEmoteTrigger && localEmoteTrigger.seq > 0) {
+      engineRef.current?.showLocalEmote(localEmoteTrigger.kind);
+    }
+  }, [localEmoteTrigger]);
 
   useEffect(() => {
     if (recenterSignal > 0) engineRef.current?.recenter();
