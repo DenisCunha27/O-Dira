@@ -139,6 +139,65 @@ export function createInitialUserHouseMap(
   return normalizeMapLights(sanitizeMapInteractables(base));
 }
 
+export function resolveDisplayName(
+  preferredName?: string | null,
+  fallbackAccountName?: string | null,
+  fallbackEmail?: string | null
+): string {
+  const cleanPreferred = preferredName?.trim();
+  if (cleanPreferred && cleanPreferred.toLowerCase() !== 'viajante') {
+    return cleanPreferred.slice(0, 60);
+  }
+  const cleanAccount = fallbackAccountName?.trim();
+  if (cleanAccount) return cleanAccount.slice(0, 60);
+  const emailPrefix = fallbackEmail?.split('@')[0]?.trim();
+  if (emailPrefix) return emailPrefix.slice(0, 60);
+  return cleanPreferred?.slice(0, 60) || 'Viajante';
+}
+
+function buildForSaleLotProps(lotIndex: number, signText: string): MapPropInstance[] {
+  const { x, y } = getLotOriginCoords(lotIndex);
+  const prefix = `for-sale-lot-${lotIndex}`;
+  return [
+    // Estacas/canteiro vazio aguardando casa do morador
+    {
+      id: `${prefix}-stake-l`,
+      sheet: 'Outside_B',
+      tx: 12,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: x + 0.1,
+      y: y + 2.2,
+    },
+    {
+      id: `${prefix}-stake-r`,
+      sheet: 'Outside_B',
+      tx: 12,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: x + 2.2,
+      y: y + 2.2,
+    },
+    // Plaquinha VENDE-SE interativa
+    {
+      id: `${prefix}-sign`,
+      sheet: 'Outside_B',
+      tx: 9,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: x + 1.15,
+      y: y + 2.1,
+      shadow: true,
+      objectAction: 'sign',
+      description: signText,
+      collision: { ox: 10, oy: 20, w: 28, h: 22 },
+    },
+  ];
+}
+
 function buildDynamicLotProps(
   lotIndex: number,
   roofHue: number,
@@ -294,35 +353,30 @@ export function buildMultiplayerResidentialMap(
     const roofHue = house ? house.roofHue : LOT_ROOF_HUES[idx % LOT_ROOF_HUES.length];
     const isMine = Boolean(house && currentUid && house.ownerUid === currentUid);
 
-    const signText = house
-      ? `LOTE ${lotNumber} — Casa de ${house.ownerName}${isMine ? ' (Sua Casa!)' : ' · Visitas abertas'}`
-      : idx === 0 && houseList.length === 0
-        ? 'LOTE 01 — Casa Modelo Aberta (faça login para ter sua própria casa!).'
-        : `LOTE ${lotNumber} — Lote Livre na Vizinhança.`;
-
-    propsYSort.push(...buildDynamicLotProps(idx, roofHue, signText));
-
-    interactables.push({
-      id: `int-dyn-lot-${idx + 1}-sign`,
-      label: house ? `Placa: Casa de ${house.ownerName}` : `Placa do Lote ${lotNumber}`,
-      tx: x + 3.75,
-      ty: y + 2.9,
-      radiusPx: 68,
-      objectAction: 'sign',
-      linkedPropId: `dyn-lot-${idx + 1}-sign`,
-      lines: [signText],
-    });
-
-    lights.push({
-      id: `res-lot-light-${idx + 1}`,
-      x: x + 1.5,
-      y: y + 3.0,
-      radius: 96,
-      hue: 25,
-      intensity: 0.4,
-    });
-
     if (house) {
+      const signText = `LOTE ${lotNumber} — Casa de ${house.ownerName}${isMine ? ' (Sua Casa!)' : ' · Visitas abertas'}`;
+      propsYSort.push(...buildDynamicLotProps(idx, roofHue, signText));
+
+      interactables.push({
+        id: `int-dyn-lot-${idx + 1}-sign`,
+        label: `Placa: Casa de ${house.ownerName}`,
+        tx: x + 3.75,
+        ty: y + 2.9,
+        radiusPx: 68,
+        objectAction: 'sign',
+        linkedPropId: `dyn-lot-${idx + 1}-sign`,
+        lines: [signText],
+      });
+
+      lights.push({
+        id: `res-lot-light-${idx + 1}`,
+        x: x + 1.5,
+        y: y + 3.0,
+        radius: 96,
+        hue: 25,
+        intensity: 0.4,
+      });
+
       portals.push({
         id: `enter-house-${house.ownerUid}`,
         tx: doorTx,
@@ -335,19 +389,19 @@ export function buildMultiplayerResidentialMap(
         targetDirection: 'up',
         label: isMine ? 'Entrar na Sua Casa' : `Visitar Casa de ${house.ownerName}`,
       });
-    } else if (idx === 0 && !currentUid) {
-      // Modo visitante deslogado: mantém Lote 01 aberto como Casa Modelo para experimentar cama/guarda-roupas
-      portals.push({
-        id: 'enter-casa-padrao',
-        tx: doorTx,
-        ty: doorTy,
-        tw: 1.2,
-        th: 0.85,
-        targetMapId: 'casa-padrao-interior',
-        targetTx: 5.5,
-        targetTy: 7.4,
-        targetDirection: 'up',
-        label: 'Entrar na Casa Modelo',
+    } else {
+      const signText = `VENDE-SE · LOTE ${lotNumber} — Pressione E para posicionar sua casa aqui!`;
+      propsYSort.push(...buildForSaleLotProps(idx, signText));
+
+      interactables.push({
+        id: `for-sale-lot-${idx}`,
+        label: `VENDE-SE (Lote ${lotNumber})`,
+        tx: x + 1.65,
+        ty: y + 2.6,
+        radiusPx: 76,
+        objectAction: 'sign',
+        linkedPropId: `for-sale-lot-${idx}-sign`,
+        lines: [signText],
       });
     }
   }
@@ -643,7 +697,96 @@ export function subscribeResidentialHouses(
 }
 
 /**
- * Reivindica automaticamente o próximo lote livre na Área Residencial para o usuário autenticado.
+ * Posiciona ou move a casa do usuário autenticado para o lote "VENDE-SE" escolhido,
+ * preservando integralmente o interior já salvo na nuvem caso a casa já exista.
+ */
+export async function claimOrMoveUserHouseToLot(
+  user: User | null,
+  existingHouses: Record<string, QuimeHouseRecord>,
+  targetLotIndex: number,
+  preferredDisplayName?: string
+): Promise<QuimeHouseRecord | null> {
+  if (!user || !user.emailVerified || isFirestoreCircuitOpen()) return null;
+
+  const occupant = Object.values(existingHouses).find(
+    (h) => h.lotIndex === targetLotIndex && h.ownerUid !== user.uid
+  );
+  if (occupant) return null;
+
+  const ownerName = resolveDisplayName(preferredDisplayName, user.displayName, user.email);
+  const existing = existingHouses[user.uid];
+  const roofHue = LOT_ROOF_HUES[targetLotIndex % LOT_ROOF_HUES.length];
+  const { doorTx, doorTy } = getLotOriginCoords(targetLotIndex);
+
+  let houseMap: QuimeMapData;
+  if (existing) {
+    houseMap = cloneData(existing.map);
+    houseMap.id = makeHouseMapId(user.uid);
+    houseMap.mapId = houseMap.id;
+    houseMap.ownerUid = user.uid;
+    houseMap.name = `Casa de ${ownerName}`;
+    houseMap.portals = [
+      {
+        id: 'exit-user-house',
+        tx: 5,
+        ty: 8.85,
+        tw: 2,
+        th: 0.85,
+        targetMapId: AREA_RESIDENCIAL_MAP.id,
+        targetTx: doorTx + 0.6,
+        targetTy: doorTy + 1.2,
+        targetDirection: 'down',
+        label: 'Sair para Área Residencial',
+      },
+    ];
+    houseMap = normalizeMapLights(sanitizeMapInteractables(houseMap));
+  } else {
+    houseMap = createInitialUserHouseMap(user.uid, ownerName, targetLotIndex);
+  }
+
+  const mapJson = JSON.stringify(houseMap);
+  if (mapJson.length > 440_000) return null;
+
+  const ok = await guardFirestoreWrite(
+    async () => {
+      if (existing) {
+        await updateDoc(doc(db, 'quime_houses', user.uid), {
+          ownerName,
+          lotIndex: targetLotIndex,
+          roofHue,
+          mapJson,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'quime_houses', user.uid), {
+          hubId: 'global',
+          ownerUid: user.uid,
+          ownerName,
+          lotIndex: targetLotIndex,
+          roofHue,
+          mapJson,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return true;
+    },
+    () => undefined
+  );
+
+  if (!ok) return null;
+  return {
+    ownerUid: user.uid,
+    ownerName,
+    lotIndex: targetLotIndex,
+    roofHue,
+    map: houseMap,
+    updatedAtMs: Date.now(),
+  };
+}
+
+/**
+ * Compatibilidade: reivindica automaticamente o próximo lote livre caso necessário.
  */
 export async function claimUserHouseIfNeeded(
   user: User | null,
@@ -658,40 +801,40 @@ export async function claimUserHouseIfNeeded(
   while (takenLots.has(freeLot)) {
     freeLot += 1;
   }
+  return claimOrMoveUserHouseToLot(user, existingHouses, freeLot, preferredName);
+}
 
-  const ownerName = (preferredName || user.displayName || user.email?.split('@')[0] || 'Morador')
-    .trim()
-    .slice(0, 60);
-  const roofHue = LOT_ROOF_HUES[freeLot % LOT_ROOF_HUES.length];
-  const initialMap = createInitialUserHouseMap(user.uid, ownerName, freeLot);
-  const mapJson = JSON.stringify(initialMap);
-
+/**
+ * Atualiza apenas o nome de exibição (`ownerName`) da casa do usuário na nuvem.
+ */
+export async function updateHouseOwnerDisplayName(
+  user: User | null,
+  existingRecord: QuimeHouseRecord,
+  newDisplayName: string
+): Promise<boolean> {
+  if (!user || !user.emailVerified || user.uid !== existingRecord.ownerUid || isFirestoreCircuitOpen()) {
+    return false;
+  }
+  const cleanName = newDisplayName.trim().slice(0, 60);
+  if (!cleanName) return false;
+  const updatedMap = cloneData(existingRecord.map);
+  updatedMap.name = `Casa de ${cleanName}`;
+  const mapJson = JSON.stringify(updatedMap);
+  if (mapJson.length > 440_000) return false;
   const ok = await guardFirestoreWrite(
     async () => {
-      await setDoc(doc(db, 'quime_houses', user.uid), {
-        hubId: 'global',
-        ownerUid: user.uid,
-        ownerName,
-        lotIndex: freeLot,
-        roofHue,
+      await updateDoc(doc(db, 'quime_houses', user.uid), {
+        ownerName: cleanName,
+        lotIndex: existingRecord.lotIndex,
+        roofHue: normalizeHue(existingRecord.roofHue),
         mapJson,
-        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       return true;
     },
     () => undefined
   );
-
-  if (!ok) return null;
-  return {
-    ownerUid: user.uid,
-    ownerName,
-    lotIndex: freeLot,
-    roofHue,
-    map: initialMap,
-    updatedAtMs: Date.now(),
-  };
+  return Boolean(ok);
 }
 
 export async function saveOwnHouseToCloud(
@@ -910,9 +1053,7 @@ export class QuimePresencePublisher {
     const recipeJson = app.character.recipe?.enabled
       ? JSON.stringify(app.character.recipe).slice(0, 3900)
       : '';
-    const displayName = (app.name !== 'Viajante' ? app.name : user.displayName || user.email?.split('@')[0] || 'Viajante')
-      .trim()
-      .slice(0, 60) || 'Viajante';
+    const displayName = resolveDisplayName(app.name, user.displayName, user.email);
 
     const fingerprint = [
       pose.mapId,

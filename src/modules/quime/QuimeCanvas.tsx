@@ -44,6 +44,7 @@ export interface QuimeCanvasProps {
   onOpenWardrobe: () => void;
   onRestBed: () => void;
   onToggleJukebox: () => void;
+  onClaimLot: (lotIndex: number) => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
   onEditorCellAction: (
     tx: number,
@@ -83,6 +84,7 @@ export function QuimeCanvas({
   onOpenWardrobe,
   onRestBed,
   onToggleJukebox,
+  onClaimLot,
   onPortalTransition,
   onEditorCellAction,
   onEditorSelect,
@@ -103,6 +105,7 @@ export function QuimeCanvas({
   const onOpenWardrobeRef = useRef(onOpenWardrobe);
   const onRestBedRef = useRef(onRestBed);
   const onToggleJukeboxRef = useRef(onToggleJukebox);
+  const onClaimLotRef = useRef(onClaimLot);
   const onPortalTransitionRef = useRef(onPortalTransition);
   const onEditorCellActionRef = useRef(onEditorCellAction);
   const onEditorSelectRef = useRef(onEditorSelect);
@@ -117,6 +120,7 @@ export function QuimeCanvas({
   onOpenWardrobeRef.current = onOpenWardrobe;
   onRestBedRef.current = onRestBed;
   onToggleJukeboxRef.current = onToggleJukebox;
+  onClaimLotRef.current = onClaimLot;
   onPortalTransitionRef.current = onPortalTransition;
   onEditorCellActionRef.current = onEditorCellAction;
   onEditorSelectRef.current = onEditorSelect;
@@ -143,6 +147,7 @@ export function QuimeCanvas({
       onOpenWardrobe: () => onOpenWardrobeRef.current(),
       onRestBed: () => onRestBedRef.current(),
       onToggleJukebox: () => onToggleJukeboxRef.current(),
+      onClaimLot: (lotIndex) => onClaimLotRef.current(lotIndex),
       onPortalEnter: (portal) => {
         const nextMap = allMapsRef.current[portal.targetMapId];
         if (!nextMap) return;

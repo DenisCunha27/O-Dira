@@ -54,7 +54,7 @@ import { MINIGAME_REGISTRY, MinigameHostModal } from './minigames/MinigameHostMo
 import {
   buildMultiplayerResidentialMap,
   canUserEditQuimeMap,
-  claimUserHouseIfNeeded,
+  claimOrMoveUserHouseToLot,
   createInitialUserHouseMap,
   getHouseOwnerUidFromMap,
   HOUSE_MAP_PREFIX,
@@ -63,10 +63,12 @@ import {
   publishGlobalMapAsAdmin,
   publishGlobalWeatherAsAdmin,
   QuimePresencePublisher,
+  resolveDisplayName,
   saveOwnHouseToCloud,
   subscribeMapPresence,
   subscribeQuimeGlobalWorld,
   subscribeResidentialHouses,
+  updateHouseOwnerDisplayName,
 } from './multiplayerHub';
 import {
   isQuimeJukeboxPlaying,
@@ -175,6 +177,9 @@ export function QuimeModuleView({
   const [weather, setWeather] = useState<WeatherKind>(() => loadQuimeSave(storageKey).weather ?? 'clear');
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [lotPickerOpen, setLotPickerOpen] = useState(false);
+  const [lotPickerPromptedUid, setLotPickerPromptedUid] = useState<string | null>(null);
+  const [displayNameDraft, setDisplayNameDraft] = useState(() => loadQuimeSave(storageKey).player.name);
   const [lookNameInput, setLookNameInput] = useState('');
   const [jukeboxPlaying, setJukeboxPlaying] = useState(() => isQuimeJukeboxPlaying());
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
@@ -213,6 +218,7 @@ export function QuimeModuleView({
   const lastStrokeCellRef = useRef<string>('');
   const presencePublisherRef = useRef<QuimePresencePublisher | null>(null);
   const houseSaveTimerRef = useRef<number | null>(null);
+  const adminPublishTimerRef = useRef<number | null>(null);
 
   const isAdmin = isQuimeAdminUser(authUser?.email);
   const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
@@ -305,17 +311,18 @@ export function QuimeModuleView({
     });
   }, [isOnlineHubActive]);
 
-  // Automatic lot claim when authenticated user enters Área Residencial for the first time
+  // Prompt user to choose a "VENDE-SE" lot every time they enter the module authenticated
   useEffect(() => {
-    if (!isOnlineHubActive || !authUser) return;
-    if (activeMapId !== AREA_RESIDENCIAL_MAP.id) return;
-    if (cloudHouses[authUser.uid]) return;
-    void claimUserHouseIfNeeded(authUser, cloudHouses, save.player.name).then((claimed) => {
-      if (claimed) {
-        setCloudHouses((prev) => ({ ...prev, [claimed.ownerUid]: claimed }));
-      }
-    });
-  }, [isOnlineHubActive, authUser, activeMapId, cloudHouses, save.player.name]);
+    if (!isOnlineHubActive || !authUser) {
+      setLotPickerPromptedUid(null);
+      setLotPickerOpen(false);
+      return;
+    }
+    if (lotPickerPromptedUid !== authUser.uid) {
+      setLotPickerPromptedUid(authUser.uid);
+      setLotPickerOpen(true);
+    }
+  }, [isOnlineHubActive, authUser, lotPickerPromptedUid]);
 
   // Map-scoped multiplayer presence listener
   useEffect(() => {
@@ -395,6 +402,23 @@ export function QuimeModuleView({
           houseSaveTimerRef.current = window.setTimeout(() => {
             void saveOwnHouseToCloud(authUser, houseRecord, nextMap);
           }, 700);
+        } else if (
+          isAdmin &&
+          authUser &&
+          !nextMap.id.startsWith(HOUSE_MAP_PREFIX)
+        ) {
+          // Permanent auto-publish for Admin city edits (zero Git required!)
+          if (adminPublishTimerRef.current !== null) {
+            window.clearTimeout(adminPublishTimerRef.current);
+          }
+          adminPublishTimerRef.current = window.setTimeout(() => {
+            void publishGlobalMapAsAdmin(authUser, nextMap, weather, timeOfDay).then((ok) => {
+              if (ok) {
+                setAdminPublishToast('SALVO P/ TODOS!');
+                window.setTimeout(() => setAdminPublishToast(null), 1800);
+              }
+            });
+          }, 900);
         }
 
         return {
@@ -406,7 +430,7 @@ export function QuimeModuleView({
         };
       });
     },
-    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap]
+    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap, isAdmin, timeOfDay, weather]
   );
 
   const handleUndo = useCallback(() => {
@@ -920,6 +944,45 @@ export function QuimeModuleView({
     });
   }, [authUser, isAdmin, isOnlineHubActive, timeOfDay]);
 
+  const handleUpdateDisplayName = useCallback(
+    (rawName: string) => {
+      const clean = rawName.trim().slice(0, 40) || 'Viajante';
+      setDisplayNameDraft(clean);
+      setSave((prev) => ({
+        ...prev,
+        player: { ...prev.player, name: clean },
+      }));
+      if (authUser && cloudHouses[authUser.uid]) {
+        void updateHouseOwnerDisplayName(authUser, cloudHouses[authUser.uid], clean);
+      }
+      playPixelSfx('click');
+    },
+    [authUser, cloudHouses]
+  );
+
+  const handleSelectHouseLot = useCallback(
+    async (lotIndex: number) => {
+      if (!authUser || !isOnlineHubActive) return;
+      const chosenName = resolveDisplayName(displayNameDraft || save.player.name, authUser.displayName, authUser.email);
+      if (chosenName !== save.player.name) {
+        setSave((prev) => ({ ...prev, player: { ...prev.player, name: chosenName } }));
+      }
+      const claimed = await claimOrMoveUserHouseToLot(authUser, cloudHouses, lotIndex, chosenName);
+      if (claimed) {
+        setCloudHouses((prev) => ({ ...prev, [claimed.ownerUid]: claimed }));
+        setLotPickerOpen(false);
+        setAdminPublishToast(`CASA NO LOTE ${String(lotIndex + 1).padStart(2, '0')}!`);
+        playPixelSfx('win');
+        window.setTimeout(() => setAdminPublishToast(null), 2400);
+      } else {
+        setAdminPublishToast('LOTE OCUPADO');
+        playPixelSfx('hit');
+        window.setTimeout(() => setAdminPublishToast(null), 2000);
+      }
+    },
+    [authUser, cloudHouses, displayNameDraft, isOnlineHubActive, save.player.name]
+  );
+
   const handlePublishPublicMapAsAdmin = useCallback(async () => {
     if (!isAdmin || !authUser || currentMap.id.startsWith(HOUSE_MAP_PREFIX)) return;
     const ok = await publishGlobalMapAsAdmin(authUser, currentMap, weather, timeOfDay);
@@ -1353,7 +1416,7 @@ export function QuimeModuleView({
           timeOfDay={timeOfDay}
           weather={weather}
           showDebugHitboxes={showDebugHitboxes}
-          dialogueOpen={Boolean(dialogue || activeMinigame || wardrobeOpen || chatOpen)}
+          dialogueOpen={Boolean(dialogue || activeMinigame || wardrobeOpen || chatOpen || lotPickerOpen)}
           gemmaEnabled={gemmaEnabled}
           characterLinks={characterLinks}
           editor={editor}
@@ -1381,6 +1444,7 @@ export function QuimeModuleView({
           }}
           onRestBed={handleRestBed}
           onToggleJukebox={handleToggleJukebox}
+          onClaimLot={(lotIdx) => void handleSelectHouseLot(lotIdx)}
           onPortalTransition={handlePortalTransition}
           onEditorCellAction={handleEditorCellAction}
           onEditorSelect={({ propId, lightId }) =>
@@ -1614,6 +1678,109 @@ export function QuimeModuleView({
           />
         )}
 
+        {/* Exclusive Lot Picker Modal ("VENDE-SE") shown on every authenticated entry */}
+        {!editor.active && lotPickerOpen && isOnlineHubActive && authUser && (
+          <div
+            className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Escolher lote residencial"
+            data-testid="quime-lot-picker-modal"
+          >
+            <div className="w-full max-w-[390px] quime-pixel-panel flex flex-col overflow-hidden text-amber-50">
+              <div className="h-10 px-3 border-b-2 border-[#090705] bg-[#120d0a] flex items-center justify-between">
+                <span className="text-[11px] font-bold uppercase flex items-center gap-1.5 text-emerald-300">
+                  <Home className="w-4 h-4" strokeWidth={2} />
+                  Lotes Disponíveis (VENDE-SE)
+                </span>
+                <PixelIconButton
+                  label="Fechar escolha de lote"
+                  size="sm"
+                  tooltipSide="left"
+                  onClick={() => setLotPickerOpen(false)}
+                >
+                  <X className="w-[14px] h-[14px]" strokeWidth={2} />
+                </PixelIconButton>
+              </div>
+              <div className="p-3 flex flex-col gap-2.5 text-[10px]">
+                <label className="flex flex-col gap-1">
+                  <span className="font-bold uppercase text-amber-200/80">
+                    Seu nome de exibição
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={displayNameDraft}
+                      onChange={(e) => setDisplayNameDraft(e.target.value)}
+                      placeholder="DIGITE SEU APELIDO..."
+                      className="flex-1 min-w-0 h-7 px-2 quime-pixel-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateDisplayName(displayNameDraft)}
+                      className="px-2.5 h-7 quime-pixel-btn font-bold uppercase cursor-pointer"
+                    >
+                      OK
+                    </button>
+                  </div>
+                </label>
+
+                <span className="text-[9px] text-amber-200/75">
+                  Escolha uma plaquinha <strong>VENDE-SE</strong> para posicionar sua casa (seu interior salvo na nuvem é preservado):
+                </span>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(() => {
+                    const taken = new Map<number, QuimeHouseRecord>();
+                    let maxIdx = 3;
+                    for (const h of Object.values(cloudHouses)) {
+                      taken.set(h.lotIndex, h);
+                      if (h.lotIndex > maxIdx) maxIdx = h.lotIndex;
+                    }
+                    const total = (Math.max(2, Math.floor(maxIdx / 2) + 1)) * 2;
+                    return Array.from({ length: total }, (_, idx) => {
+                      const occ = taken.get(idx);
+                      const isMine = occ?.ownerUid === authUser.uid;
+                      const lotLabel = `Lote ${String(idx + 1).padStart(2, '0')}`;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={Boolean(occ && !isMine)}
+                          onClick={() => void handleSelectHouseLot(idx)}
+                          className={`p-2 text-left flex flex-col gap-0.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            isMine
+                              ? 'quime-pixel-btn quime-pixel-btn-active'
+                              : 'quime-pixel-btn'
+                          }`}
+                        >
+                          <span className="font-bold uppercase">{lotLabel}</span>
+                          <span className="text-[9px] opacity-85 truncate">
+                            {isMine
+                              ? 'Sua casa atual'
+                              : occ
+                                ? `De ${occ.ownerName}`
+                                : 'VENDE-SE'}
+                          </span>
+                        </button>
+                      );
+                    });
+                  })()}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setLotPickerOpen(false)}
+                  className="h-7 quime-pixel-btn font-bold uppercase cursor-pointer"
+                >
+                  Continuar explorando
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Exclusive Wardrobe Character Creator Modal (opened ONLY by interacting with a wardrobe object) */}
         {!editor.active && wardrobeOpen && (
           <div
@@ -1639,6 +1806,31 @@ export function QuimeModuleView({
                 </PixelIconButton>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
+                {/* Editable Display Name (decoupled from account name) */}
+                <div className="p-2 quime-pixel-panel-dark flex flex-col gap-1.5">
+                  <span className="text-[9px] font-bold uppercase text-amber-200/80">
+                    NOME DE EXIBIÇÃO
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={displayNameDraft}
+                      onChange={(e) => setDisplayNameDraft(e.target.value)}
+                      placeholder="SEU NOME NO QUIMÊ..."
+                      aria-label="Nome de exibição no Quimê"
+                      className="flex-1 min-w-0 h-7 px-2 quime-pixel-input"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateDisplayName(displayNameDraft)}
+                      className="px-2.5 h-7 quime-pixel-btn quime-pixel-btn-active text-[10px] font-bold uppercase cursor-pointer"
+                    >
+                      APLICAR
+                    </button>
+                  </div>
+                </div>
+
                 <CharacterAppearanceStudio
                   character={save.player.character}
                   face={save.player.face}

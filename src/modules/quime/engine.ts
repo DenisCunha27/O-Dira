@@ -114,6 +114,7 @@ export interface QuimeEngineOptions {
   onOpenWardrobe?: () => void;
   onRestBed?: () => void;
   onToggleJukebox?: () => void;
+  onClaimLot?: (lotIndex: number) => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
   onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => void;
@@ -156,6 +157,7 @@ export class QuimeEngine {
   private readonly onOpenWardrobe?: () => void;
   private readonly onRestBed?: () => void;
   private readonly onToggleJukebox?: () => void;
+  private readonly onClaimLot?: (lotIndex: number) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
@@ -244,6 +246,7 @@ export class QuimeEngine {
     this.onOpenWardrobe = options.onOpenWardrobe;
     this.onRestBed = options.onRestBed;
     this.onToggleJukebox = options.onToggleJukebox;
+    this.onClaimLot = options.onClaimLot;
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
@@ -1035,6 +1038,13 @@ export class QuimeEngine {
     }
 
     if (prompt.kind === 'object') {
+      if (prompt.targetId.startsWith('for-sale-lot-') && this.onClaimLot) {
+        const lotIdx = Number.parseInt(prompt.targetId.replace('for-sale-lot-', ''), 10);
+        if (Number.isFinite(lotIdx) && lotIdx >= 0) {
+          this.onClaimLot(lotIdx);
+          return true;
+        }
+      }
       const obj = this.map.interactables?.find((o) => o.id === prompt.targetId);
       if (obj && obj.lines.length > 0 && this.onOpenDialogue) {
         this.onOpenDialogue({
@@ -2189,6 +2199,12 @@ export class QuimeEngine {
 
     if (!this.paused && !editing && this.map.interactables) {
       for (const obj of this.map.interactables) {
+        if (obj.id.startsWith('for-sale-lot-')) {
+          const ox = obj.tx * t;
+          const oy = obj.ty * t;
+          this.drawPlayerNameTag(ctx, ox, oy - 48, 'VENDE-SE');
+          continue;
+        }
         if (!obj.minigameId) continue;
         const ox = obj.tx * t;
         const oy = obj.ty * t;

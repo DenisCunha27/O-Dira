@@ -9,6 +9,7 @@ import {
   createInitialUserHouseMap,
   isQuimeAdminUser,
   makeHouseMapId,
+  resolveDisplayName,
 } from './multiplayerHub';
 import type { QuimeHouseRecord } from './types';
 
@@ -79,5 +80,16 @@ describe('Quimê Fase 5B — Permissões, Lotes Residenciais e Casas por UID', (
       it.lines.some((ln) => ln.includes('Morador 3 (Sua Casa!)'))
     );
     expect(ownPlaque).toBeDefined();
+
+    // Lote livre #6 exibe plaquinha de VENDE-SE (sem casa vazia)
+    const forSaleSign = resMap.interactables?.find((it) => it.id === 'for-sale-lot-5');
+    expect(forSaleSign).toBeDefined();
+    expect(forSaleSign?.label).toContain('VENDE-SE');
+  });
+
+  it('prioriza o nome de exibição customizado sobre o nome da conta', () => {
+    expect(resolveDisplayName('Luma', 'Alice Google', 'alice@gmail.com')).toBe('Luma');
+    expect(resolveDisplayName('Viajante', 'Alice Google', 'alice@gmail.com')).toBe('Alice Google');
+    expect(resolveDisplayName('', '', 'alice@gmail.com')).toBe('alice');
   });
 });
