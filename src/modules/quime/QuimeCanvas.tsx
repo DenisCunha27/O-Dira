@@ -5,6 +5,7 @@ import type {
   ActiveDialogueState,
   LiteraryCharacterSummary,
   MapPortal,
+  MinigameId,
   NpcEmoteKind,
   PlayerAppearance,
   QuimeEditorState,
@@ -31,6 +32,7 @@ export interface QuimeCanvasProps {
   virtualDir: { dx: number; dy: number };
   onHudUpdate: (hud: QuimeHudState) => void;
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
+  onOpenMinigame: (minigameId: MinigameId, label: string) => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
   onEditorCellAction: (tx: number, ty: number, phase: 'down' | 'move') => void;
 }
@@ -52,6 +54,7 @@ export function QuimeCanvas({
   virtualDir,
   onHudUpdate,
   onOpenDialogue,
+  onOpenMinigame,
   onPortalTransition,
   onEditorCellAction,
 }: QuimeCanvasProps) {
@@ -64,12 +67,14 @@ export function QuimeCanvas({
   const isPanningRef = useRef<{ x: number; y: number } | null>(null);
 
   const onOpenDialogueRef = useRef(onOpenDialogue);
+  const onOpenMinigameRef = useRef(onOpenMinigame);
   const onPortalTransitionRef = useRef(onPortalTransition);
   const onEditorCellActionRef = useRef(onEditorCellAction);
   const gemmaEnabledRef = useRef(gemmaEnabled);
 
   allMapsRef.current = allMaps;
   onOpenDialogueRef.current = onOpenDialogue;
+  onOpenMinigameRef.current = onOpenMinigame;
   onPortalTransitionRef.current = onPortalTransition;
   onEditorCellActionRef.current = onEditorCellAction;
   gemmaEnabledRef.current = gemmaEnabled;
@@ -88,6 +93,7 @@ export function QuimeCanvas({
       initialTimeOfDay: timeOfDay,
       onHudUpdate,
       onOpenDialogue: (d) => onOpenDialogueRef.current(d),
+      onOpenMinigame: (id, label) => onOpenMinigameRef.current(id, label),
       onPortalEnter: (portal) => {
         const nextMap = allMapsRef.current[portal.targetMapId];
         if (!nextMap) return;
@@ -177,8 +183,18 @@ export function QuimeCanvas({
   }, [currentMap]);
 
   useEffect(() => {
-    void engineRef.current?.setPlayerAppearance(player.character.path, player.character.index);
-  }, [player.character.path, player.character.index]);
+    void engineRef.current?.setPlayerAppearance(
+      player.character.path,
+      player.character.index,
+      player.character.hue ?? 0,
+      player.character.saturation ?? 100
+    );
+  }, [
+    player.character.path,
+    player.character.index,
+    player.character.hue,
+    player.character.saturation,
+  ]);
 
   useEffect(() => {
     engineRef.current?.setZoom(zoom);

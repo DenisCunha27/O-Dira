@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getTintedAsset } from '../hueCache';
 import { getFacesetRect, MZ_FACE_SIZE } from '../mzAssets';
 import { AVAILABLE_CHARACTER_SHEETS, AVAILABLE_FACESET_SHEETS } from '../storage';
 import type { MzCharacterRef, MzFacesetRef } from '../types';
@@ -7,10 +8,14 @@ function CharacterCellPreview({
   path,
   index,
   animated,
+  hue,
+  saturation,
 }: {
   path: string;
   index: number;
   animated: boolean;
+  hue?: number;
+  saturation?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -29,13 +34,14 @@ function CharacterCellPreview({
       const fw = img.naturalWidth / 12;
       const fh = img.naturalHeight / 8;
       if (!fw || !fh) return;
+      const src = getTintedAsset(`ch:${path}`, img, hue, saturation);
       const bc = index % 4;
       const br = Math.floor(index / 4);
       const sx = (bc * 3 + frameIdx) * fw;
       const sy = br * 4 * fh;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, sx, sy, fw, fh, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(src, sx, sy, fw, fh, 0, 0, canvas.width, canvas.height);
     };
 
     img.onload = () => {
@@ -55,7 +61,7 @@ function CharacterCellPreview({
     return () => {
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [path, index, animated]);
+  }, [path, index, animated, hue, saturation]);
 
   return (
     <canvas
@@ -144,14 +150,27 @@ export function MzCharacterPicker({
               key={idx}
               type="button"
               aria-label={`Selecionar sprite ${idx + 1}`}
-              onClick={() => onChange({ path: sheetPath, index: idx })}
+              onClick={() =>
+                onChange({
+                  path: sheetPath,
+                  index: idx,
+                  hue: value.hue,
+                  saturation: value.saturation,
+                })
+              }
               className={`p-1 rounded-lg border flex items-center justify-center cursor-pointer transition-colors ${
                 selected
                   ? 'border-emerald-400 bg-emerald-500/20'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-white/30'
               }`}
             >
-              <CharacterCellPreview path={sheetPath} index={idx} animated={selected} />
+              <CharacterCellPreview
+                path={sheetPath}
+                index={idx}
+                animated={selected}
+                hue={selected ? value.hue : 0}
+                saturation={selected ? value.saturation : 100}
+              />
             </button>
           );
         })}

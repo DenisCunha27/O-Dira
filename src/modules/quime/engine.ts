@@ -1,3 +1,4 @@
+import { getTintedAsset } from './hueCache';
 import {
   buildStaticColliderRects,
   findNearestWalkableTile,
@@ -20,6 +21,7 @@ import type {
   MapNpcSpawn,
   MapPortal,
   MapPropInstance,
+  MinigameId,
   NpcEmoteKind,
   QuimeEditorState,
   QuimeHudState,
@@ -65,6 +67,7 @@ export interface QuimeEngineOptions {
   initialTimeOfDay: TimeOfDay;
   onHudUpdate?: (hud: QuimeHudState) => void;
   onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
+  onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
   onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move') => void;
@@ -94,8 +97,11 @@ export class QuimeEngine {
   private readonly assets = new MzAssetBank();
   private playerPath: string;
   private playerIndex: number;
+  private playerHue = 0;
+  private playerSaturation = 100;
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
+  private readonly onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
@@ -162,6 +168,7 @@ export class QuimeEngine {
     this.timeOfDay = options.initialTimeOfDay;
     this.onHudUpdate = options.onHudUpdate;
     this.onOpenDialogue = options.onOpenDialogue;
+    this.onOpenMinigame = options.onOpenMinigame;
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
@@ -370,9 +377,16 @@ export class QuimeEngine {
     }
   }
 
-  async setPlayerAppearance(path: string, index: number): Promise<void> {
+  async setPlayerAppearance(
+    path: string,
+    index: number,
+    hue = 0,
+    saturation = 100
+  ): Promise<void> {
     this.playerPath = path;
     this.playerIndex = index;
+    this.playerHue = hue;
+    this.playerSaturation = saturation;
     await this.assets.loadCharacter(path);
   }
 
@@ -483,6 +497,28 @@ export class QuimeEngine {
         return true;
       }
     }
+
+    if (this.map.interactables) {
+      const t = this.map.tileSize;
+      for (const obj of this.map.interactables) {
+        const ox = obj.tx * t;
+        const oy = obj.ty * t;
+        if (Math.hypot(wx - ox, wy - oy) < 40 && Math.hypot(this.playerX - ox, this.playerY - oy) < obj.radiusPx + 24) {
+          if (obj.minigameId && this.onOpenMinigame) {
+            this.onOpenMinigame(obj.minigameId, obj.label);
+            return true;
+          }
+          if (obj.lines.length > 0 && this.onOpenDialogue) {
+            this.onOpenDialogue({
+              speaker: obj.speaker ?? obj.label,
+              lines: normalizeLines(obj.lines),
+              index: 0,
+            });
+            return true;
+          }
+        }
+      }
+    }
     return false;
   }
 
@@ -572,6 +608,14 @@ export class QuimeEngine {
       const npc = this.runtimeNpcs.find((n) => n.spawn.id === prompt.targetId);
       if (npc) {
         this.openNpcDialogue(npc);
+        return true;
+      }
+      return false;
+    }
+
+    if (prompt.kind === 'minigame' && prompt.minigameId) {
+      if (this.onOpenMinigame) {
+        this.onOpenMinigame(prompt.minigameId, prompt.label);
         return true;
       }
       return false;
@@ -818,10 +862,24 @@ export class QuimeEngine {
     }
 
     if (this.map.interactables) {
+      let closestObj: { obj: NonNullable<QuimeMapData['interactables']>[number]; dist: number } | null = null;
       for (const obj of this.map.interactables) {
-        if (Math.hypot(this.playerX - obj.tx * t, this.playerY - obj.ty * t) < obj.radiusPx) {
-          return { kind: 'object', label: obj.label, targetId: obj.id };
+        const dist = Math.hypot(this.playerX - obj.tx * t, this.playerY - obj.ty * t);
+        if (dist < obj.radiusPx && (!closestObj || dist < closestObj.dist)) {
+          closestObj = { obj, dist };
         }
+      }
+      if (closestObj) {
+        const o = closestObj.obj;
+        if (o.minigameId) {
+          return {
+            kind: 'minigame',
+            label: `Jogar ${o.label}`,
+            targetId: o.id,
+            minigameId: o.minigameId,
+          };
+        }
+        return { kind: 'object', label: o.label, targetId: o.id };
       }
     }
 
@@ -957,8 +1015,9 @@ export class QuimeEngine {
         if (!ref) continue;
         const asset = this.assets.getTileset(ref.sheet);
         if (!asset) continue;
+        const src = getTintedAsset(`ts:${ref.sheet}`, asset.source, ref.hue);
         const r = getGridTileRect(ref.tx, ref.ty, 1, 1, t);
-        ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, col * t, row * t, t, t);
+        ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, col * t, row * t, t, t);
       }
     }
   }
@@ -979,8 +1038,9 @@ export class QuimeEngine {
       ctx.fill();
     }
 
+    const src = getTintedAsset(`ts:${prop.sheet}`, asset.source, prop.hue);
     const r = getGridTileRect(prop.tx, prop.ty, prop.tw, prop.th, t);
-    ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, dx, dy, dw, dh);
+    ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, dx, dy, dw, dh);
   }
 
   private drawCharacter(
@@ -991,7 +1051,9 @@ export class QuimeEngine {
     footX: number,
     footY: number,
     direction: Direction,
-    animStep: 0 | 1 | 2
+    animStep: 0 | 1 | 2,
+    hue?: number,
+    saturation?: number
   ): void {
     const asset = this.assets.getCharacter(path);
     if (!asset) return;
@@ -1001,17 +1063,18 @@ export class QuimeEngine {
     ctx.ellipse(Math.round(footX), Math.round(footY - 2), 13, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const src = getTintedAsset(`ch:${path}`, asset.source, hue, saturation);
     const r = getCharacterFrameRect(asset, { path, index, isSingle }, direction, animStep);
     const dx = Math.round(footX - r.sw / 2);
     const dy = Math.round(footY - r.sh + 3);
-    ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, dx, dy, r.sw, r.sh);
+    ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, dx, dy, r.sw, r.sh);
   }
 
   private drawPixelBubble(
     ctx: CanvasRenderingContext2D,
     cx: number,
     topY: number,
-    kind: NpcEmoteKind | 'prompt',
+    kind: NpcEmoteKind | 'prompt' | 'game',
     elapsedSec: number
   ): void {
     const bob = Math.round(Math.sin(elapsedSec * 4.5) * 2);
@@ -1066,6 +1129,15 @@ export class QuimeEngine {
       ctx.fillRect(bx + 8, by + 5, 4, 3);
       ctx.fillRect(bx + 7, by + 8, 6, 3);
       ctx.fillRect(bx + 9, by + 11, 2, 1);
+    } else if (kind === 'game') {
+      // Tiny pixel arcade/gamepad badge
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(bx + 4, by + 4, 12, 6);
+      ctx.fillRect(bx + 3, by + 6, 14, 4);
+      ctx.fillStyle = '#fff9ec';
+      ctx.fillRect(bx + 6, by + 6, 2, 2);
+      ctx.fillRect(bx + 12, by + 5, 2, 2);
+      ctx.fillRect(bx + 14, by + 7, 2, 2);
     }
   }
 
@@ -1199,7 +1271,9 @@ export class QuimeEngine {
             npc.x,
             npc.y,
             npc.direction,
-            step
+            step,
+            npc.spawn.character.hue,
+            npc.spawn.character.saturation
           ),
       });
     }
@@ -1219,7 +1293,9 @@ export class QuimeEngine {
           this.playerX,
           this.playerY,
           this.playerDir,
-          animStep
+          animStep,
+          this.playerHue,
+          this.playerSaturation
         ),
     });
 
@@ -1231,8 +1307,9 @@ export class QuimeEngine {
     for (const item of this.map.overhead) {
       const asset = this.assets.getTileset(item.sheet);
       if (!asset) continue;
+      const src = getTintedAsset(`ts:${item.sheet}`, asset.source, item.hue);
       const r = getGridTileRect(item.tx, item.ty, item.tw, item.th, t);
-      ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
+      ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
     }
 
     const editing = Boolean(this.editorState?.active);
@@ -1338,7 +1415,7 @@ export class QuimeEngine {
     // Lighting before floating pixel bubbles so indicators stay crisp & readable
     this.drawLighting(ctx, elapsedSec);
 
-    // Floating pixel speech bubble prompt / active emote above NPCs
+    // Floating pixel speech bubble prompt / active emote above NPCs & minigames
     for (const npc of this.runtimeNpcs) {
       if (npc.emote) {
         this.drawPixelBubble(ctx, npc.x, npc.y - 48, npc.emote, elapsedSec);
@@ -1348,6 +1425,19 @@ export class QuimeEngine {
         this.currentPrompt.targetId === npc.spawn.id
       ) {
         this.drawPixelBubble(ctx, npc.x, npc.y - 48, 'prompt', elapsedSec);
+      }
+    }
+
+    if (!this.paused && !editing && this.map.interactables) {
+      for (const obj of this.map.interactables) {
+        if (!obj.minigameId) continue;
+        const ox = obj.tx * t;
+        const oy = obj.ty * t;
+        const isCurrent =
+          this.currentPrompt?.kind === 'minigame' && this.currentPrompt.targetId === obj.id;
+        if (isCurrent || Math.hypot(this.playerX - ox, this.playerY - oy) < 150) {
+          this.drawPixelBubble(ctx, ox, oy - 22, 'game', elapsedSec);
+        }
       }
     }
 

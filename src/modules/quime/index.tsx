@@ -7,6 +7,7 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  Gamepad2,
   MessageCircle,
   Moon,
   PencilRuler,
@@ -27,6 +28,7 @@ import {
   removeOrphanedPortals,
   sanitizeMapInteractables,
 } from './mapIntegrity';
+import { MinigameHostModal } from './minigames/MinigameHostModal';
 import { QuimeCanvas } from './QuimeCanvas';
 import {
   cloneData,
@@ -46,6 +48,7 @@ import type {
   MapInteractable,
   MapNpcSpawn,
   MapPortal,
+  MinigameId,
   NpcEmoteKind,
   PlayerAppearance,
   QuimeEditorState,
@@ -102,6 +105,7 @@ export function QuimeModuleView({
   const [interactSignal, setInteractSignal] = useState(0);
   const [fading, setFading] = useState(false);
   const [dialogue, setDialogue] = useState<ActiveDialogueState | null>(null);
+  const [activeMinigame, setActiveMinigame] = useState<MinigameId | null>(null);
   const [emoteTrigger, setEmoteTrigger] = useState<{
     npcId: string;
     kind: NpcEmoteKind;
@@ -223,7 +227,25 @@ export function QuimeModuleView({
             setEditor((prev) => ({
               ...prev,
               tool: 'brush',
-              selection: { sheet: ref.sheet, tx: ref.tx, ty: ref.ty, tw: 1, th: 1 },
+              selection: { sheet: ref.sheet, tx: ref.tx, ty: ref.ty, tw: 1, th: 1, hue: ref.hue },
+            }));
+          }
+        } else if (editor.layer === 'propsYSort') {
+          const prop = currentMap.propsYSort.find(
+            (p) => tx >= Math.floor(p.x) && tx < Math.floor(p.x) + p.tw && ty >= Math.floor(p.y) && ty < Math.floor(p.y) + p.th
+          );
+          if (prop) {
+            setEditor((prev) => ({
+              ...prev,
+              tool: 'brush',
+              selection: {
+                sheet: prop.sheet,
+                tx: prop.tx,
+                ty: prop.ty,
+                tw: prop.tw,
+                th: prop.th,
+                hue: prop.hue,
+              },
             }));
           }
         }
@@ -249,7 +271,12 @@ export function QuimeModuleView({
                 const gy = ty + dy;
                 const gx = tx + dx;
                 if (gy >= 0 && gy < withTs.height && gx >= 0 && gx < withTs.width) {
-                  grid[gy][gx] = { sheet: sel.sheet, tx: sel.tx + dx, ty: sel.ty + dy };
+                  grid[gy][gx] = {
+                    sheet: sel.sheet,
+                    tx: sel.tx + dx,
+                    ty: sel.ty + dy,
+                    hue: sel.hue || undefined,
+                  };
                 }
               }
             }
@@ -276,6 +303,7 @@ export function QuimeModuleView({
               th: sel.th,
               x: tx,
               y: ty,
+              hue: sel.hue || undefined,
               shadow: true,
               collision:
                 sel.th >= 2
@@ -301,6 +329,7 @@ export function QuimeModuleView({
               th: sel.th,
               x: tx,
               y: ty,
+              hue: sel.hue || undefined,
             });
           }
           return withTs;
@@ -653,7 +682,7 @@ export function QuimeModuleView({
           zoom={zoom}
           timeOfDay={timeOfDay}
           showDebugHitboxes={showDebugHitboxes}
-          dialogueOpen={Boolean(dialogue)}
+          dialogueOpen={Boolean(dialogue || activeMinigame)}
           gemmaEnabled={gemmaEnabled}
           characterLinks={characterLinks}
           editor={editor}
@@ -663,6 +692,10 @@ export function QuimeModuleView({
           virtualDir={virtualDir}
           onHudUpdate={setHud}
           onOpenDialogue={setDialogue}
+          onOpenMinigame={(id) => {
+            setDialogue(null);
+            setActiveMinigame(id);
+          }}
           onPortalTransition={handlePortalTransition}
           onEditorCellAction={handleEditorCellAction}
         />
@@ -705,6 +738,7 @@ export function QuimeModuleView({
               type="button"
               onClick={() => {
                 setDialogue(null);
+                setActiveMinigame(null);
                 setEditor((prev) => ({ ...prev, active: !prev.active, placingNpcId: null }));
               }}
               aria-label={editor.active ? 'Alternar para modo Jogar' : 'Alternar para modo Editar'}
@@ -718,6 +752,24 @@ export function QuimeModuleView({
               ) : (
                 <PencilRuler className="w-[15px] h-[15px]" strokeWidth={1.75} />
               )}
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip content="Minigames da Vila" side="bottom">
+            <button
+              type="button"
+              onClick={() => {
+                setDialogue(null);
+                setEditor((prev) => ({ ...prev, active: false, placingNpcId: null }));
+                setActiveMinigame((prev) => (prev ? null : 'chess'));
+              }}
+              aria-label="Abrir central de minigames da vila"
+              data-testid="quime-minigames-toggle"
+              className={`${iconBtnCls} ${
+                activeMinigame ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200' : ''
+              }`}
+            >
+              <Gamepad2 className="w-[15px] h-[15px]" strokeWidth={1.75} />
             </button>
           </AccessibleTooltip>
 
@@ -797,7 +849,7 @@ export function QuimeModuleView({
         </div>
 
         {/* Context-sensitive interaction pill (Play mode only) */}
-        {!editor.active && !dialogue && hud.prompt && (
+        {!editor.active && !dialogue && !activeMinigame && hud.prompt && (
           <button
             type="button"
             onClick={() => setInteractSignal((n) => n + 1)}
@@ -813,7 +865,7 @@ export function QuimeModuleView({
         )}
 
         {/* Active cozy dialogue box */}
-        {!editor.active && dialogue && (
+        {!editor.active && !activeMinigame && dialogue && (
           <DialogueBox
             ref={dialogueBoxRef}
             dialogue={dialogue}
@@ -821,8 +873,17 @@ export function QuimeModuleView({
           />
         )}
 
+        {/* Unified Cozy Minigame Host Modal */}
+        {!editor.active && activeMinigame && (
+          <MinigameHostModal
+            activeGameId={activeMinigame}
+            onSelectGame={setActiveMinigame}
+            onClose={() => setActiveMinigame(null)}
+          />
+        )}
+
         {/* Compact touch D-pad & interact button (mobile play mode only) */}
-        {!editor.active && !dialogue && (
+        {!editor.active && !dialogue && !activeMinigame && (
           <>
             <div
               className="md:hidden absolute bottom-3 left-3 z-20 grid grid-cols-3 gap-1"

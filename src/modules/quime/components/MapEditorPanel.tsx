@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import { normalizeHue } from '../hueCache';
 import { isPortalTargetValid } from '../mapIntegrity';
 import { AVAILABLE_TILESETS } from '../storage';
 import type {
@@ -32,6 +33,7 @@ import type {
   TileSelection,
   TimeOfDay,
 } from '../types';
+import { HueShiftControl } from './HueShiftControl';
 import { MzCharacterPicker, MzFacesetPicker } from './MzPickers';
 
 const LAYER_OPTIONS: ReadonlyArray<{ id: EditorLayer; label: string }> = [
@@ -104,10 +106,12 @@ function TilesetPalette({
       ty: minY,
       tw: maxX - minX + 1,
       th: maxY - minY + 1,
+      hue: selection.hue,
     });
   };
 
   const isSelectedSheet = selection.sheet === spec.id;
+  const activeHue = normalizeHue(selection.hue);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -118,7 +122,7 @@ function TilesetPalette({
             <button
               key={ts.id}
               type="button"
-              onClick={() => onSelect({ sheet: ts.id, tx: 0, ty: 0, tw: 1, th: 1 })}
+              onClick={() => onSelect({ sheet: ts.id, tx: 0, ty: 0, tw: 1, th: 1, hue: selection.hue })}
               className={`px-2 h-6 rounded-md text-[10px] font-semibold border cursor-pointer transition-colors ${
                 active
                   ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
@@ -152,7 +156,10 @@ function TilesetPalette({
             alt={spec.id}
             draggable={false}
             className="w-full h-full block pointer-events-none"
-            style={{ imageRendering: 'pixelated' }}
+            style={{
+              imageRendering: 'pixelated',
+              filter: activeHue ? `hue-rotate(${activeHue}deg)` : undefined,
+            }}
           />
           {isSelectedSheet && (
             <div
@@ -487,12 +494,24 @@ export function MapEditorPanel({
               />
             </div>
 
-            {/* Tileset palette */}
+            {/* Tileset palette + Hue Shift */}
             {editor.layer !== 'portals' && (
-              <TilesetPalette
-                selection={editor.selection}
-                onSelect={(sel) => onChangeEditor({ selection: sel, tool: 'brush', placingNpcId: null })}
-              />
+              <>
+                {editor.layer !== 'collisions' && (
+                  <HueShiftControl
+                    hue={editor.selection.hue}
+                    onChange={({ hue }) =>
+                      onChangeEditor({
+                        selection: { ...editor.selection, hue: hue || undefined },
+                      })
+                    }
+                  />
+                )}
+                <TilesetPalette
+                  selection={editor.selection}
+                  onSelect={(sel) => onChangeEditor({ selection: sel, tool: 'brush', placingNpcId: null })}
+                />
+              </>
             )}
 
             {/* Portal links inspector when editing portals */}
@@ -757,6 +776,21 @@ export function MapEditorPanel({
                     value={player.character}
                     onChange={(character) => onUpdatePlayer({ ...player, character })}
                   />
+                  <HueShiftControl
+                    hue={player.character.hue}
+                    saturation={player.character.saturation}
+                    showSaturation
+                    onChange={({ hue, saturation }) =>
+                      onUpdatePlayer({
+                        ...player,
+                        character: {
+                          ...player.character,
+                          hue: hue || undefined,
+                          saturation: saturation === 100 ? undefined : saturation,
+                        },
+                      })
+                    }
+                  />
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)] font-semibold">
@@ -867,6 +901,20 @@ export function MapEditorPanel({
                   <MzCharacterPicker
                     value={selectedNpc.character}
                     onChange={(character) => onUpdateNpc(selectedNpc.id, { character })}
+                  />
+                  <HueShiftControl
+                    hue={selectedNpc.character.hue}
+                    saturation={selectedNpc.character.saturation}
+                    showSaturation
+                    onChange={({ hue, saturation }) =>
+                      onUpdateNpc(selectedNpc.id, {
+                        character: {
+                          ...selectedNpc.character,
+                          hue: hue || undefined,
+                          saturation: saturation === 100 ? undefined : saturation,
+                        },
+                      })
+                    }
                   />
                 </div>
 

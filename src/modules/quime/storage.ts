@@ -1,4 +1,5 @@
 import { CABANA_INTERIOR_MAP } from './data/cabanaInteriorMap';
+import { CASA_PERSONAGEM_MAP } from './data/casaPersonagemMap';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import { removeOrphanedPortals, sanitizeMapInteractables } from './mapIntegrity';
 import type {
@@ -9,7 +10,7 @@ import type {
   TileRef,
 } from './types';
 
-const STORAGE_KEY_PREFIX = 'odira_quime_save_v1_';
+const STORAGE_KEY_PREFIX = 'odira_quime_save_v2_';
 
 export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearance = {
   name: 'Viajante',
@@ -43,10 +44,11 @@ export function cloneData<T>(value: T): T {
 
 export function createDefaultSave(): QuimeProjectSave {
   return {
-    version: 1,
+    version: 2,
     player: cloneData(DEFAULT_PLAYER_APPEARANCE),
     maps: {
       [VILA_QUIME_MAP.id]: cloneData(VILA_QUIME_MAP),
+      [CASA_PERSONAGEM_MAP.id]: cloneData(CASA_PERSONAGEM_MAP),
       [CABANA_INTERIOR_MAP.id]: cloneData(CABANA_INTERIOR_MAP),
     },
     npcAssignments: {},

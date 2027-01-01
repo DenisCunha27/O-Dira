@@ -1,12 +1,13 @@
 import type { MapPropInstance, QuimeMapData, TileRef } from '../types';
 
-const MAP_W = 28;
-const MAP_H = 19;
+const MAP_W = 36;
+const MAP_H = 24;
 const TILE = 48;
 
 const A5 = 'Outside_A5';
 const B = 'Outside_B';
 const C = 'Outside_C';
+const IB = 'Inside_B';
 
 const T = {
   grass: { sheet: A5, tx: 0, ty: 2 } satisfies TileRef,
@@ -17,8 +18,9 @@ const T = {
   flagstone: { sheet: A5, tx: 1, ty: 3 } satisfies TileRef,
   warmFlag: { sheet: A5, tx: 1, ty: 4 } satisfies TileRef,
   mossCobble: { sheet: A5, tx: 4, ty: 3 } satisfies TileRef,
+  arcadeTile: { sheet: A5, tx: 1, ty: 3, hue: 210 } satisfies TileRef,
   woodWall: { sheet: A5, tx: 2, ty: 0 } satisfies TileRef,
-  woodWallAlt: { sheet: A5, tx: 3, ty: 0 } satisfies TileRef,
+  charWall: { sheet: A5, tx: 2, ty: 0, hue: 335 } satisfies TileRef,
   stoneBase: { sheet: A5, tx: 1, ty: 5 } satisfies TileRef,
 
   // Details
@@ -29,6 +31,7 @@ const T = {
   flowerPurple: { sheet: B, tx: 9, ty: 4 } satisfies TileRef,
   flowerBlue: { sheet: B, tx: 10, ty: 4 } satisfies TileRef,
   flowerOrange: { sheet: B, tx: 11, ty: 4 } satisfies TileRef,
+  flowerPink: { sheet: B, tx: 9, ty: 4, hue: 55 } satisfies TileRef,
   stepStone: { sheet: B, tx: 12, ty: 1 } satisfies TileRef,
   stepPebbles: { sheet: B, tx: 11, ty: 5 } satisfies TileRef,
   mushrooms: { sheet: B, tx: 11, ty: 14 } satisfies TileRef,
@@ -59,38 +62,45 @@ function buildGround(): Array<Array<TileRef | null>> {
   const g = emptyGrid(MAP_W, MAP_H);
   fillRect(g, 0, 0, MAP_W, MAP_H, T.grass);
 
-  // Subtle textured grass patches (deterministic pseudo-random)
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
-      const hash = ((x * 73 + y * 137) % 19);
-      if (hash === 0 || hash === 7) g[y][x] = T.grassTuft;
+      const hash = (x * 73 + y * 137) % 17;
+      if (hash === 0 || hash === 6) g[y][x] = T.grassTuft;
     }
   }
 
-  // Warm dirt garden bed on the left of the cottage
-  fillRect(g, 3, 9, 5, 4, T.dirt);
-  g[8][4] = T.dirtGrass;
-  g[8][5] = T.dirtGrass;
-  g[13][3] = T.dirtGrass;
-  g[13][6] = T.dirtGrass;
+  // Avenida horizontal principal ligando Ala Oeste -> Praça Central -> Ala Leste
+  fillRect(g, 5, 11, 26, 2, T.cobble);
+  // Caminhos até as duas casas ao norte
+  fillRect(g, 7, 8, 2, 3, T.cobble);
+  fillRect(g, 18, 8, 2, 3, T.cobble);
+  // Estrada sul até a horta e o bosque
+  fillRect(g, 17, 15, 2, 7, T.cobble);
 
-  // Main cobblestone path from cottage front door to plaza
-  fillRect(g, 11, 8, 2, 3, T.cobble);
-  fillRect(g, 7, 10, 15, 2, T.cobble);
-  fillRect(g, 13, 12, 2, 6, T.cobble);
+  // Praça Central (inspirada no casual)
+  fillRect(g, 14, 9, 9, 6, T.flagstone);
+  fillRect(g, 15, 10, 7, 4, T.warmFlag);
 
-  // Cozy central plaza around the stone well
-  fillRect(g, 15, 8, 7, 5, T.flagstone);
-  fillRect(g, 16, 9, 5, 3, T.warmFlag);
-  g[8][15] = T.mossCobble;
-  g[12][21] = T.mossCobble;
+  // Pátio Oeste dos Tabuleiros (inspirado na Casa de Repouso: Xadrez, Velha, Memória)
+  fillRect(g, 4, 11, 7, 5, T.flagstone);
+  fillRect(g, 5, 12, 5, 3, T.warmFlag);
 
-  // Cottage wall facade base (behind Y-sort props/roof)
-  fillRect(g, 10, 5, 4, 2, T.woodWall);
-  fillRect(g, 10, 7, 4, 1, T.stoneBase);
+  // Pátio Leste do Fliperama, Feirinha e Posto Tático
+  fillRect(g, 25, 8, 7, 7, T.mossCobble);
+  fillRect(g, 26, 8, 5, 3, T.arcadeTile);
 
-  // Small stone terrace under market crates
-  fillRect(g, 20, 6, 4, 2, T.mossCobble);
+  // Cabana da Vila (Noroeste: x 6..9, y 5..7)
+  fillRect(g, 6, 5, 4, 2, T.woodWall);
+  fillRect(g, 6, 7, 4, 1, T.stoneBase);
+
+  // Casa da Personagem (Norte da Praça Central — antigo Estúdio Visual: x 17..20, y 5..7)
+  fillRect(g, 17, 5, 4, 2, T.charWall);
+  fillRect(g, 17, 7, 4, 1, T.stoneBase);
+
+  // Horta Comunitária ao Sul-Oeste
+  fillRect(g, 6, 17, 7, 4, T.dirt);
+  g[16][7] = T.dirtGrass;
+  g[16][10] = T.dirtGrass;
 
   return g;
 }
@@ -98,43 +108,50 @@ function buildGround(): Array<Array<TileRef | null>> {
 function buildGroundDetails(): Array<Array<TileRef | null>> {
   const d = emptyGrid(MAP_W, MAP_H);
 
-  // Stepping stones leading into garden
-  d[10][8] = T.stepStone;
-  d[11][9] = T.stepPebbles;
+  // Janelas e porta da Cabana da Vila (Noroeste)
+  d[6][6] = { sheet: B, tx: 1, ty: 13 };
+  d[6][9] = { sheet: B, tx: 2, ty: 13 };
+  d[7][7] = { sheet: B, tx: 2, ty: 15 };
 
-  // Flowers around the cottage and borders
-  d[8][9] = T.flowerYellow;
-  d[8][14] = T.flowerOrange;
-  d[13][10] = T.flowerBlue;
-  d[13][11] = T.flowerYellow;
-  d[14][16] = T.flowerPurple;
-  d[14][17] = T.flowerYellow;
-  d[15][18] = T.flowerOrange;
-  d[13][22] = T.flowerBlue;
-  d[14][23] = T.flowerYellow;
-  d[5][8] = T.flowerPurple;
-  d[6][7] = T.flowerYellow;
-  d[15][7] = T.flowerBlue;
-  d[16][6] = T.flowerOrange;
-  d[16][9] = T.flowerYellow;
-  d[4][17] = T.flowerOrange;
-  d[5][18] = T.flowerBlue;
+  // Janelas floridas (Hue Shift) e porta da Casa da Personagem (Norte-Centro)
+  d[6][17] = { sheet: B, tx: 2, ty: 13, hue: 280 };
+  d[6][20] = { sheet: B, tx: 2, ty: 13, hue: 280 };
+  d[7][18] = { sheet: B, tx: 2, ty: 15, hue: 330 };
 
-  // Lush grass tufts & moss
-  d[3][5] = T.lushGrass;
-  d[4][4] = T.smallGrass;
-  d[14][4] = T.lushGrass;
-  d[16][11] = T.smallGrass;
-  d[16][19] = T.lushGrass;
-  d[12][24] = T.smallGrass;
-  d[15][24] = T.mossPatch;
-  d[17][22] = T.mushrooms;
-  d[6][4] = T.mushrooms;
+  // Pedras de passo
+  d[16][13] = T.stepStone;
+  d[17][14] = T.stepPebbles;
+  d[10][24] = T.stepStone;
 
-  // Windows & cottage door on the cottage facade (tile row 6–7)
-  d[6][10] = { sheet: B, tx: 1, ty: 13 };
-  d[6][13] = { sheet: B, tx: 2, ty: 13 };
-  d[7][11] = { sheet: B, tx: 2, ty: 15 };
+  // Flores variadas (incluindo flores rosadas com Hue Shift!)
+  const flowers: Array<[number, number, TileRef]> = [
+    [5, 8, T.flowerYellow],
+    [10, 8, T.flowerOrange],
+    [16, 8, T.flowerPink],
+    [21, 8, T.flowerPink],
+    [13, 9, T.flowerBlue],
+    [23, 9, T.flowerPurple],
+    [13, 15, T.flowerYellow],
+    [23, 15, T.flowerPink],
+    [4, 16, T.flowerBlue],
+    [14, 18, T.flowerOrange],
+    [21, 18, T.flowerPink],
+    [22, 19, T.flowerYellow],
+    [26, 16, T.flowerPurple],
+    [28, 17, T.flowerBlue],
+    [30, 16, T.flowerPink],
+  ];
+  for (const [x, y, tile] of flowers) {
+    d[y][x] = tile;
+  }
+
+  // Tufos de grama e cogumelos
+  d[4][12] = T.lushGrass;
+  d[5][14] = T.smallGrass;
+  d[18][4] = T.mushrooms;
+  d[20][24] = T.lushGrass;
+  d[21][27] = T.mushrooms;
+  d[19][31] = T.mossPatch;
 
   return d;
 }
@@ -142,105 +159,167 @@ function buildGroundDetails(): Array<Array<TileRef | null>> {
 function buildProps(): MapPropInstance[] {
   const props: MapPropInstance[] = [];
 
-  // Cottage roof (green shingle 4x4 top+bottom compressed cleanly across rows 2..5)
+  // 1. Telhado verde da Cabana da Vila (x: 6, y: 2.3)
   props.push({
-    id: 'cottage-roof',
+    id: 'roof-cabana-vila',
     sheet: C,
     tx: 8,
     ty: 0,
     tw: 4,
     th: 3,
-    x: 10,
+    x: 6,
     y: 2.3,
     sortYOffset: 132,
   });
 
-  // Big leafy 2x2 trees framing the clearing
-  const bigTrees: Array<[number, number]> = [
-    [1, 1],
-    [4, 0.8],
-    [7, 0.9],
-    [16, 0.8],
-    [22, 0.8],
-    [24.5, 2],
-    [0.8, 5],
-    [0.6, 13.5],
-    [3.5, 14.8],
-    [24.2, 11.5],
-    [22, 14.2],
-  ];
-  bigTrees.forEach(([x, y], i) => {
-    props.push({
-      id: `big-tree-${i}`,
+  // 2. Telhado coral/rosado (via Hue Shift!) da Casa da Personagem (x: 17, y: 2.3)
+  props.push({
+    id: 'roof-casa-personagem',
+    sheet: C,
+    tx: 8,
+    ty: 0,
+    tw: 4,
+    th: 3,
+    x: 17,
+    y: 2.3,
+    hue: 250,
+    sortYOffset: 132,
+  });
+
+  // 3. Tenda Fliperama Retrô na Ala Leste (Outside_B cols 5..7, rows 3..5 com Hue Shift neon!)
+  props.push({
+    id: 'arcade-tent',
+    sheet: B,
+    tx: 5,
+    ty: 3,
+    tw: 3,
+    th: 3,
+    x: 27,
+    y: 4.8,
+    hue: 265,
+    sortYOffset: 132,
+    shadow: true,
+    collision: { ox: 14, oy: 74, w: 116, h: 56 },
+  });
+
+  // 4. Estações físicas dos 6 Minigames pela Vila!
+  // Pátio Oeste — 3 Mesas de Tabuleiro (Xadrez, Jogo da Velha, Memória)
+  props.push(
+    {
+      id: 'table-chess',
+      sheet: IB,
+      tx: 3,
+      ty: 14,
+      tw: 1,
+      th: 1,
+      x: 5.2,
+      y: 12.6,
+      hue: 25,
+      shadow: true,
+      collision: { ox: 4, oy: 14, w: 40, h: 28 },
+    },
+    {
+      id: 'table-tictactoe',
+      sheet: IB,
+      tx: 4,
+      ty: 15,
+      tw: 1,
+      th: 1,
+      x: 7.4,
+      y: 12.6,
+      shadow: true,
+      collision: { ox: 4, oy: 14, w: 40, h: 28 },
+    },
+    {
+      id: 'table-memory',
+      sheet: IB,
+      tx: 3,
+      ty: 15,
+      tw: 1,
+      th: 1,
+      x: 9.6,
+      y: 12.6,
+      hue: 90,
+      shadow: true,
+      collision: { ox: 4, oy: 14, w: 40, h: 28 },
+    },
+    // Ala Leste — Estação Snake, Estação Dino Run e Bancada Campo Minado
+    {
+      id: 'station-snake',
       sheet: B,
       tx: 8,
-      ty: 6,
-      tw: 2,
-      th: 2,
-      x,
-      y,
-      sortYOffset: 86,
+      ty: 5,
+      tw: 1,
+      th: 1,
+      x: 26.2,
+      y: 8.6,
+      hue: 120,
       shadow: true,
-      collision: { ox: 18, oy: 56, w: 60, h: 30 },
-    });
-  });
-
-  // Tall slim 1x2 trees for variety
-  const tallTrees: Array<[number, number]> = [
-    [15, 2.5],
-    [19.2, 2.4],
-    [6.5, 14.2],
-    [19.5, 14.5],
-  ];
-  tallTrees.forEach(([x, y], i) => {
-    props.push({
-      id: `tall-tree-${i}`,
+      collision: { ox: 8, oy: 18, w: 32, h: 26 },
+    },
+    {
+      id: 'station-dino',
+      sheet: B,
+      tx: 14,
+      ty: 14,
+      tw: 1,
+      th: 1,
+      x: 30.4,
+      y: 8.6,
+      shadow: true,
+      collision: { ox: 8, oy: 18, w: 32, h: 26 },
+    },
+    {
+      id: 'station-minesweeper',
       sheet: B,
       tx: 13,
-      ty: 3,
+      ty: 1,
       tw: 1,
-      th: 2,
-      x,
-      y,
-      sortYOffset: 88,
+      th: 1,
+      x: 30.5,
+      y: 13.0,
+      hue: 195,
       shadow: true,
-      collision: { ox: 10, oy: 60, w: 28, h: 26 },
-    });
-  });
+      collision: { ox: 6, oy: 18, w: 36, h: 26 },
+    }
+  );
 
-  // Stone well in the center of the cozy plaza
-  props.push({
-    id: 'plaza-well',
-    sheet: B,
-    tx: 11,
-    ty: 1,
-    tw: 1,
-    th: 1,
-    x: 18,
-    y: 9.8,
-    shadow: true,
-    collision: { ox: 6, oy: 18, w: 36, h: 26 },
-  });
+  // 5. Poço central da Praça & Placa de direções
+  props.push(
+    {
+      id: 'plaza-well',
+      sheet: B,
+      tx: 11,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: 18,
+      y: 11.4,
+      shadow: true,
+      collision: { ox: 6, oy: 18, w: 36, h: 26 },
+    },
+    {
+      id: 'plaza-sign',
+      sheet: B,
+      tx: 9,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: 15.2,
+      y: 13.4,
+      shadow: true,
+      collision: { ox: 16, oy: 26, w: 16, h: 16 },
+    }
+  );
 
-  // Wooden signpost at the crossroads
-  props.push({
-    id: 'crossroads-sign',
-    sheet: B,
-    tx: 9,
-    ty: 1,
-    tw: 1,
-    th: 1,
-    x: 12.2,
-    y: 12.1,
-    shadow: true,
-    collision: { ox: 16, oy: 26, w: 16, h: 16 },
-  });
-
-  // Street lamps (lit lanterns!)
+  // 6. Lampiões da vila
   const lamps: Array<[number, number]> = [
-    [9, 7.6],
-    [15, 7.4],
-    [21.6, 8.2],
+    [10.4, 7.6],
+    [16.0, 7.6],
+    [21.2, 7.6],
+    [13.4, 10.0],
+    [23.6, 10.0],
+    [25.2, 7.6],
   ];
   lamps.forEach(([x, y], i) => {
     props.push({
@@ -258,49 +337,82 @@ function buildProps(): MapPropInstance[] {
     });
   });
 
-  // Wooden fences along the garden & yard
-  const fenceCoords: Array<[number, number]> = [
-    [3, 8.2],
-    [4, 8.2],
-    [5, 8.2],
-    [6, 8.2],
-    [7, 8.2],
-    [3, 13.0],
-    [4, 13.0],
-    [5, 13.0],
-    [6, 13.0],
-    [7, 13.0],
-    [16, 13.2],
-    [17, 13.2],
-    [18, 13.2],
-    [19, 13.2],
-    [20, 13.2],
-  ];
-  fenceCoords.forEach(([x, y], i) => {
+  // 7. Caixas de feira (Ala Leste inferior)
+  props.push(
+    {
+      id: 'market-apples',
+      sheet: B,
+      tx: 15,
+      ty: 6,
+      tw: 1,
+      th: 1,
+      x: 25.6,
+      y: 13.2,
+      shadow: true,
+      collision: { ox: 4, oy: 14, w: 40, h: 30 },
+    },
+    {
+      id: 'market-carrots',
+      sheet: B,
+      tx: 14,
+      ty: 7,
+      tw: 1,
+      th: 1,
+      x: 26.8,
+      y: 13.2,
+      shadow: true,
+      collision: { ox: 4, oy: 14, w: 40, h: 30 },
+    },
+    {
+      id: 'cottage-firewood',
+      sheet: B,
+      tx: 10,
+      ty: 5,
+      tw: 1,
+      th: 1,
+      x: 4.8,
+      y: 6.9,
+      shadow: true,
+      collision: { ox: 6, oy: 18, w: 36, h: 24 },
+    }
+  );
+
+  // 8. Cercas e plantações da Horta Comunitária (Sul-Oeste)
+  for (let fx = 6; fx <= 12; fx++) {
     props.push({
-      id: `fence-${i}`,
+      id: `fence-top-${fx}`,
       sheet: B,
       tx: 10,
       ty: 1,
       tw: 1,
       th: 1,
-      x,
-      y,
+      x: fx,
+      y: 16.2,
       sortYOffset: 42,
       collision: { ox: 2, oy: 18, w: 44, h: 24 },
     });
-  });
-
-  // Garden crops inside the fenced yard
+    props.push({
+      id: `fence-bot-${fx}`,
+      sheet: B,
+      tx: 10,
+      ty: 1,
+      tw: 1,
+      th: 1,
+      x: fx,
+      y: 21.0,
+      sortYOffset: 42,
+      collision: { ox: 2, oy: 18, w: 44, h: 24 },
+    });
+  }
   const crops: Array<[number, number, number]> = [
-    [3.5, 9.2, 12],
-    [4.5, 9.2, 12],
-    [5.5, 9.2, 13],
-    [6.5, 9.2, 13],
-    [3.5, 10.6, 14],
-    [4.5, 10.6, 14],
-    [5.5, 10.6, 15],
-    [6.5, 10.6, 15],
+    [6.5, 17.3, 12],
+    [7.8, 17.3, 12],
+    [9.1, 17.3, 13],
+    [10.4, 17.3, 13],
+    [6.5, 19.0, 14],
+    [7.8, 19.0, 14],
+    [9.1, 19.0, 15],
+    [10.4, 19.0, 15],
   ];
   crops.forEach(([x, y, tx], i) => {
     props.push({
@@ -316,136 +428,47 @@ function buildProps(): MapPropInstance[] {
     });
   });
 
-  // Barrels, buckets, firewood & market crates
-  props.push(
-    {
-      id: 'cottage-barrel-1',
+  // 9. Árvores 2x2 contornando a vila (com Hue Shift sutil de primavera e outono!)
+  const bigTrees: Array<[number, number, number]> = [
+    [1, 0.8, 0],
+    [3.5, 0.6, 330],
+    [12, 0.8, 0],
+    [14.4, 0.7, 260],
+    [22.2, 0.8, 260],
+    [25, 0.8, 0],
+    [31, 0.9, 335],
+    [33.2, 3.0, 0],
+    [0.8, 5.5, 0],
+    [0.8, 14.0, 335],
+    [1.2, 19.5, 0],
+    [21.5, 19.5, 260],
+    [25.5, 18.8, 335],
+    [29.5, 19.4, 0],
+    [33.0, 16.5, 0],
+  ];
+  bigTrees.forEach(([x, y, hue], i) => {
+    props.push({
+      id: `big-tree-${i}`,
       sheet: B,
-      tx: 13,
-      ty: 1,
-      tw: 1,
-      th: 1,
-      x: 14,
-      y: 6.9,
-      shadow: true,
-      collision: { ox: 8, oy: 20, w: 32, h: 24 },
-    },
-    {
-      id: 'cottage-firewood',
-      sheet: B,
-      tx: 10,
-      ty: 5,
-      tw: 1,
-      th: 1,
-      x: 8.8,
-      y: 6.9,
-      shadow: true,
-      collision: { ox: 6, oy: 18, w: 36, h: 24 },
-    },
-    {
-      id: 'well-bucket',
-      sheet: B,
-      tx: 10,
-      ty: 2,
-      tw: 1,
-      th: 1,
-      x: 19.1,
-      y: 10.1,
-      shadow: true,
-      collision: { ox: 12, oy: 24, w: 24, h: 18 },
-    },
-    {
-      id: 'market-apples',
-      sheet: B,
-      tx: 15,
+      tx: 8,
       ty: 6,
-      tw: 1,
-      th: 1,
-      x: 20.6,
-      y: 6.4,
+      tw: 2,
+      th: 2,
+      x,
+      y,
+      hue: hue || undefined,
+      sortYOffset: 86,
       shadow: true,
-      collision: { ox: 4, oy: 14, w: 40, h: 30 },
-    },
-    {
-      id: 'market-carrots',
-      sheet: B,
-      tx: 14,
-      ty: 7,
-      tw: 1,
-      th: 1,
-      x: 21.7,
-      y: 6.4,
-      shadow: true,
-      collision: { ox: 4, oy: 14, w: 40, h: 30 },
-    },
-    {
-      id: 'market-crate',
-      sheet: B,
-      tx: 12,
-      ty: 7,
-      tw: 1,
-      th: 1,
-      x: 22.8,
-      y: 6.4,
-      shadow: true,
-      collision: { ox: 4, oy: 14, w: 40, h: 30 },
-    },
-    {
-      id: 'stump-1',
-      sheet: B,
-      tx: 12,
-      ty: 3,
-      tw: 1,
-      th: 1,
-      x: 9.2,
-      y: 14.2,
-      shadow: true,
-      collision: { ox: 8, oy: 20, w: 32, h: 22 },
-    },
-    {
-      id: 'bush-1',
-      sheet: B,
-      tx: 14,
-      ty: 4,
-      tw: 1,
-      th: 1,
-      x: 15.2,
-      y: 14.3,
-      shadow: true,
-      collision: { ox: 6, oy: 20, w: 36, h: 22 },
-    },
-    {
-      id: 'bush-2',
-      sheet: B,
-      tx: 14,
-      ty: 4,
-      tw: 1,
-      th: 1,
-      x: 21.2,
-      y: 12.6,
-      shadow: true,
-      collision: { ox: 6, oy: 20, w: 36, h: 22 },
-    },
-    {
-      id: 'rock-1',
-      sheet: B,
-      tx: 15,
-      ty: 3,
-      tw: 1,
-      th: 1,
-      x: 23.2,
-      y: 9.8,
-      shadow: true,
-      collision: { ox: 6, oy: 20, w: 36, h: 22 },
-    }
-  );
+      collision: { ox: 18, oy: 56, w: 60, h: 30 },
+    });
+  });
 
   return props;
 }
 
 export const VILA_QUIME_MAP: QuimeMapData = {
   id: 'vila-quime-pracinha',
-  name: 'Pracinha da Cabana',
+  name: 'Vila do Quimê',
   width: MAP_W,
   height: MAP_H,
   tileSize: TILE,
@@ -453,26 +476,32 @@ export const VILA_QUIME_MAP: QuimeMapData = {
     { id: A5, kind: 'A5', path: '/assets/quime/tilesets/Outside_A5.png', cols: 8, rows: 16, tileSize: TILE },
     { id: B, kind: 'B', path: '/assets/quime/tilesets/Outside_B.png', cols: 16, rows: 16, tileSize: TILE },
     { id: C, kind: 'C', path: '/assets/quime/tilesets/Outside_C.png', cols: 16, rows: 16, tileSize: TILE },
+    { id: IB, kind: 'B', path: '/assets/quime/tilesets/Inside_B.png', cols: 16, rows: 16, tileSize: TILE },
   ],
   ground: buildGround(),
   groundDetails: buildGroundDetails(),
   propsYSort: buildProps(),
   overhead: [],
   lightSources: [
-    [9.5, 8.2],
-    [15.5, 8.0],
-    [22.1, 8.8],
-    [10.5, 6.5],
-    [13.5, 6.5],
+    [10.9, 8.2],
+    [16.5, 8.2],
+    [21.7, 8.2],
+    [13.9, 10.6],
+    [24.1, 10.6],
+    [25.7, 8.2],
+    [18.5, 6.5],
+    [7.5, 6.5],
   ],
   collisions: [
-    // Solid cottage footprint
-    { tx: 10, ty: 5, tw: 4, th: 2.85 },
+    // Cabana da Vila (Noroeste)
+    { tx: 6, ty: 5, tw: 4, th: 2.85 },
+    // Casa da Personagem (Norte da Praça Central)
+    { tx: 17, ty: 5, tw: 4, th: 2.85 },
   ],
   portals: [
     {
       id: 'enter-cabana',
-      tx: 10.9,
+      tx: 6.9,
       ty: 7.4,
       tw: 1.2,
       th: 0.75,
@@ -480,41 +509,101 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       targetTx: 6.5,
       targetTy: 7.5,
       targetDirection: 'up',
-      label: 'Entrar na Cabana',
+      label: 'Entrar na Cabana da Vila',
+    },
+    {
+      id: 'enter-casa-personagem',
+      tx: 17.9,
+      ty: 7.4,
+      tw: 1.2,
+      th: 0.75,
+      targetMapId: 'casa-personagem-interior',
+      targetTx: 6.5,
+      targetTy: 7.5,
+      targetDirection: 'up',
+      label: 'Entrar na Casa da Personagem',
     },
   ],
   interactables: [
     {
       id: 'sign-pracinha',
-      label: 'Placa da vila',
-      tx: 12.7,
-      ty: 12.6,
+      label: 'Placa da Vila',
+      tx: 15.7,
+      ty: 13.8,
       radiusPx: 62,
       lines: [
-        '↑ Cabana da Vila   → Poço & Feirinha',
-        '← Horta Comunitária   ↓ Estrada do Vale',
+        '↑ Casa da Personagem · ↖ Cabana da Vila',
+        '← Pátio dos Tabuleiros (Xadrez, Velha, Memória)',
+        '→ Tenda Fliperama (Cobrinha, Dino Run, Campo Minado)',
       ],
     },
     {
       id: 'well-inspect',
-      label: 'Poço antigo',
+      label: 'Poço da Praça',
       tx: 18.5,
-      ty: 10.3,
+      ty: 11.8,
       radiusPx: 66,
-      lines: ['Água fresca e cristalina. O som da brisa ecoa lá no fundo.'],
+      lines: ['Água cristalina refletindo o céu da Vila do Quimê.'],
+    },
+    // 6 Minigames integrados fisicamente na vila!
+    {
+      id: 'mg-chess',
+      label: 'Xadrez da Praça',
+      tx: 5.7,
+      ty: 13.1,
+      radiusPx: 64,
+      minigameId: 'chess',
+      lines: [],
     },
     {
-      id: 'garden-inspect',
-      label: 'Horta da vila',
-      tx: 5.5,
-      ty: 10.4,
-      radiusPx: 74,
-      lines: ['Cenouras, trigo e frutinhas crescendo devagar sob o sol.'],
+      id: 'mg-tictactoe',
+      label: 'Jogo da Velha',
+      tx: 7.9,
+      ty: 13.1,
+      radiusPx: 64,
+      minigameId: 'tictactoe',
+      lines: [],
+    },
+    {
+      id: 'mg-memory',
+      label: 'Memória do Vale',
+      tx: 10.1,
+      ty: 13.1,
+      radiusPx: 64,
+      minigameId: 'memory',
+      lines: [],
+    },
+    {
+      id: 'mg-snake',
+      label: 'Lúcia, a Cobrinha',
+      tx: 26.7,
+      ty: 9.1,
+      radiusPx: 66,
+      minigameId: 'snake',
+      lines: [],
+    },
+    {
+      id: 'mg-dino',
+      label: 'Jurassir · Dino Run',
+      tx: 30.9,
+      ty: 9.1,
+      radiusPx: 66,
+      minigameId: 'dino',
+      lines: [],
+    },
+    {
+      id: 'mg-minesweeper',
+      label: 'Campo Minado Tático',
+      tx: 31.0,
+      ty: 13.5,
+      radiusPx: 66,
+      minigameId: 'minesweeper',
+      lines: [],
     },
   ],
   playerSpawn: {
-    tx: 12,
-    ty: 10.6,
+    tx: 18.5,
+    ty: 9.6,
     direction: 'down',
   },
   npcs: [
@@ -522,37 +611,29 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       id: 'npc-mira',
       name: 'Mira',
       character: { path: '/assets/quime/characters/People1.png', index: 1 },
-      face: { path: '/assets/quime/faces/People1.png', index: 1 },
-      x: 17.2 * TILE,
-      y: 10.6 * TILE,
-      direction: 'right',
+      face: { path: '/assets/quime/faces/People1.png', index: 1, isExpressionSheet: false },
+      x: 20.4 * TILE,
+      y: 12.2 * TILE,
+      direction: 'left',
       defaultEmote: 'music',
-      personality: 'Observadora, calma e gentil; ama ouvir o som do poço e observar os vaga-lumes.',
-      wanderBounds: { minX: 15.8, maxX: 17.6, minY: 9.2, maxY: 11.8 },
+      personality: 'Observadora, calma e gentil; ama a praça, a Casa da Personagem e os vaga-lumes.',
+      wanderBounds: { minX: 19.2, maxX: 22.2, minY: 10.5, maxY: 13.8 },
       dialogue: [
-        'Oi! Que bom te ver passeando pela Pracinha da Cabana.',
-        'Se quiser entrar na cabana, a Lina está lá dentro cuidando do chá.',
+        'Sua Casa da Personagem ficou linda ali no norte da praça!',
+        'No pátio oeste dá para jogar Xadrez, Velha e Memória.',
       ],
       dialogueByTime: {
         manha: [
-          { text: 'Bom dia! O vento da manhã traz cheiro de grama molhada.', emote: 'music', mood: 'happy' },
-          {
-            text: 'O poço sempre parece mais fresquinho cedo assim.',
-            emote: 'dots',
-            mood: 'idle',
-          },
+          { text: 'Bom dia! Sua casinha com telhado rosado deu outra vida pra praça.', emote: 'heart', mood: 'happy' },
+          { text: 'Se quiser relaxar, as mesas de tabuleiro estão livres ali a oeste.', emote: 'music' },
         ],
         tarde: [
-          { text: 'Adoro quando a luz dourada bate nas flores da praça.', mood: 'happy' },
-          {
-            text: 'A Lina deixou um bule de chá quente na mesa da cabana.',
-            emote: 'heart',
-            mood: 'happy',
-          },
+          { text: 'Adoro quando o sol da tarde bate nas árvores floridas do bosque.', mood: 'happy' },
+          { text: 'Já experimentou a máquina da Cobrinha lá na tenda leste?', emote: 'question' },
         ],
         noite: [
-          { text: 'Shhh... já viu os vaga-lumes dançando perto das árvores?', emote: 'heart', mood: 'happy' },
-          { text: 'Os lampiões deixam a vila inteira com cara de abraço.' },
+          { text: 'Os vaga-lumes adoram dançar perto do poço nessa hora.', emote: 'heart', mood: 'happy' },
+          { text: 'Os lampiões acenderam a vila inteirinha.' },
         ],
       },
     },
@@ -561,36 +642,28 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       name: 'Bento',
       character: { path: '/assets/quime/characters/People1.png', index: 4 },
       face: { path: '/assets/quime/faces/People1.png', index: 4, isExpressionSheet: false },
-      x: 21.4 * TILE,
-      y: 8.1 * TILE,
+      x: 27.6 * TILE,
+      y: 12.0 * TILE,
       direction: 'down',
       defaultEmote: 'exclaim',
-      personality: 'Bem-humorado, trabalhador e orgulhoso das maçãs e cenouras da feirinha.',
-      wanderBounds: { minX: 20.1, maxX: 22.8, minY: 7.9, maxY: 9.2 },
+      personality: 'Bem-humorado, cuida da feirinha e adora bater recorde no fliperama ao lado.',
+      wanderBounds: { minX: 26.2, maxX: 29.4, minY: 11.2, maxY: 12.8 },
       dialogue: [
-        'Colhi maçãs e cenouras bem cedinho hoje.',
-        'Logo mais a gente abre a lojinha da praça de verdade!',
+        'Montamos a Tenda Fliperama bem ao lado da feirinha!',
+        'Tenta bater meu recorde no Jurassir ou no Campo Minado!',
       ],
       dialogueByTime: {
         manha: [
-          { text: 'E aí! Chegou na hora certa — as maçãs acabaram de chegar.', emote: 'exclaim', mood: 'surprised' },
-          {
-            text: 'Ainda quero pintar essa placa de madeira antes do almoço.',
-            emote: 'sweat',
-            mood: 'idle',
-          },
+          { text: 'E aí! Maçãs frescas de um lado e fliperama retrô do outro!', emote: 'exclaim', mood: 'surprised' },
+          { text: 'Quase passei dos 500 pontos no Jurassir hoje cedo.', emote: 'sweat' },
         ],
         tarde: [
-          { text: 'Que tarde bonita para arrumar as caixas da feirinha.', mood: 'happy' },
-          { text: 'Cenouras fresquinhas são o segredo de uma boa sopa!', emote: 'question' },
+          { text: 'Entre uma caixa de cenoura e outra eu treino na Cobrinha.', mood: 'happy' },
+          { text: 'Cuidado com o barril azul do Campo Minado ali no canto!', emote: 'exclaim' },
         ],
         noite: [
-          { text: 'Hora de guardar as ferramentas e aproveitar a brisa fria.' },
-          {
-            text: 'Amanhã cedo tem colheita nova na horta!',
-            emote: 'music',
-            mood: 'happy',
-          },
+          { text: 'A tenda roxa fica ainda mais estilosa sob a luz dos lampiões.', emote: 'music', mood: 'happy' },
+          { text: 'Amanhã cedo tem mais colheita lá na horta sul!' },
         ],
       },
     },

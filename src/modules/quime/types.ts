@@ -30,6 +30,14 @@ export type NpcEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sweat' 
 
 export type PortraitMood = 'idle' | 'happy' | 'surprised';
 
+export type MinigameId =
+  | 'tictactoe'
+  | 'memory'
+  | 'minesweeper'
+  | 'snake'
+  | 'dino'
+  | 'chess';
+
 export interface MzCharacterRef {
   /** Caminho da folha em public/assets/quime/characters/... */
   path: string;
@@ -37,6 +45,10 @@ export interface MzCharacterRef {
   index: number;
   /** Quando true, força leitura 3×4 (mesmo comportamento automático de arquivos `$nome.png`). */
   isSingle?: boolean;
+  /** Deslocamento de matiz (0–360 graus) aplicado via cache offscreen. */
+  hue?: number;
+  /** Ajuste opcional de saturação (40–160%, padrão 100). */
+  saturation?: number;
 }
 
 export interface MzFacesetRef {
@@ -66,6 +78,8 @@ export interface TileRef {
   sheet: string;
   tx: number;
   ty: number;
+  /** Deslocamento opcional de matiz (0–360°) salvo no JSON do mapa. */
+  hue?: number;
 }
 
 export interface MapPropInstance {
@@ -77,6 +91,8 @@ export interface MapPropInstance {
   th: number;
   x: number;
   y: number;
+  /** Deslocamento opcional de matiz (0–360°) salvo no JSON do mapa. */
+  hue?: number;
   sortYOffset?: number;
   collision?: {
     ox: number;
@@ -149,6 +165,8 @@ export interface MapInteractable {
   radiusPx: number;
   lines: string[];
   speaker?: string;
+  /** Quando definido, interagir abre este minigame no Host unificado do Quimê. */
+  minigameId?: MinigameId;
   /** Quando true, não é removida automaticamente mesmo se o tile não tiver prop/detalhe. */
   isInvisibleTrigger?: boolean;
 }
@@ -180,6 +198,7 @@ export interface QuimeMapData {
     th: number;
     x: number;
     y: number;
+    hue?: number;
   }>;
   collisions: Array<{
     tx: number;
@@ -213,6 +232,7 @@ export interface TileSelection {
   ty: number;
   tw: number;
   th: number;
+  hue?: number;
 }
 
 export interface QuimeEditorState {
@@ -231,9 +251,10 @@ export interface QuimeProjectSave {
 }
 
 export interface InteractionPrompt {
-  kind: 'npc' | 'object' | 'portal';
+  kind: 'npc' | 'object' | 'portal' | 'minigame';
   label: string;
   targetId: string;
+  minigameId?: MinigameId;
 }
 
 export interface ActiveDialogueState {
