@@ -261,5 +261,42 @@ export const CABANA_INTERIOR_MAP: QuimeMapData = {
     ty: 7.6,
     direction: 'up',
   },
-  npcs: [],
+  npcs: [
+    {
+      id: 'npc-lina',
+      name: 'Lina',
+      character: { path: '/assets/quime/characters/People1.png', index: 3 },
+      face: { path: '/assets/quime/faces/People1.png', index: 3 },
+      x: 8.8 * TILE,
+      y: 4.3 * TILE,
+      direction: 'left',
+      defaultEmote: 'heart',
+      personality: 'Acolhedora, leitora curiosa e apaixonada por chás de ervas e livros antigos.',
+      wanderBounds: { minX: 7.8, maxX: 10.4, minY: 3.4, maxY: 4.7 },
+      dialogue: [
+        'Fique à vontade na cabana! A lareira já está quentinha.',
+        'Estou organizando os diários de botânica da prateleira.',
+      ],
+      dialogueByTime: {
+        manha: [
+          { text: 'Bom dia! Acabei de passar um chá de camomila bem cheiroso.', emote: 'heart' },
+          {
+            text: 'Os livros da estante direita guardam mapas antigos do vale.',
+            face: { path: '/assets/quime/faces/People1.png', index: 0 },
+          },
+        ],
+        tarde: [
+          { text: 'A luz da janela nessa hora é perfeita para ler um capítulo.' },
+          { text: 'O relógio de pêndulo faz a tarde passar mais devagar.' },
+        ],
+        noite: [
+          { text: 'Lá fora esfriou, né? Ainda bem que a lareira está acesa.', emote: 'music' },
+          {
+            text: 'Se quiser descansar, a cama ao lado é toda sua.',
+            face: { path: '/assets/quime/faces/People1.png', index: 0 },
+          },
+        ],
+      },
+    },
+  ],
 };

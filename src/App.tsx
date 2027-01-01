@@ -842,6 +842,7 @@ function ODirãShell() {
                         <QuimeModuleView
                           key={app.activeSpaceId}
                           workspaceName={app.activeUniverse.name}
+                          characterNotes={app.spaceNotes.filter((n) => n.type === 'personagem')}
                         />
                       )}
                     </div>

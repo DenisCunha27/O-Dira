@@ -526,11 +526,34 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       x: 17.2 * TILE,
       y: 10.6 * TILE,
       direction: 'right',
+      defaultEmote: 'music',
+      personality: 'Observadora, calma e gentil; ama ouvir o som do poço e observar os vaga-lumes.',
+      wanderBounds: { minX: 15.8, maxX: 17.6, minY: 9.2, maxY: 11.8 },
       dialogue: [
         'Oi! Que bom te ver passeando pela Pracinha da Cabana.',
-        'A noite aqui é linda — os lampiões acendem e os vaga-lumes aparecem perto das árvores.',
-        'Se quiser conhecer o interior, é só chegar perto da porta da cabana!',
+        'Se quiser entrar na cabana, a Lina está lá dentro cuidando do chá.',
       ],
+      dialogueByTime: {
+        manha: [
+          { text: 'Bom dia! O vento da manhã traz cheiro de grama molhada.', emote: 'music' },
+          {
+            text: 'O poço sempre parece mais fresquinho cedo assim.',
+            face: { path: '/assets/quime/faces/People1.png', index: 2 },
+          },
+        ],
+        tarde: [
+          { text: 'Adoro quando a luz dourada bate nas flores da praça.' },
+          {
+            text: 'A Lina deixou um bule de chá quente na mesa da cabana.',
+            face: { path: '/assets/quime/faces/People1.png', index: 2 },
+            emote: 'heart',
+          },
+        ],
+        noite: [
+          { text: 'Shhh... já viu os vaga-lumes dançando perto das árvores?', emote: 'heart' },
+          { text: 'Os lampiões deixam a vila inteira com cara de abraço.' },
+        ],
+      },
     },
     {
       id: 'npc-bento',
@@ -540,10 +563,34 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       x: 21.4 * TILE,
       y: 8.1 * TILE,
       direction: 'down',
+      defaultEmote: 'exclaim',
+      personality: 'Bem-humorado, trabalhador e orgulhoso das maçãs e cenouras da feirinha.',
+      wanderBounds: { minX: 20.1, maxX: 22.8, minY: 7.9, maxY: 9.2 },
       dialogue: [
         'Colhi maçãs e cenouras bem cedinho hoje.',
-        'Na próxima fase a gente abre a lojinha da praça de verdade!',
+        'Logo mais a gente abre a lojinha da praça de verdade!',
       ],
+      dialogueByTime: {
+        manha: [
+          { text: 'E aí! Chegou na hora certa — as maçãs acabaram de chegar.', emote: 'exclaim' },
+          {
+            text: 'Ainda quero pintar essa placa de madeira antes do almoço.',
+            face: { path: '/assets/quime/faces/People1.png', index: 5 },
+          },
+        ],
+        tarde: [
+          { text: 'Que tarde bonita para arrumar as caixas da feirinha.' },
+          { text: 'Cenouras fresquinhas são o segredo de uma boa sopa!' },
+        ],
+        noite: [
+          { text: 'Hora de guardar as ferramentas e aproveitar a brisa fria.' },
+          {
+            text: 'Amanhã cedo tem colheita nova na horta!',
+            face: { path: '/assets/quime/faces/People1.png', index: 5 },
+            emote: 'music',
+          },
+        ],
+      },
     },
   ],
 };

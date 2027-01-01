@@ -1,9 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { getQuimeMapById } from './data/mapRegistry';
 import { QuimeEngine } from './engine';
+import { generateNpcLineWithGemma } from './gemmaDialogue';
 import type {
   ActiveDialogueState,
+  LiteraryCharacterSummary,
   MapPortal,
+  NpcEmoteKind,
   QuimeHudState,
   QuimeMapData,
   TimeOfDay,
@@ -18,6 +21,9 @@ export interface QuimeCanvasProps {
   timeOfDay: TimeOfDay;
   showDebugHitboxes: boolean;
   dialogueOpen: boolean;
+  gemmaEnabled: boolean;
+  characterLinks: Record<string, LiteraryCharacterSummary | undefined>;
+  emoteTrigger: { npcId: string; kind: NpcEmoteKind; seq: number } | null;
   recenterSignal: number;
   interactSignal: number;
   virtualDir: { dx: number; dy: number };
@@ -34,6 +40,9 @@ export function QuimeCanvas({
   timeOfDay,
   showDebugHitboxes,
   dialogueOpen,
+  gemmaEnabled,
+  characterLinks,
+  emoteTrigger,
   recenterSignal,
   interactSignal,
   virtualDir,
@@ -46,8 +55,10 @@ export function QuimeCanvas({
   const engineRef = useRef<QuimeEngine | null>(null);
   const onOpenDialogueRef = useRef(onOpenDialogue);
   const onPortalTransitionRef = useRef(onPortalTransition);
+  const gemmaEnabledRef = useRef(gemmaEnabled);
   onOpenDialogueRef.current = onOpenDialogue;
   onPortalTransitionRef.current = onPortalTransition;
+  gemmaEnabledRef.current = gemmaEnabled;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -73,6 +84,15 @@ export function QuimeCanvas({
             portal.targetTy,
             portal.targetDirection
           );
+        });
+      },
+      onRequestGemmaLine: async (npc, linked, mapName, currentTime) => {
+        if (!gemmaEnabledRef.current) return null;
+        return generateNpcLineWithGemma({
+          name: linked?.name || npc.name,
+          personality: linked?.summary || npc.personality || 'calmo e acolhedor',
+          timeOfDay: currentTime,
+          mapName,
         });
       },
     });
@@ -138,8 +158,18 @@ export function QuimeCanvas({
   }, [dialogueOpen]);
 
   useEffect(() => {
+    engineRef.current?.setCharacterLinks(characterLinks);
+  }, [characterLinks]);
+
+  useEffect(() => {
     engineRef.current?.setVirtualDirection(virtualDir.dx, virtualDir.dy);
   }, [virtualDir]);
+
+  useEffect(() => {
+    if (emoteTrigger) {
+      engineRef.current?.showNpcEmote(emoteTrigger.npcId, emoteTrigger.kind);
+    }
+  }, [emoteTrigger]);
 
   useEffect(() => {
     if (recenterSignal > 0) {
@@ -160,7 +190,8 @@ export function QuimeCanvas({
     >
       <canvas
         ref={canvasRef}
-        className="block w-full h-full"
+        onClick={(e) => engineRef.current?.handleCanvasClick(e.clientX, e.clientY)}
+        className="block w-full h-full cursor-pointer"
         style={{ imageRendering: 'pixelated' }}
         aria-label={`Mapa jogável de Quimê: ${initialMap.name}`}
       />

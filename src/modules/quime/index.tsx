@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -9,18 +9,24 @@ import {
   EyeOff,
   MessageCircle,
   Moon,
+  Sparkles,
   Sun,
   Sunset,
+  Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { VaultNote } from '../../core/types/vault';
 import { AccessibleTooltip } from '../../shared/ui';
-import { DialogueBox } from './components/DialogueBox';
+import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import { QuimeCanvas } from './QuimeCanvas';
 import type {
   ActiveDialogueState,
+  LiteraryCharacterSummary,
   MapPortal,
+  NpcEmoteKind,
   QuimeHudState,
   TimeOfDay,
   ZoomLevel,
@@ -34,6 +40,12 @@ const TIME_META: Record<TimeOfDay, { label: string }> = {
   noite: { label: 'Noite' },
 };
 
+const PILOT_NPC_SLOTS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'npc-mira', label: 'Mira (Pracinha)' },
+  { id: 'npc-bento', label: 'Bento (Feirinha)' },
+  { id: 'npc-lina', label: 'Lina (Cabana)' },
+];
+
 function TimeIcon({ timeOfDay }: { timeOfDay: TimeOfDay }) {
   if (timeOfDay === 'tarde') {
     return <Sunset className="w-[15px] h-[15px]" strokeWidth={1.75} />;
@@ -46,17 +58,26 @@ function TimeIcon({ timeOfDay }: { timeOfDay: TimeOfDay }) {
 
 export interface QuimeModuleViewProps {
   workspaceName?: string;
+  /** Somente leitura: fichas de personagem já salvas no módulo Literário. */
+  characterNotes?: VaultNote[];
 }
 
-export function QuimeModuleView(_props: QuimeModuleViewProps) {
+export function QuimeModuleView({ characterNotes = [] }: QuimeModuleViewProps) {
   const [zoom, setZoom] = useState<ZoomLevel>(1);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('manha');
   const [showDebugHitboxes, setShowDebugHitboxes] = useState(false);
+  const [gemmaEnabled, setGemmaEnabled] = useState(false);
+  const [npcPanelOpen, setNpcPanelOpen] = useState(false);
+  const [npcAssignments, setNpcAssignments] = useState<Record<string, string>>({});
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [interactSignal, setInteractSignal] = useState(0);
   const [fading, setFading] = useState(false);
   const [dialogue, setDialogue] = useState<ActiveDialogueState | null>(null);
+  const [emoteTrigger, setEmoteTrigger] = useState<{ npcId: string; kind: NpcEmoteKind; seq: number } | null>(null);
   const [virtualDir, setVirtualDir] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const dialogueBoxRef = useRef<DialogueBoxHandle | null>(null);
+  const emoteSeqRef = useRef(0);
+
   const [hud, setHud] = useState<QuimeHudState>({
     mapId: VILA_QUIME_MAP.id,
     mapName: VILA_QUIME_MAP.name,
@@ -68,6 +89,27 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
     showDebugHitboxes: false,
     prompt: null,
   });
+
+  const literaryCharacters = useMemo<LiteraryCharacterSummary[]>(
+    () =>
+      characterNotes.map((note) => ({
+        id: note.id,
+        name: note.title || 'Sem nome',
+        summary: note.summary || '',
+        avatarUrl: note.coverImage,
+      })),
+    [characterNotes]
+  );
+
+  const characterLinks = useMemo<Record<string, LiteraryCharacterSummary | undefined>>(() => {
+    const byId = new Map(literaryCharacters.map((c) => [c.id, c]));
+    const mapped: Record<string, LiteraryCharacterSummary | undefined> = {};
+    for (const slot of PILOT_NPC_SLOTS) {
+      const charId = npcAssignments[slot.id];
+      if (charId) mapped[slot.id] = byId.get(charId);
+    }
+    return mapped;
+  }, [literaryCharacters, npcAssignments]);
 
   const handleCycleTime = useCallback(() => {
     setTimeOfDay((prev) => {
@@ -91,8 +133,14 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
   const handleAdvanceDialogue = useCallback(() => {
     setDialogue((prev) => {
       if (!prev) return null;
-      if (prev.index + 1 >= prev.lines.length) return null;
-      return { ...prev, index: prev.index + 1 };
+      const nextIndex = prev.index + 1;
+      if (nextIndex >= prev.lines.length) return null;
+      const nextEmote = prev.lines[nextIndex]?.emote;
+      if (nextEmote && prev.npcId) {
+        emoteSeqRef.current += 1;
+        setEmoteTrigger({ npcId: prev.npcId, kind: nextEmote, seq: emoteSeqRef.current });
+      }
+      return { ...prev, index: nextIndex };
     });
   }, []);
 
@@ -109,21 +157,24 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
     []
   );
 
-  // Teclado para avançar/fechar diálogo aberto
   useEffect(() => {
-    if (!dialogue) return;
+    if (!dialogue && !npcPanelOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        setDialogue(null);
-      } else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE') {
+        if (dialogue) setDialogue(null);
+        else setNpcPanelOpen(false);
+        return;
+      }
+      if (dialogue && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE')) {
         e.preventDefault();
-        handleAdvanceDialogue();
+        const shouldAdvance = dialogueBoxRef.current?.completeOrShouldAdvance() ?? true;
+        if (shouldAdvance) handleAdvanceDialogue();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogue, handleAdvanceDialogue]);
+  }, [dialogue, npcPanelOpen, handleAdvanceDialogue]);
 
   const iconBtnCls =
     'w-8 h-8 max-md:w-9 max-md:h-9 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/85 hover:bg-[var(--hover-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] backdrop-blur-md transition-[transform,background-color,color] active:scale-[0.95] cursor-pointer shrink-0';
@@ -146,6 +197,9 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
           timeOfDay={timeOfDay}
           showDebugHitboxes={showDebugHitboxes}
           dialogueOpen={Boolean(dialogue)}
+          gemmaEnabled={gemmaEnabled}
+          characterLinks={characterLinks}
+          emoteTrigger={emoteTrigger}
           recenterSignal={recenterSignal}
           interactSignal={interactSignal}
           virtualDir={virtualDir}
@@ -162,7 +216,7 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
           aria-hidden="true"
         />
 
-        {/* Compact top-left map tag + coords (tabular-nums) */}
+        {/* Compact top-left map tag + coords */}
         <div className="pointer-events-none absolute top-3 left-3 z-20 flex items-center gap-2 px-2.5 h-8 rounded-lg border border-white/15 bg-black/45 backdrop-blur-md text-xs text-white/90">
           <span className="font-semibold tracking-tight">{hud.mapName}</span>
           <span
@@ -207,6 +261,33 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
             </button>
           </AccessibleTooltip>
 
+          <AccessibleTooltip content="Vincular fichas Literárias" side="bottom">
+            <button
+              type="button"
+              onClick={() => setNpcPanelOpen((v) => !v)}
+              aria-label="Vincular fichas de personagem do Literário aos NPCs"
+              data-testid="quime-npcs-toggle"
+              className={`${iconBtnCls} ${npcPanelOpen ? 'text-emerald-300 border-emerald-400/40' : ''}`}
+            >
+              <Users className="w-[15px] h-[15px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
+
+          <AccessibleTooltip
+            content={gemmaEnabled ? 'Gemma local ativo (fallback fixo)' : 'Ativar falas via Gemma local'}
+            side="bottom"
+          >
+            <button
+              type="button"
+              onClick={() => setGemmaEnabled((v) => !v)}
+              aria-label={gemmaEnabled ? 'Desativar falas via Gemma local' : 'Ativar falas via Gemma local'}
+              data-testid="quime-gemma-toggle"
+              className={`${iconBtnCls} ${gemmaEnabled ? 'text-emerald-300 border-emerald-400/45 bg-emerald-500/15' : ''}`}
+            >
+              <Sparkles className="w-[15px] h-[15px]" strokeWidth={1.75} />
+            </button>
+          </AccessibleTooltip>
+
           <AccessibleTooltip content="Centralizar câmera" side="bottom">
             <button
               type="button"
@@ -237,7 +318,59 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
           </AccessibleTooltip>
         </div>
 
-        {/* Context-sensitive interaction pill (desktop + mobile) */}
+        {/* Compact read-only Literary character binding popover */}
+        {npcPanelOpen && (
+          <div
+            className="absolute top-13 right-3 z-30 w-[264px] p-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)]/95 backdrop-blur-md shadow-[var(--shadow-elevated)] text-xs"
+            role="dialog"
+            aria-label="Vínculo de NPCs com o Literário"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-semibold text-[var(--text-primary)]">NPCs da Vila</span>
+              <AccessibleTooltip content="Fechar" side="left">
+                <button
+                  type="button"
+                  onClick={() => setNpcPanelOpen(false)}
+                  aria-label="Fechar painel de NPCs"
+                  className="w-7 h-7 inline-flex items-center justify-center rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--hover-tint)] cursor-pointer"
+                >
+                  <X className="w-[15px] h-[15px]" strokeWidth={1.75} />
+                </button>
+              </AccessibleTooltip>
+            </div>
+
+            {literaryCharacters.length === 0 ? (
+              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                Nenhuma ficha no Literário. Usando NPCs locais padrão.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {PILOT_NPC_SLOTS.map((slot) => (
+                  <label key={slot.id} className="flex flex-col gap-1">
+                    <span className="text-[11px] text-[var(--text-secondary)]">{slot.label}</span>
+                    <select
+                      value={npcAssignments[slot.id] ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNpcAssignments((prev) => ({ ...prev, [slot.id]: val }));
+                      }}
+                      className="h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                    >
+                      <option value="">Padrão local</option>
+                      {literaryCharacters.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Context-sensitive interaction pill */}
         {!dialogue && hud.prompt && (
           <button
             type="button"
@@ -253,9 +386,13 @@ export function QuimeModuleView(_props: QuimeModuleViewProps) {
           </button>
         )}
 
-        {/* Active cozy dialogue box with real RPG Maker MZ faceset */}
+        {/* Active cozy dialogue box with typewriter & real RPG Maker MZ facesets */}
         {dialogue && (
-          <DialogueBox dialogue={dialogue} onAdvance={handleAdvanceDialogue} />
+          <DialogueBox
+            ref={dialogueBoxRef}
+            dialogue={dialogue}
+            onAdvance={handleAdvanceDialogue}
+          />
         )}
 
         {/* Compact touch D-pad & interact button (mobile only) */}

@@ -22,6 +22,12 @@ export interface MzAutotileSpec {
 
 export type Direction = 'down' | 'left' | 'right' | 'up';
 
+export type TimeOfDay = 'manha' | 'tarde' | 'noite';
+
+export type ZoomLevel = 1 | 2;
+
+export type NpcEmoteKind = 'heart' | 'music' | 'exclaim' | 'dots';
+
 export interface MzCharacterRef {
   /** Caminho da folha em public/assets/quime/characters/... */
   path: string;
@@ -37,6 +43,16 @@ export interface MzFacesetRef {
   index: number;
 }
 
+export interface DialogueLine {
+  text: string;
+  /** Permite trocar o faceset/expressão em cada fala. */
+  face?: MzFacesetRef;
+  /** Emote pixelado rápido acima da cabeça do NPC ao exibir esta fala. */
+  emote?: NpcEmoteKind;
+}
+
+export type TimeDialoguePool = Partial<Record<TimeOfDay, DialogueLine[]>>;
+
 export interface TileRef {
   /** ID do tileset carregado (ex.: 'Outside_A5', 'Outside_B', 'Outside_C', 'Inside_A5'). */
   sheet: string;
@@ -49,29 +65,27 @@ export interface TileRef {
 export interface MapPropInstance {
   id: string;
   sheet: string;
-  /** Coordenada inicial do recorte no tileset (em tiles). */
   tx: number;
   ty: number;
-  /** Largura/altura do recorte no tileset (em tiles). */
   tw: number;
   th: number;
-  /** Posição no mapa em coordenadas de tile (canto superior esquerdo). */
   x: number;
   y: number;
-  /**
-   * Offset vertical (em pixels a partir do topo do prop) usado como base do Y-sorting.
-   * Por padrão usa `th * tileSize`.
-   */
   sortYOffset?: number;
-  /** Caixa de colisão opcional relativa ao canto superior esquerdo do prop (em pixels). */
   collision?: {
     ox: number;
     oy: number;
     w: number;
     h: number;
   };
-  /** Sombra suave elíptica desenhada sob o prop. */
   shadow?: boolean;
+}
+
+export interface WanderBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
 }
 
 export interface MapNpcSpawn {
@@ -83,13 +97,27 @@ export interface MapNpcSpawn {
   x: number;
   y: number;
   direction: Direction;
-  /** Linhas curtas de diálogo cozy ao interagir (E / Espaço / Enter / clique). */
-  dialogue?: string[];
+  /** Área retangular (em tiles) para passeio calmo e pausas aleatórias. */
+  wanderBounds?: WanderBounds;
+  /** Emote exibido rapidamente acima da cabeça ao iniciar conversa. */
+  defaultEmote?: NpcEmoteKind;
+  /** Resumo curto da personalidade (usado no gancho opcional de Gemma local). */
+  personality?: string;
+  /** Falas padrão fixas. */
+  dialogue?: Array<string | DialogueLine>;
+  /** Falas rotativas/contextuais por período do dia (Manhã / Tarde / Noite). */
+  dialogueByTime?: TimeDialoguePool;
+}
+
+export interface LiteraryCharacterSummary {
+  id: string;
+  name: string;
+  summary: string;
+  avatarUrl?: string;
 }
 
 export interface MapPortal {
   id: string;
-  /** Retângulo do portal em coordenadas de tile. */
   tx: number;
   ty: number;
   tw: number;
@@ -104,7 +132,6 @@ export interface MapPortal {
 export interface MapInteractable {
   id: string;
   label: string;
-  /** Posição central em coordenadas de tile. */
   tx: number;
   ty: number;
   radiusPx: number;
@@ -123,19 +150,14 @@ export interface QuimeMapData {
   id: string;
   name: string;
   isIndoor?: boolean;
-  /** Posições opcionais (em tiles) para brilho quente de lampiões/lareira. */
   lightSources?: ReadonlyArray<[number, number]>;
   width: number;
   height: number;
   tileSize: number;
   tilesets: MzGridTilesetSpec[];
-  /** Camada 0: piso base (grama, terra, pedra, tábuas). */
   ground: Array<Array<TileRef | null>>;
-  /** Camada 1: detalhes do chão (flores baixas, pedrinhas, tapetes, janelas). */
   groundDetails: Array<Array<TileRef | null>>;
-  /** Camada 2: props e construções ordenados dinamicamente por eixo Y junto ao jogador. */
   propsYSort: MapPropInstance[];
-  /** Camada 3: elementos sempre acima do jogador (copas extras, beirais, arcos). */
   overhead: Array<{
     sheet: string;
     tx: number;
@@ -145,7 +167,6 @@ export interface QuimeMapData {
     x: number;
     y: number;
   }>;
-  /** Retângulos sólidos extras em coordenadas de tile (convertidos para px no engine). */
   collisions: Array<{
     tx: number;
     ty: number;
@@ -169,15 +190,14 @@ export interface InteractionPrompt {
 }
 
 export interface ActiveDialogueState {
+  npcId?: string;
   speaker: string;
   face?: MzFacesetRef;
-  lines: string[];
+  fallbackAvatarUrl?: string;
+  lines: DialogueLine[];
   index: number;
+  sourceBadge?: 'ficha' | 'gemma';
 }
-
-export type TimeOfDay = 'manha' | 'tarde' | 'noite';
-
-export type ZoomLevel = 1 | 2;
 
 export interface QuimeHudState {
   mapId: string;

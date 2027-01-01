@@ -6,10 +6,14 @@ import {
 import type {
   ActiveDialogueState,
   CollisionRect,
+  DialogueLine,
   Direction,
   InteractionPrompt,
+  LiteraryCharacterSummary,
+  MapNpcSpawn,
   MapPortal,
   MapPropInstance,
+  NpcEmoteKind,
   QuimeHudState,
   QuimeMapData,
   TimeOfDay,
@@ -23,6 +27,20 @@ interface Firefly {
   vy: number;
   phase: number;
   radius: number;
+}
+
+interface RuntimeNpc {
+  spawn: MapNpcSpawn;
+  x: number;
+  y: number;
+  direction: Direction;
+  walkTimer: number;
+  moving: boolean;
+  pauseTimer: number;
+  targetX: number;
+  targetY: number;
+  emote: NpcEmoteKind | null;
+  emoteTimer: number;
 }
 
 interface DrawableItem {
@@ -40,12 +58,26 @@ export interface QuimeEngineOptions {
   onHudUpdate?: (hud: QuimeHudState) => void;
   onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   onPortalEnter?: (portal: MapPortal) => void;
+  onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
 }
 
 const PLAYER_SPEED_PX_PER_SEC = 168;
+const NPC_SPEED_PX_PER_SEC = 38;
 const FOOT_HITBOX_W = 22;
 const FOOT_HITBOX_H = 12;
 const WALK_CYCLE: ReadonlyArray<0 | 1 | 2> = [1, 0, 1, 2];
+
+function normalizeLines(raw: Array<string | DialogueLine> | undefined): DialogueLine[] {
+  if (!raw) return [];
+  return raw.map((item) => (typeof item === 'string' ? { text: item } : item));
+}
+
+function directionFromDelta(dx: number, dy: number): Direction {
+  if (Math.abs(dy) >= Math.abs(dx)) {
+    return dy < 0 ? 'up' : 'down';
+  }
+  return dx < 0 ? 'left' : 'right';
+}
 
 export class QuimeEngine {
   private readonly canvas: HTMLCanvasElement;
@@ -56,19 +88,24 @@ export class QuimeEngine {
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
+  private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
 
   private map: QuimeMapData;
-  private colliders: CollisionRect[] = [];
+  private staticColliders: CollisionRect[] = [];
+  private runtimeNpcs: RuntimeNpc[] = [];
   private fireflies: Firefly[] = [];
+  private characterLinks: Record<string, LiteraryCharacterSummary | undefined> = {};
 
   private zoom: ZoomLevel;
   private timeOfDay: TimeOfDay;
   private showDebugHitboxes = false;
   private paused = false;
+  private activeDialogueNpcId: string | null = null;
   private ready = false;
   private disposed = false;
   private portalCooldown = 0;
   private lastPromptKey = '';
+  private npcTalkRotation = new Map<string, number>();
 
   private rafId: number | null = null;
   private lastTs = 0;
@@ -76,23 +113,19 @@ export class QuimeEngine {
   private frameCount = 0;
   private fps = 60;
 
-  // Player state (x, y represent the foot center in world pixels)
   private playerX: number;
   private playerY: number;
   private playerDir: Direction;
   private walkTimer = 0;
   private isMoving = false;
 
-  // Virtual mobile D-pad vector
   private virtualX = 0;
   private virtualY = 0;
 
-  // Camera state (top-left in world pixels, before zoom)
   private camX = 0;
   private camY = 0;
   private camInitialized = false;
 
-  // Viewport logical CSS pixels
   private viewW = 800;
   private viewH = 500;
   private dpr = 1;
@@ -115,16 +148,18 @@ export class QuimeEngine {
     this.onHudUpdate = options.onHudUpdate;
     this.onOpenDialogue = options.onOpenDialogue;
     this.onPortalEnter = options.onPortalEnter;
+    this.onRequestGemmaLine = options.onRequestGemmaLine;
 
     this.playerX = (this.map.playerSpawn.tx + 0.5) * this.map.tileSize;
     this.playerY = (this.map.playerSpawn.ty + 0.5) * this.map.tileSize;
     this.playerDir = this.map.playerSpawn.direction;
 
-    this.colliders = this.buildColliders();
+    this.staticColliders = this.buildStaticColliders();
+    this.runtimeNpcs = this.buildRuntimeNpcs();
     this.fireflies = this.createFireflies(26);
   }
 
-  private buildColliders(): CollisionRect[] {
+  private buildStaticColliders(): CollisionRect[] {
     const t = this.map.tileSize;
     const list: CollisionRect[] = [];
 
@@ -147,16 +182,23 @@ export class QuimeEngine {
       });
     }
 
-    for (const npc of this.map.npcs) {
-      list.push({
-        x: npc.x - 10,
-        y: npc.y - 6,
-        w: 20,
-        h: 12,
-      });
-    }
-
     return list;
+  }
+
+  private buildRuntimeNpcs(): RuntimeNpc[] {
+    return this.map.npcs.map((spawn, idx) => ({
+      spawn,
+      x: spawn.x,
+      y: spawn.y,
+      direction: spawn.direction,
+      walkTimer: 0,
+      moving: false,
+      pauseTimer: 1.4 + idx * 0.9,
+      targetX: spawn.x,
+      targetY: spawn.y,
+      emote: null,
+      emoteTimer: 0,
+    }));
   }
 
   private createFireflies(count: number): Firefly[] {
@@ -210,6 +252,7 @@ export class QuimeEngine {
     this.virtualY = 0;
     this.currentPrompt = null;
     this.lastPromptKey = '';
+    this.activeDialogueNpcId = null;
 
     await this.preloadMapAssets(nextMap);
     if (this.disposed) return;
@@ -218,7 +261,8 @@ export class QuimeEngine {
     this.playerX = (spawnTx + 0.5) * nextMap.tileSize;
     this.playerY = (spawnTy + 0.5) * nextMap.tileSize;
     this.playerDir = spawnDir;
-    this.colliders = this.buildColliders();
+    this.staticColliders = this.buildStaticColliders();
+    this.runtimeNpcs = this.buildRuntimeNpcs();
     this.fireflies = this.createFireflies(26);
     this.portalCooldown = 0.7;
     this.centerCameraInstant();
@@ -261,6 +305,10 @@ export class QuimeEngine {
     this.emitHud();
   }
 
+  setCharacterLinks(links: Record<string, LiteraryCharacterSummary | undefined>): void {
+    this.characterLinks = links;
+  }
+
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
@@ -268,12 +316,21 @@ export class QuimeEngine {
       this.virtualX = 0;
       this.virtualY = 0;
       this.isMoving = false;
+    } else {
+      this.activeDialogueNpcId = null;
     }
   }
 
   setVirtualDirection(dx: number, dy: number): void {
     this.virtualX = dx;
     this.virtualY = dy;
+  }
+
+  showNpcEmote(npcId: string, kind: NpcEmoteKind): void {
+    const npc = this.runtimeNpcs.find((n) => n.spawn.id === npcId);
+    if (!npc) return;
+    npc.emote = kind;
+    npc.emoteTimer = 1.9;
   }
 
   recenter(): void {
@@ -305,10 +362,89 @@ export class QuimeEngine {
     this.keys.delete(code);
   }
 
+  handleCanvasClick(clientX: number, clientY: number): boolean {
+    if (this.paused || !this.ready) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const wx = (clientX - rect.left) / this.zoom + Math.round(this.camX);
+    const wy = (clientY - rect.top) / this.zoom + Math.round(this.camY);
+
+    for (const npc of this.runtimeNpcs) {
+      const distClick = Math.hypot(wx - npc.x, wy - (npc.y - 24));
+      const distPlayer = Math.hypot(this.playerX - npc.x, this.playerY - npc.y);
+      if (distClick < 34 && distPlayer < 96) {
+        this.openNpcDialogue(npc);
+        return true;
+      }
+    }
+    return false;
+  }
+
   clearKeys(): void {
     this.keys.clear();
     this.virtualX = 0;
     this.virtualY = 0;
+  }
+
+  private getNpcDisplayName(npc: RuntimeNpc): string {
+    return this.characterLinks[npc.spawn.id]?.name || npc.spawn.name;
+  }
+
+  private openNpcDialogue(npc: RuntimeNpc): void {
+    if (!this.onOpenDialogue) return;
+
+    // Pausa rotina do NPC e vira na direção do jogador
+    npc.moving = false;
+    npc.direction = directionFromDelta(this.playerX - npc.x, this.playerY - npc.y);
+    this.activeDialogueNpcId = npc.spawn.id;
+
+    const linked = this.characterLinks[npc.spawn.id];
+    const speaker = linked?.name || npc.spawn.name;
+    const timeLines = npc.spawn.dialogueByTime?.[this.timeOfDay];
+    const fallbackLines =
+      timeLines && timeLines.length > 0
+        ? timeLines
+        : normalizeLines(npc.spawn.dialogue);
+
+    let finalLines: DialogueLine[] = fallbackLines;
+    if (linked?.summary && !timeLines?.length) {
+      finalLines = [{ text: linked.summary }, ...fallbackLines];
+    } else if (finalLines.length === 0) {
+      finalLines = [{ text: '...' }];
+    }
+
+    const initialEmote = finalLines[0]?.emote ?? npc.spawn.defaultEmote;
+    if (initialEmote) {
+      npc.emote = initialEmote;
+      npc.emoteTimer = 1.9;
+    }
+
+    const rot = this.npcTalkRotation.get(npc.spawn.id) ?? 0;
+    this.npcTalkRotation.set(npc.spawn.id, rot + 1);
+
+    const baseState: ActiveDialogueState = {
+      npcId: npc.spawn.id,
+      speaker,
+      face: npc.spawn.face,
+      fallbackAvatarUrl: linked?.avatarUrl,
+      lines: finalLines,
+      index: 0,
+      sourceBadge: linked ? 'ficha' : undefined,
+    };
+
+    this.onOpenDialogue(baseState);
+
+    // Gancho opcional do Gemma local (assíncrono; não bloqueia se offline)
+    if (this.onRequestGemmaLine) {
+      void this.onRequestGemmaLine(npc.spawn, linked, this.map.name, this.timeOfDay).then((line) => {
+        if (!line || this.disposed || this.activeDialogueNpcId !== npc.spawn.id) return;
+        this.onOpenDialogue?.({
+          ...baseState,
+          lines: [{ text: line, emote: npc.spawn.defaultEmote }],
+          index: 0,
+          sourceBadge: 'gemma',
+        });
+      });
+    }
   }
 
   interact(): boolean {
@@ -326,14 +462,9 @@ export class QuimeEngine {
     }
 
     if (prompt.kind === 'npc') {
-      const npc = this.map.npcs.find((n) => n.id === prompt.targetId);
-      if (npc && npc.dialogue && npc.dialogue.length > 0 && this.onOpenDialogue) {
-        this.onOpenDialogue({
-          speaker: npc.name,
-          face: npc.face,
-          lines: npc.dialogue,
-          index: 0,
-        });
+      const npc = this.runtimeNpcs.find((n) => n.spawn.id === prompt.targetId);
+      if (npc) {
+        this.openNpcDialogue(npc);
         return true;
       }
       return false;
@@ -344,7 +475,7 @@ export class QuimeEngine {
       if (obj && obj.lines.length > 0 && this.onOpenDialogue) {
         this.onOpenDialogue({
           speaker: obj.speaker ?? obj.label,
-          lines: obj.lines,
+          lines: normalizeLines(obj.lines),
           index: 0,
         });
         return true;
@@ -394,7 +525,11 @@ export class QuimeEngine {
     };
   }
 
-  private intersectsAny(rect: CollisionRect): boolean {
+  private rectsOverlap(a: CollisionRect, b: CollisionRect): boolean {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  private intersectsWorld(rect: CollisionRect, ignoreNpcId?: string): boolean {
     const worldW = this.map.width * this.map.tileSize;
     const worldH = this.map.height * this.map.tileSize;
 
@@ -407,25 +542,32 @@ export class QuimeEngine {
       return true;
     }
 
-    for (let i = 0; i < this.colliders.length; i++) {
-      const c = this.colliders[i];
-      if (
-        rect.x < c.x + c.w &&
-        rect.x + rect.w > c.x &&
-        rect.y < c.y + c.h &&
-        rect.y + rect.h > c.y
-      ) {
+    for (let i = 0; i < this.staticColliders.length; i++) {
+      if (this.rectsOverlap(rect, this.staticColliders[i])) return true;
+    }
+
+    for (let i = 0; i < this.runtimeNpcs.length; i++) {
+      const npc = this.runtimeNpcs[i];
+      if (npc.spawn.id === ignoreNpcId) continue;
+      if (this.rectsOverlap(rect, { x: npc.x - 10, y: npc.y - 8, w: 20, h: 12 })) {
         return true;
       }
     }
+
+    if (ignoreNpcId) {
+      if (this.rectsOverlap(rect, this.getFootRect(this.playerX, this.playerY))) {
+        return true;
+      }
+    }
+
     return false;
   }
 
-  private moveWithSlide(dx: number, dy: number): void {
+  private movePlayerWithSlide(dx: number, dy: number): void {
     const tryAxisX = (deltaX: number): boolean => {
       if (deltaX === 0) return false;
       const next = this.playerX + deltaX;
-      if (!this.intersectsAny(this.getFootRect(next, this.playerY))) {
+      if (!this.intersectsWorld(this.getFootRect(next, this.playerY))) {
         this.playerX = next;
         return true;
       }
@@ -435,7 +577,7 @@ export class QuimeEngine {
     const tryAxisY = (deltaY: number): boolean => {
       if (deltaY === 0) return false;
       const next = this.playerY + deltaY;
-      if (!this.intersectsAny(this.getFootRect(this.playerX, next))) {
+      if (!this.intersectsWorld(this.getFootRect(this.playerX, next))) {
         this.playerY = next;
         return true;
       }
@@ -447,59 +589,113 @@ export class QuimeEngine {
 
     const nudge = Math.abs(dx || dy) * 0.6;
     if (dx !== 0 && dy === 0) {
-      const blocked = this.intersectsAny(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY));
+      const blocked = this.intersectsWorld(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY));
       if (blocked) {
-        if (!this.intersectsAny(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY - 10))) {
+        if (!this.intersectsWorld(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY - 10))) {
           tryAxisY(-nudge);
-        } else if (!this.intersectsAny(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY + 10))) {
+        } else if (!this.intersectsWorld(this.getFootRect(this.playerX + Math.sign(dx) * 2, this.playerY + 10))) {
           tryAxisY(nudge);
         }
       }
     } else if (dy !== 0 && dx === 0) {
-      const blocked = this.intersectsAny(this.getFootRect(this.playerX, this.playerY + Math.sign(dy) * 2));
+      const blocked = this.intersectsWorld(this.getFootRect(this.playerX, this.playerY + Math.sign(dy) * 2));
       if (blocked) {
-        if (!this.intersectsAny(this.getFootRect(this.playerX - 10, this.playerY + Math.sign(dy) * 2))) {
+        if (!this.intersectsWorld(this.getFootRect(this.playerX - 10, this.playerY + Math.sign(dy) * 2))) {
           tryAxisX(-nudge);
-        } else if (!this.intersectsAny(this.getFootRect(this.playerX + 10, this.playerY + Math.sign(dy) * 2))) {
+        } else if (!this.intersectsWorld(this.getFootRect(this.playerX + 10, this.playerY + Math.sign(dy) * 2))) {
           tryAxisX(nudge);
         }
       }
     }
   }
 
+  private updateNpcs(dt: number): void {
+    const t = this.map.tileSize;
+    for (const npc of this.runtimeNpcs) {
+      if (npc.emoteTimer > 0) {
+        npc.emoteTimer = Math.max(0, npc.emoteTimer - dt);
+        if (npc.emoteTimer === 0) npc.emote = null;
+      }
+
+      if (this.paused && this.activeDialogueNpcId === npc.spawn.id) {
+        npc.moving = false;
+        continue;
+      }
+
+      const bounds = npc.spawn.wanderBounds;
+      if (!bounds) continue;
+
+      if (!npc.moving) {
+        npc.pauseTimer -= dt;
+        if (npc.pauseTimer <= 0) {
+          npc.targetX = (bounds.minX + Math.random() * (bounds.maxX - bounds.minX)) * t;
+          npc.targetY = (bounds.minY + Math.random() * (bounds.maxY - bounds.minY)) * t;
+          npc.moving = true;
+        }
+        continue;
+      }
+
+      const dx = npc.targetX - npc.x;
+      const dy = npc.targetY - npc.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist < 4) {
+        npc.moving = false;
+        npc.walkTimer = 0;
+        npc.pauseTimer = 2.0 + Math.random() * 2.8;
+        continue;
+      }
+
+      const stepX = (dx / dist) * NPC_SPEED_PX_PER_SEC * dt;
+      const stepY = (dy / dist) * NPC_SPEED_PX_PER_SEC * dt;
+      const nextRect: CollisionRect = {
+        x: npc.x + stepX - 10,
+        y: npc.y + stepY - 8,
+        w: 20,
+        h: 12,
+      };
+
+      if (this.intersectsWorld(nextRect, npc.spawn.id)) {
+        npc.moving = false;
+        npc.walkTimer = 0;
+        npc.pauseTimer = 1.6 + Math.random() * 1.6;
+        continue;
+      }
+
+      npc.x += stepX;
+      npc.y += stepY;
+      npc.direction = directionFromDelta(dx, dy);
+      npc.walkTimer += dt * 4.2;
+    }
+  }
+
   private detectInteractionPrompt(): InteractionPrompt | null {
     const t = this.map.tileSize;
 
-    // 1. Nearby portal
     if (this.map.portals) {
       for (const p of this.map.portals) {
         const cx = (p.tx + p.tw / 2) * t;
         const cy = (p.ty + p.th / 2) * t;
-        const dist = Math.hypot(this.playerX - cx, this.playerY - cy);
-        if (dist < 46) {
+        if (Math.hypot(this.playerX - cx, this.playerY - cy) < 46) {
           return { kind: 'portal', label: p.label, targetId: p.id };
         }
       }
     }
 
-    // 2. Nearby NPC
     let closestNpc: { id: string; name: string; dist: number } | null = null;
-    for (const npc of this.map.npcs) {
-      if (!npc.dialogue?.length) continue;
+    for (const npc of this.runtimeNpcs) {
       const dist = Math.hypot(this.playerX - npc.x, this.playerY - npc.y);
-      if (dist < 62 && (!closestNpc || dist < closestNpc.dist)) {
-        closestNpc = { id: npc.id, name: npc.name, dist };
+      if (dist < 66 && (!closestNpc || dist < closestNpc.dist)) {
+        closestNpc = { id: npc.spawn.id, name: this.getNpcDisplayName(npc), dist };
       }
     }
     if (closestNpc) {
       return { kind: 'npc', label: `Falar com ${closestNpc.name}`, targetId: closestNpc.id };
     }
 
-    // 3. Nearby inspectable object
     if (this.map.interactables) {
       for (const obj of this.map.interactables) {
-        const dist = Math.hypot(this.playerX - obj.tx * t, this.playerY - obj.ty * t);
-        if (dist < obj.radiusPx) {
+        if (Math.hypot(this.playerX - obj.tx * t, this.playerY - obj.ty * t) < obj.radiusPx) {
           return { kind: 'object', label: obj.label, targetId: obj.id };
         }
       }
@@ -514,16 +710,7 @@ export class QuimeEngine {
     const pRect = this.getFootRect(this.playerX, this.playerY);
 
     for (const p of this.map.portals) {
-      const px = p.tx * t;
-      const py = p.ty * t;
-      const pw = p.tw * t;
-      const ph = p.th * t;
-      if (
-        pRect.x < px + pw &&
-        pRect.x + pRect.w > px &&
-        pRect.y < py + ph &&
-        pRect.y + pRect.h > py
-      ) {
+      if (this.rectsOverlap(pRect, { x: p.tx * t, y: p.ty * t, w: p.tw * t, h: p.th * t })) {
         this.portalCooldown = 0.85;
         this.onPortalEnter(p);
         return;
@@ -536,6 +723,8 @@ export class QuimeEngine {
       this.portalCooldown = Math.max(0, this.portalCooldown - dt);
     }
 
+    this.updateNpcs(dt);
+
     if (!this.paused) {
       let inputX = this.virtualX;
       let inputY = this.virtualY;
@@ -547,17 +736,13 @@ export class QuimeEngine {
 
       if (inputX !== 0 || inputY !== 0) {
         const invLen = 1 / Math.hypot(inputX, inputY);
-        const vx = inputX * invLen * PLAYER_SPEED_PX_PER_SEC * dt;
-        const vy = inputY * invLen * PLAYER_SPEED_PX_PER_SEC * dt;
-        this.moveWithSlide(vx, vy);
+        this.movePlayerWithSlide(
+          inputX * invLen * PLAYER_SPEED_PX_PER_SEC * dt,
+          inputY * invLen * PLAYER_SPEED_PX_PER_SEC * dt
+        );
         this.isMoving = true;
         this.walkTimer += dt * 7.2;
-
-        if (Math.abs(inputY) >= Math.abs(inputX)) {
-          this.playerDir = inputY < 0 ? 'up' : 'down';
-        } else {
-          this.playerDir = inputX < 0 ? 'left' : 'right';
-        }
+        this.playerDir = directionFromDelta(inputX, inputY);
         this.checkAutoPortal();
       } else {
         this.isMoving = false;
@@ -573,7 +758,6 @@ export class QuimeEngine {
       }
     }
 
-    // Smooth camera lerp
     const target = this.getTargetCamera();
     if (!this.camInitialized) {
       this.camX = target.x;
@@ -585,7 +769,6 @@ export class QuimeEngine {
       this.camY += (target.y - this.camY) * alpha;
     }
 
-    // Update ambient fireflies when outdoors at night
     if (!this.map.isIndoor && this.timeOfDay === 'noite') {
       const worldW = this.map.width * this.map.tileSize;
       const worldH = this.map.height * this.map.tileSize;
@@ -665,6 +848,56 @@ export class QuimeEngine {
     ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, dx, dy, r.sw, r.sh);
   }
 
+  private drawPixelBubble(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    topY: number,
+    kind: NpcEmoteKind | 'prompt',
+    elapsedSec: number
+  ): void {
+    const bob = Math.round(Math.sin(elapsedSec * 4.5) * 2);
+    const bx = Math.round(cx - 10);
+    const by = Math.round(topY - 20 + bob);
+
+    // Crisp pixel speech bubble
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(bx + 2, by, 16, 14);
+    ctx.fillRect(bx, by + 2, 20, 10);
+    ctx.fillRect(bx + 8, by + 14, 4, 3);
+
+    ctx.fillStyle = '#3b2f26';
+    ctx.fillRect(bx + 2, by - 1, 16, 1);
+    ctx.fillRect(bx + 2, by + 14, 6, 1);
+    ctx.fillRect(bx + 12, by + 14, 6, 1);
+    ctx.fillRect(bx - 1, by + 2, 1, 10);
+    ctx.fillRect(bx + 20, by + 2, 1, 10);
+
+    if (kind === 'prompt' || kind === 'dots') {
+      ctx.fillStyle = '#3b2f26';
+      ctx.fillRect(bx + 4, by + 6, 2, 2);
+      ctx.fillRect(bx + 9, by + 6, 2, 2);
+      ctx.fillRect(bx + 14, by + 6, 2, 2);
+    } else if (kind === 'heart') {
+      ctx.fillStyle = '#e11d48';
+      ctx.fillRect(bx + 6, by + 4, 3, 2);
+      ctx.fillRect(bx + 11, by + 4, 3, 2);
+      ctx.fillRect(bx + 5, by + 5, 10, 3);
+      ctx.fillRect(bx + 6, by + 8, 8, 2);
+      ctx.fillRect(bx + 8, by + 10, 4, 2);
+    } else if (kind === 'music') {
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(bx + 7, by + 3, 7, 2);
+      ctx.fillRect(bx + 7, by + 4, 2, 6);
+      ctx.fillRect(bx + 12, by + 4, 2, 6);
+      ctx.fillRect(bx + 5, by + 9, 4, 3);
+      ctx.fillRect(bx + 10, by + 9, 4, 3);
+    } else if (kind === 'exclaim') {
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(bx + 9, by + 3, 2, 6);
+      ctx.fillRect(bx + 9, by + 10, 2, 2);
+    }
+  }
+
   private drawLighting(ctx: CanvasRenderingContext2D, elapsedSec: number): void {
     const worldW = this.map.width * this.map.tileSize;
     const worldH = this.map.height * this.map.tileSize;
@@ -672,7 +905,6 @@ export class QuimeEngine {
     const lights = this.map.lightSources ?? [];
 
     if (this.map.isIndoor) {
-      // Subtle cozy ambient warmth indoors at all times (slightly dimmer at night)
       ctx.fillStyle =
         this.timeOfDay === 'noite'
           ? 'rgba(18, 16, 36, 0.28)'
@@ -767,11 +999,9 @@ export class QuimeEngine {
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-camX, -camY);
 
-    // 0. Ground & 1. Ground details
     this.drawTileLayer(ctx, this.map.ground);
     this.drawTileLayer(ctx, this.map.groundDetails);
 
-    // 2. Real Y-Sorting layer
     const drawables: DrawableItem[] = [];
     const t = this.map.tileSize;
 
@@ -783,19 +1013,22 @@ export class QuimeEngine {
       });
     }
 
-    for (const npc of this.map.npcs) {
+    for (const npc of this.runtimeNpcs) {
+      const step: 0 | 1 | 2 = npc.moving
+        ? WALK_CYCLE[Math.floor(npc.walkTimer) % WALK_CYCLE.length]
+        : 1;
       drawables.push({
         sortY: npc.y,
         draw: (c) =>
           this.drawCharacter(
             c,
-            npc.character.path,
-            npc.character.index,
-            npc.character.isSingle,
+            npc.spawn.character.path,
+            npc.spawn.character.index,
+            npc.spawn.character.isSingle,
             npc.x,
             npc.y,
             npc.direction,
-            1
+            step
           ),
       });
     }
@@ -824,7 +1057,6 @@ export class QuimeEngine {
       drawables[i].draw(ctx);
     }
 
-    // 3. Overhead layer
     for (const item of this.map.overhead) {
       const asset = this.assets.getTileset(item.sheet);
       if (!asset) continue;
@@ -832,12 +1064,11 @@ export class QuimeEngine {
       ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
     }
 
-    // Optional debug hitboxes + portal markers
     if (this.showDebugHitboxes) {
       ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
       ctx.fillStyle = 'rgba(248, 113, 113, 0.16)';
       ctx.lineWidth = 1;
-      for (const c of this.colliders) {
+      for (const c of this.staticColliders) {
         ctx.fillRect(c.x, c.y, c.w, c.h);
         ctx.strokeRect(c.x, c.y, c.w, c.h);
       }
@@ -856,8 +1087,21 @@ export class QuimeEngine {
       ctx.strokeRect(pRect.x, pRect.y, pRect.w, pRect.h);
     }
 
-    // 4. Time-of-day / indoor lighting
+    // Lighting before floating pixel bubbles so indicators stay crisp & readable
     this.drawLighting(ctx, elapsedSec);
+
+    // Floating pixel speech bubble prompt / active emote above NPCs
+    for (const npc of this.runtimeNpcs) {
+      if (npc.emote) {
+        this.drawPixelBubble(ctx, npc.x, npc.y - 48, npc.emote, elapsedSec);
+      } else if (
+        !this.paused &&
+        this.currentPrompt?.kind === 'npc' &&
+        this.currentPrompt.targetId === npc.spawn.id
+      ) {
+        this.drawPixelBubble(ctx, npc.x, npc.y - 48, 'prompt', elapsedSec);
+      }
+    }
 
     ctx.restore();
   }
