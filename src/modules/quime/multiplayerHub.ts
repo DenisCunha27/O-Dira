@@ -417,6 +417,29 @@ export function buildMultiplayerResidentialMap(
     const isMine = Boolean(house && currentUid && house.ownerUid === currentUid);
 
     if (house) {
+      const houseHue = roofHue || 330;
+      const wallRows: ReadonlyArray<ReadonlyArray<{ tx: number; ty: number }>> = [
+        [{ tx: 5, ty: 0 }, { tx: 6, ty: 0 }, { tx: 6, ty: 0 }, { tx: 7, ty: 0 }], // dy = 2 (parede sup.)
+        [{ tx: 5, ty: 0 }, { tx: 6, ty: 0 }, { tx: 6, ty: 0 }, { tx: 7, ty: 0 }], // dy = 3 (parede meio)
+        [{ tx: 3, ty: 3 }, { tx: 3, ty: 3 }, { tx: 3, ty: 3 }, { tx: 3, ty: 3 }], // dy = 4 (base parede)
+      ];
+      wallRows.forEach((rowTiles, rIdx) => {
+        const gy = Math.round(y) + 2 + rIdx;
+        if (!ground[gy]) return;
+        rowTiles.forEach((wt, cIdx) => {
+          const gx = Math.round(x) + cIdx;
+          if (gx >= 0 && gx < mapW) {
+            ground[gy][gx] = { sheet: 'Outside_A5', tx: wt.tx, ty: wt.ty, hue: houseHue };
+          }
+        });
+      });
+      // Degrau/tapete da porta exato de `vila-quime-pracinha.json` (dx=2, dy=5)
+      const stepY = Math.round(y) + 5;
+      const stepX = Math.round(x) + 2;
+      if (groundDetails[stepY] && stepX >= 0 && stepX < mapW) {
+        groundDetails[stepY][stepX] = { sheet: 'Outside_B', tx: 11, ty: 5 };
+      }
+
       const signText = `LOTE ${lotNumber} — Casa de ${house.ownerName}${isMine ? ' (Sua Casa!)' : ' · Visitas abertas'}`;
       propsYSort.push(...buildDynamicLotProps(idx, roofHue, signText));
 
