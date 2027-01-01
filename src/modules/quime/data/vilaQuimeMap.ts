@@ -535,22 +535,23 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       ],
       dialogueByTime: {
         manha: [
-          { text: 'Bom dia! O vento da manhã traz cheiro de grama molhada.', emote: 'music' },
+          { text: 'Bom dia! O vento da manhã traz cheiro de grama molhada.', emote: 'music', mood: 'happy' },
           {
             text: 'O poço sempre parece mais fresquinho cedo assim.',
-            face: { path: '/assets/quime/faces/People1.png', index: 2 },
+            emote: 'dots',
+            mood: 'idle',
           },
         ],
         tarde: [
-          { text: 'Adoro quando a luz dourada bate nas flores da praça.' },
+          { text: 'Adoro quando a luz dourada bate nas flores da praça.', mood: 'happy' },
           {
             text: 'A Lina deixou um bule de chá quente na mesa da cabana.',
-            face: { path: '/assets/quime/faces/People1.png', index: 2 },
             emote: 'heart',
+            mood: 'happy',
           },
         ],
         noite: [
-          { text: 'Shhh... já viu os vaga-lumes dançando perto das árvores?', emote: 'heart' },
+          { text: 'Shhh... já viu os vaga-lumes dançando perto das árvores?', emote: 'heart', mood: 'happy' },
           { text: 'Os lampiões deixam a vila inteira com cara de abraço.' },
         ],
       },
@@ -559,7 +560,7 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       id: 'npc-bento',
       name: 'Bento',
       character: { path: '/assets/quime/characters/People1.png', index: 4 },
-      face: { path: '/assets/quime/faces/People1.png', index: 4 },
+      face: { path: '/assets/quime/faces/People1.png', index: 4, isExpressionSheet: false },
       x: 21.4 * TILE,
       y: 8.1 * TILE,
       direction: 'down',
@@ -572,22 +573,23 @@ export const VILA_QUIME_MAP: QuimeMapData = {
       ],
       dialogueByTime: {
         manha: [
-          { text: 'E aí! Chegou na hora certa — as maçãs acabaram de chegar.', emote: 'exclaim' },
+          { text: 'E aí! Chegou na hora certa — as maçãs acabaram de chegar.', emote: 'exclaim', mood: 'surprised' },
           {
             text: 'Ainda quero pintar essa placa de madeira antes do almoço.',
-            face: { path: '/assets/quime/faces/People1.png', index: 5 },
+            emote: 'sweat',
+            mood: 'idle',
           },
         ],
         tarde: [
-          { text: 'Que tarde bonita para arrumar as caixas da feirinha.' },
-          { text: 'Cenouras fresquinhas são o segredo de uma boa sopa!' },
+          { text: 'Que tarde bonita para arrumar as caixas da feirinha.', mood: 'happy' },
+          { text: 'Cenouras fresquinhas são o segredo de uma boa sopa!', emote: 'question' },
         ],
         noite: [
           { text: 'Hora de guardar as ferramentas e aproveitar a brisa fria.' },
           {
             text: 'Amanhã cedo tem colheita nova na horta!',
-            face: { path: '/assets/quime/faces/People1.png', index: 5 },
             emote: 'music',
+            mood: 'happy',
           },
         ],
       },

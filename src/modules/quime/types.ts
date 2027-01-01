@@ -26,7 +26,9 @@ export type TimeOfDay = 'manha' | 'tarde' | 'noite';
 
 export type ZoomLevel = 1 | 2;
 
-export type NpcEmoteKind = 'heart' | 'music' | 'exclaim' | 'dots';
+export type NpcEmoteKind = 'heart' | 'music' | 'exclaim' | 'question' | 'sweat' | 'dots';
+
+export type PortraitMood = 'idle' | 'happy' | 'surprised';
 
 export interface MzCharacterRef {
   /** Caminho da folha em public/assets/quime/characters/... */
@@ -41,24 +43,28 @@ export interface MzFacesetRef {
   path: string;
   /** Índice do rosto (0–7) em grade 4×2 de 144×144px. */
   index: number;
+  /**
+   * Em folhas padrão 4×2 do RPG Maker MZ, cada célula é um personagem diferente.
+   * Só permita alterar `index` entre falas quando isto for explicitamente `true`.
+   */
+  isExpressionSheet?: boolean;
 }
 
 export interface DialogueLine {
   text: string;
-  /** Permite trocar o faceset/expressão em cada fala. */
+  /** Só usado se a folha do personagem tiver `isExpressionSheet: true`. */
   face?: MzFacesetRef;
   /** Emote pixelado rápido acima da cabeça do NPC ao exibir esta fala. */
   emote?: NpcEmoteKind;
+  /** Micro-animação sutil do retrato dentro da caixa de diálogo. */
+  mood?: PortraitMood;
 }
 
 export type TimeDialoguePool = Partial<Record<TimeOfDay, DialogueLine[]>>;
 
 export interface TileRef {
-  /** ID do tileset carregado (ex.: 'Outside_A5', 'Outside_B', 'Outside_C', 'Inside_A5'). */
   sheet: string;
-  /** Coluna na grade de 48×48px (0-indexado). */
   tx: number;
-  /** Linha na grade de 48×48px (0-indexado). */
   ty: number;
 }
 
@@ -107,6 +113,12 @@ export interface MapNpcSpawn {
   dialogue?: Array<string | DialogueLine>;
   /** Falas rotativas/contextuais por período do dia (Manhã / Tarde / Noite). */
   dialogueByTime?: TimeDialoguePool;
+}
+
+export interface PlayerAppearance {
+  name: string;
+  character: MzCharacterRef;
+  face?: MzFacesetRef;
 }
 
 export interface LiteraryCharacterSummary {
@@ -181,6 +193,39 @@ export interface QuimeMapData {
     direction: Direction;
   };
   npcs: MapNpcSpawn[];
+}
+
+export type EditorLayer =
+  | 'ground'
+  | 'groundDetails'
+  | 'propsYSort'
+  | 'overhead'
+  | 'collisions'
+  | 'portals';
+
+export type EditorTool = 'brush' | 'eraser' | 'eyedropper';
+
+export interface TileSelection {
+  sheet: string;
+  tx: number;
+  ty: number;
+  tw: number;
+  th: number;
+}
+
+export interface QuimeEditorState {
+  active: boolean;
+  layer: EditorLayer;
+  tool: EditorTool;
+  selection: TileSelection;
+  placingNpcId: string | null;
+}
+
+export interface QuimeProjectSave {
+  version: number;
+  player: PlayerAppearance;
+  maps: Record<string, QuimeMapData>;
+  npcAssignments: Record<string, string>;
 }
 
 export interface InteractionPrompt {

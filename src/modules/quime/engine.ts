@@ -14,6 +14,7 @@ import type {
   MapPortal,
   MapPropInstance,
   NpcEmoteKind,
+  QuimeEditorState,
   QuimeHudState,
   QuimeMapData,
   TimeOfDay,
@@ -59,6 +60,7 @@ export interface QuimeEngineOptions {
   onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
+  onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move') => void;
 }
 
 const PLAYER_SPEED_PX_PER_SEC = 168;
@@ -83,18 +85,21 @@ export class QuimeEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly assets = new MzAssetBank();
-  private readonly playerPath: string;
-  private readonly playerIndex: number;
+  private playerPath: string;
+  private playerIndex: number;
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
+  private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
 
   private map: QuimeMapData;
   private staticColliders: CollisionRect[] = [];
   private runtimeNpcs: RuntimeNpc[] = [];
   private fireflies: Firefly[] = [];
   private characterLinks: Record<string, LiteraryCharacterSummary | undefined> = {};
+  private editorState: QuimeEditorState | null = null;
+  private hoverTile: { tx: number; ty: number } | null = null;
 
   private zoom: ZoomLevel;
   private timeOfDay: TimeOfDay;
@@ -149,6 +154,7 @@ export class QuimeEngine {
     this.onOpenDialogue = options.onOpenDialogue;
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
+    this.onEditorCellAction = options.onEditorCellAction;
 
     this.playerX = (this.map.playerSpawn.tx + 0.5) * this.map.tileSize;
     this.playerY = (this.map.playerSpawn.ty + 0.5) * this.map.tileSize;
@@ -307,6 +313,56 @@ export class QuimeEngine {
 
   setCharacterLinks(links: Record<string, LiteraryCharacterSummary | undefined>): void {
     this.characterLinks = links;
+  }
+
+  setEditorState(editor: QuimeEditorState | null): void {
+    this.editorState = editor;
+    if (editor?.active) {
+      this.isMoving = false;
+    }
+  }
+
+  async setPlayerAppearance(path: string, index: number): Promise<void> {
+    this.playerPath = path;
+    this.playerIndex = index;
+    await this.assets.loadCharacter(path);
+  }
+
+  async replaceCurrentMapData(nextMap: QuimeMapData): Promise<void> {
+    await this.preloadMapAssets(nextMap);
+    if (this.disposed) return;
+    this.map = nextMap;
+    this.staticColliders = this.buildStaticColliders();
+    this.runtimeNpcs = this.buildRuntimeNpcs();
+    this.emitHud();
+  }
+
+  screenToTile(clientX: number, clientY: number): { tx: number; ty: number } | null {
+    const rect = this.canvas.getBoundingClientRect();
+    const wx = (clientX - rect.left) / this.zoom + Math.round(this.camX);
+    const wy = (clientY - rect.top) / this.zoom + Math.round(this.camY);
+    const tx = Math.floor(wx / this.map.tileSize);
+    const ty = Math.floor(wy / this.map.tileSize);
+    if (tx < 0 || ty < 0 || tx >= this.map.width || ty >= this.map.height) return null;
+    return { tx, ty };
+  }
+
+  panByScreenDelta(dxPx: number, dyPx: number): void {
+    this.camX -= dxPx / this.zoom;
+    this.camY -= dyPx / this.zoom;
+  }
+
+  handlePointerHover(clientX: number, clientY: number): void {
+    this.hoverTile = this.screenToTile(clientX, clientY);
+  }
+
+  handleEditorPointer(clientX: number, clientY: number, phase: 'down' | 'move'): void {
+    if (!this.editorState?.active || !this.onEditorCellAction) return;
+    const cell = this.screenToTile(clientX, clientY);
+    this.hoverTile = cell;
+    if (cell) {
+      this.onEditorCellAction(cell.tx, cell.ty, phase);
+    }
   }
 
   setPaused(paused: boolean): void {
@@ -723,6 +779,23 @@ export class QuimeEngine {
       this.portalCooldown = Math.max(0, this.portalCooldown - dt);
     }
 
+    if (this.editorState?.active) {
+      // WASD / Arrows move camera smoothly while in Edit mode
+      const panSpeed = 320 / this.zoom;
+      let px = 0;
+      let py = 0;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) px -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) px += 1;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) py -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) py += 1;
+      if (px !== 0 || py !== 0) {
+        const inv = 1 / Math.hypot(px, py);
+        this.camX += px * inv * panSpeed * dt;
+        this.camY += py * inv * panSpeed * dt;
+      }
+      return;
+    }
+
     this.updateNpcs(dt);
 
     if (!this.paused) {
@@ -895,6 +968,18 @@ export class QuimeEngine {
       ctx.fillStyle = '#d97706';
       ctx.fillRect(bx + 9, by + 3, 2, 6);
       ctx.fillRect(bx + 9, by + 10, 2, 2);
+    } else if (kind === 'question') {
+      ctx.fillStyle = '#7c3aed';
+      ctx.fillRect(bx + 7, by + 3, 6, 2);
+      ctx.fillRect(bx + 11, by + 5, 2, 2);
+      ctx.fillRect(bx + 9, by + 7, 2, 2);
+      ctx.fillRect(bx + 9, by + 10, 2, 2);
+    } else if (kind === 'sweat') {
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(bx + 9, by + 3, 2, 2);
+      ctx.fillRect(bx + 8, by + 5, 4, 3);
+      ctx.fillRect(bx + 7, by + 8, 6, 3);
+      ctx.fillRect(bx + 9, by + 11, 2, 1);
     }
   }
 
@@ -1064,27 +1149,80 @@ export class QuimeEngine {
       ctx.drawImage(asset.source, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
     }
 
-    if (this.showDebugHitboxes) {
-      ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
-      ctx.fillStyle = 'rgba(248, 113, 113, 0.16)';
-      ctx.lineWidth = 1;
-      for (const c of this.staticColliders) {
-        ctx.fillRect(c.x, c.y, c.w, c.h);
-        ctx.strokeRect(c.x, c.y, c.w, c.h);
+    const editing = Boolean(this.editorState?.active);
+    if (this.showDebugHitboxes || editing) {
+      if (editing) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx <= this.map.width; gx++) {
+          ctx.beginPath();
+          ctx.moveTo(gx * t, 0);
+          ctx.lineTo(gx * t, this.map.height * t);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy <= this.map.height; gy++) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy * t);
+          ctx.lineTo(this.map.width * t, gy * t);
+          ctx.stroke();
+        }
       }
-      if (this.map.portals) {
+
+      if (this.showDebugHitboxes || this.editorState?.layer === 'collisions') {
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.24)';
+        ctx.lineWidth = 1;
+        for (const c of this.staticColliders) {
+          ctx.fillRect(c.x, c.y, c.w, c.h);
+          ctx.strokeRect(c.x, c.y, c.w, c.h);
+        }
+      }
+
+      if (this.map.portals && (this.showDebugHitboxes || this.editorState?.layer === 'portals')) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.26)';
         for (const p of this.map.portals) {
           ctx.fillRect(p.tx * t, p.ty * t, p.tw * t, p.th * t);
           ctx.strokeRect(p.tx * t, p.ty * t, p.tw * t, p.th * t);
         }
       }
-      const pRect = this.getFootRect(this.playerX, this.playerY);
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.95)';
-      ctx.fillStyle = 'rgba(52, 211, 153, 0.28)';
-      ctx.fillRect(pRect.x, pRect.y, pRect.w, pRect.h);
-      ctx.strokeRect(pRect.x, pRect.y, pRect.w, pRect.h);
+
+      if (this.showDebugHitboxes) {
+        const pRect = this.getFootRect(this.playerX, this.playerY);
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.95)';
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.28)';
+        ctx.fillRect(pRect.x, pRect.y, pRect.w, pRect.h);
+        ctx.strokeRect(pRect.x, pRect.y, pRect.w, pRect.h);
+      }
+    }
+
+    if (editing && this.hoverTile && this.editorState) {
+      const sel = this.editorState.selection;
+      const bw =
+        this.editorState.placingNpcId ||
+        this.editorState.layer === 'collisions' ||
+        this.editorState.layer === 'portals'
+          ? 1
+          : sel.tw;
+      const bh =
+        this.editorState.placingNpcId ||
+        this.editorState.layer === 'collisions' ||
+        this.editorState.layer === 'portals'
+          ? 1
+          : sel.th;
+      ctx.strokeStyle = this.editorState.placingNpcId
+        ? '#f59e0b'
+        : this.editorState.tool === 'eraser'
+          ? '#f87171'
+          : '#34d399';
+      ctx.fillStyle = this.editorState.placingNpcId
+        ? 'rgba(245, 158, 11, 0.22)'
+        : this.editorState.tool === 'eraser'
+          ? 'rgba(248, 113, 113, 0.20)'
+          : 'rgba(52, 211, 153, 0.18)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(this.hoverTile.tx * t, this.hoverTile.ty * t, bw * t, bh * t);
+      ctx.strokeRect(this.hoverTile.tx * t, this.hoverTile.ty * t, bw * t, bh * t);
     }
 
     // Lighting before floating pixel bubbles so indicators stay crisp & readable

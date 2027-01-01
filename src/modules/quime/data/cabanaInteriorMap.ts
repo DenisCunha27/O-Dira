@@ -266,7 +266,7 @@ export const CABANA_INTERIOR_MAP: QuimeMapData = {
       id: 'npc-lina',
       name: 'Lina',
       character: { path: '/assets/quime/characters/People1.png', index: 3 },
-      face: { path: '/assets/quime/faces/People1.png', index: 3 },
+      face: { path: '/assets/quime/faces/People1.png', index: 3, isExpressionSheet: false },
       x: 8.8 * TILE,
       y: 4.3 * TILE,
       direction: 'left',
@@ -279,21 +279,21 @@ export const CABANA_INTERIOR_MAP: QuimeMapData = {
       ],
       dialogueByTime: {
         manha: [
-          { text: 'Bom dia! Acabei de passar um chá de camomila bem cheiroso.', emote: 'heart' },
+          { text: 'Bom dia! Acabei de passar um chá de camomila bem cheiroso.', emote: 'heart', mood: 'happy' },
           {
             text: 'Os livros da estante direita guardam mapas antigos do vale.',
-            face: { path: '/assets/quime/faces/People1.png', index: 0 },
+            emote: 'dots',
           },
         ],
         tarde: [
-          { text: 'A luz da janela nessa hora é perfeita para ler um capítulo.' },
+          { text: 'A luz da janela nessa hora é perfeita para ler um capítulo.', mood: 'happy' },
           { text: 'O relógio de pêndulo faz a tarde passar mais devagar.' },
         ],
         noite: [
-          { text: 'Lá fora esfriou, né? Ainda bem que a lareira está acesa.', emote: 'music' },
+          { text: 'Lá fora esfriou, né? Ainda bem que a lareira está acesa.', emote: 'music', mood: 'happy' },
           {
             text: 'Se quiser descansar, a cama ao lado é toda sua.',
-            face: { path: '/assets/quime/faces/People1.png', index: 0 },
+            emote: 'heart',
           },
         ],
       },

@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { getQuimeMapById } from './data/mapRegistry';
 import { QuimeEngine } from './engine';
 import { generateNpcLineWithGemma } from './gemmaDialogue';
 import type {
@@ -7,6 +6,8 @@ import type {
   LiteraryCharacterSummary,
   MapPortal,
   NpcEmoteKind,
+  PlayerAppearance,
+  QuimeEditorState,
   QuimeHudState,
   QuimeMapData,
   TimeOfDay,
@@ -14,15 +15,16 @@ import type {
 } from './types';
 
 export interface QuimeCanvasProps {
-  initialMap: QuimeMapData;
-  playerCharacterPath: string;
-  playerCharacterIndex: number;
+  currentMap: QuimeMapData;
+  allMaps: Record<string, QuimeMapData>;
+  player: PlayerAppearance;
   zoom: ZoomLevel;
   timeOfDay: TimeOfDay;
   showDebugHitboxes: boolean;
   dialogueOpen: boolean;
   gemmaEnabled: boolean;
   characterLinks: Record<string, LiteraryCharacterSummary | undefined>;
+  editor: QuimeEditorState;
   emoteTrigger: { npcId: string; kind: NpcEmoteKind; seq: number } | null;
   recenterSignal: number;
   interactSignal: number;
@@ -30,18 +32,20 @@ export interface QuimeCanvasProps {
   onHudUpdate: (hud: QuimeHudState) => void;
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
+  onEditorCellAction: (tx: number, ty: number, phase: 'down' | 'move') => void;
 }
 
 export function QuimeCanvas({
-  initialMap,
-  playerCharacterPath,
-  playerCharacterIndex,
+  currentMap,
+  allMaps,
+  player,
   zoom,
   timeOfDay,
   showDebugHitboxes,
   dialogueOpen,
   gemmaEnabled,
   characterLinks,
+  editor,
   emoteTrigger,
   recenterSignal,
   interactSignal,
@@ -49,15 +53,25 @@ export function QuimeCanvas({
   onHudUpdate,
   onOpenDialogue,
   onPortalTransition,
+  onEditorCellAction,
 }: QuimeCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<QuimeEngine | null>(null);
+  const activeMapIdRef = useRef(currentMap.id);
+  const allMapsRef = useRef(allMaps);
+  const isPaintingRef = useRef(false);
+  const isPanningRef = useRef<{ x: number; y: number } | null>(null);
+
   const onOpenDialogueRef = useRef(onOpenDialogue);
   const onPortalTransitionRef = useRef(onPortalTransition);
+  const onEditorCellActionRef = useRef(onEditorCellAction);
   const gemmaEnabledRef = useRef(gemmaEnabled);
+
+  allMapsRef.current = allMaps;
   onOpenDialogueRef.current = onOpenDialogue;
   onPortalTransitionRef.current = onPortalTransition;
+  onEditorCellActionRef.current = onEditorCellAction;
   gemmaEnabledRef.current = gemmaEnabled;
 
   useEffect(() => {
@@ -67,17 +81,18 @@ export function QuimeCanvas({
 
     const engine = new QuimeEngine({
       canvas,
-      map: initialMap,
-      playerCharacterPath,
-      playerCharacterIndex,
+      map: currentMap,
+      playerCharacterPath: player.character.path,
+      playerCharacterIndex: player.character.index,
       initialZoom: zoom,
       initialTimeOfDay: timeOfDay,
       onHudUpdate,
       onOpenDialogue: (d) => onOpenDialogueRef.current(d),
       onPortalEnter: (portal) => {
-        const nextMap = getQuimeMapById(portal.targetMapId);
+        const nextMap = allMapsRef.current[portal.targetMapId];
         if (!nextMap) return;
         onPortalTransitionRef.current(portal, async () => {
+          activeMapIdRef.current = nextMap.id;
           await engine.switchMap(
             nextMap,
             portal.targetTx,
@@ -94,6 +109,9 @@ export function QuimeCanvas({
           timeOfDay: currentTime,
           mapName,
         });
+      },
+      onEditorCellAction: (tx, ty, phase) => {
+        onEditorCellActionRef.current(tx, ty, phase);
       },
     });
     engineRef.current = engine;
@@ -115,11 +133,10 @@ export function QuimeCanvas({
       }
     };
 
-    const onKeyUp = (e: KeyboardEvent) => {
-      engine.handleKeyUp(e.code);
-    };
-
+    const onKeyUp = (e: KeyboardEvent) => engine.handleKeyUp(e.code);
     const onBlur = () => {
+      isPaintingRef.current = false;
+      isPanningRef.current = null;
       engine.clearKeys();
     };
 
@@ -137,9 +154,30 @@ export function QuimeCanvas({
       engine.dispose();
       engineRef.current = null;
     };
-    // Inicializa uma única vez; trocas de mapa acontecem via engine.switchMap()
+    // Inicializa uma única vez; atualizações de mapa/sprite passam pelos métodos dedicados do engine
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialMap, playerCharacterPath, playerCharacterIndex]);
+  }, []);
+
+  // Sincroniza troca de mapa (seletor no editor) ou edições no mapa atual
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (activeMapIdRef.current !== currentMap.id) {
+      activeMapIdRef.current = currentMap.id;
+      void engine.switchMap(
+        currentMap,
+        currentMap.playerSpawn.tx,
+        currentMap.playerSpawn.ty,
+        currentMap.playerSpawn.direction
+      );
+    } else {
+      void engine.replaceCurrentMapData(currentMap);
+    }
+  }, [currentMap]);
+
+  useEffect(() => {
+    void engineRef.current?.setPlayerAppearance(player.character.path, player.character.index);
+  }, [player.character.path, player.character.index]);
 
   useEffect(() => {
     engineRef.current?.setZoom(zoom);
@@ -162,6 +200,10 @@ export function QuimeCanvas({
   }, [characterLinks]);
 
   useEffect(() => {
+    engineRef.current?.setEditorState(editor);
+  }, [editor]);
+
+  useEffect(() => {
     engineRef.current?.setVirtualDirection(virtualDir.dx, virtualDir.dy);
   }, [virtualDir]);
 
@@ -172,15 +214,11 @@ export function QuimeCanvas({
   }, [emoteTrigger]);
 
   useEffect(() => {
-    if (recenterSignal > 0) {
-      engineRef.current?.recenter();
-    }
+    if (recenterSignal > 0) engineRef.current?.recenter();
   }, [recenterSignal]);
 
   useEffect(() => {
-    if (interactSignal > 0) {
-      engineRef.current?.interact();
-    }
+    if (interactSignal > 0) engineRef.current?.interact();
   }, [interactSignal]);
 
   return (
@@ -190,10 +228,49 @@ export function QuimeCanvas({
     >
       <canvas
         ref={canvasRef}
-        onClick={(e) => engineRef.current?.handleCanvasClick(e.clientX, e.clientY)}
-        className="block w-full h-full cursor-pointer"
+        onContextMenu={(e) => {
+          if (editor.active) e.preventDefault();
+        }}
+        onPointerDown={(e) => {
+          if (!editor.active) return;
+          if (e.button === 1 || e.button === 2 || e.altKey) {
+            isPanningRef.current = { x: e.clientX, y: e.clientY };
+            return;
+          }
+          isPaintingRef.current = true;
+          engineRef.current?.handleEditorPointer(e.clientX, e.clientY, 'down');
+        }}
+        onPointerMove={(e) => {
+          if (!editor.active) return;
+          if (isPanningRef.current) {
+            engineRef.current?.panByScreenDelta(
+              e.clientX - isPanningRef.current.x,
+              e.clientY - isPanningRef.current.y
+            );
+            isPanningRef.current = { x: e.clientX, y: e.clientY };
+            return;
+          }
+          if (isPaintingRef.current) {
+            engineRef.current?.handleEditorPointer(e.clientX, e.clientY, 'move');
+          } else {
+            engineRef.current?.handlePointerHover(e.clientX, e.clientY);
+          }
+        }}
+        onPointerUp={() => {
+          isPaintingRef.current = false;
+          isPanningRef.current = null;
+        }}
+        onPointerLeave={() => {
+          isPaintingRef.current = false;
+          isPanningRef.current = null;
+        }}
+        onClick={(e) => {
+          if (editor.active) return;
+          engineRef.current?.handleCanvasClick(e.clientX, e.clientY);
+        }}
+        className={`block w-full h-full ${editor.active ? 'cursor-crosshair' : 'cursor-pointer'}`}
         style={{ imageRendering: 'pixelated' }}
-        aria-label={`Mapa jogável de Quimê: ${initialMap.name}`}
+        aria-label={`Mapa jogável de Quimê: ${currentMap.name}`}
       />
     </div>
   );
