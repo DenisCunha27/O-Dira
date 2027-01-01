@@ -186,6 +186,7 @@ export function QuimeModuleView({
   const [remotePlayers, setRemotePlayers] = useState<RemotePlayerSnapshot[]>([]);
   const [cloudHouses, setCloudHouses] = useState<Record<string, QuimeHouseRecord>>({});
   const [cloudPublicMaps, setCloudPublicMaps] = useState<Record<string, QuimeMapData>>({});
+  const [dirtyMapIds, setDirtyMapIds] = useState<Record<string, true>>({});
   const [localSpeechTrigger, setLocalSpeechTrigger] = useState<{ text: string; seq: number } | null>(null);
   const [localEmoteTrigger, setLocalEmoteTrigger] = useState<{ kind: NpcEmoteKind; seq: number } | null>(null);
   const [adminPublishToast, setAdminPublishToast] = useState<string | null>(null);
@@ -223,12 +224,20 @@ export function QuimeModuleView({
   const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
 
   // Merge local official maps + Admin-published cloud maps + dynamic Residential Neighborhood + per-user Houses
+  // IMPORTANT: Local edits marked dirty (e.g. while Admin edits before clicking CloudUpload) take precedence over cloud snapshots!
   const allRuntimeMaps = useMemo<Record<string, QuimeMapData>>(() => {
     const merged: Record<string, QuimeMapData> = {
       ...save.maps,
-      ...cloudPublicMaps,
     };
-    const baseResidential = cloudPublicMaps[AREA_RESIDENCIAL_MAP.id] ?? save.maps[AREA_RESIDENCIAL_MAP.id] ?? AREA_RESIDENCIAL_MAP;
+    for (const [id, pubMap] of Object.entries(cloudPublicMaps)) {
+      if (!dirtyMapIds[id]) {
+        merged[id] = pubMap;
+      }
+    }
+    const baseResidential =
+      dirtyMapIds[AREA_RESIDENCIAL_MAP.id]
+        ? save.maps[AREA_RESIDENCIAL_MAP.id] ?? AREA_RESIDENCIAL_MAP
+        : cloudPublicMaps[AREA_RESIDENCIAL_MAP.id] ?? save.maps[AREA_RESIDENCIAL_MAP.id] ?? AREA_RESIDENCIAL_MAP;
     merged[AREA_RESIDENCIAL_MAP.id] = buildMultiplayerResidentialMap(
       baseResidential,
       cloudHouses,
@@ -236,12 +245,11 @@ export function QuimeModuleView({
     );
     for (const house of Object.values(cloudHouses)) {
       const hMapId = makeHouseMapId(house.ownerUid);
-      // If it's the current user's own house and they already have local unsaved edits in save.maps, prefer local while editing
       const localHouse = house.ownerUid === authUser?.uid ? save.maps[hMapId] : undefined;
-      merged[hMapId] = localHouse ?? house.map;
+      merged[hMapId] = dirtyMapIds[hMapId] && localHouse ? localHouse : localHouse ?? house.map;
     }
     return merged;
-  }, [save.maps, cloudPublicMaps, cloudHouses, authUser?.uid]);
+  }, [save.maps, cloudPublicMaps, cloudHouses, dirtyMapIds, authUser?.uid]);
 
   const currentMap = allRuntimeMaps[activeMapId] ?? allRuntimeMaps[VILA_QUIME_MAP.id] ?? VILA_QUIME_MAP;
   const canEditCurrentMap = canUserEditQuimeMap(currentMap, authUser);
@@ -383,13 +391,17 @@ export function QuimeModuleView({
   const mutateCurrentMap = useCallback(
     (updater: (prev: QuimeMapData) => QuimeMapData, pushUndo = true) => {
       if (!canUserEditQuimeMap(currentMap, authUser)) return;
+      setDirtyMapIds((prev) => (prev[activeMapId] ? prev : { ...prev, [activeMapId]: true }));
       setSave((prev) => {
-        const target = prev.maps[activeMapId] ?? allRuntimeMaps[activeMapId];
-        if (!target) return prev;
+        const baseSource =
+          dirtyMapIds[activeMapId]
+            ? prev.maps[activeMapId] ?? allRuntimeMaps[activeMapId]
+            : allRuntimeMaps[activeMapId] ?? prev.maps[activeMapId];
+        if (!baseSource) return prev;
         if (pushUndo) {
-          setUndoStack((stack) => [...stack.slice(-24), cloneData(target)]);
+          setUndoStack((stack) => [...stack.slice(-24), cloneData(baseSource)]);
         }
-        const nextMap = updater(cloneData(target));
+        const nextMap = updater(cloneData(baseSource));
 
         // Auto-sync user's own house interior edits to Firestore (debounced 700ms)
         const ownerUid = getHouseOwnerUidFromMap(nextMap);
@@ -412,7 +424,7 @@ export function QuimeModuleView({
         };
       });
     },
-    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap]
+    [activeMapId, allRuntimeMaps, authUser, cloudHouses, currentMap, dirtyMapIds]
   );
 
   const handleUndo = useCallback(() => {
@@ -969,6 +981,15 @@ export function QuimeModuleView({
     if (!isAdmin || !authUser || currentMap.id.startsWith(HOUSE_MAP_PREFIX)) return;
     const ok = await publishGlobalMapAsAdmin(authUser, currentMap, weather, timeOfDay);
     void publishGlobalWeatherAsAdmin(authUser, weather, timeOfDay);
+    if (ok) {
+      setCloudPublicMaps((prev) => ({ ...prev, [currentMap.id]: currentMap }));
+      setDirtyMapIds((prev) => {
+        if (!prev[currentMap.id]) return prev;
+        const next = { ...prev };
+        delete next[currentMap.id];
+        return next;
+      });
+    }
     setAdminPublishToast(ok ? 'MAPA GLOBAL PUBLICADO!' : 'FALHA AO PUBLICAR');
     playPixelSfx(ok ? 'win' : 'hit');
     window.setTimeout(() => setAdminPublishToast(null), 2600);
