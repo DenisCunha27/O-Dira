@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Clock,
@@ -10,6 +10,12 @@ import {
   Swords,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import {
+  advanceMultiSeatTurn,
+  PLAYER_SEAT_PALETTE,
+  scaleCoopRpgBossAndHeroHp,
+} from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 type PresetId = '4x3' | '4x4' | '6x4';
@@ -48,7 +54,33 @@ interface CardItem {
   symbolId: SymbolId;
   label: string;
   matched: boolean;
+  matchedBySeat?: number;
   rpgEffect: RpgCardEffect;
+}
+
+interface MemoryOnlineState {
+  presetId: PresetId;
+  mode: GameMode;
+  cards: CardItem[];
+  flippedIndices: number[];
+  isChecking: boolean;
+  moves: number;
+  combo: number;
+  maxCombo: number;
+  score: number;
+  elapsedSec: number;
+  timeLeft: number;
+  timeUp: boolean;
+  activeTurnSeat: number;
+  pairsBySeat: Record<number, number>;
+  pointsBySeat: Record<number, number>;
+  bossIdx: number;
+  bossHp: number;
+  bossMaxHp: number;
+  heroHp: number;
+  heroMaxHp: number;
+  heroShield: number;
+  battleLog: string;
 }
 
 interface RpgBoss {
@@ -483,6 +515,7 @@ function PixelBar({
 }
 
 export function MemoryMinigame() {
+  const stationCtx = useMinigameStationContext();
   const [preset, setPreset] = useState<MemoryPreset>(MEMORY_PRESETS[1]);
   const [mode, setMode] = useState<GameMode>('livre');
 
@@ -498,10 +531,17 @@ export function MemoryMinigame() {
   const [isChecking, setIsChecking] = useState(false);
   const [bestByPreset, setBestByPreset] = useState<BestMovesByPreset>(() => readBestMovesMap());
 
+  // Multiplayer 2-4p Turn & Score State
+  const [activeTurnSeat, setActiveTurnSeat] = useState<number>(0);
+  const [pairsBySeat, setPairsBySeat] = useState<Record<number, number>>({});
+  const [pointsBySeat, setPointsBySeat] = useState<Record<number, number>>({});
+
   // RPG Battle State
   const [bossIdx, setBossIdx] = useState(0);
   const [bossHp, setBossHp] = useState(RPG_BOSSES[0].maxHp);
+  const [bossMaxHp, setBossMaxHp] = useState(RPG_BOSSES[0].maxHp);
   const [heroHp, setHeroHp] = useState(100);
+  const [heroMaxHp, setHeroMaxHp] = useState(100);
   const [heroShield, setHeroShield] = useState(0);
   const [battleLog, setBattleLog] = useState('Combine pares para atacar, curar ou erguer escudo!');
   const [bossHit, setBossHit] = useState(false);
@@ -511,6 +551,22 @@ export function MemoryMinigame() {
   const hitTimerRef = useRef<number | null>(null);
   const uidCounterRef = useRef<number>(100);
   const recordedWinRef = useRef(false);
+  const appliedRemoteSeqRef = useRef(0);
+
+  const isOnline = stationCtx.onlineActive;
+  const occupiedSeats = useMemo(
+    () => stationCtx.seats.map((s) => s.seatIndex).sort((a, b) => a - b),
+    [stationCtx.seats],
+  );
+  const isMyOnlineTurn =
+    isOnline &&
+    stationCtx.seats.length >= 2 &&
+    stationCtx.mySeatIndex >= 0 &&
+    stationCtx.mySeatIndex === activeTurnSeat;
+  const activeSeatMember =
+    stationCtx.seats.find((s) => s.seatIndex === activeTurnSeat) ??
+    stationCtx.seats[0] ??
+    null;
 
   const currentBoss = RPG_BOSSES[bossIdx];
   const matchedPairs = cards.reduce((acc, c) => acc + (c.matched ? 1 : 0), 0) / 2;
@@ -542,9 +598,18 @@ export function MemoryMinigame() {
     return () => clearPendingTimers();
   }, [clearPendingTimers]);
 
-  // Countdown & elapsed clock
+  // If the current activeTurnSeat player leaves mid-game, automatically advance turn to next occupied seat
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost || occupiedSeats.length === 0) return;
+    if (!occupiedSeats.includes(activeTurnSeat)) {
+      setActiveTurnSeat(advanceMultiSeatTurn(occupiedSeats, activeTurnSeat, false));
+    }
+  }, [activeTurnSeat, isOnline, occupiedSeats, stationCtx.isHost]);
+
+  // Countdown & elapsed clock (Host authoritative when Online)
   useEffect(() => {
     if (!hasStarted || isStopped) return;
+    if (isOnline && !stationCtx.isHost) return;
     const intervalId = window.setInterval(() => {
       setElapsedSec((prev) => prev + 1);
       if (mode === 'relogio') {
@@ -558,11 +623,11 @@ export function MemoryMinigame() {
       }
     }, 1000);
     return () => window.clearInterval(intervalId);
-  }, [hasStarted, isStopped, mode]);
+  }, [hasStarted, isOnline, isStopped, mode, stationCtx.isHost]);
 
-  // Record best moves on victory (non-RPG or final victory)
+  // Record best moves on solo victory
   useEffect(() => {
-    if (!isVictory || recordedWinRef.current || mode === 'rpg') return;
+    if (!isVictory || recordedWinRef.current || mode === 'rpg' || isOnline) return;
     recordedWinRef.current = true;
     setBestByPreset((prev) => {
       const currentBest = prev[preset.id];
@@ -573,7 +638,109 @@ export function MemoryMinigame() {
       }
       return prev;
     });
-  }, [isVictory, mode, moves, preset.id]);
+  }, [isOnline, isVictory, mode, moves, preset.id]);
+
+  // Hydrate non-host from online station state
+  useEffect(() => {
+    if (!isOnline || !stationCtx.station?.stateJson) return;
+    if (stationCtx.isHost && appliedRemoteSeqRef.current > 0) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as MemoryOnlineState;
+      if (!parsed || !Array.isArray(parsed.cards)) return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      const foundPreset =
+        MEMORY_PRESETS.find((p) => p.id === parsed.presetId) ?? MEMORY_PRESETS[1];
+      setPreset(foundPreset);
+      setMode(parsed.mode);
+      setCards(parsed.cards);
+      setFlippedIndices(parsed.flippedIndices ?? []);
+      setIsChecking(Boolean(parsed.isChecking));
+      setMoves(parsed.moves ?? 0);
+      setCombo(parsed.combo ?? 0);
+      setMaxCombo(parsed.maxCombo ?? 0);
+      setScore(parsed.score ?? 0);
+      setElapsedSec(parsed.elapsedSec ?? 0);
+      setTimeLeft(parsed.timeLeft ?? foundPreset.timeLimitSec);
+      setTimeUp(Boolean(parsed.timeUp));
+      setActiveTurnSeat(parsed.activeTurnSeat ?? 0);
+      setPairsBySeat(parsed.pairsBySeat ?? {});
+      setPointsBySeat(parsed.pointsBySeat ?? {});
+      setBossIdx(parsed.bossIdx ?? 0);
+      setBossHp(parsed.bossHp ?? RPG_BOSSES[0].maxHp);
+      setBossMaxHp(parsed.bossMaxHp ?? RPG_BOSSES[0].maxHp);
+      setHeroHp(parsed.heroHp ?? 100);
+      setHeroMaxHp(parsed.heroMaxHp ?? 100);
+      setHeroShield(parsed.heroShield ?? 0);
+      setBattleLog(parsed.battleLog ?? '');
+    } catch {
+      // ignore malformed remote payload
+    }
+  }, [
+    isOnline,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
+
+  // Host publishes authoritative state
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    const payload: MemoryOnlineState = {
+      presetId: preset.id,
+      mode,
+      cards,
+      flippedIndices,
+      isChecking,
+      moves,
+      combo,
+      maxCombo,
+      score,
+      elapsedSec,
+      timeLeft,
+      timeUp,
+      activeTurnSeat,
+      pairsBySeat,
+      pointsBySeat,
+      bossIdx,
+      bossHp,
+      bossMaxHp,
+      heroHp,
+      heroMaxHp,
+      heroShield,
+      battleLog,
+    };
+    stationCtx.publishHostState(
+      isStopped ? 'finished' : stationCtx.seats.length >= 2 ? 'playing' : 'waiting',
+      payload,
+    );
+  }, [
+    activeTurnSeat,
+    battleLog,
+    bossHp,
+    bossIdx,
+    bossMaxHp,
+    cards,
+    combo,
+    elapsedSec,
+    flippedIndices,
+    heroHp,
+    heroMaxHp,
+    heroShield,
+    isChecking,
+    isOnline,
+    isStopped,
+    maxCombo,
+    mode,
+    moves,
+    pairsBySeat,
+    pointsBySeat,
+    preset.id,
+    score,
+    stationCtx,
+    timeLeft,
+    timeUp,
+  ]);
 
   const startSession = useCallback(
     (
@@ -605,112 +772,224 @@ export function MemoryMinigame() {
         setMoves(0);
         setMaxCombo(0);
         setScore(0);
+        setPairsBySeat({});
+        setPointsBySeat({});
       }
 
+      const partyCount = isOnline ? Math.max(2, stationCtx.seats.length) : 1;
+      const scaled = scaleCoopRpgBossAndHeroHp(targetBoss.maxHp, partyCount);
+      const firstSeat = occupiedSeats[0] ?? 0;
+      setActiveTurnSeat(firstSeat);
       setBossIdx(clampedBossIdx);
-      setBossHp(targetBoss.maxHp);
-      setHeroHp(100);
+      setBossMaxHp(scaled.bossMaxHp);
+      setBossHp(scaled.bossMaxHp);
+      setHeroMaxHp(scaled.heroMaxHp);
+      setHeroHp(scaled.heroMaxHp);
       setHeroShield(0);
-      setBattleLog(`${targetBoss.name} (${targetBoss.element}) surgiu!`);
+      setBattleLog(
+        isOnline && nextMode === 'rpg'
+          ? `Raid Co-op ${partyCount}P vs ${targetBoss.name} (${targetBoss.element})!`
+          : `${targetBoss.name} (${targetBoss.element}) surgiu!`,
+      );
     },
-    [clearPendingTimers, mode, preset],
+    [clearPendingTimers, isOnline, mode, occupiedSeats, preset, stationCtx.seats.length],
   );
 
-  const handleCardClick = (index: number) => {
-    if (isChecking || isStopped) return;
-    const targetCard = cards[index];
-    if (!targetCard || targetCard.matched) return;
-    if (flippedIndices.includes(index)) return;
+  const applyCardFlipForSeat = useCallback(
+    (index: number, actingSeat: number) => {
+      if (isChecking || isStopped) return;
+      const targetCard = cards[index];
+      if (!targetCard || targetCard.matched) return;
+      if (flippedIndices.includes(index)) return;
 
-    const nextFlipped = [...flippedIndices, index];
-    setFlippedIndices(nextFlipped);
+      const nextFlipped = [...flippedIndices, index];
+      setFlippedIndices(nextFlipped);
 
-    if (nextFlipped.length < 2) return;
+      if (nextFlipped.length < 2) return;
 
-    const [firstIdx, secondIdx] = nextFlipped;
-    const firstCard = cards[firstIdx];
-    const secondCard = cards[secondIdx];
-    setMoves((m) => m + 1);
+      const [firstIdx, secondIdx] = nextFlipped;
+      const firstCard = cards[firstIdx];
+      const secondCard = cards[secondIdx];
+      setMoves((m) => m + 1);
 
-    if (firstCard && secondCard && firstCard.symbolId === secondCard.symbolId) {
-      const nextCombo = combo + 1;
-      setCombo(nextCombo);
-      setMaxCombo((prev) => Math.max(prev, nextCombo));
-      setScore((s) => s + 100 * nextCombo);
+      if (firstCard && secondCard && firstCard.symbolId === secondCard.symbolId) {
+        const nextCombo = combo + 1;
+        const gainedPts = 100 * nextCombo;
+        setCombo(nextCombo);
+        setMaxCombo((prev) => Math.max(prev, nextCombo));
+        setScore((s) => s + gainedPts);
+        setPairsBySeat((prev) => ({
+          ...prev,
+          [actingSeat]: (prev[actingSeat] ?? 0) + 1,
+        }));
+        setPointsBySeat((prev) => ({
+          ...prev,
+          [actingSeat]: (prev[actingSeat] ?? 0) + gainedPts,
+        }));
 
-      if (mode === 'relogio' && nextCombo >= 2) {
-        setTimeLeft((prev) => Math.min(preset.timeLimitSec, prev + 2));
+        if (mode === 'relogio' && nextCombo >= 2) {
+          setTimeLeft((prev) => Math.min(preset.timeLimitSec, prev + 2));
+        }
+
+        const actorLabel =
+          isOnline
+            ? stationCtx.seats.find((s) => s.seatIndex === actingSeat)?.name ?? `P${actingSeat + 1}`
+            : 'Herói';
+
+        let defeatedBossNow = false;
+        if (mode === 'rpg') {
+          if (firstCard.rpgEffect === 'heal') {
+            setHeroHp((hp) => Math.min(heroMaxHp, hp + 22));
+            setBattleLog(`${actorLabel}: Poção de Cura! +22 HP (${nextCombo}x).`);
+          } else if (firstCard.rpgEffect === 'shield') {
+            setHeroShield((sh) => Math.min(80, sh + 20));
+            setBattleLog(`${actorLabel}: Escudo Arcano! +20 barreira (${nextCombo}x).`);
+          } else {
+            const dmg = 18 + nextCombo * 6;
+            const nextBossHp = Math.max(0, bossHp - dmg);
+            defeatedBossNow = nextBossHp <= 0;
+            setBossHp(nextBossHp);
+            setBossHit(true);
+            if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
+            hitTimerRef.current = window.setTimeout(() => setBossHit(false), 260);
+            setBattleLog(`${actorLabel} atacou com ${firstCard.label}: ${dmg} dano (${nextCombo}x)!`);
+          }
+        }
+
+        setIsChecking(true);
+        clearFlipTimer();
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null;
+          const updated = cards.map((card, idx) =>
+            idx === firstIdx || idx === secondIdx
+              ? { ...card, matched: true, matchedBySeat: actingSeat }
+              : card,
+          );
+          const boardCleared = updated.every((c) => c.matched);
+
+          if (mode === 'rpg' && boardCleared && !defeatedBossNow) {
+            const nextUid = uidCounterRef.current;
+            uidCounterRef.current += preset.pairs * 2 + 4;
+            setCards(createShuffledDeck(preset.pairs, nextUid));
+            setBattleLog('Baralho renovado! Continuem atacando o chefe!');
+          } else {
+            setCards(updated);
+          }
+          setFlippedIndices([]);
+          setIsChecking(false);
+          if (isOnline) {
+            setActiveTurnSeat((cur) =>
+              advanceMultiSeatTurn(occupiedSeats, cur, true),
+            );
+          }
+        }, 260);
+        return;
       }
 
-      let defeatedBossNow = false;
+      // Mismatch
+      setCombo(0);
       if (mode === 'rpg') {
-        if (firstCard.rpgEffect === 'heal') {
-          setHeroHp((hp) => Math.min(100, hp + 22));
-          setBattleLog(`Poção de Cura! +22 HP restaurados (${nextCombo}x).`);
-        } else if (firstCard.rpgEffect === 'shield') {
-          setHeroShield((sh) => Math.min(60, sh + 20));
-          setBattleLog(`Escudo Arcano! +20 de barreira (${nextCombo}x).`);
-        } else {
-          const dmg = 18 + nextCombo * 6;
-          const nextBossHp = Math.max(0, bossHp - dmg);
-          defeatedBossNow = nextBossHp <= 0;
-          setBossHp(nextBossHp);
-          setBossHit(true);
-          if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
-          hitTimerRef.current = window.setTimeout(() => setBossHit(false), 260);
-          setBattleLog(`Ataque de ${firstCard.label}! ${dmg} de dano (${nextCombo}x)!`);
-        }
+        const incoming = currentBoss.atk;
+        const absorbed = Math.min(heroShield, incoming);
+        const hpDamage = incoming - absorbed;
+        setHeroShield((sh) => Math.max(0, sh - absorbed));
+        setHeroHp((hp) => Math.max(0, hp - hpDamage));
+        setHeroHit(true);
+        if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
+        hitTimerRef.current = window.setTimeout(() => setHeroHit(false), 260);
+        setBattleLog(
+          absorbed > 0
+            ? `${currentBoss.name} atacou! Escudo absorveu ${absorbed}, -${hpDamage} HP.`
+            : `${currentBoss.name} contra-atacou e causou ${hpDamage} de dano!`,
+        );
       }
 
       setIsChecking(true);
       clearFlipTimer();
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
-        const updated = cards.map((card, idx) =>
-          idx === firstIdx || idx === secondIdx ? { ...card, matched: true } : card,
-        );
-        const boardCleared = updated.every((c) => c.matched);
-
-        if (mode === 'rpg' && boardCleared && !defeatedBossNow) {
-          const nextUid = uidCounterRef.current;
-          uidCounterRef.current += preset.pairs * 2 + 4;
-          setCards(createShuffledDeck(preset.pairs, nextUid));
-          setBattleLog('Baralho renovado! Continue atacando o chefe!');
-        } else {
-          setCards(updated);
-        }
         setFlippedIndices([]);
         setIsChecking(false);
-      }, 260);
+        if (isOnline) {
+          setActiveTurnSeat((cur) =>
+            advanceMultiSeatTurn(occupiedSeats, cur, false),
+          );
+        }
+      }, 640);
+    },
+    [
+      bossHp,
+      cards,
+      clearFlipTimer,
+      combo,
+      currentBoss.atk,
+      currentBoss.name,
+      flippedIndices,
+      heroMaxHp,
+      heroShield,
+      isChecking,
+      isOnline,
+      isStopped,
+      mode,
+      occupiedSeats,
+      preset.pairs,
+      preset.timeLimitSec,
+      stationCtx.seats,
+    ],
+  );
+
+  const handleCardClick = (index: number) => {
+    if (isOnline) {
+      if (!isMyOnlineTurn) return;
+      if (!stationCtx.isHost) {
+        stationCtx.sendClientAction('memory_flip', { index });
+        return;
+      }
+      applyCardFlipForSeat(index, stationCtx.mySeatIndex);
       return;
     }
-
-    // Mismatch
-    setCombo(0);
-    if (mode === 'rpg') {
-      const incoming = currentBoss.atk;
-      const absorbed = Math.min(heroShield, incoming);
-      const hpDamage = incoming - absorbed;
-      setHeroShield((sh) => Math.max(0, sh - absorbed));
-      setHeroHp((hp) => Math.max(0, hp - hpDamage));
-      setHeroHit(true);
-      if (hitTimerRef.current !== null) window.clearTimeout(hitTimerRef.current);
-      hitTimerRef.current = window.setTimeout(() => setHeroHit(false), 260);
-      setBattleLog(
-        absorbed > 0
-          ? `${currentBoss.name} atacou! Escudo absorveu ${absorbed}, -${hpDamage} HP.`
-          : `${currentBoss.name} contra-atacou e causou ${hpDamage} de dano!`,
-      );
-    }
-
-    setIsChecking(true);
-    clearFlipTimer();
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      setFlippedIndices([]);
-      setIsChecking(false);
-    }, 640);
+    applyCardFlipForSeat(index, 0);
   };
+
+  // Host processes remote seated players' card flips & restart/next-boss actions
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    return stationCtx.onClientAction((inp) => {
+      const seat = stationCtx.seats.find((s) => s.uid === inp.uid);
+      if (!seat) return;
+      if (inp.actionKind === 'memory_restart' && isStopped) {
+        startSession(preset, mode, 0, false);
+        return;
+      }
+      if (inp.actionKind === 'memory_next_boss' && isVictory && mode === 'rpg' && !isAllCampaignCleared) {
+        startSession(preset, 'rpg', bossIdx + 1, true);
+        return;
+      }
+      if (inp.actionKind === 'memory_flip' && seat.seatIndex === activeTurnSeat) {
+        try {
+          const data = JSON.parse(inp.payloadJson) as { index?: number };
+          if (typeof data.index === 'number' && data.index >= 0 && data.index < cards.length) {
+            applyCardFlipForSeat(data.index, seat.seatIndex);
+          }
+        } catch {
+          // ignore malformed input
+        }
+      }
+    });
+  }, [
+    activeTurnSeat,
+    applyCardFlipForSeat,
+    bossIdx,
+    cards.length,
+    isAllCampaignCleared,
+    isOnline,
+    isStopped,
+    isVictory,
+    mode,
+    preset,
+    startSession,
+    stationCtx,
+  ]);
 
   const stars =
     mode === 'rpg'
@@ -756,9 +1035,10 @@ export function MemoryMinigame() {
                 <button
                   key={p.id}
                   type="button"
+                  disabled={isOnline && !stationCtx.isHost}
                   onClick={() => startSession(p, mode, 0, false)}
                   aria-pressed={active}
-                  className={`px-2 py-1 text-[10px] font-bold tabular-nums cursor-pointer ${
+                  className={`px-2 py-1 text-[10px] font-bold tabular-nums cursor-pointer disabled:opacity-45 ${
                     active ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
                   }`}
                 >
@@ -771,9 +1051,16 @@ export function MemoryMinigame() {
           <AccessibleTooltip content="Reiniciar jogo da memória" side="left">
             <button
               type="button"
-              onClick={() => startSession(preset, mode, 0, false)}
+              disabled={isOnline && !stationCtx.isHost && !isStopped}
+              onClick={() => {
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('memory_restart', {});
+                  return;
+                }
+                startSession(preset, mode, 0, false);
+              }}
               aria-label="Reiniciar jogo da memória"
-              className="quime-pixel-btn h-7 w-7 inline-flex items-center justify-center cursor-pointer"
+              className="quime-pixel-btn h-7 w-7 inline-flex items-center justify-center cursor-pointer disabled:opacity-45"
             >
               <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={2} />
             </button>
@@ -789,21 +1076,23 @@ export function MemoryMinigame() {
       >
         <button
           type="button"
+          disabled={isOnline && !stationCtx.isHost}
           onClick={() => startSession(preset, 'livre', 0, false)}
           aria-pressed={mode === 'livre'}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
             mode === 'livre' ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
           }`}
         >
           <Sparkles className="w-3 h-3 pointer-events-none" strokeWidth={2} />
-          <span>Livre</span>
+          <span>{isOnline ? 'Duelo Pares' : 'Livre'}</span>
         </button>
 
         <button
           type="button"
+          disabled={isOnline && !stationCtx.isHost}
           onClick={() => startSession(preset, 'relogio', 0, false)}
           aria-pressed={mode === 'relogio'}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
             mode === 'relogio' ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
           }`}
         >
@@ -813,16 +1102,61 @@ export function MemoryMinigame() {
 
         <button
           type="button"
+          disabled={isOnline && !stationCtx.isHost}
           onClick={() => startSession(preset, 'rpg', 0, false)}
           aria-pressed={mode === 'rpg'}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
             mode === 'rpg' ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
           }`}
         >
           <Swords className="w-3 h-3 pointer-events-none" strokeWidth={2} />
-          <span>Batalha RPG</span>
+          <span>{isOnline ? 'Raid Co-op RPG' : 'Batalha RPG'}</span>
         </button>
       </div>
+
+      {/* Online 2-4p Turn & Live Scoreboard Strip */}
+      {isOnline && (
+        <div className="mt-2.5 quime-pixel-panel-dark p-2 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[10px] font-bold">
+            <span className="uppercase text-amber-200">
+              {stationCtx.seats.length < 2
+                ? 'Aguardando 2º jogador sentar na mesa (2–4P)...'
+                : isMyOnlineTurn
+                  ? 'Sua vez! Vire 2 cartas (acertou = joga de novo)'
+                  : `Vez de ${activeSeatMember?.name ?? 'Jogador'}`}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {stationCtx.seats.map((member) => {
+              const isTurn = member.seatIndex === activeTurnSeat && stationCtx.seats.length >= 2;
+              const pPairs = pairsBySeat[member.seatIndex] ?? 0;
+              const pPts = pointsBySeat[member.seatIndex] ?? 0;
+              return (
+                <div
+                  key={member.uid}
+                  className={`px-2 py-1 border text-[10px] font-bold flex items-center justify-between gap-1 ${
+                    isTurn
+                      ? 'bg-[#281e15] border-amber-300 text-amber-100'
+                      : 'bg-[#120d0a] border-[#3c2d21] text-amber-100/75'
+                  }`}
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <span
+                      className="w-2 h-2 border border-[#090705] shrink-0"
+                      style={{ backgroundColor: member.color }}
+                    />
+                    <span className="truncate">{member.name}</span>
+                  </span>
+                  <span className="text-emerald-300 shrink-0">
+                    {pPairs}p · {pPts}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* RPG Boss Battle HUD */}
       {mode === 'rpg' && (
@@ -833,10 +1167,10 @@ export function MemoryMinigame() {
               <div className="flex items-center justify-between text-[10px] font-bold mb-1">
                 <span className="inline-flex items-center gap-1 text-emerald-300">
                   <Heart className="w-3 h-3 pointer-events-none" strokeWidth={2} />
-                  <span>Herói</span>
+                  <span>{isOnline ? 'Equipe' : 'Herói'}</span>
                 </span>
                 <span className="tabular-nums text-amber-50">
-                  {heroHp}/100
+                  {heroHp}/{heroMaxHp}
                   {heroShield > 0 && (
                     <span className="ml-1 inline-flex items-center gap-0.5 text-sky-300">
                       <Shield className="w-2.5 h-2.5 pointer-events-none" strokeWidth={2} />+{heroShield}
@@ -844,7 +1178,7 @@ export function MemoryMinigame() {
                   )}
                 </span>
               </div>
-              <PixelBar value={heroHp} max={100} fillClass="bg-emerald-400" segments={10} />
+              <PixelBar value={heroHp} max={heroMaxHp} fillClass="bg-emerald-400" segments={10} />
             </div>
 
             {/* Pixel Boss Sprite */}
@@ -859,10 +1193,10 @@ export function MemoryMinigame() {
                   {currentBoss.name}
                 </span>
                 <span className="tabular-nums text-amber-50 shrink-0">
-                  {bossHp}/{currentBoss.maxHp}
+                  {bossHp}/{bossMaxHp}
                 </span>
               </div>
-              <PixelBar value={bossHp} max={currentBoss.maxHp} fillClass="bg-rose-400" segments={10} />
+              <PixelBar value={bossHp} max={bossMaxHp} fillClass="bg-rose-400" segments={10} />
             </div>
           </div>
 
@@ -969,13 +1303,27 @@ export function MemoryMinigame() {
                 key={card.uid}
                 type="button"
                 onClick={() => handleCardClick(index)}
-                disabled={isFlipped || isChecking || isStopped}
+                disabled={
+                  isFlipped ||
+                  isChecking ||
+                  isStopped ||
+                  (isOnline && !isMyOnlineTurn)
+                }
                 aria-label={
                   isFlipped
                     ? `Carta ${index + 1}: ${card.label}${card.matched ? ' (combinada)' : ''}`
                     : `Carta ${index + 1} virada para baixo`
                 }
                 aria-pressed={isFlipped}
+                style={
+                  isOnline && card.matched && card.matchedBySeat !== undefined
+                    ? {
+                        borderColor:
+                          PLAYER_SEAT_PALETTE[card.matchedBySeat] ??
+                          PLAYER_SEAT_PALETTE[0],
+                      }
+                    : undefined
+                }
                 className={`relative aspect-square flex flex-col items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer disabled:cursor-default ${
                   card.matched
                     ? 'quime-pixel-slot-active'
@@ -1054,7 +1402,21 @@ export function MemoryMinigame() {
                   ? isAllCampaignCleared
                     ? 'Todos os 3 Chefes Derrotados!'
                     : `${currentBoss.name} Derrotado!`
-                  : 'Vale Completo!'}
+                  : isOnline && stationCtx.seats.length >= 2
+                    ? (() => {
+                        const ranked = [...stationCtx.seats].sort(
+                          (a, b) =>
+                            (pairsBySeat[b.seatIndex] ?? 0) -
+                              (pairsBySeat[a.seatIndex] ?? 0) ||
+                            (pointsBySeat[b.seatIndex] ?? 0) -
+                              (pointsBySeat[a.seatIndex] ?? 0),
+                        );
+                        const top = ranked[0];
+                        return top
+                          ? `Vitória de ${top.name} (${pairsBySeat[top.seatIndex] ?? 0} pares)!`
+                          : 'Vale Completo!';
+                      })()
+                    : 'Vale Completo!'}
               </span>
               <span className="inline-flex items-center gap-0.5" aria-label={`${stars} de 3 estrelas`}>
                 {[1, 2, 3].map((n) => (
@@ -1070,8 +1432,15 @@ export function MemoryMinigame() {
           {mode === 'rpg' && !isAllCampaignCleared ? (
             <button
               type="button"
-              onClick={() => startSession(preset, 'rpg', bossIdx + 1, true)}
-              className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer shrink-0"
+              disabled={isOnline && stationCtx.isSpectator}
+              onClick={() => {
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('memory_next_boss', {});
+                  return;
+                }
+                startSession(preset, 'rpg', bossIdx + 1, true);
+              }}
+              className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer shrink-0 disabled:opacity-45"
             >
               <Swords className="w-3 h-3 pointer-events-none" strokeWidth={2} />
               <span>Próximo Chefe</span>
@@ -1079,8 +1448,15 @@ export function MemoryMinigame() {
           ) : (
             <button
               type="button"
-              onClick={() => startSession(preset, mode, 0, false)}
-              className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer shrink-0"
+              disabled={isOnline && stationCtx.isSpectator}
+              onClick={() => {
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('memory_restart', {});
+                  return;
+                }
+                startSession(preset, mode, 0, false);
+              }}
+              className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-bold uppercase cursor-pointer shrink-0 disabled:opacity-45"
             >
               <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={2} />
               <span>{mode === 'rpg' ? 'Nova Campanha' : 'Jogar de novo'}</span>

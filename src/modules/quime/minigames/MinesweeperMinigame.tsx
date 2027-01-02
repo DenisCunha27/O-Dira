@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Flag, Pickaxe, Radar, RotateCcw, Shield, Sparkles, Swords, Trophy } from 'lucide-react';
 import { PixelIconButton } from '../components/PixelUi';
+import { PLAYER_SEAT_PALETTE } from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 type PresetKey = 'iniciante' | 'medio' | 'mestre';
@@ -19,9 +21,23 @@ interface CellState {
   isMine: boolean;
   isRevealed: boolean;
   mark: CellMark;
+  markedBySeat?: number;
   adjacentMines: number;
   exploded: boolean;
   loot?: DungeonLootKind;
+}
+
+interface MinesweeperOnlineState {
+  preset: PresetKey;
+  dungeonMode: boolean;
+  board: CellState[];
+  status: GameStatus;
+  elapsedSec: number;
+  hearts: number;
+  hasShield: boolean;
+  radarCharges: number;
+  dungeonLog: string;
+  clearedBySeat: Record<number, number>;
 }
 
 type RecordsMap = Record<PresetKey, number | null>;
@@ -330,6 +346,7 @@ function PixelLootSvg({ kind }: { kind: DungeonLootKind }) {
 }
 
 export function MinesweeperMinigame() {
+  const stationCtx = useMinigameStationContext();
   const [preset, setPreset] = useState<PresetKey>('iniciante');
   const config = PRESETS[preset];
 
@@ -339,6 +356,7 @@ export function MinesweeperMinigame() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [records, setRecords] = useState<RecordsMap>(() => readStoredRecords());
   const [justSetRecord, setJustSetRecord] = useState(false);
+  const [clearedBySeat, setClearedBySeat] = useState<Record<number, number>>({});
 
   // Dungeon Roguelike state
   const [dungeonMode, setDungeonMode] = useState(false);
@@ -351,6 +369,10 @@ export function MinesweeperMinigame() {
     'Masmorra ativa: 3 corações. Busque Radar, Poção e Escudo.',
   );
 
+  const appliedRemoteSeqRef = useRef(0);
+  const isOnline = stationCtx.onlineActive;
+  const canActOnline = !isOnline || (stationCtx.mySeatIndex >= 0 && !stationCtx.isSpectator);
+
   const flagCount = board.reduce((acc, cell) => acc + (cell.mark === 'flag' ? 1 : 0), 0);
   const remainingMines = config.mines - flagCount;
   const revealedSafeCount = board.reduce(
@@ -359,14 +381,81 @@ export function MinesweeperMinigame() {
   );
   const totalSafeCells = config.size * config.size - config.mines;
 
-  // Running timer while playing
+  // Running timer while playing (Host authoritative when Online)
   useEffect(() => {
     if (status !== 'playing') return;
+    if (isOnline && !stationCtx.isHost) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => Math.min(999, prev + 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [status]);
+  }, [isOnline, stationCtx.isHost, status]);
+
+  // Hydrate non-host from online station state
+  useEffect(() => {
+    if (!isOnline || !stationCtx.station?.stateJson) return;
+    if (stationCtx.isHost && appliedRemoteSeqRef.current > 0) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as MinesweeperOnlineState;
+      if (!parsed || !Array.isArray(parsed.board)) return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      setPreset(parsed.preset);
+      setDungeonMode(Boolean(parsed.dungeonMode));
+      setBoard(parsed.board);
+      setStatus(parsed.status);
+      setElapsedSec(parsed.elapsedSec ?? 0);
+      setHearts(parsed.hearts ?? 3);
+      setHasShield(Boolean(parsed.hasShield));
+      setRadarCharges(parsed.radarCharges ?? 1);
+      setDungeonLog(parsed.dungeonLog ?? '');
+      setClearedBySeat(parsed.clearedBySeat ?? {});
+    } catch {
+      // ignore malformed remote payload
+    }
+  }, [
+    isOnline,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
+
+  // Host publishes authoritative state
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    const payload: MinesweeperOnlineState = {
+      preset,
+      dungeonMode,
+      board,
+      status,
+      elapsedSec,
+      hearts,
+      hasShield,
+      radarCharges,
+      dungeonLog,
+      clearedBySeat,
+    };
+    const st =
+      status === 'won' || status === 'lost'
+        ? 'finished'
+        : status === 'playing' || stationCtx.seats.length >= 2
+          ? 'playing'
+          : 'waiting';
+    stationCtx.publishHostState(st, payload);
+  }, [
+    board,
+    clearedBySeat,
+    dungeonLog,
+    dungeonMode,
+    elapsedSec,
+    hasShield,
+    hearts,
+    isOnline,
+    preset,
+    radarCharges,
+    stationCtx,
+    status,
+  ]);
 
   const recordWin = useCallback(
     (targetPreset: PresetKey, seconds: number) => {
@@ -400,6 +489,7 @@ export function MinesweeperMinigame() {
       setRadarCharges(1);
       setRadarActive(false);
       setBoardShaking(false);
+      setClearedBySeat({});
       setDungeonLog('Masmorra ativa: 3 corações. Busque Radar, Poção e Escudo.');
     },
     [dungeonMode, preset],
@@ -427,16 +517,31 @@ export function MinesweeperMinigame() {
     }
   }, []);
 
+  const cycleMarkAtForSeat = useCallback(
+    (index: number, seatIdx: number) => {
+      if (status === 'won' || status === 'lost') return;
+      setBoard((prev) => {
+        const target = prev[index];
+        if (!target || target.isRevealed) return prev;
+        const next = prev.map((cell) => ({ ...cell }));
+        const cur = next[index].mark;
+        const nextMark: CellMark =
+          cur === 'none' ? 'flag' : cur === 'flag' ? 'question' : 'none';
+        next[index].mark = nextMark;
+        next[index].markedBySeat = nextMark === 'none' ? undefined : seatIdx;
+        return next;
+      });
+    },
+    [status],
+  );
+
   const cycleMarkAt = (index: number) => {
-    if (status === 'won' || status === 'lost') return;
-    setBoard((prev) => {
-      const target = prev[index];
-      if (!target || target.isRevealed) return prev;
-      const next = prev.map((cell) => ({ ...cell }));
-      const cur = next[index].mark;
-      next[index].mark = cur === 'none' ? 'flag' : cur === 'flag' ? 'question' : 'none';
-      return next;
-    });
+    if (!canActOnline) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ms_mark', { index });
+      return;
+    }
+    cycleMarkAtForSeat(index, Math.max(0, stationCtx.mySeatIndex));
   };
 
   const finalizeIfWon = useCallback(
@@ -459,174 +564,305 @@ export function MinesweeperMinigame() {
     [elapsedSec, preset, recordWin, totalSafeCells],
   );
 
-  const executeRadarAt = (centerIndex: number) => {
-    if (!dungeonMode || !radarActive || radarCharges <= 0 || status !== 'playing') return;
+  const executeRadarAtForSeat = useCallback(
+    (centerIndex: number, seatIdx: number) => {
+      if (!dungeonMode || radarCharges <= 0 || status !== 'playing') return;
 
-    const workingBoard = board.map((cell) => ({ ...cell }));
-    const centerRow = Math.floor(centerIndex / config.size);
-    const centerCol = centerIndex % config.size;
-    let sealedCount = 0;
+      const beforeRevealed = board.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      const workingBoard = board.map((cell) => ({ ...cell }));
+      const centerRow = Math.floor(centerIndex / config.size);
+      const centerCol = centerIndex % config.size;
+      let sealedCount = 0;
 
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
-        const nr = centerRow + dr;
-        const nc = centerCol + dc;
-        if (nr < 0 || nr >= config.size || nc < 0 || nc >= config.size) continue;
-        const idx = nr * config.size + nc;
-        const cell = workingBoard[idx];
-        if (!cell || cell.isRevealed) continue;
-        if (cell.isMine) {
-          if (cell.mark !== 'flag') {
-            cell.mark = 'flag';
-            sealedCount++;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nr = centerRow + dr;
+          const nc = centerCol + dc;
+          if (nr < 0 || nr >= config.size || nc < 0 || nc >= config.size) continue;
+          const idx = nr * config.size + nc;
+          const cell = workingBoard[idx];
+          if (!cell || cell.isRevealed) continue;
+          if (cell.isMine) {
+            if (cell.mark !== 'flag') {
+              cell.mark = 'flag';
+              cell.markedBySeat = seatIdx;
+              sealedCount++;
+            }
+          } else {
+            floodReveal(workingBoard, idx, config.size);
           }
-        } else {
-          floodReveal(workingBoard, idx, config.size);
         }
       }
-    }
 
-    setRadarActive(false);
-    setRadarCharges((v) => Math.max(0, v - 1));
-    setDungeonLog(`Radar 3×3: ${sealedCount} monstro(s) selado(s) na área!`);
-
-    if (!finalizeIfWon(workingBoard)) {
-      setBoard(workingBoard);
-    }
-  };
-
-  const revealAt = (index: number) => {
-    if (status === 'won' || status === 'lost') return;
-
-    if (dungeonMode && radarActive && radarCharges > 0 && status === 'playing') {
-      executeRadarAt(index);
-      return;
-    }
-
-    const currentCell = board[index];
-    if (!currentCell || currentCell.isRevealed || currentCell.mark === 'flag') return;
-
-    const wasIdle = status === 'idle';
-    const workingBoard = wasIdle
-      ? populateMinesSafely(board, config.size, config.mines, index)
-      : board.map((cell) => ({ ...cell }));
-
-    const target = workingBoard[index];
-    if (!target) return;
-
-    if (target.isMine) {
-      if (dungeonMode && !wasIdle) {
-        if (hasShield) {
-          setHasShield(false);
-          target.mark = 'flag';
-          setBoard(workingBoard);
-          setDungeonLog('Escudo Arcano bloqueou o monstro e selou a casa!');
-          return;
-        }
-        if (hearts > 1) {
-          const nextHearts = hearts - 1;
-          setHearts(nextHearts);
-          target.mark = 'flag';
-          setBoard(workingBoard);
-          triggerShake();
-          setDungeonLog(`Monstro! -1 coração (${nextHearts} restante(s)) · Casa selada.`);
-          return;
-        }
-        setHearts(0);
+      const afterRevealed = workingBoard.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      if (afterRevealed > beforeRevealed) {
+        setClearedBySeat((prev) => ({
+          ...prev,
+          [seatIdx]: (prev[seatIdx] ?? 0) + (afterRevealed - beforeRevealed),
+        }));
       }
 
-      target.exploded = true;
-      for (const cell of workingBoard) {
-        if (cell.isMine) cell.isRevealed = true;
+      setRadarActive(false);
+      setRadarCharges((v) => Math.max(0, v - 1));
+      setDungeonLog(`Radar 3×3: ${sealedCount} monstro(s) selado(s) na área!`);
+
+      if (!finalizeIfWon(workingBoard)) {
+        setBoard(workingBoard);
       }
-      setBoard(workingBoard);
-      setStatus('lost');
-      if (dungeonMode) {
-        setDungeonLog('Sem corações! A masmorra desabou.');
-      }
-      return;
-    }
+    },
+    [board, config.size, dungeonMode, finalizeIfWon, radarCharges, status],
+  );
 
-    floodReveal(workingBoard, index, config.size);
+  const revealAtForSeat = useCallback(
+    (index: number, seatIdx: number) => {
+      if (status === 'won' || status === 'lost') return;
 
-    if (finalizeIfWon(workingBoard)) return;
+      const currentCell = board[index];
+      if (!currentCell || currentCell.isRevealed || currentCell.mark === 'flag') return;
 
-    if (dungeonMode && !wasIdle) {
-      maybeGrantDungeonLoot(target);
-    }
+      const wasIdle = status === 'idle';
+      const beforeRevealed = board.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      const workingBoard = wasIdle
+        ? populateMinesSafely(board, config.size, config.mines, index)
+        : board.map((cell) => ({ ...cell }));
 
-    setBoard(workingBoard);
-    setStatus('playing');
-  };
-
-  const chordAt = (index: number) => {
-    if (status !== 'playing') return;
-    const cell = board[index];
-    if (!cell || !cell.isRevealed || cell.adjacentMines <= 0) return;
-
-    const neighbors = getNeighborIndices(index, config.size);
-    const flaggedCount = neighbors.reduce(
-      (acc, nIdx) => acc + (board[nIdx].mark === 'flag' ? 1 : 0),
-      0,
-    );
-    if (flaggedCount !== cell.adjacentMines) return;
-
-    const unflagged = neighbors.filter(
-      (nIdx) => !board[nIdx].isRevealed && board[nIdx].mark !== 'flag',
-    );
-    if (unflagged.length === 0) return;
-
-    const workingBoard = board.map((c) => ({ ...c }));
-    let curHearts = hearts;
-    let curShield = hasShield;
-    let lost = false;
-
-    for (const nIdx of unflagged) {
-      const target = workingBoard[nIdx];
-      if (!target || target.isRevealed || target.mark === 'flag') continue;
+      const target = workingBoard[index];
+      if (!target) return;
 
       if (target.isMine) {
-        if (dungeonMode) {
-          if (curShield) {
-            curShield = false;
+        if (dungeonMode && !wasIdle) {
+          if (hasShield) {
+            setHasShield(false);
             target.mark = 'flag';
-            setDungeonLog('Escudo Arcano bloqueou o monstro durante chording!');
-            continue;
+            target.markedBySeat = seatIdx;
+            setBoard(workingBoard);
+            setDungeonLog('Escudo Arcano bloqueou o monstro e selou a casa!');
+            return;
           }
-          if (curHearts > 1) {
-            curHearts -= 1;
+          if (hearts > 1) {
+            const nextHearts = hearts - 1;
+            setHearts(nextHearts);
             target.mark = 'flag';
+            target.markedBySeat = seatIdx;
+            setBoard(workingBoard);
             triggerShake();
-            setDungeonLog(`Chording encontrou monstro! -1 coração (${curHearts} restante(s)).`);
-            continue;
+            setDungeonLog(`Monstro! -1 coração (${nextHearts} restante(s)) · Casa selada.`);
+            return;
           }
-          curHearts = 0;
+          setHearts(0);
         }
+
         target.exploded = true;
-        lost = true;
-        break;
+        for (const cell of workingBoard) {
+          if (cell.isMine) cell.isRevealed = true;
+        }
+        setBoard(workingBoard);
+        setStatus('lost');
+        if (dungeonMode) {
+          setDungeonLog('Sem corações! A masmorra desabou.');
+        }
+        return;
       }
 
-      floodReveal(workingBoard, nIdx, config.size);
-    }
-
-    if (dungeonMode) {
-      setHearts(curHearts);
-      setHasShield(curShield);
-    }
-
-    if (lost) {
-      for (const c of workingBoard) {
-        if (c.isMine) c.isRevealed = true;
+      floodReveal(workingBoard, index, config.size);
+      const afterRevealed = workingBoard.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      if (afterRevealed > beforeRevealed) {
+        setClearedBySeat((prev) => ({
+          ...prev,
+          [seatIdx]: (prev[seatIdx] ?? 0) + (afterRevealed - beforeRevealed),
+        }));
       }
+
+      if (finalizeIfWon(workingBoard)) return;
+
+      if (dungeonMode && !wasIdle) {
+        maybeGrantDungeonLoot(target);
+      }
+
       setBoard(workingBoard);
-      setStatus('lost');
+      setStatus('playing');
+    },
+    [
+      board,
+      config.mines,
+      config.size,
+      dungeonMode,
+      finalizeIfWon,
+      hasShield,
+      hearts,
+      maybeGrantDungeonLoot,
+      status,
+      triggerShake,
+    ],
+  );
+
+  const revealAt = (index: number) => {
+    if (!canActOnline) return;
+    if (dungeonMode && radarActive && radarCharges > 0 && status === 'playing') {
+      if (isOnline && !stationCtx.isHost) {
+        setRadarActive(false);
+        stationCtx.sendClientAction('ms_radar', { index });
+        return;
+      }
+      executeRadarAtForSeat(index, Math.max(0, stationCtx.mySeatIndex));
       return;
     }
-
-    if (finalizeIfWon(workingBoard)) return;
-    setBoard(workingBoard);
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ms_reveal', { index });
+      return;
+    }
+    revealAtForSeat(index, Math.max(0, stationCtx.mySeatIndex));
   };
+
+  const chordAtForSeat = useCallback(
+    (index: number, seatIdx: number) => {
+      if (status !== 'playing') return;
+      const cell = board[index];
+      if (!cell || !cell.isRevealed || cell.adjacentMines <= 0) return;
+
+      const neighbors = getNeighborIndices(index, config.size);
+      const flaggedCount = neighbors.reduce(
+        (acc, nIdx) => acc + (board[nIdx].mark === 'flag' ? 1 : 0),
+        0,
+      );
+      if (flaggedCount !== cell.adjacentMines) return;
+
+      const unflagged = neighbors.filter(
+        (nIdx) => !board[nIdx].isRevealed && board[nIdx].mark !== 'flag',
+      );
+      if (unflagged.length === 0) return;
+
+      const beforeRevealed = board.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      const workingBoard = board.map((c) => ({ ...c }));
+      let curHearts = hearts;
+      let curShield = hasShield;
+      let lost = false;
+
+      for (const nIdx of unflagged) {
+        const target = workingBoard[nIdx];
+        if (!target || target.isRevealed || target.mark === 'flag') continue;
+
+        if (target.isMine) {
+          if (dungeonMode) {
+            if (curShield) {
+              curShield = false;
+              target.mark = 'flag';
+              target.markedBySeat = seatIdx;
+              setDungeonLog('Escudo Arcano bloqueou o monstro durante chording!');
+              continue;
+            }
+            if (curHearts > 1) {
+              curHearts -= 1;
+              target.mark = 'flag';
+              target.markedBySeat = seatIdx;
+              triggerShake();
+              setDungeonLog(`Chording encontrou monstro! -1 coração (${curHearts} restante(s)).`);
+              continue;
+            }
+            curHearts = 0;
+          }
+          target.exploded = true;
+          lost = true;
+          break;
+        }
+
+        floodReveal(workingBoard, nIdx, config.size);
+      }
+
+      if (dungeonMode) {
+        setHearts(curHearts);
+        setHasShield(curShield);
+      }
+
+      if (lost) {
+        for (const c of workingBoard) {
+          if (c.isMine) c.isRevealed = true;
+        }
+        setBoard(workingBoard);
+        setStatus('lost');
+        return;
+      }
+
+      const afterRevealed = workingBoard.reduce(
+        (acc, c) => acc + (c.isRevealed && !c.isMine ? 1 : 0),
+        0,
+      );
+      if (afterRevealed > beforeRevealed) {
+        setClearedBySeat((prev) => ({
+          ...prev,
+          [seatIdx]: (prev[seatIdx] ?? 0) + (afterRevealed - beforeRevealed),
+        }));
+      }
+
+      if (finalizeIfWon(workingBoard)) return;
+      setBoard(workingBoard);
+    },
+    [board, config.size, dungeonMode, finalizeIfWon, hasShield, hearts, status, triggerShake],
+  );
+
+  const chordAt = (index: number) => {
+    if (!canActOnline) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ms_chord', { index });
+      return;
+    }
+    chordAtForSeat(index, Math.max(0, stationCtx.mySeatIndex));
+  };
+
+  // Host processes simultaneous 2-4p Co-op reveals, flags, chords, radars, and resets!
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    return stationCtx.onClientAction((inp) => {
+      const seat = stationCtx.seats.find((s) => s.uid === inp.uid);
+      if (!seat) return;
+      if (inp.actionKind === 'ms_reset' && (status === 'won' || status === 'lost')) {
+        resetGame();
+        return;
+      }
+      try {
+        const data = JSON.parse(inp.payloadJson) as { index?: number };
+        if (typeof data.index !== 'number' || data.index < 0 || data.index >= board.length) {
+          return;
+        }
+        if (inp.actionKind === 'ms_reveal') {
+          revealAtForSeat(data.index, seat.seatIndex);
+        } else if (inp.actionKind === 'ms_mark') {
+          cycleMarkAtForSeat(data.index, seat.seatIndex);
+        } else if (inp.actionKind === 'ms_chord') {
+          chordAtForSeat(data.index, seat.seatIndex);
+        } else if (inp.actionKind === 'ms_radar') {
+          executeRadarAtForSeat(data.index, seat.seatIndex);
+        }
+      } catch {
+        // ignore malformed input
+      }
+    });
+  }, [
+    board.length,
+    chordAtForSeat,
+    cycleMarkAtForSeat,
+    executeRadarAtForSeat,
+    isOnline,
+    resetGame,
+    revealAtForSeat,
+    stationCtx,
+    status,
+  ]);
 
   const handleCellClick = (index: number) => {
     if (flagMode && !(dungeonMode && radarActive)) {
@@ -674,26 +910,59 @@ export function MinesweeperMinigame() {
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
+            disabled={isOnline && !stationCtx.isHost}
             onClick={() => resetGame(preset, !dungeonMode)}
             aria-pressed={dungeonMode}
             aria-label={dungeonMode ? 'Desativar Modo Dungeon Roguelike' : 'Ativar Modo Dungeon Roguelike'}
-            className={`px-2 h-7 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+            className={`px-2 h-7 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 ${
               dungeonMode ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
             }`}
           >
             <Swords className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
-            <span>Dungeon</span>
+            <span>{isOnline ? 'Dungeon Co-op' : 'Dungeon'}</span>
           </button>
 
           <PixelIconButton
             label="Reiniciar campo minado"
             size="sm"
-            onClick={() => resetGame()}
+            disabled={isOnline && !stationCtx.isHost && status !== 'won' && status !== 'lost'}
+            onClick={() => {
+              if (isOnline && !stationCtx.isHost) {
+                stationCtx.sendClientAction('ms_reset', {});
+                return;
+              }
+              resetGame();
+            }}
           >
             <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
           </PixelIconButton>
         </div>
       </header>
+
+      {/* Online 2-4p Co-op Squad Contribution Strip */}
+      {isOnline && (
+        <div className="mt-2 quime-pixel-panel-dark px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold">
+          <span className="uppercase text-emerald-300">
+            Esquadrão Co-op ({stationCtx.seats.length}/4)
+          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {stationCtx.seats.map((member) => (
+              <span
+                key={member.uid}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#120d0a] border border-[#3c2d21]"
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                <span
+                  className="w-2 h-2 border border-[#090705]"
+                  style={{ backgroundColor: member.color }}
+                />
+                <span className="max-w-[72px] truncate">{member.name}</span>
+                <span className="text-emerald-300">{clearedBySeat[member.seatIndex] ?? 0}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Preset Selector + Records */}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
@@ -704,9 +973,10 @@ export function MinesweeperMinigame() {
               <button
                 key={key}
                 type="button"
+                disabled={isOnline && !stationCtx.isHost}
                 onClick={() => resetGame(key)}
                 aria-pressed={active}
-                className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
                   active ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
                 }`}
               >
@@ -879,9 +1149,18 @@ export function MinesweeperMinigame() {
                   }
                 }}
                 onContextMenu={(e) => handleContextMenu(e, index)}
-                disabled={isFinished}
+                disabled={isFinished || !canActOnline}
                 aria-label={cellAria}
-                className={`flex items-center justify-center font-bold leading-none tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${cellTextClass} ${cellToneClass} ${
+                style={
+                  isOnline && !cell.isRevealed && cell.mark === 'flag' && cell.markedBySeat !== undefined
+                    ? {
+                        borderColor:
+                          PLAYER_SEAT_PALETTE[cell.markedBySeat] ??
+                          PLAYER_SEAT_PALETTE[0],
+                      }
+                    : undefined
+                }
+                className={`relative flex items-center justify-center font-bold leading-none tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${cellTextClass} ${cellToneClass} ${
                   cell.isRevealed ? 'cursor-default' : 'cursor-pointer'
                 }`}
               >
@@ -944,10 +1223,16 @@ export function MinesweeperMinigame() {
           )}
         </div>
 
-        {(status === 'won' || status === 'lost') && (
+        {(status === 'won' || status === 'lost') && canActOnline && (
           <button
             type="button"
-            onClick={() => resetGame()}
+            onClick={() => {
+              if (isOnline && !stationCtx.isHost) {
+                stationCtx.sendClientAction('ms_reset', {});
+                return;
+              }
+              resetGame();
+            }}
             className="quime-pixel-btn-active px-2.5 py-1 text-[10px] font-bold uppercase cursor-pointer shrink-0"
           >
             Novo jogo

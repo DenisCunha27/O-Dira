@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Flame, Magnet, Play, RotateCcw, Shield, Sparkles, Trophy } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import {
+  generateDeterministicDinoEvent,
+  PLAYER_SEAT_PALETTE,
+  rankDinoRaceRunners,
+  type DinoRaceStandingEntry,
+} from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 type RunnerStatus = 'ready' | 'running' | 'gameover';
@@ -60,6 +67,26 @@ interface Cloud {
   y: number;
   w: number;
   speed: number;
+}
+
+interface RemoteDinoRunner {
+  uid: string;
+  name: string;
+  seatIndex: number;
+  y: number;
+  ducking: boolean;
+  grounded: boolean;
+  alive: boolean;
+  score: number;
+  skinId: string;
+  updatedAtMs: number;
+}
+
+interface OnlineDinoRaceState {
+  raceId: number;
+  raceSeed: number;
+  status: 'waiting' | 'running' | 'finished';
+  standings: Record<string, DinoRaceStandingEntry>;
 }
 
 const CANVAS_W = 480;
@@ -187,29 +214,37 @@ function writeSelectedSkin(skinId: string): void {
   }
 }
 
+function createObstacleFromKind(
+  spawnX: number,
+  kind: ObstacleKind,
+): Obstacle {
+  if (kind === 'ptero-high') {
+    return { x: spawnX, y: GROUND_Y - 36, width: 24, height: 15, kind, wingPhase: 0 };
+  }
+  if (kind === 'ptero-low') {
+    return { x: spawnX, y: GROUND_Y - 18, width: 24, height: 15, kind, wingPhase: 0 };
+  }
+  if (kind === 'cactus-sm') {
+    return { x: spawnX, y: GROUND_Y - 22, width: 12, height: 22, kind, wingPhase: 0 };
+  }
+  if (kind === 'cactus-lg') {
+    return { x: spawnX, y: GROUND_Y - 30, width: 14, height: 30, kind, wingPhase: 0 };
+  }
+  if (kind === 'cactus-pair') {
+    return { x: spawnX, y: GROUND_Y - 24, width: 22, height: 24, kind, wingPhase: 0 };
+  }
+  return { x: spawnX, y: GROUND_Y - 15, width: 20, height: 15, kind: 'rock', wingPhase: 0 };
+}
+
 function createObstacle(spawnX: number, score: number): Obstacle {
   const roll = Math.random();
   if (score >= 60 && roll < 0.34) {
-    const high = Math.random() < 0.55;
-    return {
-      x: spawnX,
-      y: high ? GROUND_Y - 36 : GROUND_Y - 18,
-      width: 24,
-      height: 15,
-      kind: high ? 'ptero-high' : 'ptero-low',
-      wingPhase: 0,
-    };
+    return createObstacleFromKind(spawnX, Math.random() < 0.55 ? 'ptero-high' : 'ptero-low');
   }
-  if (roll < 0.52) {
-    return { x: spawnX, y: GROUND_Y - 22, width: 12, height: 22, kind: 'cactus-sm', wingPhase: 0 };
-  }
-  if (roll < 0.72) {
-    return { x: spawnX, y: GROUND_Y - 30, width: 14, height: 30, kind: 'cactus-lg', wingPhase: 0 };
-  }
-  if (roll < 0.88) {
-    return { x: spawnX, y: GROUND_Y - 24, width: 22, height: 24, kind: 'cactus-pair', wingPhase: 0 };
-  }
-  return { x: spawnX, y: GROUND_Y - 15, width: 20, height: 15, kind: 'rock', wingPhase: 0 };
+  if (roll < 0.52) return createObstacleFromKind(spawnX, 'cactus-sm');
+  if (roll < 0.72) return createObstacleFromKind(spawnX, 'cactus-lg');
+  if (roll < 0.88) return createObstacleFromKind(spawnX, 'cactus-pair');
+  return createObstacleFromKind(spawnX, 'rock');
 }
 
 function drawPixelDino(
@@ -438,7 +473,17 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, nowMs: number): v
 }
 
 export const DinoMinigame: React.FC = () => {
+  const stationCtx = useMinigameStationContext();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stationCtxRef = useRef(stationCtx);
+  stationCtxRef.current = stationCtx;
+  const isOnline = stationCtx.onlineActive;
+  const raceIdRef = useRef<number>(0);
+  const raceSeedRef = useRef<number>(0);
+  const spawnEventIdxRef = useRef<number>(0);
+  const remoteRunnersRef = useRef<Map<string, RemoteDinoRunner>>(new Map());
+  const appliedRemoteSeqRef = useRef<number>(0);
+  const [onlineStandings, setOnlineStandings] = useState<DinoRaceStandingEntry[]>([]);
   const statusRef = useRef<RunnerStatus>('ready');
   const dinoYRef = useRef<number>(GROUND_Y - DINO_STAND_H);
   const dinoVyRef = useRef<number>(0);
@@ -507,7 +552,7 @@ export const DinoMinigame: React.FC = () => {
     popupsRef.current.push({ x, y, text, color, life: 1.05 });
   }, []);
 
-  const resetAndStart = useCallback(() => {
+  const resetAndStart = useCallback((forcedSeed?: number, forcedRaceId?: number) => {
     dinoYRef.current = GROUND_Y - DINO_STAND_H;
     dinoVyRef.current = 0;
     jumpsLeftRef.current = 2;
@@ -518,9 +563,50 @@ export const DinoMinigame: React.FC = () => {
     speedRef.current = BASE_SPEED;
     distanceScoreRef.current = 0;
     biomeRef.current = 'deserto';
-    obstaclesRef.current = [createObstacle(CANVAS_W + 40, 0)];
+    spawnEventIdxRef.current = 0;
+
+    if (stationCtxRef.current.onlineActive) {
+      const nextSeed = forcedSeed ?? Math.floor(Math.random() * 1_000_000_000) + 1;
+      const nextRaceId = forcedRaceId ?? raceIdRef.current + 1;
+      raceSeedRef.current = nextSeed;
+      raceIdRef.current = nextRaceId;
+      const firstEv = generateDeterministicDinoEvent(nextSeed, 0);
+      spawnEventIdxRef.current = 1;
+      obstaclesRef.current = [createObstacleFromKind(CANVAS_W + 40, firstEv.kind)];
+      nextSpawnGapRef.current = firstEv.gapAfterPx;
+      remoteRunnersRef.current.clear();
+
+      if (stationCtxRef.current.isHost && forcedSeed === undefined) {
+        const initStandings: Record<string, DinoRaceStandingEntry> = {};
+        for (const s of stationCtxRef.current.seats) {
+          initStandings[s.uid] = {
+            uid: s.uid,
+            name: s.name,
+            seatIndex: s.seatIndex,
+            score: 0,
+            alive: true,
+          };
+        }
+        const raceState: OnlineDinoRaceState = {
+          raceId: nextRaceId,
+          raceSeed: nextSeed,
+          status: 'running',
+          standings: initStandings,
+        };
+        setOnlineStandings(rankDinoRaceRunners(Object.values(initStandings)));
+        stationCtxRef.current.publishHostState('playing', raceState, true);
+        stationCtxRef.current.sendFastPacket('dino_start', {
+          raceId: nextRaceId,
+          raceSeed: nextSeed,
+        });
+      }
+    } else {
+      raceSeedRef.current = 0;
+      obstaclesRef.current = [createObstacle(CANVAS_W + 40, 0)];
+      nextSpawnGapRef.current = 180;
+    }
+
     pickupsRef.current = [];
-    nextSpawnGapRef.current = 180;
     pickupCooldownRef.current = 2.4;
     bossTimerRef.current = 0;
     bossAttackCdRef.current = 1.4;
@@ -537,6 +623,79 @@ export const DinoMinigame: React.FC = () => {
     setBossActive(false);
     setStatus('running');
   }, []);
+
+  // Listen to fast P2P Dino runner telemetry + race start triggers
+  useEffect(() => {
+    if (!isOnline) {
+      remoteRunnersRef.current.clear();
+      setOnlineStandings([]);
+      return;
+    }
+    const unsubFast = stationCtx.onFastPacket((pkt) => {
+      if (pkt.kind === 'dino_start' && !stationCtxRef.current.isHost) {
+        const seed = typeof pkt.payload.raceSeed === 'number' ? pkt.payload.raceSeed : 0;
+        const rid = typeof pkt.payload.raceId === 'number' ? pkt.payload.raceId : 0;
+        if (seed > 0 && rid > raceIdRef.current) {
+          resetAndStart(seed, rid);
+        }
+      } else if (pkt.kind === 'dino_pose') {
+        const seat = stationCtxRef.current.seats.find((s) => s.uid === pkt.senderUid);
+        const seatIndex =
+          typeof pkt.payload.seatIndex === 'number'
+            ? pkt.payload.seatIndex
+            : seat?.seatIndex ?? 1;
+        remoteRunnersRef.current.set(pkt.senderUid, {
+          uid: pkt.senderUid,
+          name: pkt.senderName,
+          seatIndex,
+          y: typeof pkt.payload.y === 'number' ? pkt.payload.y : GROUND_Y - DINO_STAND_H,
+          ducking: Boolean(pkt.payload.ducking),
+          grounded: Boolean(pkt.payload.grounded),
+          alive: Boolean(pkt.payload.alive),
+          score: typeof pkt.payload.score === 'number' ? pkt.payload.score : 0,
+          skinId: typeof pkt.payload.skinId === 'string' ? pkt.payload.skinId : 'classico',
+          updatedAtMs: Date.now(),
+        });
+      }
+    });
+
+    const unsubActions = stationCtx.onClientAction((inp) => {
+      if (!stationCtxRef.current.isHost) return;
+      if (inp.actionKind === 'dino_restart') {
+        resetAndStart();
+      }
+    });
+
+    return () => {
+      unsubFast();
+      unsubActions();
+    };
+  }, [isOnline, resetAndStart, stationCtx]);
+
+  // Firestore fallback race sync (late joiners / non-WebRTC start)
+  useEffect(() => {
+    if (!isOnline || stationCtx.isHost || !stationCtx.station?.stateJson) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as OnlineDinoRaceState;
+      if (!parsed || typeof parsed.raceSeed !== 'number') return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      if (parsed.raceId > raceIdRef.current && parsed.status === 'running') {
+        resetAndStart(parsed.raceSeed, parsed.raceId);
+      }
+      if (parsed.standings) {
+        setOnlineStandings(rankDinoRaceRunners(Object.values(parsed.standings)));
+      }
+    } catch {
+      // ignore malformed state
+    }
+  }, [
+    isOnline,
+    resetAndStart,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
 
   const triggerJumpOrRestart = useCallback(() => {
     if (statusRef.current === 'ready') {
@@ -615,6 +774,7 @@ export const DinoMinigame: React.FC = () => {
     let rafId = 0;
     let lastTime = performance.now();
     let uiSyncAccum = 0;
+    let netSyncAccum = 0;
 
     const recordGameOver = () => {
       statusRef.current = 'gameover';
@@ -819,6 +979,42 @@ export const DinoMinigame: React.FC = () => {
       const grounded = dinoYRef.current >= GROUND_Y - dinoH - 0.5;
       const stepPhase = Math.floor(groundScrollRef.current / 18);
 
+      // Remote online racers rendered side-by-side on the same track with translucent nameplates
+      if (stationCtxRef.current.onlineActive) {
+        const nowCheck = Date.now();
+        remoteRunnersRef.current.forEach((runner) => {
+          if (nowCheck - runner.updatedAtMs > 12_000) return;
+          const rx = DINO_X + ((runner.seatIndex % 4) + 1) * 14;
+          const rSkin = DINO_SKINS.find((s) => s.id === runner.skinId) ?? DINO_SKINS[0];
+          const seatColor =
+            PLAYER_SEAT_PALETTE[runner.seatIndex] ?? PLAYER_SEAT_PALETTE[1];
+          ctx.save();
+          ctx.globalAlpha = runner.alive ? 0.68 : 0.28;
+          drawPixelDino(
+            ctx,
+            rx,
+            runner.y,
+            runner.ducking,
+            runner.grounded,
+            stepPhase,
+            !runner.alive,
+            { ...rSkin, bodyColor: seatColor },
+            false,
+            false,
+            nowMs,
+          );
+          ctx.globalAlpha = 0.92;
+          ctx.font = 'bold 8px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090705';
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 11, Math.max(12, runner.y - 4));
+          ctx.fillStyle = seatColor;
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 10, Math.max(11, runner.y - 5));
+          ctx.restore();
+        });
+      }
+
+      // Local Dino
       ctx.save();
       if (invulnRef.current > 0 && Math.floor(nowMs / 65) % 2 === 0) {
         ctx.globalAlpha = 0.45;
@@ -840,7 +1036,43 @@ export const DinoMinigame: React.FC = () => {
 
       // Dust particles
       for (const p of dustRef.current) {
-        ctx.save();
+        // Remote online racers rendered side-by-side on the same track with translucent nameplates
+      if (stationCtxRef.current.onlineActive) {
+        const nowCheck = Date.now();
+        remoteRunnersRef.current.forEach((runner) => {
+          if (nowCheck - runner.updatedAtMs > 12_000) return;
+          const rx = DINO_X + ((runner.seatIndex % 4) + 1) * 14;
+          const rSkin = DINO_SKINS.find((s) => s.id === runner.skinId) ?? DINO_SKINS[0];
+          const seatColor =
+            PLAYER_SEAT_PALETTE[runner.seatIndex] ?? PLAYER_SEAT_PALETTE[1];
+          ctx.save();
+          ctx.globalAlpha = runner.alive ? 0.68 : 0.28;
+          drawPixelDino(
+            ctx,
+            rx,
+            runner.y,
+            runner.ducking,
+            runner.grounded,
+            stepPhase,
+            !runner.alive,
+            { ...rSkin, bodyColor: seatColor },
+            false,
+            false,
+            nowMs,
+          );
+          ctx.globalAlpha = 0.92;
+          ctx.font = 'bold 8px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090705';
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 11, Math.max(12, runner.y - 4));
+          ctx.fillStyle = seatColor;
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 10, Math.max(11, runner.y - 5));
+          ctx.restore();
+        });
+      }
+
+      // Local Dino
+      ctx.save();
         ctx.globalAlpha = Math.max(0, p.life * 2.5);
         ctx.fillStyle = p.color;
         ctx.fillRect(Math.round(p.x), Math.round(p.y), 3, 3);
@@ -851,7 +1083,43 @@ export const DinoMinigame: React.FC = () => {
       ctx.font = 'bold 10px "Silkscreen", monospace';
       ctx.textAlign = 'center';
       for (const pp of popupsRef.current) {
-        ctx.save();
+        // Remote online racers rendered side-by-side on the same track with translucent nameplates
+      if (stationCtxRef.current.onlineActive) {
+        const nowCheck = Date.now();
+        remoteRunnersRef.current.forEach((runner) => {
+          if (nowCheck - runner.updatedAtMs > 12_000) return;
+          const rx = DINO_X + ((runner.seatIndex % 4) + 1) * 14;
+          const rSkin = DINO_SKINS.find((s) => s.id === runner.skinId) ?? DINO_SKINS[0];
+          const seatColor =
+            PLAYER_SEAT_PALETTE[runner.seatIndex] ?? PLAYER_SEAT_PALETTE[1];
+          ctx.save();
+          ctx.globalAlpha = runner.alive ? 0.68 : 0.28;
+          drawPixelDino(
+            ctx,
+            rx,
+            runner.y,
+            runner.ducking,
+            runner.grounded,
+            stepPhase,
+            !runner.alive,
+            { ...rSkin, bodyColor: seatColor },
+            false,
+            false,
+            nowMs,
+          );
+          ctx.globalAlpha = 0.92;
+          ctx.font = 'bold 8px "Silkscreen", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090705';
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 11, Math.max(12, runner.y - 4));
+          ctx.fillStyle = seatColor;
+          ctx.fillText(runner.name.slice(0, 7).toUpperCase(), rx + 10, Math.max(11, runner.y - 5));
+          ctx.restore();
+        });
+      }
+
+      // Local Dino
+      ctx.save();
         ctx.globalAlpha = Math.min(1, pp.life * 1.4);
         ctx.fillStyle = '#090705';
         ctx.fillText(pp.text, Math.round(pp.x) + 1, Math.round(pp.y) + 1);
@@ -959,25 +1227,44 @@ export const DinoMinigame: React.FC = () => {
         if (bossTimerRef.current <= 0) {
           const lastObs = nextObstacles[nextObstacles.length - 1];
           if (!lastObs || CANVAS_W - (lastObs.x + lastObs.width) >= nextSpawnGapRef.current) {
-            obstaclesRef.current.push(createObstacle(CANVAS_W + 16, distanceScoreRef.current));
-            const minGap = 110 + (speedRef.current - BASE_SPEED) * 0.34;
-            nextSpawnGapRef.current = minGap + Math.random() * 105;
+            if (stationCtxRef.current.onlineActive && raceSeedRef.current > 0) {
+              const ev = generateDeterministicDinoEvent(
+                raceSeedRef.current,
+                spawnEventIdxRef.current,
+              );
+              spawnEventIdxRef.current += 1;
+              obstaclesRef.current.push(createObstacleFromKind(CANVAS_W + 16, ev.kind));
+              nextSpawnGapRef.current = ev.gapAfterPx;
+              if (ev.pickupKind !== 'none') {
+                pickupsRef.current.push({
+                  x: CANVAS_W + 24,
+                  y: GROUND_Y - ev.pickupYOffset,
+                  kind: ev.pickupKind,
+                });
+              }
+            } else {
+              obstaclesRef.current.push(createObstacle(CANVAS_W + 16, distanceScoreRef.current));
+              const minGap = 110 + (speedRef.current - BASE_SPEED) * 0.34;
+              nextSpawnGapRef.current = minGap + Math.random() * 105;
+            }
           }
         }
 
-        // Pickups spawn
-        pickupCooldownRef.current -= dt;
-        if (pickupCooldownRef.current <= 0) {
-          pickupCooldownRef.current = 3.0 + Math.random() * 2.4;
-          const roll = Math.random();
-          let kind: PickupKind = 'star';
-          if (!shieldRef.current && roll < 0.22) kind = 'shield';
-          else if (magnetTimerRef.current <= 0 && roll >= 0.22 && roll < 0.44) kind = 'magnet';
-          pickupsRef.current.push({
-            x: CANVAS_W + 24,
-            y: GROUND_Y - 26 - Math.random() * 44,
-            kind,
-          });
+        // Pickups spawn (solo uses random cooldown; online uses deterministic event stream above)
+        if (!stationCtxRef.current.onlineActive) {
+          pickupCooldownRef.current -= dt;
+          if (pickupCooldownRef.current <= 0) {
+            pickupCooldownRef.current = 3.0 + Math.random() * 2.4;
+            const roll = Math.random();
+            let kind: PickupKind = 'star';
+            if (!shieldRef.current && roll < 0.22) kind = 'shield';
+            else if (magnetTimerRef.current <= 0 && roll >= 0.22 && roll < 0.44) kind = 'magnet';
+            pickupsRef.current.push({
+              x: CANVAS_W + 24,
+              y: GROUND_Y - 26 - Math.random() * 44,
+              kind,
+            });
+          }
         }
 
         // Collision checks
@@ -1086,6 +1373,47 @@ export const DinoMinigame: React.FC = () => {
         }
         pickupsRef.current = keptPickups;
 
+        // Stream local runner pose at ~20 Hz over P2P + update live 2-4p standings
+        if (stationCtxRef.current.onlineActive) {
+          netSyncAccum += dt;
+          if (netSyncAccum >= 0.055) {
+            netSyncAccum = 0;
+            const curScore = Math.floor(distanceScoreRef.current);
+            const isDuckNow = duckingRef.current && jumpsLeftRef.current === 2;
+            const curH = isDuckNow ? DINO_DUCK_H : DINO_STAND_H;
+            const isGroundedNow = dinoYRef.current >= GROUND_Y - curH - 0.5;
+            stationCtxRef.current.sendFastPacket('dino_pose', {
+              seatIndex: Math.max(0, stationCtxRef.current.mySeatIndex),
+              y: Math.round(dinoYRef.current),
+              ducking: isDuckNow,
+              grounded: isGroundedNow,
+              alive: statusRef.current === 'running',
+              score: curScore,
+              skinId: skinRef.current.id,
+            });
+
+            const entries: DinoRaceStandingEntry[] = [
+              {
+                uid: stationCtxRef.current.myUid,
+                name: stationCtxRef.current.myDisplayName,
+                seatIndex: Math.max(0, stationCtxRef.current.mySeatIndex),
+                score: curScore,
+                alive: statusRef.current === 'running',
+              },
+            ];
+            remoteRunnersRef.current.forEach((r) => {
+              entries.push({
+                uid: r.uid,
+                name: r.name,
+                seatIndex: r.seatIndex,
+                score: r.score,
+                alive: r.alive,
+              });
+            });
+            setOnlineStandings(rankDinoRaceRunners(entries));
+          }
+        }
+
         // Sync score & HUD timers
         uiSyncAccum += dt;
         if (uiSyncAccum >= 0.08) {
@@ -1157,7 +1485,13 @@ export const DinoMinigame: React.FC = () => {
           <AccessibleTooltip content="Reiniciar Jurassir Dino Run" side="bottom">
             <button
               type="button"
-              onClick={resetAndStart}
+              onClick={() => {
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('dino_restart', {});
+                  return;
+                }
+                resetAndStart();
+              }}
               aria-label="Reiniciar Jurassir Dino Run"
               className="quime-pixel-btn w-8 h-8 inline-flex items-center justify-center cursor-pointer"
             >
@@ -1166,6 +1500,42 @@ export const DinoMinigame: React.FC = () => {
           </AccessibleTooltip>
         </div>
       </div>
+
+      {/* Online 2-4p Race Live Standings */}
+      {isOnline && onlineStandings.length > 0 && (
+        <div className="quime-pixel-panel-dark px-2.5 py-1.5 flex flex-col gap-1">
+          <span className="text-[9px] font-bold uppercase text-emerald-300">
+            Corrida Simultânea 2–4P · Mesmos obstáculos
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {onlineStandings.map((r, idx) => (
+              <div
+                key={r.uid}
+                className={`px-2 py-1 border text-[10px] font-bold flex items-center justify-between gap-1 ${
+                  r.alive
+                    ? 'bg-[#120d0a] border-[#3c2d21] text-amber-100'
+                    : 'bg-[#1a0f0f] border-rose-900/60 text-amber-200/60'
+                }`}
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <span
+                    className="w-2 h-2 border border-[#090705] shrink-0"
+                    style={{
+                      backgroundColor:
+                        PLAYER_SEAT_PALETTE[r.seatIndex] ?? PLAYER_SEAT_PALETTE[0],
+                    }}
+                  />
+                  <span className="truncate">
+                    #{idx + 1} {r.name}
+                  </span>
+                </span>
+                <span className="text-emerald-300 shrink-0">{r.score}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Biome / Boss / Powerup Strip */}
       <div className="quime-pixel-panel-dark px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[10px]">

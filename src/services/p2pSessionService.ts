@@ -69,14 +69,50 @@ export type P2pPacket =
       senderName: string;
     }
   | { type: 'file_chunk'; transferId: string; index: number; dataBase64: string }
-  | { type: 'file_complete'; transferId: string };
+  | { type: 'file_complete'; transferId: string }
+  | {
+      type: 'minigame_fast';
+      stationKey: string;
+      senderUid: string;
+      senderName: string;
+      seq: number;
+      kind: string;
+      payload: Record<string, unknown>;
+    };
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ],
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+];
+
+let cachedIceServers: RTCIceServer[] | null = null;
+let cachedIceExpiresAt = 0;
+
+async function resolveRtcConfig(): Promise<RTCConfiguration> {
+  const now = Date.now();
+  if (cachedIceServers && now < cachedIceExpiresAt) {
+    return { iceServers: cachedIceServers };
+  }
+  if (typeof fetch !== 'undefined') {
+    try {
+      const res = await fetch('/api/turn-credentials', { method: 'GET' });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          iceServers?: RTCIceServer[];
+          ttlSec?: number;
+        };
+        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          cachedIceServers = data.iceServers;
+          cachedIceExpiresAt = now + Math.max(60, (data.ttlSec ?? 600) - 60) * 1000;
+          return { iceServers: cachedIceServers };
+        }
+      }
+    } catch {
+      // Fallback to STUN seamlessly
+    }
+  }
+  return { iceServers: DEFAULT_ICE_SERVERS };
+}
 
 function makePeerId(): string {
   return `peer_${Math.random().toString(36).slice(2, 10)}`;
@@ -208,7 +244,9 @@ export class P2pSessionRoom {
     offer: RTCSessionDescriptionInit
   ): Promise<void> {
     if (typeof RTCPeerConnection === 'undefined') return;
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const rtcConfig = await resolveRtcConfig();
+    if (this.closed) return;
+    const pc = new RTCPeerConnection(rtcConfig);
     this.peers.set(guestId, pc);
 
     pc.ondatachannel = (ev) => {
@@ -255,7 +293,9 @@ export class P2pSessionRoom {
 
   private async connectAsGuest(): Promise<void> {
     if (typeof RTCPeerConnection === 'undefined') return;
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const rtcConfig = await resolveRtcConfig();
+    if (this.closed) return;
+    const pc = new RTCPeerConnection(rtcConfig);
     this.peers.set('host', pc);
 
     const dc = pc.createDataChannel('odira-sync');

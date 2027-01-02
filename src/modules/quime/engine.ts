@@ -138,7 +138,7 @@ export interface QuimeEngineOptions {
   initialWeather?: WeatherKind;
   onHudUpdate?: (hud: QuimeHudState) => void;
   onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
-  onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
+  onOpenMinigame?: (minigameId: MinigameId, label: string, stationId: string) => void;
   onOpenWardrobe?: () => void;
   onRestBed?: () => void;
   onToggleJukebox?: () => void;
@@ -182,7 +182,7 @@ export class QuimeEngine {
   private playerRecipe?: CharacterLayerRecipe;
   private readonly onHudUpdate?: (hud: QuimeHudState) => void;
   private readonly onOpenDialogue?: (dialogue: ActiveDialogueState) => void;
-  private readonly onOpenMinigame?: (minigameId: MinigameId, label: string) => void;
+  private readonly onOpenMinigame?: (minigameId: MinigameId, label: string, stationId: string) => void;
   private readonly onOpenWardrobe?: () => void;
   private readonly onRestBed?: () => void;
   private readonly onToggleJukebox?: () => void;
@@ -1103,7 +1103,8 @@ export class QuimeEngine {
       return true;
     }
     if (obj.minigameId && this.onOpenMinigame) {
-      this.onOpenMinigame(obj.minigameId, obj.label);
+      const stationId = obj.linkedPropId?.trim() || obj.id;
+      this.onOpenMinigame(obj.minigameId, obj.label, stationId);
       return true;
     }
     if (obj.lines.length > 0 && this.onOpenDialogue) {
@@ -1470,7 +1471,10 @@ export class QuimeEngine {
 
     if (prompt.kind === 'minigame' && prompt.minigameId) {
       if (this.onOpenMinigame) {
-        this.onOpenMinigame(prompt.minigameId, prompt.label);
+        const obj = this.map.interactables?.find((o) => o.id === prompt.targetId);
+        const stationId =
+          prompt.stationId || obj?.linkedPropId?.trim() || obj?.id || prompt.targetId;
+        this.onOpenMinigame(prompt.minigameId, prompt.label, stationId);
         return true;
       }
       return false;
@@ -1853,6 +1857,7 @@ export class QuimeEngine {
             kind: 'minigame',
             label: `Jogar ${o.label}`,
             targetId: o.id,
+            stationId: o.linkedPropId?.trim() || o.id,
             objectAction: 'minigame',
             minigameId: o.minigameId,
           };

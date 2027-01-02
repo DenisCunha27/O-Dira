@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Flame,
+  Globe,
   Grid2x2,
   Grid3x3,
   Infinity as InfinityIcon,
@@ -20,12 +21,14 @@ import {
   playPixelSfx,
   toggleQuimeAudioMuted,
 } from '../pixelAudio';
+import { canActInTwoPlayerTurn } from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 type PlayerMark = 'X' | 'O';
 type CellValue = PlayerMark | null;
 type SubBoardOutcome = PlayerMark | 'draw' | null;
-type OpponentMode = 'ai' | 'local';
+type OpponentMode = 'ai' | 'local' | 'online';
 type AiDifficulty = 'facil' | 'medio' | 'imbativel';
 type GameVariant = 'classic3' | 'grid4' | 'ultimate' | 'gobblet';
 type WinLength = 3 | 4;
@@ -918,11 +921,35 @@ function canPlayerMoveGobblet(
   );
 }
 
+interface TicTacToeOnlineState {
+  variant: GameVariant;
+  boltMode: boolean;
+  winLen4: WinLength;
+  board: CellValue[];
+  queueX: number[];
+  queueO: number[];
+  lastBoardIdx: number | null;
+  ultBoards: CellValue[][];
+  ultMacro: SubBoardOutcome[];
+  activeSubBoard: number | null;
+  lastUltMove: UltimateCoord | null;
+  gobbletBoard: (GobbletPiece | null)[];
+  reserveX: GobbletReserve;
+  reserveO: GobbletReserve;
+  lastGobbletIdx: number | null;
+  turn: PlayerMark;
+  starter: PlayerMark;
+  scores: ScoreBoard;
+}
+
 export function TicTacToeMinigame() {
+  const stationCtx = useMinigameStationContext();
   const [variant, setVariant] = useState<GameVariant>('classic3');
   const [boltMode, setBoltMode] = useState(false);
   const [winLen4, setWinLen4] = useState<WinLength>(4);
-  const [opponentMode, setOpponentMode] = useState<OpponentMode>('ai');
+  const [opponentMode, setOpponentMode] = useState<OpponentMode>(() =>
+    stationCtx.onlineActive ? 'online' : 'ai',
+  );
   const [difficulty, setDifficulty] = useState<AiDifficulty>('imbativel');
   const [muted, setMuted] = useState<boolean>(() => isQuimeAudioMuted());
 
@@ -957,6 +984,35 @@ export function TicTacToeMinigame() {
 
   const aiTimerRef = useRef<number | null>(null);
   const scoredRoundRef = useRef(false);
+  const appliedRemoteSeqRef = useRef(0);
+
+  const isOnline = opponentMode === 'online' && stationCtx.onlineActive;
+  const myOnlineMark: PlayerMark | null =
+    isOnline && stationCtx.mySeatIndex === 0
+      ? 'X'
+      : isOnline && stationCtx.mySeatIndex === 1
+        ? 'O'
+        : null;
+  const bothOnlineSeated = isOnline && stationCtx.seats.length >= 2;
+  const canIMoveOnline =
+    isOnline &&
+    canActInTwoPlayerTurn(
+      stationCtx.mySeatIndex,
+      turn === 'X' ? 0 : 1,
+      bothOnlineSeated,
+    );
+  const xSeatName =
+    stationCtx.seats.find((s) => s.seatIndex === 0)?.name ?? 'Jog. 1 (Aguardando)';
+  const oSeatName =
+    stationCtx.seats.find((s) => s.seatIndex === 1)?.name ?? 'Jog. 2 (Aguardando)';
+
+  useEffect(() => {
+    if (stationCtx.onlineActive && opponentMode !== 'online') {
+      setOpponentMode('online');
+    } else if (!stationCtx.onlineActive && opponentMode === 'online') {
+      setOpponentMode('ai');
+    }
+  }, [opponentMode, stationCtx.onlineActive]);
 
   const isStandardGrid = variant === 'classic3' || variant === 'grid4';
   const isBoltActive = boltMode && isStandardGrid;
@@ -1012,6 +1068,10 @@ export function TicTacToeMinigame() {
   useEffect(() => {
     if (!isRoundOver || scoredRoundRef.current) return;
     scoredRoundRef.current = true;
+    if (isOnline && !stationCtx.isHost) {
+      playPixelSfx(result.winner === myOnlineMark ? 'win' : result.winner === 'draw' ? 'flip' : 'hit');
+      return;
+    }
     if (result.winner === 'X') {
       playPixelSfx('win');
       setScores((prev) => ({ ...prev, X: prev.X + 1 }));
@@ -1025,7 +1085,7 @@ export function TicTacToeMinigame() {
       playPixelSfx('flip');
       setScores((prev) => ({ ...prev, draws: prev.draws + 1 }));
     }
-  }, [isRoundOver, opponentMode, result.winner]);
+  }, [isOnline, isRoundOver, myOnlineMark, opponentMode, result.winner, stationCtx.isHost]);
 
   const commitStandardMove = useCallback(
     (idx: number, mark: PlayerMark) => {
@@ -1110,7 +1170,9 @@ export function TicTacToeMinigame() {
 
       const nextTurn: PlayerMark = mark === 'X' ? 'O' : 'X';
       const targetReserveForPicker =
-        opponentMode === 'local' && nextTurn === 'O' ? nextReserveO : nextReserveX;
+        (opponentMode === 'local' || opponentMode === 'online') && nextTurn === 'O'
+          ? nextReserveO
+          : nextReserveX;
       if (targetReserveForPicker[selectedSize] <= 0) {
         const fallback = ([3, 2, 1] as GobbletSize[]).find(
           (s) => targetReserveForPicker[s] > 0,
@@ -1244,6 +1306,96 @@ export function TicTacToeMinigame() {
     [clearAiTimer, starter, variant],
   );
 
+  // Hydrate non-host from online station stateJson
+  useEffect(() => {
+    if (!isOnline || !stationCtx.station?.stateJson) return;
+    if (stationCtx.isHost && appliedRemoteSeqRef.current > 0) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as TicTacToeOnlineState;
+      if (!parsed || !Array.isArray(parsed.board)) return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      setVariant(parsed.variant);
+      setBoltMode(Boolean(parsed.boltMode));
+      setWinLen4(parsed.winLen4 === 3 ? 3 : 4);
+      setBoard(parsed.board);
+      setQueueX(parsed.queueX ?? []);
+      setQueueO(parsed.queueO ?? []);
+      setLastBoardIdx(parsed.lastBoardIdx ?? null);
+      setUltBoards(parsed.ultBoards ?? createEmptyUltimateBoards());
+      setUltMacro(parsed.ultMacro ?? Array<SubBoardOutcome>(9).fill(null));
+      setActiveSubBoard(parsed.activeSubBoard ?? null);
+      setLastUltMove(parsed.lastUltMove ?? null);
+      setGobbletBoard(parsed.gobbletBoard ?? Array<GobbletPiece | null>(9).fill(null));
+      setReserveX(parsed.reserveX ?? createInitialReserve());
+      setReserveO(parsed.reserveO ?? createInitialReserve());
+      setLastGobbletIdx(parsed.lastGobbletIdx ?? null);
+      setTurn(parsed.turn);
+      setStarter(parsed.starter);
+      setScores(parsed.scores ?? { X: 0, O: 0, draws: 0 });
+      scoredRoundRef.current = false;
+    } catch {
+      // ignore malformed remote state
+    }
+  }, [
+    isOnline,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
+
+  // Host publishes authoritative state
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    const payload: TicTacToeOnlineState = {
+      variant,
+      boltMode,
+      winLen4,
+      board,
+      queueX,
+      queueO,
+      lastBoardIdx,
+      ultBoards,
+      ultMacro,
+      activeSubBoard,
+      lastUltMove,
+      gobbletBoard,
+      reserveX,
+      reserveO,
+      lastGobbletIdx,
+      turn,
+      starter,
+      scores,
+    };
+    stationCtx.publishHostState(
+      isRoundOver ? 'finished' : bothOnlineSeated ? 'playing' : 'waiting',
+      payload,
+    );
+  }, [
+    activeSubBoard,
+    board,
+    boltMode,
+    bothOnlineSeated,
+    gobbletBoard,
+    isOnline,
+    isRoundOver,
+    lastBoardIdx,
+    lastGobbletIdx,
+    lastUltMove,
+    queueO,
+    queueX,
+    reserveO,
+    reserveX,
+    scores,
+    starter,
+    stationCtx,
+    turn,
+    ultBoards,
+    ultMacro,
+    variant,
+    winLen4,
+  ]);
+
   const handleToggleMute = () => {
     const nextMuted = toggleQuimeAudioMuted();
     setMuted(nextMuted);
@@ -1254,12 +1406,14 @@ export function TicTacToeMinigame() {
 
   const handleVariantChange = (nextVariant: GameVariant) => {
     if (nextVariant === variant) return;
+    if (isOnline && !stationCtx.isHost) return;
     playPixelSfx('click');
     setVariant(nextVariant);
     resetRound(nextVariant, 'X');
   };
 
   const handleToggleBolt = () => {
+    if (isOnline && !stationCtx.isHost) return;
     playPixelSfx('click');
     if (!isStandardGrid) {
       setVariant('classic3');
@@ -1274,6 +1428,11 @@ export function TicTacToeMinigame() {
   const handleOpponentSwitch = (nextMode: OpponentMode) => {
     if (nextMode === opponentMode) return;
     playPixelSfx('click');
+    if (nextMode === 'online') {
+      stationCtx.setOnlineActive(true);
+    } else if (stationCtx.onlineActive) {
+      stationCtx.setOnlineActive(false);
+    }
     setOpponentMode(nextMode);
     setScores({ X: 0, O: 0, draws: 0 });
     setStreak(0);
@@ -1289,6 +1448,7 @@ export function TicTacToeMinigame() {
 
   const handleWinLen4Change = (nextLen: WinLength) => {
     if (nextLen === winLen4) return;
+    if (isOnline && !stationCtx.isHost) return;
     playPixelSfx('click');
     setWinLen4(nextLen);
     resetRound('grid4', 'X');
@@ -1297,23 +1457,116 @@ export function TicTacToeMinigame() {
   const handleStandardCellClick = (index: number) => {
     if (isRoundOver || aiThinking) return;
     if (opponentMode === 'ai' && turn === 'O') return;
+    if (isOnline && !canIMoveOnline) return;
     if (board[index] !== null) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ttt_standard', { index });
+      return;
+    }
     commitStandardMove(index, turn);
   };
 
   const handleUltimateCellClick = (subIdx: number, cellIdx: number) => {
     if (isRoundOver || aiThinking) return;
     if (opponentMode === 'ai' && turn === 'O') return;
+    if (isOnline && !canIMoveOnline) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ttt_ultimate', { subIdx, cellIdx });
+      return;
+    }
     commitUltimateMove(subIdx, cellIdx, turn);
   };
 
   const handleGobbletCellClick = (index: number) => {
     if (isRoundOver || aiThinking) return;
     if (opponentMode === 'ai' && turn === 'O') return;
+    if (isOnline && !canIMoveOnline) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('ttt_gobblet', { index, size: selectedSize });
+      return;
+    }
     commitGobbletMove(index, turn, selectedSize);
   };
 
-  const activeReserve = turn === 'X' ? reserveX : reserveO;
+  // Host processes remote Player 2 actions & rematch requests
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    return stationCtx.onClientAction((inp) => {
+      const seat = stationCtx.seats.find((s) => s.uid === inp.uid);
+      if (!seat) return;
+      const actorMark: PlayerMark | null =
+        seat.seatIndex === 0 ? 'X' : seat.seatIndex === 1 ? 'O' : null;
+      if (!actorMark) return;
+
+      if (inp.actionKind === 'ttt_reset' && isRoundOver) {
+        resetRound(variant);
+        return;
+      }
+
+      if (isRoundOver || actorMark !== turn) return;
+
+      try {
+        if (inp.actionKind === 'ttt_standard' && isStandardGrid) {
+          const data = JSON.parse(inp.payloadJson) as { index?: number };
+          if (
+            typeof data.index === 'number' &&
+            data.index >= 0 &&
+            data.index < board.length &&
+            board[data.index] === null
+          ) {
+            commitStandardMove(data.index, actorMark);
+          }
+        } else if (inp.actionKind === 'ttt_ultimate' && variant === 'ultimate') {
+          const data = JSON.parse(inp.payloadJson) as {
+            subIdx?: number;
+            cellIdx?: number;
+          };
+          if (
+            typeof data.subIdx === 'number' &&
+            typeof data.cellIdx === 'number'
+          ) {
+            commitUltimateMove(data.subIdx, data.cellIdx, actorMark);
+          }
+        } else if (inp.actionKind === 'ttt_gobblet' && variant === 'gobblet') {
+          const data = JSON.parse(inp.payloadJson) as {
+            index?: number;
+            size?: GobbletSize;
+          };
+          if (
+            typeof data.index === 'number' &&
+            data.index >= 0 &&
+            data.index < 9 &&
+            (data.size === 1 || data.size === 2 || data.size === 3)
+          ) {
+            commitGobbletMove(data.index, actorMark, data.size);
+          }
+        }
+      } catch {
+        // ignore malformed remote input
+      }
+    });
+  }, [
+    board,
+    commitGobbletMove,
+    commitStandardMove,
+    commitUltimateMove,
+    isOnline,
+    isRoundOver,
+    isStandardGrid,
+    resetRound,
+    stationCtx,
+    turn,
+    variant,
+  ]);
+
+  const activeReserve =
+    isOnline && myOnlineMark
+      ? myOnlineMark === 'X'
+        ? reserveX
+        : reserveO
+      : turn === 'X'
+        ? reserveX
+        : reserveO;
   const strikeCoords =
     isStandardGrid && result.line ? getLineSvgCoords(result.line, gridSize) : null;
   const ultimateMacroStrikeCoords =
@@ -1326,13 +1579,29 @@ export function TicTacToeMinigame() {
 
   let statusText: string;
   if (result.winner === 'X') {
-    statusText = opponentMode === 'ai' ? 'Você venceu a rodada!' : 'Vitória do Jogador 1 (X)!';
+    statusText = isOnline
+      ? `Vitória de ${xSeatName} (X)!`
+      : opponentMode === 'ai'
+        ? 'Você venceu a rodada!'
+        : 'Vitória do Jogador 1 (X)!';
   } else if (result.winner === 'O') {
-    statusText = opponentMode === 'ai' ? 'A IA do Asilo venceu!' : 'Vitória do Jogador 2 (O)!';
+    statusText = isOnline
+      ? `Vitória de ${oSeatName} (O)!`
+      : opponentMode === 'ai'
+        ? 'A IA do Asilo venceu!'
+        : 'Vitória do Jogador 2 (O)!';
   } else if (result.winner === 'draw') {
     statusText = 'Empate na mesa!';
+  } else if (isOnline && !bothOnlineSeated) {
+    statusText = 'Aguardando 2º jogador sentar na mesa...';
   } else if (aiThinking) {
     statusText = 'IA calculando jogada...';
+  } else if (isOnline) {
+    statusText = stationCtx.isSpectator
+      ? `Assistindo · Vez de ${turn === 'X' ? xSeatName : oSeatName} (${turn})`
+      : canIMoveOnline
+        ? `Sua vez (${myOnlineMark})`
+        : `Vez de ${turn === 'X' ? xSeatName : oSeatName} (${turn})`;
   } else if (opponentMode === 'ai') {
     statusText = turn === 'X' ? 'Sua vez (X)' : 'Vez da IA (O)';
   } else {
@@ -1400,8 +1669,13 @@ export function TicTacToeMinigame() {
             label="Reiniciar rodada"
             size="sm"
             tooltipSide="left"
+            disabled={isOnline && stationCtx.isSpectator}
             onClick={() => {
               playPixelSfx('click');
+              if (isOnline && !stationCtx.isHost) {
+                stationCtx.sendClientAction('ttt_reset', {});
+                return;
+              }
               resetRound(variant, 'X');
             }}
           >
@@ -1422,9 +1696,10 @@ export function TicTacToeMinigame() {
             <button
               key={item.id}
               type="button"
+              disabled={isOnline && !stationCtx.isHost}
               onClick={() => handleVariantChange(item.id)}
               aria-pressed={active}
-              className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
                 active ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
               }`}
             >
@@ -1436,9 +1711,10 @@ export function TicTacToeMinigame() {
 
         <button
           type="button"
+          disabled={isOnline && !stationCtx.isHost}
           onClick={handleToggleBolt}
           aria-pressed={isBoltActive}
-          className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer ${
+          className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] sm:text-[11px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
             isBoltActive ? 'quime-pixel-btn quime-pixel-btn-amber' : 'quime-pixel-btn'
           }`}
         >
@@ -1497,6 +1773,18 @@ export function TicTacToeMinigame() {
             <Users className="w-3 h-3 pointer-events-none" strokeWidth={2} />
             <span>2P Local</span>
           </button>
+          <button
+            type="button"
+            disabled={!stationCtx.isOnlineCapable}
+            onClick={() => handleOpponentSwitch('online')}
+            aria-pressed={isOnline}
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              isOnline ? 'quime-pixel-btn quime-pixel-btn-active' : 'quime-pixel-btn'
+            }`}
+          >
+            <Globe className="w-3 h-3 pointer-events-none" strokeWidth={2} />
+            <span>Online</span>
+          </button>
         </div>
 
         {opponentMode === 'ai' && (
@@ -1524,8 +1812,12 @@ export function TicTacToeMinigame() {
       {/* Pixel Scoreboard */}
       <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
         <div className="quime-pixel-slot px-2 py-1.5">
-          <div className="text-[10px] uppercase font-bold text-sky-300">
-            {opponentMode === 'ai' ? 'Você (X)' : 'Jog. 1 (X)'}
+          <div className="text-[10px] uppercase font-bold text-sky-300 truncate">
+            {isOnline
+              ? `${xSeatName} (X)`
+              : opponentMode === 'ai'
+                ? 'Você (X)'
+                : 'Jog. 1 (X)'}
           </div>
           <div className="text-sm font-bold tabular-nums text-amber-50">{scores.X}</div>
         </div>
@@ -1534,8 +1826,12 @@ export function TicTacToeMinigame() {
           <div className="text-sm font-bold tabular-nums text-amber-100">{scores.draws}</div>
         </div>
         <div className="quime-pixel-slot px-2 py-1.5">
-          <div className="text-[10px] uppercase font-bold text-rose-300">
-            {opponentMode === 'ai' ? 'IA (O)' : 'Jog. 2 (O)'}
+          <div className="text-[10px] uppercase font-bold text-rose-300 truncate">
+            {isOnline
+              ? `${oSeatName} (O)`
+              : opponentMode === 'ai'
+                ? 'IA (O)'
+                : 'Jog. 2 (O)'}
           </div>
           <div className="text-sm font-bold tabular-nums text-amber-50">{scores.O}</div>
         </div>
@@ -1575,7 +1871,11 @@ export function TicTacToeMinigame() {
             {([1, 2, 3] as GobbletSize[]).map((size) => {
               const count = activeReserve[size];
               const active = selectedSize === size;
-              const disabled = count <= 0 || isRoundOver || (opponentMode === 'ai' && turn === 'O');
+              const disabled =
+                count <= 0 ||
+                isRoundOver ||
+                (opponentMode === 'ai' && turn === 'O') ||
+                (isOnline && !canIMoveOnline);
               return (
                 <button
                   key={size}
@@ -1680,7 +1980,8 @@ export function TicTacToeMinigame() {
                         !isPlayableSub ||
                         cell !== null ||
                         aiThinking ||
-                        (opponentMode === 'ai' && turn === 'O');
+                        (opponentMode === 'ai' && turn === 'O') ||
+                        (isOnline && !canIMoveOnline);
 
                       return (
                         <button
@@ -1753,6 +2054,7 @@ export function TicTacToeMinigame() {
                 !isRoundOver &&
                 !aiThinking &&
                 !(opponentMode === 'ai' && turn === 'O') &&
+                !(isOnline && !canIMoveOnline) &&
                 activeReserve[selectedSize] > 0 &&
                 (!piece || piece.size < selectedSize);
 
@@ -1830,7 +2132,8 @@ export function TicTacToeMinigame() {
                 cell !== null ||
                 isRoundOver ||
                 aiThinking ||
-                (opponentMode === 'ai' && turn === 'O');
+                (opponentMode === 'ai' && turn === 'O') ||
+                (isOnline && !canIMoveOnline);
               const glyphSizeClass =
                 gridSize === 4 ? 'w-7 h-7 sm:w-8 sm:h-8' : 'w-10 h-10 sm:w-11 sm:h-11';
 
@@ -1918,17 +2221,23 @@ export function TicTacToeMinigame() {
         </p>
 
         {isRoundOver ? (
-          <button
-            type="button"
-            onClick={() => {
-              playPixelSfx('click');
-              resetRound(variant);
-            }}
-            className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase cursor-pointer shrink-0"
-          >
-            <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={2} />
-            <span>Nova rodada</span>
-          </button>
+          !isOnline || !stationCtx.isSpectator ? (
+            <button
+              type="button"
+              onClick={() => {
+                playPixelSfx('click');
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('ttt_reset', {});
+                  return;
+                }
+                resetRound(variant);
+              }}
+              className="quime-pixel-btn quime-pixel-btn-active inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={2} />
+              <span>Nova rodada</span>
+            </button>
+          ) : null
         ) : (
           <span className="quime-pixel-text text-sm text-amber-200/70 tabular-nums shrink-0">
             {variant === 'ultimate'

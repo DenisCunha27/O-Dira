@@ -2272,6 +2272,8 @@ export interface Universe {
   theme_json?: UniverseThemeJson;
   customCategories?: UniverseCustomCategory[];
   writingGoal?: UniverseWritingGoal;
+  /** Código de compartilhamento Co-op em tempo real (ex.: ODIRA-AB12CD). */
+  shareCode?: string;
   createdAt: string;
   updatedAt: string;
 }

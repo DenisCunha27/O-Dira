@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Clock,
   Crown,
   EyeOff,
   Flame,
+  Globe,
   RotateCcw,
   Shield,
   Snowflake,
@@ -14,11 +15,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { PixelIconButton } from '../components/PixelUi';
+import { canActInTwoPlayerTurn } from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 type PieceColor = 'w' | 'b';
 type PieceKind = 'P' | 'R' | 'N' | 'B' | 'Q' | 'K';
-type OpponentMode = 'ai' | 'local';
+type OpponentMode = 'ai' | 'local' | 'online';
 type ChessDifficulty = 'facil' | 'medio' | 'mestre';
 type ClockMode = 'livre' | 'blitz5' | 'rapido10';
 type ChaosCardId = 'freeze_piece' | 'royal_shield' | 'double_advance';
@@ -793,11 +796,37 @@ function PixelChessPieceSvg({ piece, compact = false }: { piece: Piece; compact?
   );
 }
 
+interface ChessOnlineState {
+  board: BoardState;
+  turn: PieceColor;
+  castling: CastlingRights;
+  clockMode: ClockMode;
+  whiteClock: number;
+  blackClock: number;
+  lastMove: ChessMove | null;
+  notation: string[];
+  capturedByWhite: Piece[];
+  capturedByBlack: Piece[];
+  result: GameResult;
+  fogOfWar: boolean;
+  chaosMode: boolean;
+  whiteCards: ChaosCardId[];
+  blackCards: ChaosCardId[];
+  whiteMoveCount: number;
+  blackMoveCount: number;
+  frozenSq: SquarePos | null;
+  royalShieldColor: PieceColor | null;
+  chaosNotice: string | null;
+}
+
 export const ChessMinigame: React.FC = () => {
+  const stationCtx = useMinigameStationContext();
   const [board, setBoard] = useState<BoardState>(createInitialBoard);
   const [turn, setTurn] = useState<PieceColor>('w');
   const [castling, setCastling] = useState<CastlingRights>(createInitialCastling);
-  const [opponentMode, setOpponentMode] = useState<OpponentMode>('ai');
+  const [opponentMode, setOpponentMode] = useState<OpponentMode>(() =>
+    stationCtx.onlineActive ? 'online' : 'ai',
+  );
   const [difficulty, setDifficulty] = useState<ChessDifficulty>('medio');
   const [clockMode, setClockMode] = useState<ClockMode>('livre');
   const [whiteClock, setWhiteClock] = useState<number>(300);
@@ -821,12 +850,47 @@ export const ChessMinigame: React.FC = () => {
   const [frozenSq, setFrozenSq] = useState<SquarePos | null>(null);
   const [royalShieldColor, setRoyalShieldColor] = useState<PieceColor | null>(null);
   const [chaosNotice, setChaosNotice] = useState<string | null>(null);
+  const appliedRemoteSeqRef = useRef<number>(0);
+
+  const isOnline = opponentMode === 'online' && stationCtx.onlineActive;
+  const myOnlineColor: PieceColor | null =
+    isOnline && stationCtx.mySeatIndex === 0
+      ? 'w'
+      : isOnline && stationCtx.mySeatIndex === 1
+        ? 'b'
+        : null;
+  const bothOnlineSeated = isOnline && stationCtx.seats.length >= 2;
+  const canIMoveOnline =
+    isOnline &&
+    canActInTwoPlayerTurn(
+      stationCtx.mySeatIndex,
+      turn === 'w' ? 0 : 1,
+      bothOnlineSeated,
+    );
+  const whiteSeatName =
+    stationCtx.seats.find((s) => s.seatIndex === 0)?.name ?? 'Brancas (Aguardando)';
+  const blackSeatName =
+    stationCtx.seats.find((s) => s.seatIndex === 1)?.name ?? 'Pretas (Aguardando)';
+
+  // Synchronize opponentMode with MinigameStationBar toggle
+  useEffect(() => {
+    if (stationCtx.onlineActive && opponentMode !== 'online') {
+      setOpponentMode('online');
+      setSelected(null);
+      setPendingPromo(null);
+    } else if (!stationCtx.onlineActive && opponentMode === 'online') {
+      setOpponentMode('ai');
+      setSelected(null);
+      setPendingPromo(null);
+    }
+  }, [opponentMode, stationCtx.onlineActive]);
 
   const clockSpec = CLOCK_OPTIONS.find((c) => c.id === clockMode) ?? CLOCK_OPTIONS[0];
 
   const selectedMoves = useMemo(() => {
     if (!selected || result !== 'ongoing') return [];
     if (opponentMode === 'ai' && turn === 'b') return [];
+    if (isOnline && !canIMoveOnline) return [];
     return getLegalMovesForSquare(
       board,
       selected.r,
@@ -835,7 +899,18 @@ export const ChessMinigame: React.FC = () => {
       frozenSq,
       royalShieldColor,
     );
-  }, [board, castling, frozenSq, opponentMode, result, royalShieldColor, selected, turn]);
+  }, [
+    board,
+    canIMoveOnline,
+    castling,
+    frozenSq,
+    isOnline,
+    opponentMode,
+    result,
+    royalShieldColor,
+    selected,
+    turn,
+  ]);
 
   const inCheckColor: PieceColor | null = useMemo(() => {
     if (result !== 'ongoing') return null;
@@ -863,10 +938,14 @@ export const ChessMinigame: React.FC = () => {
     [board, royalShieldColor],
   );
 
-  // Fog of war visible squares for the viewer
-  const fogViewer: PieceColor = opponentMode === 'ai' ? 'w' : turn;
+  // Fog of war visible squares for the viewer (strictly per-seat in Online, full view for Spectators!)
+  const fogViewer: PieceColor | 'spectator' = isOnline
+    ? myOnlineColor ?? 'spectator'
+    : opponentMode === 'ai'
+      ? 'w'
+      : turn;
   const visibleSquares = useMemo(() => {
-    if (!fogOfWar) return null;
+    if (!fogOfWar || fogViewer === 'spectator') return null;
     const vis = new Set<string>();
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
@@ -889,10 +968,120 @@ export const ChessMinigame: React.FC = () => {
     return vis;
   }, [board, castling, fogOfWar, fogViewer]);
 
+  const buildOnlinePayload = useCallback(
+    (overrides?: Partial<ChessOnlineState>): ChessOnlineState => ({
+      board,
+      turn,
+      castling,
+      clockMode,
+      whiteClock,
+      blackClock,
+      lastMove,
+      notation,
+      capturedByWhite,
+      capturedByBlack,
+      result,
+      fogOfWar,
+      chaosMode,
+      whiteCards,
+      blackCards,
+      whiteMoveCount,
+      blackMoveCount,
+      frozenSq,
+      royalShieldColor,
+      chaosNotice,
+      ...overrides,
+    }),
+    [
+      blackCards,
+      blackClock,
+      blackMoveCount,
+      board,
+      capturedByBlack,
+      capturedByWhite,
+      castling,
+      chaosMode,
+      chaosNotice,
+      clockMode,
+      fogOfWar,
+      frozenSq,
+      lastMove,
+      notation,
+      result,
+      royalShieldColor,
+      turn,
+      whiteCards,
+      whiteClock,
+      whiteMoveCount,
+    ],
+  );
+
+  // Hydrate non-host (or newly joined player) from authoritative station stateJson
+  useEffect(() => {
+    if (!isOnline || !stationCtx.station?.stateJson) return;
+    if (stationCtx.isHost && appliedRemoteSeqRef.current > 0) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as ChessOnlineState;
+      if (!parsed || !Array.isArray(parsed.board)) return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      setBoard(parsed.board);
+      setTurn(parsed.turn);
+      setCastling(parsed.castling);
+      setClockMode(parsed.clockMode);
+      setWhiteClock(parsed.whiteClock);
+      setBlackClock(parsed.blackClock);
+      setLastMove(parsed.lastMove);
+      setNotation(parsed.notation ?? []);
+      setCapturedByWhite(parsed.capturedByWhite ?? []);
+      setCapturedByBlack(parsed.capturedByBlack ?? []);
+      setResult(parsed.result ?? 'ongoing');
+      setFogOfWar(Boolean(parsed.fogOfWar));
+      setChaosMode(Boolean(parsed.chaosMode));
+      setWhiteCards(parsed.whiteCards ?? []);
+      setBlackCards(parsed.blackCards ?? []);
+      setWhiteMoveCount(parsed.whiteMoveCount ?? 0);
+      setBlackMoveCount(parsed.blackMoveCount ?? 0);
+      setFrozenSq(parsed.frozenSq ?? null);
+      setRoyalShieldColor(parsed.royalShieldColor ?? null);
+      setChaosNotice(parsed.chaosNotice ?? null);
+      setSelected(null);
+      setPendingPromo(null);
+    } catch {
+      // ignore malformed remote state
+    }
+  }, [
+    isOnline,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
+
+  // Host publishes authoritative state whenever board/turn/clocks/mutators change in Online mode
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    const status =
+      result !== 'ongoing'
+        ? 'finished'
+        : bothOnlineSeated
+          ? 'playing'
+          : 'waiting';
+    stationCtx.publishHostState(status, buildOnlinePayload());
+  }, [bothOnlineSeated, buildOnlinePayload, isOnline, result, stationCtx]);
+
   const resetGame = useCallback(
     (nextClock?: ClockMode, nextOpponent?: OpponentMode) => {
       const targetClock = nextClock ?? clockMode;
       const targetOpp = nextOpponent ?? opponentMode;
+      if (targetOpp === 'online' && !stationCtx.onlineActive) {
+        stationCtx.setOnlineActive(true);
+      } else if (targetOpp !== 'online' && stationCtx.onlineActive) {
+        stationCtx.setOnlineActive(false);
+      }
+      if (targetOpp === 'online' && !stationCtx.isHost && stationCtx.onlineActive) {
+        stationCtx.sendClientAction('request_reset', {});
+        return;
+      }
       const seconds = CLOCK_OPTIONS.find((c) => c.id === targetClock)?.seconds ?? 300;
       setClockMode(targetClock);
       setOpponentMode(targetOpp);
@@ -917,7 +1106,7 @@ export const ChessMinigame: React.FC = () => {
       setRoyalShieldColor(null);
       setChaosNotice(null);
     },
-    [clockMode, opponentMode],
+    [clockMode, opponentMode, stationCtx],
   );
 
   const commitMove = useCallback(
@@ -986,7 +1175,7 @@ export const ChessMinigame: React.FC = () => {
         } else {
           const nextBCount = blackMoveCount + 1;
           setBlackMoveCount(nextBCount);
-          if (opponentMode === 'local' && nextBCount % 3 === 0) {
+          if ((opponentMode === 'local' || opponentMode === 'online') && nextBCount % 3 === 0) {
             const drawn = CHAOS_CARDS[Math.floor(Math.random() * CHAOS_CARDS.length)];
             setBlackCards((prev) => (prev.length < 3 ? [...prev, drawn.id] : prev));
             setChaosNotice(`Pretas ganharam carta: ${drawn.label}!`);
@@ -1039,9 +1228,10 @@ export const ChessMinigame: React.FC = () => {
     ],
   );
 
-  // Match clock countdown (begins after first move)
+  // Match clock countdown (begins after first move; authoritative on Host when Online)
   useEffect(() => {
     if (clockSpec.seconds === null || result !== 'ongoing' || notation.length === 0) return;
+    if (isOnline && !stationCtx.isHost) return;
 
     const timerId = window.setInterval(() => {
       if (turn === 'w') {
@@ -1064,7 +1254,7 @@ export const ChessMinigame: React.FC = () => {
     }, 1000);
 
     return () => window.clearInterval(timerId);
-  }, [clockSpec.seconds, notation.length, result, turn]);
+  }, [clockSpec.seconds, isOnline, notation.length, result, stationCtx.isHost, turn]);
 
   // AI turn (Black)
   useEffect(() => {
@@ -1100,9 +1290,22 @@ export const ChessMinigame: React.FC = () => {
     turn,
   ]);
 
+  const dispatchOrCommitMove = useCallback(
+    (move: ChessMove) => {
+      if (isOnline && !stationCtx.isHost) {
+        stationCtx.sendClientAction('chess_move', move);
+        setSelected(null);
+        return;
+      }
+      commitMove(move, !isOnline);
+    },
+    [commitMove, isOnline, stationCtx],
+  );
+
   const handleSquareClick = (r: number, c: number) => {
     if (result !== 'ongoing' || pendingPromo) return;
     if (opponentMode === 'ai' && turn === 'b') return;
+    if (isOnline && !canIMoveOnline) return;
 
     const matchingMove = selectedMoves.find((m) => m.to.r === r && m.to.c === c);
     if (matchingMove) {
@@ -1112,7 +1315,7 @@ export const ChessMinigame: React.FC = () => {
         setPendingPromo({ from: matchingMove.from, to: matchingMove.to });
         return;
       }
-      commitMove(matchingMove, true);
+      dispatchOrCommitMove(matchingMove);
       return;
     }
 
@@ -1154,111 +1357,220 @@ export const ChessMinigame: React.FC = () => {
     setResult('ongoing');
   };
 
-  const useChaosCard = (cardId: ChaosCardId, idx: number) => {
-    if (result !== 'ongoing' || pendingPromo) return;
-    if (opponentMode === 'ai' && turn === 'b') return;
+  const applyChaosCard = useCallback(
+    (cardId: ChaosCardId, idx: number) => {
+      if (result !== 'ongoing' || pendingPromo) return;
+      if (opponentMode === 'ai' && turn === 'b') return;
 
-    const nextBoard = cloneBoard(board);
-    let applied = false;
+      const nextBoard = cloneBoard(board);
+      let applied = false;
 
-    if (cardId === 'freeze_piece') {
-      const opp: PieceColor = turn === 'w' ? 'b' : 'w';
-      const candidates: SquarePos[] = [];
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = nextBoard[r][c];
-          if (p && p.color === opp && p.kind !== 'K') {
-            candidates.push({ r, c });
-          }
-        }
-      }
-      if (candidates.length > 0) {
-        candidates.sort(
-          (a, b) =>
-            PIECE_VALUE[nextBoard[b.r][b.c]!.kind] - PIECE_VALUE[nextBoard[a.r][a.c]!.kind],
-        );
-        const topPool = candidates.slice(0, Math.min(3, candidates.length));
-        const pick = topPool[Math.floor(Math.random() * topPool.length)];
-        setFrozenSq(pick);
-        setChaosNotice(`Congelar Peça: ${formatCoord(pick)} congelada por 1 turno!`);
-        applied = true;
-      } else {
-        setChaosNotice('Nenhuma peça inimiga disponível para congelar.');
-      }
-    } else if (cardId === 'royal_shield') {
-      const target = findRoyalShieldTarget(nextBoard, turn);
-      if (target) {
-        setRoyalShieldColor(turn);
-        const piece = nextBoard[target.r][target.c];
-        const label = piece ? PIECE_LABELS_PT[piece.kind] : 'Peça';
-        setChaosNotice(`Escudo Real: ${label} em ${formatCoord(target)} protegida!`);
-        applied = true;
-      } else {
-        setChaosNotice('Sem peças aliadas além do Rei para proteger.');
-      }
-    } else if (cardId === 'double_advance') {
-      const dir = turn === 'w' ? -1 : 1;
-      const promoRow = turn === 'w' ? 0 : 7;
-      for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
-          const p = nextBoard[r][c];
-          if (!p || p.color !== turn || p.kind !== 'P') continue;
-          const step1 = r + dir;
-          const step2 = r + dir * 2;
-          if (
-            inBounds(step2, c) &&
-            !nextBoard[step1][c] &&
-            !nextBoard[step2][c]
-          ) {
-            nextBoard[step2][c] = { color: turn, kind: step2 === promoRow ? 'Q' : 'P' };
-            nextBoard[r][c] = null;
-            if (!isKingInCheck(nextBoard, turn)) {
-              setBoard(nextBoard);
-              setLastMove({ from: { r, c }, to: { r: step2, c }, captured: null });
-              setChaosNotice(
-                `Avanço Duplo: Peão saltou de ${formatCoord({ r, c })} para ${formatCoord({ r: step2, c })}!`,
-              );
-              applied = true;
-              break;
+      if (cardId === 'freeze_piece') {
+        const opp: PieceColor = turn === 'w' ? 'b' : 'w';
+        const candidates: SquarePos[] = [];
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = nextBoard[r][c];
+            if (p && p.color === opp && p.kind !== 'K') {
+              candidates.push({ r, c });
             }
-            nextBoard[r][c] = { color: turn, kind: 'P' };
-            nextBoard[step2][c] = null;
           }
         }
-        if (applied) break;
+        if (candidates.length > 0) {
+          candidates.sort(
+            (a, b) =>
+              PIECE_VALUE[nextBoard[b.r][b.c]!.kind] - PIECE_VALUE[nextBoard[a.r][a.c]!.kind],
+          );
+          const topPool = candidates.slice(0, Math.min(3, candidates.length));
+          const pick = topPool[Math.floor(Math.random() * topPool.length)];
+          setFrozenSq(pick);
+          setChaosNotice(`Congelar Peça: ${formatCoord(pick)} congelada por 1 turno!`);
+          applied = true;
+        } else {
+          setChaosNotice('Nenhuma peça inimiga disponível para congelar.');
+        }
+      } else if (cardId === 'royal_shield') {
+        const target = findRoyalShieldTarget(nextBoard, turn);
+        if (target) {
+          setRoyalShieldColor(turn);
+          const piece = nextBoard[target.r][target.c];
+          const label = piece ? PIECE_LABELS_PT[piece.kind] : 'Peça';
+          setChaosNotice(`Escudo Real: ${label} em ${formatCoord(target)} protegida!`);
+          applied = true;
+        } else {
+          setChaosNotice('Sem peças aliadas além do Rei para proteger.');
+        }
+      } else if (cardId === 'double_advance') {
+        const dir = turn === 'w' ? -1 : 1;
+        const promoRow = turn === 'w' ? 0 : 7;
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = nextBoard[r][c];
+            if (!p || p.color !== turn || p.kind !== 'P') continue;
+            const step1 = r + dir;
+            const step2 = r + dir * 2;
+            if (
+              inBounds(step2, c) &&
+              !nextBoard[step1][c] &&
+              !nextBoard[step2][c]
+            ) {
+              nextBoard[step2][c] = { color: turn, kind: step2 === promoRow ? 'Q' : 'P' };
+              nextBoard[r][c] = null;
+              if (!isKingInCheck(nextBoard, turn)) {
+                setBoard(nextBoard);
+                setLastMove({ from: { r, c }, to: { r: step2, c }, captured: null });
+                setChaosNotice(
+                  `Avanço Duplo: Peão saltou de ${formatCoord({ r, c })} para ${formatCoord({ r: step2, c })}!`,
+                );
+                applied = true;
+                break;
+              }
+              nextBoard[r][c] = { color: turn, kind: 'P' };
+              nextBoard[step2][c] = null;
+            }
+          }
+          if (applied) break;
+        }
+        if (!applied) {
+          setChaosNotice('Nenhum peão possui 2 casas livres à frente.');
+        }
       }
-      if (!applied) {
-        setChaosNotice('Nenhum peão possui 2 casas livres à frente.');
-      }
-    }
 
-    if (applied) {
-      if (turn === 'w') {
-        setWhiteCards((prev) => prev.filter((_, i) => i !== idx));
-      } else {
-        setBlackCards((prev) => prev.filter((_, i) => i !== idx));
+      if (applied) {
+        if (turn === 'w') {
+          setWhiteCards((prev) => prev.filter((_, i) => i !== idx));
+        } else {
+          setBlackCards((prev) => prev.filter((_, i) => i !== idx));
+        }
       }
+    },
+    [board, opponentMode, pendingPromo, result, turn],
+  );
+
+  const useChaosCard = (cardId: ChaosCardId, idx: number) => {
+    if (isOnline && !canIMoveOnline) return;
+    if (isOnline && !stationCtx.isHost) {
+      stationCtx.sendClientAction('chaos_card', { cardId, idx });
+      return;
     }
+    applyChaosCard(cardId, idx);
   };
+
+  // Host validates and applies remote Player 2 moves, chaos cards & rematch requests
+  useEffect(() => {
+    if (!isOnline || !stationCtx.isHost) return;
+    return stationCtx.onClientAction((inp) => {
+      const seat = stationCtx.seats.find((s) => s.uid === inp.uid);
+      if (!seat) return;
+      const actorColor: PieceColor | null =
+        seat.seatIndex === 0 ? 'w' : seat.seatIndex === 1 ? 'b' : null;
+      if (!actorColor) return;
+
+      if (inp.actionKind === 'request_reset' && result !== 'ongoing') {
+        resetGame(clockMode, 'online');
+        return;
+      }
+
+      if (result !== 'ongoing' || actorColor !== turn) return;
+
+      try {
+        if (inp.actionKind === 'chess_move') {
+          const rawMove = JSON.parse(inp.payloadJson) as ChessMove;
+          if (!rawMove?.from || !rawMove?.to) return;
+          const legal = getLegalMovesForSquare(
+            board,
+            rawMove.from.r,
+            rawMove.from.c,
+            castling,
+            frozenSq,
+            royalShieldColor,
+          ).find((m) => m.to.r === rawMove.to.r && m.to.c === rawMove.to.c);
+          if (!legal) return;
+          const promo: PieceKind | undefined =
+            rawMove.promotion && ['Q', 'R', 'B', 'N'].includes(rawMove.promotion)
+              ? rawMove.promotion
+              : legal.promotion;
+          commitMove({ ...legal, promotion: promo }, false);
+        } else if (inp.actionKind === 'chaos_card') {
+          const data = JSON.parse(inp.payloadJson) as {
+            cardId?: ChaosCardId;
+            idx?: number;
+          };
+          const cards = actorColor === 'w' ? whiteCards : blackCards;
+          if (
+            data.cardId &&
+            typeof data.idx === 'number' &&
+            cards[data.idx] === data.cardId
+          ) {
+            applyChaosCard(data.cardId, data.idx);
+          }
+        }
+      } catch {
+        // ignore malformed client action
+      }
+    });
+  }, [
+    applyChaosCard,
+    blackCards,
+    board,
+    castling,
+    clockMode,
+    commitMove,
+    frozenSq,
+    isOnline,
+    resetGame,
+    result,
+    royalShieldColor,
+    stationCtx,
+    turn,
+    whiteCards,
+  ]);
 
   const activeCards = turn === 'w' ? whiteCards : blackCards;
   const activeTurnMoves = turn === 'w' ? whiteMoveCount : blackMoveCount;
   const nextCardIn = 3 - (activeTurnMoves % 3);
 
   const statusText = useMemo(() => {
-    if (result === 'white_win') return 'Xeque-mate! Brancas venceram!';
+    if (result === 'white_win') {
+      return isOnline ? `Xeque-mate! ${whiteSeatName} venceu!` : 'Xeque-mate! Brancas venceram!';
+    }
     if (result === 'black_win') {
-      return opponentMode === 'ai' ? 'Xeque-mate! A IA venceu.' : 'Xeque-mate! Pretas venceram!';
+      return isOnline
+        ? `Xeque-mate! ${blackSeatName} venceu!`
+        : opponentMode === 'ai'
+          ? 'Xeque-mate! A IA venceu.'
+          : 'Xeque-mate! Pretas venceram!';
     }
     if (result === 'white_timeout') return 'Tempo esgotado das Brancas!';
     if (result === 'black_timeout') return 'Tempo esgotado das Pretas! Brancas venceram!';
     if (result === 'draw') return 'Empate por afogamento.';
+    if (isOnline && !bothOnlineSeated) return 'Aguardando 2º jogador sentar na mesa...';
     if (opponentMode === 'ai' && turn === 'b') return 'IA pensando...';
     if (inCheckColor === 'w') return 'Xeque no Rei Branco!';
     if (inCheckColor === 'b') return 'Xeque no Rei Preto!';
+    if (isOnline) {
+      if (stationCtx.isSpectator) {
+        return `Assistindo · Vez de ${turn === 'w' ? whiteSeatName : blackSeatName}`;
+      }
+      return canIMoveOnline
+        ? `Sua vez (${myOnlineColor === 'w' ? 'Brancas' : 'Pretas'})`
+        : `Vez de ${turn === 'w' ? whiteSeatName : blackSeatName}`;
+    }
     if (opponentMode === 'ai') return 'Sua vez (Brancas)';
     return turn === 'w' ? 'Vez das Brancas' : 'Vez das Pretas';
-  }, [inCheckColor, opponentMode, result, turn]);
+  }, [
+    blackSeatName,
+    bothOnlineSeated,
+    canIMoveOnline,
+    inCheckColor,
+    isOnline,
+    myOnlineColor,
+    opponentMode,
+    result,
+    stationCtx.isSpectator,
+    turn,
+    whiteSeatName,
+  ]);
 
   return (
     <section
@@ -1298,7 +1610,7 @@ export const ChessMinigame: React.FC = () => {
           <PixelIconButton
             label="Desfazer último lance"
             size="sm"
-            disabled={history.length === 0}
+            disabled={isOnline || history.length === 0}
             onClick={handleUndo}
           >
             <Undo2 className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
@@ -1306,6 +1618,7 @@ export const ChessMinigame: React.FC = () => {
           <PixelIconButton
             label="Reiniciar partida de xadrez"
             size="sm"
+            disabled={isOnline && stationCtx.isSpectator}
             onClick={() => resetGame()}
           >
             <RotateCcw className="w-3.5 h-3.5 pointer-events-none" strokeWidth={1.75} />
@@ -1339,6 +1652,18 @@ export const ChessMinigame: React.FC = () => {
               <Users className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
               <span>2P Local</span>
             </button>
+            <button
+              type="button"
+              disabled={!stationCtx.isOnlineCapable}
+              onClick={() => resetGame(clockMode, 'online')}
+              aria-pressed={isOnline}
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                isOnline ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
+              }`}
+            >
+              <Globe className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+              <span>Online</span>
+            </button>
           </div>
 
           {opponentMode === 'ai' && (
@@ -1367,9 +1692,10 @@ export const ChessMinigame: React.FC = () => {
               <button
                 key={opt.id}
                 type="button"
+                disabled={isOnline && !stationCtx.isHost}
                 onClick={() => resetGame(opt.id)}
                 aria-pressed={clockMode === opt.id}
-                className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                className={`px-2 py-1 text-[10px] font-bold uppercase cursor-pointer disabled:opacity-45 ${
                   clockMode === opt.id ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
                 }`}
               >
@@ -1381,10 +1707,11 @@ export const ChessMinigame: React.FC = () => {
           <div className="flex items-center gap-1">
             <button
               type="button"
+              disabled={isOnline && !stationCtx.isHost}
               onClick={() => setFogOfWar((v) => !v)}
               aria-pressed={fogOfWar}
               aria-label="Alternar Névoa de Guerra"
-              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 ${
                 fogOfWar ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
               }`}
             >
@@ -1394,10 +1721,11 @@ export const ChessMinigame: React.FC = () => {
 
             <button
               type="button"
+              disabled={isOnline && !stationCtx.isHost}
               onClick={() => setChaosMode((v) => !v)}
               aria-pressed={chaosMode}
               aria-label="Alternar Modo Caótico"
-              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer ${
+              className={`px-2 py-1 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-45 ${
                 chaosMode ? 'quime-pixel-btn-active' : 'quime-pixel-btn'
               }`}
             >
@@ -1462,7 +1790,11 @@ export const ChessMinigame: React.FC = () => {
       <div className="quime-pixel-slot px-2.5 py-1.5 flex items-center justify-between gap-2 min-h-[30px]">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-bold uppercase text-amber-200/80">
-            {opponentMode === 'ai' ? 'IA (Pretas)' : 'Pretas'}
+            {isOnline
+              ? `${blackSeatName} (Pretas)${myOnlineColor === 'b' ? ' · Você' : ''}`
+              : opponentMode === 'ai'
+                ? 'IA (Pretas)'
+                : 'Pretas'}
           </span>
           {materialDelta < 0 && (
             <span className="px-1.5 py-0.5 bg-amber-300 text-[#090705] text-[10px] font-bold tabular-nums">
@@ -1614,7 +1946,7 @@ export const ChessMinigame: React.FC = () => {
                         promotion: kind,
                       };
                       setPendingPromo(null);
-                      commitMove(move, true);
+                      dispatchOrCommitMove(move);
                     }}
                     className="quime-pixel-btn w-12 h-12 p-1.5 flex items-center justify-center cursor-pointer"
                   >
@@ -1633,7 +1965,7 @@ export const ChessMinigame: React.FC = () => {
               <Sparkles className="w-5 h-5 text-amber-300 pointer-events-none" strokeWidth={1.75} />
               <p className="text-xs sm:text-sm font-bold text-amber-100">{statusText}</p>
               <div className="flex items-center gap-2">
-                {history.length > 0 && (
+                {!isOnline && history.length > 0 && (
                   <button
                     type="button"
                     onClick={handleUndo}
@@ -1643,14 +1975,16 @@ export const ChessMinigame: React.FC = () => {
                     <span>Desfazer</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => resetGame()}
-                  className="quime-pixel-btn-active px-3 py-1.5 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
-                  <span>Nova partida</span>
-                </button>
+                {(!isOnline || !stationCtx.isSpectator) && (
+                  <button
+                    type="button"
+                    onClick={() => resetGame()}
+                    className="quime-pixel-btn-active px-3 py-1.5 text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3 pointer-events-none" strokeWidth={1.75} />
+                    <span>Nova partida</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1661,7 +1995,11 @@ export const ChessMinigame: React.FC = () => {
       <div className="quime-pixel-slot px-2.5 py-1.5 flex items-center justify-between gap-2 min-h-[30px]">
         <div className="flex items-center gap-2">
           <span className="text-[10px] font-bold uppercase text-emerald-300">
-            {opponentMode === 'ai' ? 'Você (Brancas)' : 'Brancas'}
+            {isOnline
+              ? `${whiteSeatName} (Brancas)${myOnlineColor === 'w' ? ' · Você' : ''}`
+              : opponentMode === 'ai'
+                ? 'Você (Brancas)'
+                : 'Brancas'}
           </span>
           {materialDelta > 0 && (
             <span className="px-1.5 py-0.5 bg-emerald-400 text-[#090705] text-[10px] font-bold tabular-nums">

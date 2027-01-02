@@ -182,6 +182,50 @@
         }
       },
       "required": ["roomId", "senderId", "senderName", "senderPhoto", "kind", "text", "createdAt"]
+    },
+    "QuimeMinigameStation": {
+      "title": "QuimeMinigameStation",
+      "description": "Mesa multiplayer online vinculada diretamente a uma estação física de minigame no mundo de Quimê.",
+      "type": "object",
+      "properties": {
+        "hubId": { "type": "string", "enum": ["global"] },
+        "stationKey": { "type": "string", "maxLength": 128 },
+        "mapId": { "type": "string", "maxLength": 160 },
+        "stationId": { "type": "string", "maxLength": 120 },
+        "gameId": {
+          "type": "string",
+          "enum": ["chess", "tictactoe", "memory", "minesweeper", "snake", "dino"]
+        },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "maxSeats": { "type": "integer", "enum": [2, 4] },
+        "seatUids": { "type": "array", "items": { "type": "string" } },
+        "seatsJson": { "type": "string", "maxLength": 4000 },
+        "stateSeq": { "type": "integer" },
+        "stateJson": { "type": "string", "maxLength": 45000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "hubId", "stationKey", "mapId", "stationId", "gameId", "hostUid", "hostName",
+        "status", "maxSeats", "seatUids", "seatsJson", "stateSeq", "stateJson",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "QuimeMinigameInput": {
+      "title": "QuimeMinigameInput",
+      "description": "Entrada discreta sem contenção enviada por um jogador sentado em uma estação de minigame.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "actionSeq": { "type": "integer" },
+        "actionKind": { "type": "string", "maxLength": 40 },
+        "payloadJson": { "type": "string", "maxLength": 4000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "actorName", "actionSeq", "actionKind", "payloadJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -204,6 +248,14 @@
     "/chat_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Mensagens e anexos compartilhados no Chat Global."
+    },
+    "/quime_minigames/{stationKey}": {
+      "schema": { "$ref": "#/entities/QuimeMinigameStation" },
+      "description": "Estado sincronizado de cada mesa/fliperama físico de minigame no Quimê."
+    },
+    "/quime_minigames/{stationKey}/inputs/{userId}": {
+      "schema": { "$ref": "#/entities/QuimeMinigameInput" },
+      "description": "Ações individuais sem contenção dos jogadores sentados na estação."
     }
   }
 }

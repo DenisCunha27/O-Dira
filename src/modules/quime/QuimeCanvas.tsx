@@ -45,7 +45,7 @@ export interface QuimeCanvasProps {
   onHudUpdate: (hud: QuimeHudState) => void;
   onLocalPoseChange: (pose: LocalPlayerPose) => void;
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
-  onOpenMinigame: (minigameId: MinigameId, label: string) => void;
+  onOpenMinigame: (minigameId: MinigameId, label: string, stationId: string) => void;
   onOpenWardrobe: () => void;
   onRestBed: () => void;
   onToggleJukebox: () => void;
@@ -153,7 +153,8 @@ export function QuimeCanvas({
       initialWeather: weather,
       onHudUpdate,
       onOpenDialogue: (d) => onOpenDialogueRef.current(d),
-      onOpenMinigame: (id, label) => onOpenMinigameRef.current(id, label),
+      onOpenMinigame: (id, label, stationId) =>
+        onOpenMinigameRef.current(id, label, stationId),
       onOpenWardrobe: () => onOpenWardrobeRef.current(),
       onRestBed: () => onRestBedRef.current(),
       onToggleJukebox: () => onToggleJukeboxRef.current(),

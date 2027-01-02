@@ -200,7 +200,11 @@ export function QuimeModuleView({
   const [interactSignal, setInteractSignal] = useState(0);
   const [fading, setFading] = useState(false);
   const [dialogue, setDialogue] = useState<ActiveDialogueState | null>(null);
-  const [activeMinigame, setActiveMinigame] = useState<MinigameId | null>(null);
+  const [activeMinigame, setActiveMinigame] = useState<{
+    gameId: MinigameId;
+    stationId: string;
+    label: string;
+  } | null>(null);
   const [emoteTrigger, setEmoteTrigger] = useState<{
     npcId: string;
     kind: NpcEmoteKind;
@@ -1504,11 +1508,15 @@ export function QuimeModuleView({
           onHudUpdate={setHud}
           onLocalPoseChange={handleLocalPoseChange}
           onOpenDialogue={setDialogue}
-          onOpenMinigame={(id) => {
+          onOpenMinigame={(id, label, stationId) => {
             setDialogue(null);
             setWardrobeOpen(false);
             setChatOpen(false);
-            setActiveMinigame(id);
+            setActiveMinigame({
+              gameId: id,
+              stationId: stationId || id,
+              label,
+            });
           }}
           onOpenWardrobe={() => {
             setDialogue(null);
@@ -2037,7 +2045,16 @@ export function QuimeModuleView({
         {/* Unified Pixel/Arcade Minigame Cabinet Modal */}
         {!editor.active && activeMinigame && (
           <MinigameHostModal
-            activeGameId={activeMinigame}
+            activeGameId={activeMinigame.gameId}
+            mapId={currentMap.id}
+            stationId={activeMinigame.stationId}
+            stationLabel={activeMinigame.label}
+            authUser={authUser}
+            playerDisplayName={resolveDisplayName(
+              save.player.name,
+              authUser?.displayName,
+              authUser?.email,
+            )}
             onClose={() => setActiveMinigame(null)}
           />
         )}

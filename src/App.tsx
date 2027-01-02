@@ -560,6 +560,8 @@ function ODirãShell() {
                       onChangeUniverseIcon={app.handleChangeUniverseIcon}
                       onDuplicateUniverse={app.handleDuplicateUniverse}
                       onDeleteUniverse={app.handleDeleteUniverse}
+                      onGenerateSpaceShareCode={app.handleGenerateSpaceShareCode}
+                      onJoinSpaceByShareCode={app.handleJoinSpaceByShareCode}
                       onExportVaultJson={app.handleExportVaultJson}
                       onImportVaultJson={app.handleImportVaultFile}
                       onClearEntireVault={app.handleClearEntireVault}

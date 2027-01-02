@@ -14,6 +14,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { AccessibleTooltip } from '../../../shared/ui';
+import {
+  getOnlineSnakeCornerSpawn,
+  PLAYER_SEAT_PALETTE,
+  PLAYER_SEAT_SHADE_PALETTE,
+} from './minigameMultiplayerService';
+import { useMinigameStationContext } from './useMinigameStationSession';
 import '../quime.css';
 
 interface Point {
@@ -83,6 +89,31 @@ interface FloatingPopup {
   text: string;
   color: string;
   life: number;
+}
+
+interface OnlinePlayerSnake {
+  uid: string;
+  name: string;
+  seatIndex: number;
+  color: string;
+  shade: string;
+  segments: Point[];
+  dir: Direction;
+  nextDir?: Direction;
+  score: number;
+  respawnTimer: number;
+  ghostTimer: number;
+  magnetTimer: number;
+}
+
+interface OnlineSnakeArenaSnapshot {
+  status: GameStatus;
+  timeLeftSec: number;
+  snakes: OnlinePlayerSnake[];
+  food: Point;
+  golden: GoldenFood | null;
+  powerup: SnakePowerup | null;
+  bonusOrbs: BonusOrb[];
 }
 
 const GRID_COLS = 20;
@@ -364,7 +395,7 @@ function drawPlayerSnake(
   ctx.restore();
 }
 
-function drawRivalSnake(ctx: CanvasRenderingContext2D, rival: RivalSnake): void {
+function drawRivalSnake(ctx: CanvasRenderingContext2D, rival: RivalSnake, label?: string): void {
   for (let i = rival.segments.length - 1; i >= 0; i--) {
     const seg = rival.segments[i];
     const ox = seg.x * TILE_PX;
@@ -390,11 +421,22 @@ function drawRivalSnake(ctx: CanvasRenderingContext2D, rival: RivalSnake): void 
         ctx.fillRect(ox + 5, ey, 3, 3);
         ctx.fillRect(ox + 12, ey, 3, 3);
       }
+      if (label) {
+        ctx.save();
+        ctx.font = 'bold 9px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#090705';
+        ctx.fillText(label, ox + TILE_PX / 2 + 1, Math.max(10, oy - 2) + 1);
+        ctx.fillStyle = rival.color;
+        ctx.fillText(label, ox + TILE_PX / 2, Math.max(10, oy - 2));
+        ctx.restore();
+      }
     }
   }
 }
 
 export const SnakeMinigame: React.FC = () => {
+  const stationCtx = useMinigameStationContext();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -406,6 +448,15 @@ export const SnakeMinigame: React.FC = () => {
   const [comboPct, setComboPct] = useState<number>(0);
   const [speedLevel, setSpeedLevel] = useState<number>(1);
   const [activePowerup, setActivePowerup] = useState<{ kind: PowerupKind; sec: number } | null>(null);
+  const [onlineSnakesUi, setOnlineSnakesUi] = useState<OnlinePlayerSnake[]>([]);
+  const [onlineTimeLeft, setOnlineTimeLeft] = useState<number>(90);
+
+  const isOnline = stationCtx.onlineActive;
+  const stationCtxRef = useRef(stationCtx);
+  stationCtxRef.current = stationCtx;
+  const onlineSnakesRef = useRef<OnlinePlayerSnake[]>([]);
+  const onlineTimeLeftRef = useRef<number>(90);
+  const appliedRemoteSeqRef = useRef<number>(0);
 
   const modeRef = useRef<SnakeMode>('classico');
   const statusRef = useRef<GameStatus>('ready');
@@ -472,6 +523,9 @@ export const SnakeMinigame: React.FC = () => {
   const findFreeCell = useCallback((): Point => {
     const occupied = new Set<string>();
     for (const s of snakeRef.current) occupied.add(`${s.x},${s.y}`);
+    for (const os of onlineSnakesRef.current) {
+      for (const s of os.segments) occupied.add(`${s.x},${s.y}`);
+    }
     for (const r of rivalsRef.current) {
       for (const s of r.segments) occupied.add(`${s.x},${s.y}`);
     }
@@ -554,9 +608,162 @@ export const SnakeMinigame: React.FC = () => {
       const nextStatus: GameStatus = autoStart ? 'playing' : 'ready';
       statusRef.current = nextStatus;
       setStatus(nextStatus);
+
+      if (stationCtxRef.current.onlineActive) {
+        const currentSeats = stationCtxRef.current.seats;
+        const spawned: OnlinePlayerSnake[] = currentSeats.map((m) => {
+          const sp = getOnlineSnakeCornerSpawn(m.seatIndex);
+          return {
+            uid: m.uid,
+            name: m.name,
+            seatIndex: m.seatIndex,
+            color: PLAYER_SEAT_PALETTE[m.seatIndex] ?? PLAYER_SEAT_PALETTE[0],
+            shade: PLAYER_SEAT_SHADE_PALETTE[m.seatIndex] ?? PLAYER_SEAT_SHADE_PALETTE[0],
+            segments: sp.segments.map((pt) => ({ ...pt })),
+            dir: sp.dir,
+            score: 0,
+            respawnTimer: 0,
+            ghostTimer: 0,
+            magnetTimer: 0,
+          };
+        });
+        onlineSnakesRef.current = spawned;
+        onlineTimeLeftRef.current = 90;
+        setOnlineSnakesUi(spawned);
+        setOnlineTimeLeft(90);
+      }
     },
     [findFreeCell],
   );
+
+  // Sync online snakes roster dynamically when players sit/leave at the arcade cabinet
+  useEffect(() => {
+    if (!isOnline) {
+      onlineSnakesRef.current = [];
+      setOnlineSnakesUi([]);
+      return;
+    }
+    if (!stationCtx.isHost) return;
+    const seatByUid = new Map(stationCtx.seats.map((s) => [s.uid, s]));
+    const kept = onlineSnakesRef.current.filter((s) => seatByUid.has(s.uid));
+    for (const seat of stationCtx.seats) {
+      const existing = kept.find((s) => s.uid === seat.uid);
+      if (existing) {
+        existing.name = seat.name;
+        existing.seatIndex = seat.seatIndex;
+        existing.color = PLAYER_SEAT_PALETTE[seat.seatIndex] ?? PLAYER_SEAT_PALETTE[0];
+        existing.shade =
+          PLAYER_SEAT_SHADE_PALETTE[seat.seatIndex] ?? PLAYER_SEAT_SHADE_PALETTE[0];
+      } else {
+        const sp = getOnlineSnakeCornerSpawn(seat.seatIndex);
+        kept.push({
+          uid: seat.uid,
+          name: seat.name,
+          seatIndex: seat.seatIndex,
+          color: PLAYER_SEAT_PALETTE[seat.seatIndex] ?? PLAYER_SEAT_PALETTE[0],
+          shade:
+            PLAYER_SEAT_SHADE_PALETTE[seat.seatIndex] ?? PLAYER_SEAT_SHADE_PALETTE[0],
+          segments: sp.segments.map((pt) => ({ ...pt })),
+          dir: sp.dir,
+          score: 0,
+          respawnTimer: 0,
+          ghostTimer: 1.5,
+          magnetTimer: 0,
+        });
+      }
+    }
+    kept.sort((a, b) => a.seatIndex - b.seatIndex);
+    onlineSnakesRef.current = kept;
+    setOnlineSnakesUi([...kept]);
+
+    if (stationCtx.seats.length >= 2 && statusRef.current === 'ready') {
+      onlineTimeLeftRef.current = 90;
+      setOnlineTimeLeft(90);
+      statusRef.current = 'playing';
+      setStatus('playing');
+    }
+  }, [isOnline, stationCtx.isHost, stationCtx.seats]);
+
+  const applyRemoteArenaSnapshot = useCallback((snap: OnlineSnakeArenaSnapshot) => {
+    statusRef.current = snap.status;
+    setStatus(snap.status);
+    onlineTimeLeftRef.current = snap.timeLeftSec;
+    setOnlineTimeLeft(Math.ceil(snap.timeLeftSec));
+    onlineSnakesRef.current = snap.snakes;
+    setOnlineSnakesUi(snap.snakes);
+    foodRef.current = snap.food;
+    goldenRef.current = snap.golden;
+    powerupRef.current = snap.powerup;
+    bonusOrbsRef.current = snap.bonusOrbs ?? [];
+    const me = snap.snakes.find((s) => s.uid === stationCtxRef.current.myUid);
+    if (me) {
+      scoreRef.current = me.score;
+      setScore(me.score);
+    }
+  }, []);
+
+  // Receive fast P2P snapshots (Clients/Spectators) and direction commands (Host)
+  useEffect(() => {
+    if (!isOnline) return;
+    const unsubFast = stationCtx.onFastPacket((pkt) => {
+      if (pkt.kind === 'snake_dir' && stationCtxRef.current.isHost) {
+        const dir = pkt.payload.dir as Direction | undefined;
+        if (!dir || !ALL_DIRS.includes(dir)) return;
+        const target = onlineSnakesRef.current.find((s) => s.uid === pkt.senderUid);
+        if (target && dir !== OPPOSITE_DIR[target.dir]) {
+          target.nextDir = dir;
+        }
+      } else if (pkt.kind === 'snake_snap' && !stationCtxRef.current.isHost) {
+        const snap = pkt.payload.snap as OnlineSnakeArenaSnapshot | undefined;
+        if (snap && Array.isArray(snap.snakes)) {
+          applyRemoteArenaSnapshot(snap);
+        }
+      }
+    });
+
+    const unsubActions = stationCtx.onClientAction((inp) => {
+      if (!stationCtxRef.current.isHost) return;
+      try {
+        if (inp.actionKind === 'snake_dir') {
+          const data = JSON.parse(inp.payloadJson) as { dir?: Direction };
+          if (!data.dir || !ALL_DIRS.includes(data.dir)) return;
+          const target = onlineSnakesRef.current.find((s) => s.uid === inp.uid);
+          if (target && data.dir !== OPPOSITE_DIR[target.dir]) {
+            target.nextDir = data.dir;
+          }
+        } else if (inp.actionKind === 'snake_restart') {
+          resetGame(true);
+        }
+      } catch {
+        // ignore malformed input
+      }
+    });
+
+    return () => {
+      unsubFast();
+      unsubActions();
+    };
+  }, [applyRemoteArenaSnapshot, isOnline, resetGame, stationCtx]);
+
+  // Firestore fallback state hydration for newly joined spectators/clients before WebRTC opens
+  useEffect(() => {
+    if (!isOnline || stationCtx.isHost || !stationCtx.station?.stateJson) return;
+    if (stationCtx.station.stateSeq <= appliedRemoteSeqRef.current) return;
+    try {
+      const parsed = JSON.parse(stationCtx.station.stateJson) as OnlineSnakeArenaSnapshot;
+      if (!parsed || !Array.isArray(parsed.snakes)) return;
+      appliedRemoteSeqRef.current = stationCtx.station.stateSeq;
+      applyRemoteArenaSnapshot(parsed);
+    } catch {
+      // ignore malformed state
+    }
+  }, [
+    applyRemoteArenaSnapshot,
+    isOnline,
+    stationCtx.isHost,
+    stationCtx.station?.stateJson,
+    stationCtx.station?.stateSeq,
+  ]);
 
   const togglePause = useCallback(() => {
     if (statusRef.current === 'playing') {
@@ -571,6 +778,28 @@ export const SnakeMinigame: React.FC = () => {
   }, [resetGame]);
 
   const queueDirection = useCallback((nextDir: Direction) => {
+    if (stationCtxRef.current.onlineActive) {
+      if (stationCtxRef.current.isSpectator || stationCtxRef.current.mySeatIndex < 0) {
+        return;
+      }
+      if (stationCtxRef.current.isHost) {
+        if (statusRef.current === 'ready') {
+          statusRef.current = 'playing';
+          setStatus('playing');
+        }
+        const me = onlineSnakesRef.current.find(
+          (s) => s.uid === stationCtxRef.current.myUid,
+        );
+        if (me && nextDir !== OPPOSITE_DIR[me.dir]) {
+          me.nextDir = nextDir;
+        }
+      } else {
+        stationCtxRef.current.sendFastPacket('snake_dir', { dir: nextDir });
+        stationCtxRef.current.sendClientAction('snake_dir', { dir: nextDir });
+      }
+      return;
+    }
+
     if (statusRef.current === 'ready') {
       statusRef.current = 'playing';
       setStatus('playing');
@@ -629,6 +858,169 @@ export const SnakeMinigame: React.FC = () => {
     let lastTime = performance.now();
     let stepAccum = 0;
     let uiSyncAccum = 0;
+
+    let firestoreSyncAccum = 0;
+
+    const stepOnlineArena = (stepSec: number) => {
+      const snakes = onlineSnakesRef.current;
+      for (const sn of snakes) {
+        if (sn.ghostTimer > 0) sn.ghostTimer = Math.max(0, sn.ghostTimer - stepSec);
+        if (sn.magnetTimer > 0) sn.magnetTimer = Math.max(0, sn.magnetTimer - stepSec);
+
+        if (sn.segments.length === 0) {
+          sn.respawnTimer -= stepSec;
+          if (sn.respawnTimer <= 0) {
+            const sp = getOnlineSnakeCornerSpawn(sn.seatIndex);
+            sn.segments = sp.segments.map((pt) => ({ ...pt }));
+            sn.dir = sp.dir;
+            sn.nextDir = undefined;
+            sn.ghostTimer = 2.0; // spawn protection
+          }
+          continue;
+        }
+
+        if (sn.nextDir && sn.nextDir !== OPPOSITE_DIR[sn.dir]) {
+          sn.dir = sn.nextDir;
+        }
+        sn.nextDir = undefined;
+      }
+
+      // Compute next head positions & check collisions across all 2-4 snakes
+      const nextHeads = new Map<string, Point>();
+      for (const sn of snakes) {
+        if (sn.segments.length === 0) continue;
+        const vec = DIR_VECTORS[sn.dir];
+        nextHeads.set(sn.uid, {
+          x: wrapCoord(sn.segments[0].x + vec.x, GRID_COLS),
+          y: wrapCoord(sn.segments[0].y + vec.y, GRID_ROWS),
+        });
+      }
+
+      const crashedUids = new Set<string>();
+      for (const sn of snakes) {
+        const nh = nextHeads.get(sn.uid);
+        if (!nh || sn.ghostTimer > 0) continue;
+
+        for (const other of snakes) {
+          if (other.segments.length === 0) continue;
+          const otherNh = nextHeads.get(other.uid);
+          if (
+            other.uid !== sn.uid &&
+            otherNh &&
+            otherNh.x === nh.x &&
+            otherNh.y === nh.y &&
+            other.ghostTimer <= 0
+          ) {
+            crashedUids.add(sn.uid);
+            crashedUids.add(other.uid);
+          }
+          const checkSegs =
+            other.uid === sn.uid
+              ? other.segments.slice(0, Math.max(0, other.segments.length - 1))
+              : other.segments;
+          if (checkSegs.some((seg) => seg.x === nh.x && seg.y === nh.y)) {
+            crashedUids.add(sn.uid);
+          }
+        }
+      }
+
+      for (const sn of snakes) {
+        if (crashedUids.has(sn.uid)) {
+          for (const seg of sn.segments) {
+            bonusOrbsRef.current.push({
+              x: seg.x,
+              y: seg.y,
+              color: sn.color,
+              ttl: 10,
+            });
+            spawnBurst(seg.x, seg.y, sn.color, 4);
+          }
+          sn.segments = [];
+          sn.respawnTimer = 3.0;
+          continue;
+        }
+
+        const nh = nextHeads.get(sn.uid);
+        if (!nh) continue;
+
+        if (sn.magnetTimer > 0) {
+          const dist = Math.hypot(foodRef.current.x - nh.x, foodRef.current.y - nh.y);
+          if (dist > 0 && dist <= 5) {
+            foodRef.current.x += Math.sign(nh.x - foodRef.current.x);
+            foodRef.current.y += Math.sign(nh.y - foodRef.current.y);
+          }
+        }
+
+        sn.segments.unshift(nh);
+        let grew = false;
+
+        if (nh.x === foodRef.current.x && nh.y === foodRef.current.y) {
+          sn.score += 10;
+          grew = true;
+          spawnBurst(nh.x, nh.y, '#ef4444', 10);
+          foodRef.current = findFreeCell();
+          if (!goldenRef.current && Math.random() < 0.28) {
+            const gf = findFreeCell();
+            goldenRef.current = { ...gf, ttl: GOLDEN_TTL_SEC, maxTtl: GOLDEN_TTL_SEC };
+          }
+        } else if (
+          goldenRef.current &&
+          nh.x === goldenRef.current.x &&
+          nh.y === goldenRef.current.y
+        ) {
+          sn.score += 30;
+          grew = true;
+          spawnBurst(nh.x, nh.y, '#fbbf24', 14);
+          goldenRef.current = null;
+        }
+
+        if (
+          powerupRef.current &&
+          nh.x === powerupRef.current.x &&
+          nh.y === powerupRef.current.y
+        ) {
+          const pk = powerupRef.current.kind;
+          powerupRef.current = null;
+          if (pk === 'ghost') sn.ghostTimer = 6.0;
+          else if (pk === 'magnet') sn.magnetTimer = 7.0;
+          else sn.score += 25;
+          spawnBurst(nh.x, nh.y, sn.color, 12);
+        }
+
+        for (let i = bonusOrbsRef.current.length - 1; i >= 0; i--) {
+          const orb = bonusOrbsRef.current[i];
+          if (orb.x === nh.x && orb.y === nh.y) {
+            bonusOrbsRef.current.splice(i, 1);
+            sn.score += 15;
+            spawnBurst(nh.x, nh.y, orb.color, 8);
+          }
+        }
+
+        if (!grew) {
+          sn.segments.pop();
+        }
+      }
+
+      const me = snakes.find((s) => s.uid === stationCtxRef.current.myUid);
+      if (me) {
+        scoreRef.current = me.score;
+        setScore(me.score);
+      }
+      setOnlineSnakesUi(snakes.map((s) => ({ ...s, segments: [...s.segments] })));
+
+      const snap: OnlineSnakeArenaSnapshot = {
+        status: statusRef.current,
+        timeLeftSec: Math.max(0, Math.round(onlineTimeLeftRef.current * 10) / 10),
+        snakes,
+        food: foodRef.current,
+        golden: goldenRef.current,
+        powerup: powerupRef.current,
+        bonusOrbs: bonusOrbsRef.current,
+      };
+      stationCtxRef.current.sendFastPacket('snake_snap', {
+        snap: snap as unknown as Record<string, unknown>,
+      });
+    };
 
     const stepSimulation = (stepSec: number) => {
       if (queueRef.current.length > 0) {
@@ -886,8 +1278,15 @@ export const SnakeMinigame: React.FC = () => {
       }
 
       // Border indicator (dashed cyan for wrap modes, solid dark trim for solid walls)
-      if (modeRef.current === 'sem_paredes' || modeRef.current === 'arena') {
-        ctx.fillStyle = modeRef.current === 'arena' ? '#fb7185' : '#38bdf8';
+      if (
+        stationCtxRef.current.onlineActive ||
+        modeRef.current === 'sem_paredes' ||
+        modeRef.current === 'arena'
+      ) {
+        ctx.fillStyle =
+          stationCtxRef.current.onlineActive || modeRef.current === 'arena'
+            ? '#fb7185'
+            : '#38bdf8';
         for (let i = 0; i < CANVAS_W; i += 16) {
           ctx.fillRect(i, 0, 8, 2);
           ctx.fillRect(i, CANVAS_H - 2, 8, 2);
@@ -925,22 +1324,42 @@ export const SnakeMinigame: React.FC = () => {
         drawPowerupSprite(ctx, powerupRef.current, nowMs);
       }
 
-      // Rival snakes
-      for (const rival of rivalsRef.current) {
-        if (rival.segments.length > 0) {
-          drawRivalSnake(ctx, rival);
+      if (stationCtxRef.current.onlineActive) {
+        for (const os of onlineSnakesRef.current) {
+          if (os.segments.length === 0) continue;
+          ctx.save();
+          if (os.ghostTimer > 0) ctx.globalAlpha = 0.6;
+          drawRivalSnake(
+            ctx,
+            {
+              segments: os.segments,
+              dir: os.dir,
+              color: os.color,
+              shade: os.shade,
+              respawnTimer: os.respawnTimer,
+            },
+            os.name.slice(0, 8).toUpperCase(),
+          );
+          ctx.restore();
         }
-      }
+      } else {
+        // Rival snakes
+        for (const rival of rivalsRef.current) {
+          if (rival.segments.length > 0) {
+            drawRivalSnake(ctx, rival);
+          }
+        }
 
-      // Player snake
-      drawPlayerSnake(
-        ctx,
-        snakeRef.current,
-        dirRef.current,
-        nowMs,
-        statusRef.current === 'gameover',
-        ghostTimerRef.current > 0,
-      );
+        // Player snake
+        drawPlayerSnake(
+          ctx,
+          snakeRef.current,
+          dirRef.current,
+          nowMs,
+          statusRef.current === 'gameover',
+          ghostTimerRef.current > 0,
+        );
+      }
 
       // Laser beam
       if (laserBeamRef.current) {
@@ -1009,7 +1428,17 @@ export const SnakeMinigame: React.FC = () => {
         shakeRef.current = Math.max(0, shakeRef.current - dt * 26);
       }
 
-      if (statusRef.current === 'playing') {
+      if (
+        statusRef.current === 'playing' &&
+        (!stationCtxRef.current.onlineActive || stationCtxRef.current.isHost)
+      ) {
+        if (stationCtxRef.current.onlineActive) {
+          onlineTimeLeftRef.current = Math.max(0, onlineTimeLeftRef.current - dt);
+          if (onlineTimeLeftRef.current <= 0) {
+            statusRef.current = 'gameover';
+            setStatus('gameover');
+          }
+        }
         if (comboTimerRef.current > 0) {
           comboTimerRef.current = Math.max(0, comboTimerRef.current - dt);
           if (comboTimerRef.current <= 0 && comboRef.current > 1) {
@@ -1057,8 +1486,9 @@ export const SnakeMinigame: React.FC = () => {
           return orb.ttl > 0;
         });
 
-        const stepSec =
-          modeRef.current === 'turbo'
+        const stepSec = stationCtxRef.current.onlineActive
+          ? 0.115
+          : modeRef.current === 'turbo'
             ? Math.max(0.056, 0.138 - fruitsEatenRef.current * 0.0045)
             : Math.max(0.088, 0.142 - fruitsEatenRef.current * 0.0012);
 
@@ -1066,7 +1496,32 @@ export const SnakeMinigame: React.FC = () => {
         while (stepAccum >= stepSec) {
           stepAccum -= stepSec;
           if (statusRef.current === 'playing') {
-            stepSimulation(stepSec);
+            if (stationCtxRef.current.onlineActive) {
+              stepOnlineArena(stepSec);
+            } else {
+              stepSimulation(stepSec);
+            }
+          }
+        }
+
+        if (stationCtxRef.current.onlineActive && stationCtxRef.current.isHost) {
+          firestoreSyncAccum += dt;
+          if (firestoreSyncAccum >= 0.65 || statusRef.current === 'gameover') {
+            firestoreSyncAccum = 0;
+            setOnlineTimeLeft(Math.ceil(onlineTimeLeftRef.current));
+            const snap: OnlineSnakeArenaSnapshot = {
+              status: statusRef.current,
+              timeLeftSec: Math.max(0, Math.round(onlineTimeLeftRef.current)),
+              snakes: onlineSnakesRef.current,
+              food: foodRef.current,
+              golden: goldenRef.current,
+              powerup: powerupRef.current,
+              bonusOrbs: bonusOrbsRef.current,
+            };
+            stationCtxRef.current.publishHostState(
+              statusRef.current === 'gameover' ? 'finished' : 'playing',
+              snap,
+            );
           }
         }
 
@@ -1168,15 +1623,58 @@ export const SnakeMinigame: React.FC = () => {
           <AccessibleTooltip content="Reiniciar partida" side="bottom">
             <button
               type="button"
-              onClick={() => resetGame(true)}
+              disabled={isOnline && stationCtx.isSpectator}
+              onClick={() => {
+                if (isOnline && !stationCtx.isHost) {
+                  stationCtx.sendClientAction('snake_restart', {});
+                  return;
+                }
+                resetGame(true);
+              }}
               aria-label="Reiniciar Lúcia, a Cobrinha"
-              className="quime-pixel-btn w-8 h-8 inline-flex items-center justify-center cursor-pointer"
+              className="quime-pixel-btn w-8 h-8 inline-flex items-center justify-center cursor-pointer disabled:opacity-45"
             >
               <RotateCcw className="w-4 h-4" strokeWidth={2} />
             </button>
           </AccessibleTooltip>
         </div>
       </div>
+
+      {/* Online 2-4p Arena Live Scoreboard */}
+      {isOnline && (
+        <div className="quime-pixel-panel-dark px-2.5 py-2 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[10px] font-bold">
+            <span className="uppercase text-emerald-300">
+              Arena Online 2–4P · Colisão explode em Orbs +15
+            </span>
+            <span className="tabular-nums text-amber-300">
+              {onlineTimeLeft}s
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {[...onlineSnakesUi]
+              .sort((a, b) => b.score - a.score)
+              .map((sn, rank) => (
+                <div
+                  key={sn.uid}
+                  className="px-2 py-1 bg-[#120d0a] border border-[#3c2d21] text-[10px] font-bold flex items-center justify-between gap-1"
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <span
+                      className="w-2 h-2 border border-[#090705] shrink-0"
+                      style={{ backgroundColor: sn.color }}
+                    />
+                    <span className="truncate">
+                      #{rank + 1} {sn.name}
+                    </span>
+                  </span>
+                  <span className="text-emerald-300 shrink-0">{sn.score}</span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Mode Selector + Active Combo / Powerup Strip */}
       <div className="quime-pixel-panel-dark px-2.5 py-2 flex flex-col gap-2">
@@ -1276,19 +1774,36 @@ export const SnakeMinigame: React.FC = () => {
               {status === 'gameover' ? (
                 <>
                   <p className="text-sm font-bold uppercase text-rose-400">
-                    Ops! Lúcia bateu!
+                    {isOnline
+                      ? (() => {
+                          const top = [...onlineSnakesUi].sort(
+                            (a, b) => b.score - a.score,
+                          )[0];
+                          return top
+                            ? `Vitória de ${top.name} (${top.score} pts)!`
+                            : 'Fim da Rodada Online!';
+                        })()
+                      : 'Ops! Lúcia bateu!'}
                   </p>
                   <p className="quime-pixel-text text-lg text-amber-100 tabular-nums">
-                    Pontuação final: <strong className="text-emerald-400">{score}</strong>
+                    Sua pontuação: <strong className="text-emerald-400">{score}</strong>
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => resetGame(true)}
-                    className="quime-pixel-btn-active px-4 py-1.5 text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
-                    <span>Jogar de novo</span>
-                  </button>
+                  {(!isOnline || !stationCtx.isSpectator) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isOnline && !stationCtx.isHost) {
+                          stationCtx.sendClientAction('snake_restart', {});
+                          return;
+                        }
+                        resetGame(true);
+                      }}
+                      className="quime-pixel-btn-active px-4 py-1.5 text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Jogar de novo</span>
+                    </button>
+                  )}
                 </>
               ) : status === 'paused' ? (
                 <>

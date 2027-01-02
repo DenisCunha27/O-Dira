@@ -108,6 +108,8 @@ interface SettingsViewProps {
   onChangeUniverseIcon: (id: string, icon: string) => void;
   onDuplicateUniverse: (id: string) => void;
   onDeleteUniverse: (id: string) => void;
+  onGenerateSpaceShareCode?: (spaceId: string) => Promise<string | null>;
+  onJoinSpaceByShareCode?: (rawCode: string) => Promise<boolean>;
   onExportVaultJson: () => void;
   onImportVaultJson: (file: File) => void;
   onClearEntireVault: () => void;
@@ -322,6 +324,8 @@ export function SettingsView({
   onRenameUniverse,
   onChangeUniverseIcon,
   onDeleteUniverse,
+  onGenerateSpaceShareCode,
+  onJoinSpaceByShareCode,
   onExportVaultJson,
   onImportVaultJson,
   onClearEntireVault,
@@ -2303,6 +2307,8 @@ export function SettingsView({
                   onRenameUniverse={onRenameUniverse}
                   onChangeUniverseIcon={onChangeUniverseIcon}
                   onDeleteUniverse={onDeleteUniverse}
+                  onGenerateShareCode={onGenerateSpaceShareCode}
+                  onJoinShareCode={onJoinSpaceByShareCode}
                 />
 
                 <SectionCard

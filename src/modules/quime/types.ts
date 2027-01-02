@@ -367,6 +367,7 @@ export interface InteractionPrompt {
   kind: 'npc' | 'object' | 'portal' | 'minigame' | 'action';
   label: string;
   targetId: string;
+  stationId?: string;
   objectAction?: ObjectActionKind;
   minigameId?: MinigameId;
 }

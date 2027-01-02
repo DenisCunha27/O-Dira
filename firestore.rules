@@ -27,6 +27,19 @@ rules_version = '2';
 //   - /inputs/{userId}: uid, actorName (1..80), maskOn (bool), lookingCam (<=32),
 //       actionSeq (0..1000000000), actionKind (<=40), actionTarget (<=40), updatedAt
 //       (owner write, owner or shift host delete, signed-in read)
+// - /quime_minigames/{stationKey}: hubId ('global'), stationKey, mapId (1..160), stationId (1..120),
+//       gameId ('chess'|'tictactoe'|'memory'|'minesweeper'|'snake'|'dino'), hostUid, hostName (1..80),
+//       status ('waiting'|'playing'|'finished'), maxSeats (2|4), seatUids (list 1..4 unique UIDs <= maxSeats),
+//       seatsJson (<=4000), stateSeq (0..1000000000), stateJson (<=45000), createdAt, updatedAt
+//   - /inputs/{userId}: uid, actorName (1..80), actionSeq (0..1000000000), actionKind (<=40),
+//       payloadJson (<=4000), updatedAt (owner write, owner or table host delete, signed-in read)
+// - /p2pRooms/{roomId}/signals/{peerId}: peerId, name (1..80), kind ('coop'|'listen'|'transfer'),
+//       offer (map { type (1..20), sdp (1..25000) }), optional ownerUid (valid ID == auth.uid on create),
+//       optional answer (map { type (1..20), sdp (1..25000) }), optional hostId (1..128),
+//       optional hostName (1..80), createdAt, optional updatedAt (verified guest create, verified host answer, verified delete, signed-in read)
+// - /shared_spaces/{shareCode}: shareCode (6..32), spaceId, name (1..100), ownerUid, ownerName (1..80),
+//       memberUids (list 1..12), membersJson (<=4000), stateSeq (0..1000000000), payloadJson (<=650000),
+//       createdAt, updatedAt (owner create/delete, member update, verified join via exact shareCode, signed-in get, member-scoped list)
 // ===============================================================
 
 service cloud.firestore {
@@ -290,6 +303,141 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidQuimeMinigameDoc(data, docId) {
+      return data.keys().hasAll([
+          'hubId', 'stationKey', 'mapId', 'stationId', 'gameId', 'hostUid', 'hostName',
+          'status', 'maxSeats', 'seatUids', 'seatsJson', 'stateSeq', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubId', 'stationKey', 'mapId', 'stationId', 'gameId', 'hostUid', 'hostName',
+          'status', 'maxSeats', 'seatUids', 'seatsJson', 'stateSeq', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.hubId is string && data.hubId == 'global'
+        && data.stationKey is string && data.stationKey == docId && isValidId(data.stationKey)
+        && data.mapId is string && data.mapId.size() >= 1 && data.mapId.size() <= 160
+        && data.stationId is string && data.stationId.size() >= 1 && data.stationId.size() <= 120
+        && data.gameId is string && (data.gameId in ['chess', 'tictactoe', 'memory', 'minesweeper', 'snake', 'dino'])
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && data.status is string && (data.status in ['waiting', 'playing', 'finished'])
+        && data.maxSeats is int && (data.maxSeats in [2, 4])
+        && isValidFnafMemberUids(data.seatUids)
+        && data.seatUids.size() <= data.maxSeats
+        && data.seatsJson is string && data.seatsJson.size() <= 4000
+        && data.stateSeq is int && data.stateSeq >= 0 && data.stateSeq <= 1000000000
+        && data.stateJson is string && data.stateJson.size() <= 45000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMinigameSeatUpdate() {
+      return (
+          !(request.auth.uid in existing().seatUids)
+          && (request.auth.uid in incoming().seatUids)
+          && incoming().seatUids.hasAll(existing().seatUids)
+          && incoming().seatUids.size() == existing().seatUids.size() + 1
+          && incoming().seatUids.size() <= existing().maxSeats
+          && incoming().hostUid == existing().hostUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seatUids', 'seatsJson', 'updatedAt'])
+        )
+        || (
+          (request.auth.uid in existing().seatUids)
+          && (request.auth.uid in incoming().seatUids)
+          && incoming().seatUids.hasAll(existing().seatUids)
+          && incoming().seatUids.size() == existing().seatUids.size()
+          && incoming().hostUid == existing().hostUid
+          && incoming().hostName == existing().hostName
+          && incoming().diff(existing()).affectedKeys().hasOnly(['seatUids', 'seatsJson', 'updatedAt'])
+        )
+        || (
+          (request.auth.uid in existing().seatUids)
+          && !(request.auth.uid in incoming().seatUids)
+          && existing().seatUids.hasAll(incoming().seatUids)
+          && incoming().seatUids.size() == existing().seatUids.size() - 1
+          && (
+            (
+              existing().hostUid != request.auth.uid
+              && incoming().hostUid == existing().hostUid
+              && incoming().hostName == existing().hostName
+              && incoming().diff(existing()).affectedKeys().hasOnly(['seatUids', 'seatsJson', 'updatedAt'])
+            )
+            || (
+              existing().hostUid == request.auth.uid
+              && (incoming().hostUid in incoming().seatUids)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['hostUid', 'hostName', 'seatUids', 'seatsJson', 'updatedAt'])
+            )
+          )
+        );
+    }
+
+    function isValidQuimeMinigameInputDoc(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'actorName', 'actionSeq', 'actionKind', 'payloadJson', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'actorName', 'actionSeq', 'actionKind', 'payloadJson', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.actionSeq is int && data.actionSeq >= 0 && data.actionSeq <= 1000000000
+        && data.actionKind is string && data.actionKind.size() <= 40
+        && data.payloadJson is string && data.payloadJson.size() <= 4000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRtcSessionDesc(desc) {
+      return desc is map
+        && desc.keys().hasAll(['type', 'sdp'])
+        && desc.keys().hasOnly(['type', 'sdp'])
+        && desc.type is string && desc.type.size() >= 1 && desc.type.size() <= 20
+        && desc.sdp is string && desc.sdp.size() >= 1 && desc.sdp.size() <= 25000;
+    }
+
+    function isValidP2pSignalDoc(data, docId) {
+      return data.keys().hasAll(['peerId', 'name', 'kind', 'offer', 'createdAt'])
+        && data.keys().hasOnly([
+          'peerId', 'name', 'kind', 'offer', 'ownerUid',
+          'answer', 'hostId', 'hostName', 'createdAt', 'updatedAt'
+        ])
+        && data.peerId is string && data.peerId == docId && isValidId(data.peerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.kind is string && (data.kind in ['coop', 'listen', 'transfer'])
+        && isValidRtcSessionDesc(data.offer)
+        && (!('ownerUid' in data) || (data.ownerUid is string && isValidId(data.ownerUid)))
+        && (!('answer' in data) || isValidRtcSessionDesc(data.answer))
+        && (!('hostId' in data) || (data.hostId is string && isValidId(data.hostId)))
+        && (!('hostName' in data) || (data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidSharedSpaceDoc(data, docId) {
+      return data.keys().hasAll([
+          'shareCode', 'spaceId', 'name', 'ownerUid', 'ownerName',
+          'memberUids', 'membersJson', 'stateSeq', 'payloadJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shareCode', 'spaceId', 'name', 'ownerUid', 'ownerName',
+          'memberUids', 'membersJson', 'stateSeq', 'payloadJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.shareCode is string && data.shareCode == docId && isValidId(data.shareCode)
+        && data.shareCode.size() >= 6 && data.shareCode.size() <= 32
+        && data.spaceId is string && isValidId(data.spaceId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12
+        && data.membersJson is string && data.membersJson.size() <= 4000
+        && data.stateSeq is int && data.stateSeq >= 0 && data.stateSeq <= 1000000000
+        && data.payloadJson is string && data.payloadJson.size() <= 650000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if isSignedIn() && existing().uid == request.auth.uid;
@@ -537,6 +685,164 @@ service cloud.firestore {
             )
           );
       }
+    }
+
+    match /quime_minigames/{stationKey} {
+      allow get: if isValidId(stationKey) && isSignedIn();
+      allow list: if isSignedIn() && existing().hubId == 'global';
+      allow create: if isValidId(stationKey)
+        && isVerifiedUser()
+        && incoming().hostUid == request.auth.uid
+        && (request.auth.uid in incoming().seatUids)
+        && isValidQuimeMinigameDoc(incoming(), stationKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(stationKey)
+        && isVerifiedUser()
+        && isValidQuimeMinigameDoc(incoming(), stationKey)
+        && incoming().hubId == existing().hubId
+        && incoming().stationKey == existing().stationKey
+        && incoming().mapId == existing().mapId
+        && incoming().stationId == existing().stationId
+        && incoming().gameId == existing().gameId
+        && incoming().maxSeats == existing().maxSeats
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().hostUid == request.auth.uid
+            && (incoming().hostUid in incoming().seatUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostUid', 'hostName', 'status', 'seatUids', 'seatsJson', 'stateSeq', 'stateJson', 'updatedAt'
+            ])
+          )
+          || isValidMinigameSeatUpdate()
+          || (
+            (request.auth.uid in existing().seatUids)
+            && (request.auth.uid in incoming().seatUids)
+            && incoming().hostUid == request.auth.uid
+            && (!(existing().hostUid in existing().seatUids) || request.time > existing().updatedAt + duration.value(25, 's'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostUid', 'hostName', 'status', 'seatUids', 'seatsJson', 'stateSeq', 'stateJson', 'updatedAt'
+            ])
+          )
+          || (
+            request.time > existing().updatedAt + duration.value(120, 's')
+            && incoming().hostUid == request.auth.uid
+            && (request.auth.uid in incoming().seatUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostUid', 'hostName', 'status', 'seatUids', 'seatsJson', 'stateSeq', 'stateJson', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(stationKey)
+        && isVerifiedUser()
+        && (
+          existing().hostUid == request.auth.uid
+          || (existing().seatUids.size() == 1 && (request.auth.uid in existing().seatUids))
+          || request.time > existing().updatedAt + duration.value(120, 's')
+        );
+
+      match /inputs/{userId} {
+        allow get: if isValidId(stationKey) && isValidId(userId) && isSignedIn();
+        allow list: if isValidId(stationKey) && isSignedIn();
+        allow create: if isValidId(stationKey)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidQuimeMinigameInputDoc(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(stationKey)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidQuimeMinigameInputDoc(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'actorName', 'actionSeq', 'actionKind', 'payloadJson', 'updatedAt'
+          ]);
+        allow delete: if isValidId(stationKey)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && (
+            isOwner(userId)
+            || (
+              exists(/databases/$(database)/documents/quime_minigames/$(stationKey))
+              && get(/databases/$(database)/documents/quime_minigames/$(stationKey)).data.hostUid == request.auth.uid
+            )
+          );
+      }
+    }
+
+    match /p2pRooms/{roomId}/signals/{peerId} {
+      allow get: if isValidId(roomId) && isValidId(peerId) && isSignedIn();
+      allow list: if isValidId(roomId) && isSignedIn();
+      allow create: if isValidId(roomId)
+        && isValidId(peerId)
+        && isVerifiedUser()
+        && isValidP2pSignalDoc(incoming(), peerId)
+        && incoming().keys().hasOnly(['peerId', 'name', 'kind', 'offer', 'ownerUid', 'createdAt'])
+        && (!('ownerUid' in incoming()) || incoming().ownerUid == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(roomId)
+        && isValidId(peerId)
+        && isVerifiedUser()
+        && isValidP2pSignalDoc(incoming(), peerId)
+        && ('answer' in incoming())
+        && ('hostId' in incoming())
+        && ('hostName' in incoming())
+        && ('updatedAt' in incoming())
+        && incoming().peerId == existing().peerId
+        && incoming().name == existing().name
+        && incoming().kind == existing().kind
+        && incoming().offer == existing().offer
+        && incoming().createdAt == existing().createdAt
+        && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'hostId', 'hostName', 'updatedAt']);
+      allow delete: if isValidId(roomId)
+        && isValidId(peerId)
+        && isVerifiedUser();
+    }
+
+    match /shared_spaces/{shareCode} {
+      allow get: if isValidId(shareCode) && isSignedIn();
+      allow list: if isSignedIn() && (request.auth.uid in existing().memberUids);
+      allow create: if isValidId(shareCode)
+        && isVerifiedUser()
+        && incoming().ownerUid == request.auth.uid
+        && (request.auth.uid in incoming().memberUids)
+        && isValidSharedSpaceDoc(incoming(), shareCode)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shareCode)
+        && isVerifiedUser()
+        && isValidSharedSpaceDoc(incoming(), shareCode)
+        && incoming().shareCode == existing().shareCode
+        && incoming().spaceId == existing().spaceId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (request.auth.uid in existing().memberUids)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'memberUids', 'membersJson', 'stateSeq', 'payloadJson', 'updatedAt'
+            ])
+          )
+          || (
+            !(request.auth.uid in existing().memberUids)
+            && (request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.size() <= 12
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'membersJson', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(shareCode)
+        && isVerifiedUser()
+        && existing().ownerUid == request.auth.uid;
     }
   }
 }

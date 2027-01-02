@@ -53,4 +53,16 @@ test('Dirty Dozen & Security Spec invariants are strictly enforced in Firestore 
   assert.match(rulesText, /function isValidQuimeHouseDoc\(data, ownerUid\)/);
   assert.match(rulesText, /function isValidQuimePresenceDoc\(data, userId\)/);
   assert.match(rulesText, /allow list:\s*if isSignedIn\(\) && existing\(\)\.hubId == 'global'/);
+
+  // 9. Quimê Physical-Station Minigames Multiplayer & P2P Signaling rules
+  assert.match(rulesText, /match \/quime_minigames\/\{stationKey\}/);
+  assert.match(rulesText, /function isValidQuimeMinigameDoc\(data, docId\)/);
+  assert.match(rulesText, /function isValidQuimeMinigameInputDoc\(data, userId\)/);
+  assert.match(rulesText, /data\.maxSeats in \[2, 4\]/);
+  assert.match(rulesText, /data\.stateJson\.size\(\) <= 45000/);
+  assert.match(rulesText, /match \/p2pRooms\/\{roomId\}\/signals\/\{peerId\}/);
+
+  // 10. Shared Co-op Spaces rules
+  assert.match(rulesText, /match \/shared_spaces\/\{shareCode\}/);
+  assert.match(rulesText, /function isValidSharedSpaceDoc\(data, docId\)/);
 });

@@ -145,6 +145,14 @@ import type { CreateWorkspacePayload } from '../../space/EmptyUniverseView';
 import type { SettingsTab } from '../../space/SettingsView';
 import type { ThematicBackgroundContext } from '../../shared/components/ThematicBackground';
 import {
+  applySharedSpaceBundleToVault,
+  enableSharedSpaceCode,
+  joinSharedSpaceByCode,
+  publishSharedSpaceBundle,
+  subscribeSharedSpace,
+} from '../../services/sharedSpaceCoopService';
+import { auth } from '../../services/firebaseClient';
+import {
   duplicateUniverseWithRemappedIds,
   mergeBroadcastVaultUpdate,
   patchConlangDictInVault,
@@ -2721,6 +2729,130 @@ export function useVaultApp() {
     [updateVault, worldSubTab, literaryIdeaTab]
   );
 
+  const sharedSpaceSeqRef = useRef<number>(0);
+  const applyingSharedSpaceRef = useRef<boolean>(false);
+  const sharedSpaceSaveTimerRef = useRef<number | null>(null);
+
+  const activeSharedCode = useMemo(() => {
+    const active = vault.universes.find((u) => u.id === activeSpaceId);
+    return active?.shareCode?.trim() || '';
+  }, [activeSpaceId, vault.universes]);
+
+  // Real-time Co-op subscription for the active shared space (preserves each user's local tabs & view!)
+  useEffect(() => {
+    if (!activeSharedCode || !firebaseUser) return;
+    sharedSpaceSeqRef.current = 0;
+    return subscribeSharedSpace(activeSharedCode, (record) => {
+      if (!record || !record.bundle) return;
+      if (record.stateSeq <= sharedSpaceSeqRef.current) return;
+      sharedSpaceSeqRef.current = record.stateSeq;
+      applyingSharedSpaceRef.current = true;
+      setVault((prev) => applySharedSpaceBundleToVault(prev, record.bundle!, record.shareCode));
+      window.setTimeout(() => {
+        applyingSharedSpaceRef.current = false;
+      }, 60);
+    });
+  }, [activeSharedCode, firebaseUser]);
+
+  // Debounced publish of local edits in the active shared space (350ms)
+  useEffect(() => {
+    if (!activeSharedCode || !firebaseUser || !hydrated) return;
+    if (applyingSharedSpaceRef.current) return;
+    if (sharedSpaceSaveTimerRef.current !== null) {
+      window.clearTimeout(sharedSpaceSaveTimerRef.current);
+    }
+    sharedSpaceSaveTimerRef.current = window.setTimeout(() => {
+      sharedSpaceSaveTimerRef.current = null;
+      const nextSeq = sharedSpaceSeqRef.current + 1;
+      sharedSpaceSeqRef.current = nextSeq;
+      void publishSharedSpaceBundle(
+        auth.currentUser,
+        activeSharedCode,
+        vaultRef.current,
+        activeSpaceId,
+        nextSeq,
+      );
+    }, 350);
+    return () => {
+      if (sharedSpaceSaveTimerRef.current !== null) {
+        window.clearTimeout(sharedSpaceSaveTimerRef.current);
+        sharedSpaceSaveTimerRef.current = null;
+      }
+    };
+  }, [activeSharedCode, activeSpaceId, firebaseUser, hydrated, vault]);
+
+  const handleGenerateSpaceShareCode = useCallback(
+    async (spaceId: string): Promise<string | null> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.emailVerified) {
+        showNotice('Entre com uma conta verificada para compartilhar este espaço.');
+        return null;
+      }
+      const displayName = resolveEffectiveDisplayName(
+        appSettings.identity.customDisplayName,
+        currentUser.displayName || currentUser.email || 'Criador',
+      );
+      const res = await enableSharedSpaceCode(
+        currentUser,
+        displayName,
+        vaultRef.current,
+        spaceId,
+      );
+      if (!res) {
+        showNotice('Não foi possível gerar o código de compartilhamento agora.');
+        return null;
+      }
+      sharedSpaceSeqRef.current = res.record.stateSeq;
+      updateVault(
+        (prev) => ({
+          ...prev,
+          universes: prev.universes.map((u) =>
+            u.id === spaceId ? { ...u, shareCode: res.shareCode } : u,
+          ),
+        }),
+        false,
+      );
+      showNotice(`Código Co-op gerado: ${res.shareCode}`);
+      return res.shareCode;
+    },
+    [appSettings, showNotice, updateVault],
+  );
+
+  const handleJoinSpaceByShareCode = useCallback(
+    async (rawCode: string): Promise<boolean> => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || !currentUser.emailVerified) {
+        showNotice('Entre com uma conta verificada para entrar em um espaço por código.');
+        return false;
+      }
+      const displayName = resolveEffectiveDisplayName(
+        appSettings.identity.customDisplayName,
+        currentUser.displayName || currentUser.email || 'Criador',
+      );
+      const record = await joinSharedSpaceByCode(currentUser, displayName, rawCode);
+      if (!record || !record.bundle) {
+        showNotice('Código de espaço não encontrado ou indisponível.');
+        return false;
+      }
+      sharedSpaceSeqRef.current = record.stateSeq;
+      applyingSharedSpaceRef.current = true;
+      updateVault(
+        (prev) => ({
+          ...applySharedSpaceBundleToVault(prev, record.bundle!, record.shareCode),
+          activeUniverseId: record.spaceId,
+        }),
+        false,
+      );
+      setStoredActiveUniverseId(record.spaceId);
+      window.setTimeout(() => {
+        applyingSharedSpaceRef.current = false;
+      }, 80);
+      showNotice(`Conectado ao espaço "${record.name}" (${record.shareCode})!`);
+      return true;
+    },
+    [appSettings, showNotice, updateVault],
+  );
+
   return {
     vault,
     setVault,
@@ -2886,6 +3018,8 @@ export function useVaultApp() {
     handleReorderManuscript,
     handleDuplicateUniverse,
     handleDeleteUniverse,
+    handleGenerateSpaceShareCode,
+    handleJoinSpaceByShareCode,
     handleClearEntireVault,
     handlePruneOrphanBlobs,
     handleCreateStudyDocForSubject,
