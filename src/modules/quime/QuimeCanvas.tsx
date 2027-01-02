@@ -4,7 +4,7 @@ import {
   type EditorDragUpdate,
   type FnafEngineBridgeState,
 } from './engine';
-import { generateNpcLineWithGemma } from './gemmaDialogue';
+import { generateNpcDialogueWithAi } from './gemmaDialogue';
 import type {
   ActiveDialogueState,
   LiteraryCharacterSummary,
@@ -121,6 +121,7 @@ export function QuimeCanvas({
   const onEditorDragRef = useRef(onEditorDrag);
   const onEditorRotatePropRef = useRef(onEditorRotateProp);
   const gemmaEnabledRef = useRef(gemmaEnabled);
+  const playerNameRef = useRef(player.name);
 
   allMapsRef.current = allMaps;
   onLocalPoseChangeRef.current = onLocalPoseChange;
@@ -137,6 +138,7 @@ export function QuimeCanvas({
   onEditorDragRef.current = onEditorDrag;
   onEditorRotatePropRef.current = onEditorRotateProp;
   gemmaEnabledRef.current = gemmaEnabled;
+  playerNameRef.current = player.name;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -174,13 +176,25 @@ export function QuimeCanvas({
           );
         });
       },
-      onRequestGemmaLine: async (npc, linked, mapName, currentTime) => {
+      shouldRequestAiDialogue: () => gemmaEnabledRef.current,
+      onRequestGemmaLine: async (npc, linked, mapName, currentTime, currentWeather) => {
         if (!gemmaEnabledRef.current) return null;
-        return generateNpcLineWithGemma({
+        return generateNpcDialogueWithAi({
           name: linked?.name || npc.name,
-          personality: linked?.summary || npc.personality || 'calmo e acolhedor',
+          personality: linked?.personality || npc.personality || 'calmo e acolhedor',
+          appearance: linked?.appearance,
+          voiceTone: linked?.voiceTone,
+          archetype: linked?.archetype,
+          occupation: linked?.occupation,
+          origin: linked?.origin,
+          summary: linked?.summary,
+          loreExcerpt: linked?.loreExcerpt,
+          roleplayTone: linked?.roleplayTone,
+          relations: linked?.relations,
           timeOfDay: currentTime,
+          weather: currentWeather,
           mapName,
+          playerName: playerNameRef.current,
         });
       },
       onEditorCellAction: (tx, ty, phase, exactX, exactY) => {

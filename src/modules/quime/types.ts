@@ -225,6 +225,26 @@ export interface LiteraryCharacterSummary {
   name: string;
   summary: string;
   avatarUrl?: string;
+  personality?: string;
+  appearance?: string;
+  voiceTone?: string;
+  archetype?: string;
+  occupation?: string;
+  origin?: string;
+  roleplayGreeting?: string;
+  roleplayTone?: string;
+  relations?: string[];
+  loreExcerpt?: string;
+}
+
+export interface LiteraryResidentRecord {
+  id: string;
+  characterId: string;
+  mapId: string;
+  character: MzCharacterRef;
+  face?: MzFacesetRef;
+  spawnTx?: number;
+  spawnTy?: number;
 }
 
 export interface MapPortal {
@@ -361,6 +381,8 @@ export interface QuimeProjectSave {
   player: PlayerAppearance;
   maps: Record<string, QuimeMapData>;
   npcAssignments: Record<string, string>;
+  /** Moradores trazidos diretamente das fichas do módulo Literário por mapa. */
+  literaryResidents?: LiteraryResidentRecord[];
 }
 
 export interface InteractionPrompt {
@@ -372,6 +394,11 @@ export interface InteractionPrompt {
   minigameId?: MinigameId;
 }
 
+export interface DialogueHistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface ActiveDialogueState {
   npcId?: string;
   speaker: string;
@@ -379,7 +406,10 @@ export interface ActiveDialogueState {
   fallbackAvatarUrl?: string;
   lines: DialogueLine[];
   index: number;
-  sourceBadge?: 'ficha' | 'gemma';
+  sourceBadge?: 'ficha' | 'ia' | 'gemma';
+  isLoadingAi?: boolean;
+  canReply?: boolean;
+  history?: DialogueHistoryTurn[];
 }
 
 export const QUIME_ADMIN_EMAIL = 'orlandocunhagraf@gmail.com';

@@ -17,6 +17,7 @@ import {
   Rows3,
   Search,
   Settings,
+  Sparkles,
   Square,
   Trash2,
   Type,
@@ -29,6 +30,7 @@ import { GoogleDriveIcon } from '../shared/components/FirebaseCloudPanel';
 import { VaultRecoverySection } from './settings/VaultRecoverySection';
 import { CreatedSpacesSection } from './settings/CreatedSpacesSection';
 import { ShortcutsAccessibilitySection } from './settings/ShortcutsAccessibilitySection';
+import { AiSettingsSection } from './settings/AiSettingsSection';
 import {
   LiterarySettingsSection,
   MusicSettingsSection,
@@ -70,6 +72,7 @@ import { AccessibleTooltip } from '../shared/ui';
 export type SettingsTab =
   | 'aparencia'
   | 'acessibilidade'
+  | 'ia'
   | 'drive'
   | 'cofre'
   | 'literario'
@@ -79,6 +82,7 @@ export type SettingsTab =
 const VALID_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   'aparencia',
   'acessibilidade',
+  'ia',
   'drive',
   'cofre',
   'literario',
@@ -482,6 +486,7 @@ export function SettingsView({
   }> = [
     { id: 'aparencia', label: 'Aparência & Temas', desc: 'Cores, fontes e plano de fundo', group: 'global', icon: Palette },
     { id: 'acessibilidade', label: 'Acessibilidade & Atalhos', desc: 'Contraste, movimento e produtividade', group: 'global', icon: Accessibility },
+    { id: 'ia', label: 'IA (Opcional)', desc: 'Local (Ollama/LM Studio) e APIs com guia', group: 'global', icon: Sparkles },
     { id: 'drive', label: 'Nuvem & Drive', desc: 'Conta Google e sincronização automática', group: 'global', icon: Cloud },
     { id: 'cofre', label: 'Cofre & Recuperação', desc: 'Backups, conflitos e armazenamento', group: 'global', icon: Database },
     { id: 'literario', label: 'Literário', desc: 'Mapas, Bíblia, Dicionário e Editor', group: 'modulos', icon: BookOpen },
@@ -2425,6 +2430,8 @@ export function SettingsView({
                 onUpdateSettings={onUpdateSettings}
               />
             )}
+
+            {tab === 'ia' && <AiSettingsSection onNotify={onNotify} />}
 
             {tab === 'drive' && (
               <div className="space-y-5">

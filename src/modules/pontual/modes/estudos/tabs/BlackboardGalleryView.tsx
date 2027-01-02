@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Search, Trash2, Upload, X } from 'lucide-react';
+import { Camera, FileText, Loader2, Search, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import type { BlackboardPhoto, CalendarWorkspaceData } from '../../../../../core/types/vault';
 import { formatDateShortPt, toIsoDate } from '../../../../../shared/utils/calendarLogic';
 import { deleteBlob, getBlob, saveBlob } from '../../../../../core/store/blobDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
+import { useAiConfig } from '../../../../../core/hooks/useAiConfig';
+import { AiOptionalBanner } from '../../../../../shared/components/AiOptionalBanner';
+import { AccessibleTooltip } from '../../../../../shared/ui';
+import {
+  getBlackboardImageDataUrl,
+  summarizeBlackboardPhotoWithAi,
+} from '../studyAiHelpers';
 
 interface BlackboardGalleryViewProps {
   data: CalendarWorkspaceData;
@@ -46,6 +53,7 @@ export function BlackboardGalleryView({
   onUpdateData,
   onNotify,
 }: BlackboardGalleryViewProps) {
+  const { ready: aiReady } = useAiConfig();
   const photos = data.blackboardPhotos || [];
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -54,6 +62,12 @@ export function BlackboardGalleryView({
   const [uploading, setUploading] = useState(false);
   const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
   const [fullImageUrl, setFullImageUrl] = useState<string | null>(null);
+  const [showSummaryPanel, setShowSummaryPanel] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<{ message: string; hint?: string } | null>(null);
+  const [showAiBanner, setShowAiBanner] = useState(false);
+  const activePhotoIdRef = useRef<string | null>(null);
+  activePhotoIdRef.current = activePhotoId;
 
   const subjects = useMemo(() => {
     const s = new Set<string>();
@@ -69,7 +83,7 @@ export function BlackboardGalleryView({
       .filter((p) => {
         if (subjectFilter && p.subject !== subjectFilter) return false;
         if (q) {
-          const hay = `${p.subject} ${p.caption || ''} ${p.date}`.toLowerCase();
+          const hay = `${p.subject} ${p.caption || ''} ${p.notes || ''} ${p.date}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -106,6 +120,16 @@ export function BlackboardGalleryView({
   }, [activePhoto]);
 
   useEffect(() => {
+    setAiError(null);
+    setShowAiBanner(false);
+    setAiLoading(false);
+  }, [activePhotoId]);
+
+  useEffect(() => {
+    if (aiReady) setShowAiBanner(false);
+  }, [aiReady]);
+
+  useEffect(() => {
     if (!activePhotoId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setActivePhotoId(null);
@@ -113,6 +137,37 @@ export function BlackboardGalleryView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [activePhotoId]);
+
+  const handleSummarizeBlackboard = async (photo: BlackboardPhoto) => {
+    if (!aiReady) {
+      setShowAiBanner(true);
+      setAiError(null);
+      return;
+    }
+    setShowAiBanner(false);
+    setAiError(null);
+    setAiLoading(true);
+    setShowSummaryPanel(true);
+    const targetId = photo.id;
+    try {
+      const imageDataUrl = await getBlackboardImageDataUrl(photo);
+      const res = await summarizeBlackboardPhotoWithAi(photo, imageDataUrl);
+      if (activePhotoIdRef.current !== targetId) return;
+      if (!res.ok || !res.summary) {
+        setAiError({
+          message: res.error || 'Não foi possível gerar o resumo da lousa.',
+          hint: res.hint,
+        });
+        return;
+      }
+      updatePhoto(targetId, { notes: res.summary });
+      onNotify?.('Resumo da lousa gerado com IA!');
+    } finally {
+      if (activePhotoIdRef.current === targetId) {
+        setAiLoading(false);
+      }
+    }
+  };
 
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -288,22 +343,37 @@ export function BlackboardGalleryView({
                 </button>
                 <div className="px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-xs font-medium text-[var(--cg-ink)] truncate">
-                      {photo.subject || 'Geral'}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-xs font-medium text-[var(--cg-ink)] truncate">
+                        {photo.subject || 'Geral'}
+                      </span>
+                      {photo.notes?.trim() && (
+                        <AccessibleTooltip content="Possui resumo salvo" side="top">
+                          <span
+                            tabIndex={0}
+                            aria-label="Possui resumo salvo"
+                            className="inline-flex items-center text-[var(--cg-accent-text)] shrink-0"
+                          >
+                            <FileText className="w-3 h-3" />
+                          </span>
+                        </AccessibleTooltip>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--cg-ink-muted)] truncate">
                       {formatDateShortPt(photo.date)}
                       {photo.caption ? ` · ${photo.caption}` : ''}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removePhoto(photo)}
-                    aria-label="Excluir foto"
-                    className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <AccessibleTooltip content="Excluir foto" side="top">
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(photo)}
+                      aria-label="Excluir foto"
+                      className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
                 </div>
               </div>
             ))}
@@ -317,17 +387,17 @@ export function BlackboardGalleryView({
           onClick={() => setActivePhotoId(null)}
         >
           <div
-            className="w-full max-w-4xl rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden flex flex-col max-h-[90vh]"
+            className="w-full max-w-5xl rounded-xl border border-[var(--cg-border)] bg-[var(--cg-surface)] overflow-hidden flex flex-col max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-[var(--cg-border)] flex flex-wrap items-center gap-3">
+            <div className="px-4 py-3 border-b border-[var(--cg-border)] flex flex-wrap items-center gap-2.5">
               <input
                 type="text"
                 value={activePhoto.subject}
                 onChange={(e) => updatePhoto(activePhoto.id, { subject: e.target.value })}
                 placeholder="Matéria"
                 aria-label="Matéria da foto"
-                className="px-2 py-1 text-xs font-medium rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-36"
+                className="px-2 py-1 text-xs font-medium rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] w-32 sm:w-36"
               />
               <input
                 type="date"
@@ -342,34 +412,131 @@ export function BlackboardGalleryView({
                 onChange={(e) => updatePhoto(activePhoto.id, { caption: e.target.value })}
                 placeholder="Legenda ou tópico da aula..."
                 aria-label="Legenda da foto"
-                className="flex-1 min-w-[160px] px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                className="flex-1 min-w-[150px] px-2 py-1 text-xs rounded bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
               />
-              <button
-                type="button"
-                onClick={() => removePhoto(activePhoto)}
-                aria-label="Excluir foto"
-                className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
+              <AccessibleTooltip content="Gerar resumo estruturado da lousa com IA" side="bottom">
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={() => void handleSummarizeBlackboard(activePhoto)}
+                  aria-label="Resumir lousa com IA"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md bg-[var(--cg-accent-soft)] border border-[var(--cg-accent)]/40 text-[var(--cg-accent-text)] hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer shrink-0"
+                >
+                  {aiLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{aiLoading ? 'Resumindo...' : 'Resumir com IA'}</span>
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip
+                content={showSummaryPanel ? 'Ocultar painel de resumo' : 'Mostrar painel de resumo'}
+                side="bottom"
               >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivePhotoId(null)}
-                aria-label="Fechar"
-                className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSummaryPanel((v) => !v)}
+                  aria-label={showSummaryPanel ? 'Ocultar painel de resumo' : 'Mostrar painel de resumo'}
+                  aria-pressed={showSummaryPanel}
+                  className={`p-1.5 rounded cursor-pointer transition-colors ${
+                    showSummaryPanel
+                      ? 'bg-white/10 text-[var(--cg-ink)]'
+                      : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                  }`}
+                >
+                  <FileText className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Excluir foto" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => removePhoto(activePhoto)}
+                  aria-label="Excluir foto"
+                  className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
+              <AccessibleTooltip content="Fechar" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setActivePhotoId(null)}
+                  aria-label="Fechar"
+                  className="p-1.5 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </AccessibleTooltip>
             </div>
-            <div className="flex-1 overflow-auto bg-[#07090D] flex items-center justify-center p-4">
-              {fullImageUrl ? (
-                <img
-                  src={fullImageUrl}
-                  alt={activePhoto.caption || activePhoto.subject}
-                  className="max-h-[72vh] max-w-full object-contain rounded"
+
+            {showAiBanner && !aiReady && (
+              <div className="px-4 py-2 border-b border-[var(--cg-border)] bg-[var(--cg-bg)]">
+                <AiOptionalBanner
+                  compact
+                  message="Ative a IA opcional para ler a imagem da lousa e gerar um resumo estruturado."
                 />
-              ) : (
-                <Camera className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-40" />
+              </div>
+            )}
+
+            {aiError && (
+              <div className="px-4 py-2 border-b border-rose-500/25 bg-rose-500/10 text-xs text-rose-200 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span>{aiError.message}</span>
+                  {aiError.hint && (
+                    <span className="text-rose-200/75 ml-1.5">({aiError.hint})</span>
+                  )}
+                </div>
+                <AccessibleTooltip content="Fechar aviso" side="left">
+                  <button
+                    type="button"
+                    onClick={() => setAiError(null)}
+                    aria-label="Fechar aviso de erro"
+                    className="p-0.5 rounded hover:bg-white/10 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </AccessibleTooltip>
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+              <div className="flex-1 min-h-[220px] overflow-auto bg-[#07090D] flex items-center justify-center p-4">
+                {fullImageUrl ? (
+                  <img
+                    src={fullImageUrl}
+                    alt={activePhoto.caption || activePhoto.subject}
+                    className="max-h-[68vh] max-w-full object-contain rounded"
+                  />
+                ) : (
+                  <Camera className="w-10 h-10 text-[var(--cg-ink-muted)] opacity-40" />
+                )}
+              </div>
+
+              {showSummaryPanel && (
+                <div className="w-full lg:w-80 xl:w-96 border-t lg:border-t-0 lg:border-l border-[var(--cg-border)] bg-[var(--cg-surface)] flex flex-col shrink-0">
+                  <div className="px-3.5 py-2.5 border-b border-[var(--cg-border)] flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--cg-ink)]">
+                      Resumo da lousa
+                    </span>
+                    {activePhoto.notes?.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => updatePhoto(activePhoto.id, { notes: '' })}
+                        className="text-[11px] text-[var(--cg-ink-muted)] hover:text-rose-300 transition-colors cursor-pointer"
+                      >
+                        Limpar
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    value={activePhoto.notes || ''}
+                    onChange={(e) => updatePhoto(activePhoto.id, { notes: e.target.value })}
+                    placeholder="Clique em 'Resumir com IA' para extrair e estruturar os pontos da lousa, ou escreva suas próprias anotações aqui..."
+                    aria-label="Resumo editável da lousa"
+                    className="flex-1 min-h-[150px] lg:min-h-0 w-full p-3.5 bg-transparent text-xs text-[var(--cg-ink)] placeholder:text-[var(--cg-ink-muted)]/55 leading-relaxed resize-none focus:outline-none odira-scroll"
+                  />
+                </div>
               )}
             </div>
           </div>

@@ -76,6 +76,7 @@ export function createDefaultSave(): QuimeProjectSave {
     player: cloneData(DEFAULT_PLAYER_APPEARANCE),
     maps: removeOrphanedPortals(createOfficialMapsRecord()),
     npcAssignments: {},
+    literaryResidents: [],
   };
 }
 
@@ -116,6 +117,9 @@ export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
           },
           maps: removeOrphanedPortals(cleanedMaps),
           npcAssignments: parsed.npcAssignments ?? {},
+          literaryResidents: Array.isArray(parsed.literaryResidents)
+            ? parsed.literaryResidents
+            : [],
         };
       }
     }

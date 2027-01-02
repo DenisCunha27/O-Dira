@@ -29,6 +29,7 @@ import {
   LOCAL_FILE_URL_WARNING,
   setStoredActiveSection,
 } from './services/storageService';
+import { OPEN_AI_SETTINGS_EVENT } from './services/aiService';
 
 const BaseHubView = lazy(() => import('./modules/base/BaseHubView'));
 const VisualModuleView = lazy(() => import('./modules/visual'));
@@ -184,6 +185,16 @@ function ODirãShell() {
     !isViewingBase && app.activeUniverse && app.activeSection === 'inicio'
       ? getModuleAccentCss(app.activeArtModule)
       : 'var(--accent-primary)';
+
+  useEffect(() => {
+    const onOpenAiSettings = () => {
+      setShowBaseHub(false);
+      app.setSettingsInitialTab('ia');
+      app.setActiveSection('configuracoes');
+    };
+    window.addEventListener(OPEN_AI_SETTINGS_EVENT, onOpenAiSettings);
+    return () => window.removeEventListener(OPEN_AI_SETTINGS_EVENT, onOpenAiSettings);
+  }, [app.setSettingsInitialTab, app.setActiveSection]);
 
   useEffect(() => {
     try {

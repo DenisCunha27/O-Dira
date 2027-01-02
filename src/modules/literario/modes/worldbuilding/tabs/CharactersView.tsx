@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutGrid,
   Link2,
+  MessageSquare,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -88,6 +89,7 @@ import {
   BackpackSvgButton,
   CharacterBackpackModal,
 } from './CharacterBackpackModal';
+import { CharacterRoleplayChatTab } from './CharacterRoleplayChatTab';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { AccessibleTooltip, Button, SearchInput } from '../../../../../shared/ui';
 import {
@@ -144,13 +146,14 @@ interface CharactersViewProps {
   onNotify: (msg: string) => void;
 }
 
-type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'galeria' | 'blocos';
+type CharacterSheetTab = 'identidade' | 'psicologia' | 'habilidades' | 'galeria' | 'chat' | 'blocos';
 
 const SHEET_TABS: Array<{ id: CharacterSheetTab; label: string; icon: typeof User }> = [
   { id: 'identidade', label: 'Identidade', icon: User },
   { id: 'psicologia', label: 'Psicologia', icon: Sparkles },
   { id: 'habilidades', label: 'Força', icon: Swords },
   { id: 'galeria', label: 'Galeria', icon: ImageIcon },
+  { id: 'chat', label: 'Chat / RP', icon: MessageSquare },
   { id: 'blocos', label: 'Debug', icon: Layers },
 ];
 
@@ -2817,6 +2820,17 @@ export function CharactersView({
                     </div>
                   )}
                 </div>
+              )}
+
+              {activeTab === 'chat' && active && (
+                <CharacterRoleplayChatTab
+                  character={active}
+                  avatarUrl={
+                    active.customAvatarUrl || linkedAvatar?.previewDataUrl || active.coverImage
+                  }
+                  linkedAvatar={linkedAvatar}
+                  onNotify={onNotify}
+                />
               )}
 
               {activeTab === 'blocos' && active && (() => {

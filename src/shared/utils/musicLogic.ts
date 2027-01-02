@@ -1042,3 +1042,423 @@ export function normalizeMusicSubTool(tool: MusicSubTool): MusicSubTool {
   return tool === 'sfx_pasta' ? 'banco_sfx' : tool;
 }
 
+export type ProceduralSfxCategory =
+  | 'efeitos'
+  | 'interface'
+  | 'combate'
+  | 'ambiente'
+  | 'magia';
+
+export type ProceduralSfxWaveform = 'sine' | 'square' | 'sawtooth' | 'triangle';
+
+export interface ProceduralSfxRecipe {
+  name: string;
+  category: ProceduralSfxCategory;
+  iconId: SfxIconId;
+  waveform: ProceduralSfxWaveform;
+  startFreq: number;
+  endFreq: number;
+  duration: number;
+  attack: number;
+  decay: number;
+  noiseMix: number;
+  filterFreq: number;
+  filterQ: number;
+  modRate: number;
+  modDepth: number;
+  pitchSteps?: number[];
+  gain: number;
+}
+
+const VALID_SFX_CATEGORIES: ReadonlySet<ProceduralSfxCategory> = new Set([
+  'efeitos',
+  'interface',
+  'combate',
+  'ambiente',
+  'magia',
+]);
+
+const VALID_SFX_WAVEFORMS: ReadonlySet<ProceduralSfxWaveform> = new Set([
+  'sine',
+  'square',
+  'sawtooth',
+  'triangle',
+]);
+
+const VALID_SFX_ICON_IDS: ReadonlySet<SfxIconId> = new Set(
+  SFX_ICON_OPTIONS.map((opt) => opt.id)
+);
+
+export const DEFAULT_PROCEDURAL_SFX_RECIPE: ProceduralSfxRecipe = {
+  name: 'Moeda 8-bit',
+  category: 'interface',
+  iconId: 'spark',
+  waveform: 'square',
+  startFreq: 988,
+  endFreq: 1319,
+  duration: 0.28,
+  attack: 0.005,
+  decay: 0.26,
+  noiseMix: 0,
+  filterFreq: 6800,
+  filterQ: 1.2,
+  modRate: 0,
+  modDepth: 0,
+  pitchSteps: [1, 1.335],
+  gain: 0.72,
+};
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+export function mapProceduralCategoryToFolderCategory(
+  category: ProceduralSfxCategory
+): OnlineSfxCategory {
+  switch (category) {
+    case 'interface':
+      return 'Interface';
+    case 'combate':
+      return 'Combate';
+    case 'ambiente':
+      return 'Atmosfera';
+    case 'magia':
+      return 'Magia';
+    case 'efeitos':
+    default:
+      return 'Impactos';
+  }
+}
+
+/**
+ * Sanitizes and clamps any raw AI/user JSON into a safe ProceduralSfxRecipe.
+ */
+export function sanitizeProceduralSfxRecipe(
+  raw: unknown,
+  fallbackName = 'SFX Procedural'
+): ProceduralSfxRecipe {
+  const obj =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+
+  const rawName =
+    typeof obj.name === 'string' && obj.name.trim()
+      ? obj.name.trim().slice(0, 48)
+      : fallbackName.trim().slice(0, 48) || DEFAULT_PROCEDURAL_SFX_RECIPE.name;
+
+  const category: ProceduralSfxCategory =
+    typeof obj.category === 'string' &&
+    VALID_SFX_CATEGORIES.has(obj.category as ProceduralSfxCategory)
+      ? (obj.category as ProceduralSfxCategory)
+      : 'efeitos';
+
+  const iconId: SfxIconId =
+    typeof obj.iconId === 'string' &&
+    VALID_SFX_ICON_IDS.has(obj.iconId as SfxIconId)
+      ? (obj.iconId as SfxIconId)
+      : 'spark';
+
+  const waveform: ProceduralSfxWaveform =
+    typeof obj.waveform === 'string' &&
+    VALID_SFX_WAVEFORMS.has(obj.waveform as ProceduralSfxWaveform)
+      ? (obj.waveform as ProceduralSfxWaveform)
+      : 'triangle';
+
+  const duration = Number(clampNumber(obj.duration, 0.05, 3.0, 0.5).toFixed(2));
+  const attack = Number(
+    clampNumber(obj.attack, 0.001, Math.min(1.5, duration * 0.8), 0.01).toFixed(3)
+  );
+  const decay = Number(clampNumber(obj.decay, 0.02, 3.0, Math.max(0.05, duration - attack)).toFixed(3));
+
+  let pitchSteps: number[] | undefined;
+  if (Array.isArray(obj.pitchSteps) && obj.pitchSteps.length > 0) {
+    const cleaned = obj.pitchSteps
+      .slice(0, 16)
+      .map((v) => Number(clampNumber(v, 0.25, 4.0, 1).toFixed(3)))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    if (cleaned.length > 0) {
+      pitchSteps = cleaned;
+    }
+  }
+
+  return {
+    name: rawName,
+    category,
+    iconId,
+    waveform,
+    startFreq: Math.round(clampNumber(obj.startFreq, 25, 8000, 440)),
+    endFreq: Math.round(clampNumber(obj.endFreq, 25, 8000, 220)),
+    duration,
+    attack,
+    decay,
+    noiseMix: Number(clampNumber(obj.noiseMix, 0, 1, 0.1).toFixed(2)),
+    filterFreq: Math.round(clampNumber(obj.filterFreq, 80, 16000, 4200)),
+    filterQ: Number(clampNumber(obj.filterQ, 0.1, 20, 1.2).toFixed(2)),
+    modRate: Number(clampNumber(obj.modRate, 0, 80, 0).toFixed(1)),
+    modDepth: Math.round(clampNumber(obj.modDepth, 0, 1200, 0)),
+    ...(pitchSteps ? { pitchSteps } : {}),
+    gain: Number(clampNumber(obj.gain, 0.1, 1.0, 0.75).toFixed(2)),
+  };
+}
+
+function buildDeterministicNoiseBuffer(
+  ctx: BaseAudioContext,
+  durationSec: number
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate;
+  const length = Math.max(512, Math.ceil(durationSec * sampleRate));
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const channel = buffer.getChannelData(0);
+  let seed = 2463534242;
+  for (let i = 0; i < length; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    channel[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+  }
+  return buffer;
+}
+
+function scheduleRecipeOnContext(
+  ctx: BaseAudioContext,
+  destination: AudioNode,
+  rawRecipe: ProceduralSfxRecipe,
+  startTime: number
+): { stop: () => void; endTime: number } {
+  const recipe = sanitizeProceduralSfxRecipe(rawRecipe, rawRecipe.name);
+  const dur = recipe.duration;
+  const endTime = startTime + dur;
+  const safeAttack = Math.min(recipe.attack, dur * 0.8);
+  const decayEnd = Math.min(endTime, startTime + safeAttack + Math.max(0.02, recipe.decay));
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(recipe.filterFreq, startTime);
+  filter.Q.setValueAtTime(recipe.filterQ, startTime);
+
+  const envGain = ctx.createGain();
+  envGain.gain.setValueAtTime(0.0001, startTime);
+  envGain.gain.linearRampToValueAtTime(recipe.gain, startTime + safeAttack);
+  envGain.gain.exponentialRampToValueAtTime(0.0008, Math.max(startTime + safeAttack + 0.01, decayEnd));
+  envGain.gain.linearRampToValueAtTime(0.0001, endTime);
+
+  filter.connect(envGain);
+  envGain.connect(destination);
+
+  const osc = ctx.createOscillator();
+  osc.type = recipe.waveform;
+
+  const steps = recipe.pitchSteps;
+  if (steps && steps.length > 1) {
+    const stepDur = dur / steps.length;
+    for (let i = 0; i < steps.length; i++) {
+      const freq = Math.max(25, Math.min(12000, recipe.startFreq * steps[i]));
+      osc.frequency.setValueAtTime(freq, startTime + i * stepDur);
+    }
+  } else {
+    const safeStart = Math.max(25, recipe.startFreq);
+    const safeEnd = Math.max(25, recipe.endFreq);
+    osc.frequency.setValueAtTime(safeStart, startTime);
+    if (Math.abs(safeEnd - safeStart) > 0.5) {
+      osc.frequency.exponentialRampToValueAtTime(safeEnd, endTime);
+    }
+  }
+
+  let lfo: OscillatorNode | null = null;
+  let lfoGain: GainNode | null = null;
+  if (recipe.modRate > 0.05 && recipe.modDepth > 0.5) {
+    lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(recipe.modRate, startTime);
+    lfoGain = ctx.createGain();
+    lfoGain.gain.setValueAtTime(recipe.modDepth, startTime);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    lfo.start(startTime);
+    lfo.stop(endTime + 0.02);
+  }
+
+  const oscGain = ctx.createGain();
+  oscGain.gain.setValueAtTime(Math.max(0.05, 1 - recipe.noiseMix * 0.65), startTime);
+  osc.connect(oscGain);
+  oscGain.connect(filter);
+  osc.start(startTime);
+  osc.stop(endTime + 0.02);
+
+  let noiseSrc: AudioBufferSourceNode | null = null;
+  let noiseGain: GainNode | null = null;
+  if (recipe.noiseMix > 0.005) {
+    noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = buildDeterministicNoiseBuffer(ctx, dur + 0.05);
+    noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(recipe.noiseMix * 0.85, startTime);
+    noiseSrc.connect(noiseGain);
+    noiseGain.connect(filter);
+    noiseSrc.start(startTime);
+    noiseSrc.stop(endTime + 0.02);
+  }
+
+  const stop = () => {
+    try {
+      osc.stop();
+      osc.disconnect();
+    } catch {
+      // ignore
+    }
+    if (lfo) {
+      try {
+        lfo.stop();
+        lfo.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    if (noiseSrc) {
+      try {
+        noiseSrc.stop();
+        noiseSrc.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      oscGain.disconnect();
+      lfoGain?.disconnect();
+      noiseGain?.disconnect();
+      filter.disconnect();
+      envGain.disconnect();
+    } catch {
+      // ignore
+    }
+  };
+
+  return { stop, endTime };
+}
+
+/**
+ * Immediate Web Audio API preview for a ProceduralSfxRecipe.
+ */
+export function playCustomProceduralSfxLive(
+  recipe: ProceduralSfxRecipe,
+  ctx: AudioContext,
+  destination?: AudioNode,
+  onEnded?: () => void
+): { stop: () => void } {
+  const safeRecipe = sanitizeProceduralSfxRecipe(recipe, recipe.name);
+  const now = ctx.currentTime + 0.005;
+  const scheduled = scheduleRecipeOnContext(ctx, destination ?? ctx.destination, safeRecipe, now);
+
+  let finished = false;
+  const timer = window.setTimeout(() => {
+    if (!finished) {
+      finished = true;
+      scheduled.stop();
+      onEnded?.();
+    }
+  }, Math.ceil((safeRecipe.duration + 0.08) * 1000));
+
+  return {
+    stop: () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      scheduled.stop();
+    },
+  };
+}
+
+function renderCustomProceduralSfxPcmFallback(
+  recipe: ProceduralSfxRecipe,
+  sampleRate = 22050
+): { blob: Blob; duration: number } {
+  const len = Math.max(1024, Math.round(recipe.duration * sampleRate));
+  const data = new Float32Array(len);
+  let phase = 0;
+  let noiseSeed = 2463534242;
+  let lp = 0;
+  const lpAlpha = Math.max(0.02, Math.min(0.98, recipe.filterFreq / (sampleRate * 0.5)));
+
+  for (let i = 0; i < len; i++) {
+    const t = i / sampleRate;
+    const p = i / len;
+    let freq = recipe.startFreq + (recipe.endFreq - recipe.startFreq) * p;
+    if (recipe.pitchSteps && recipe.pitchSteps.length > 1) {
+      const idx = Math.min(
+        recipe.pitchSteps.length - 1,
+        Math.floor(p * recipe.pitchSteps.length)
+      );
+      freq = recipe.startFreq * recipe.pitchSteps[idx];
+    }
+    if (recipe.modRate > 0 && recipe.modDepth > 0) {
+      freq += Math.sin(2 * Math.PI * recipe.modRate * t) * recipe.modDepth;
+    }
+    freq = Math.max(20, Math.min(sampleRate * 0.45, freq));
+    phase += (2 * Math.PI * freq) / sampleRate;
+
+    let oscVal = Math.sin(phase);
+    if (recipe.waveform === 'square') {
+      oscVal = Math.sin(phase) >= 0 ? 1 : -1;
+    } else if (recipe.waveform === 'sawtooth') {
+      oscVal = ((phase / Math.PI) % 2) - 1;
+    } else if (recipe.waveform === 'triangle') {
+      oscVal = (2 / Math.PI) * Math.asin(Math.sin(phase));
+    }
+
+    noiseSeed ^= noiseSeed << 13;
+    noiseSeed ^= noiseSeed >>> 17;
+    noiseSeed ^= noiseSeed << 5;
+    const white = ((noiseSeed >>> 0) / 0xffffffff) * 2 - 1;
+
+    const mixed = oscVal * (1 - recipe.noiseMix * 0.65) + white * recipe.noiseMix * 0.85;
+    lp = lp + lpAlpha * (mixed - lp);
+
+    const attackEnv = recipe.attack > 0 ? Math.min(1, t / recipe.attack) : 1;
+    const decayT = Math.max(0, t - recipe.attack);
+    const decayEnv = Math.exp((-decayT / Math.max(0.02, recipe.decay)) * 4.5);
+    const tailFade = p > 0.94 ? (1 - p) / 0.06 : 1;
+    const sample = lp * recipe.gain * attackEnv * decayEnv * tailFade;
+    data[i] = Math.max(-0.98, Math.min(0.98, sample));
+  }
+
+  const wavBuffer = encodePcmToWav([data], sampleRate);
+  return {
+    blob: new Blob([wavBuffer], { type: 'audio/wav' }),
+    duration: Number((len / sampleRate).toFixed(2)),
+  };
+}
+
+/**
+ * Renders a customizable ProceduralSfxRecipe to a real WAV Blob using OfflineAudioContext
+ * (with deterministic PCM fallback in non-WebAudio environments).
+ */
+export async function renderCustomProceduralSfxWav(
+  rawRecipe: ProceduralSfxRecipe,
+  sampleRate = 44100
+): Promise<{ blob: Blob; duration: number }> {
+  const recipe = sanitizeProceduralSfxRecipe(rawRecipe, rawRecipe.name);
+
+  if (typeof OfflineAudioContext === 'undefined') {
+    return renderCustomProceduralSfxPcmFallback(recipe, Math.min(sampleRate, 22050));
+  }
+
+  try {
+    const length = Math.max(1024, Math.ceil((recipe.duration + 0.02) * sampleRate));
+    const offlineCtx = new OfflineAudioContext(1, length, sampleRate);
+    scheduleRecipeOnContext(offlineCtx, offlineCtx.destination, recipe, 0);
+    const rendered = await offlineCtx.startRendering();
+    const channelData = rendered.getChannelData(0);
+    const safeOut = new Float32Array(channelData.length);
+    for (let i = 0; i < channelData.length; i++) {
+      safeOut[i] = Math.max(-0.98, Math.min(0.98, channelData[i]));
+    }
+    const wavBuffer = encodePcmToWav([safeOut], sampleRate);
+    return {
+      blob: new Blob([wavBuffer], { type: 'audio/wav' }),
+      duration: Number(recipe.duration.toFixed(2)),
+    };
+  } catch {
+    return renderCustomProceduralSfxPcmFallback(recipe, Math.min(sampleRate, 22050));
+  }
+}
+

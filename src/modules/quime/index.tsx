@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  BookUser,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -32,13 +33,23 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useAiConfig } from '../../core/hooks/useAiConfig';
 import type { VaultNote } from '../../core/types/vault';
 import { auth } from '../../services/firebaseClient';
+import { AiOptionalBanner } from '../../shared/components/AiOptionalBanner';
 import { DialogueBox, type DialogueBoxHandle } from './components/DialogueBox';
 import { MapEditorPanel } from './components/MapEditorPanel';
 import { CharacterAppearanceStudio } from './components/MzPickers';
 import { PixelIconButton } from './components/PixelUi';
 import { ProximityChatBar } from './components/ProximityChatBar';
+import {
+  buildDefaultResidentAppearance,
+  ResidentsModal,
+} from './components/ResidentsModal';
+import {
+  extractLiteraryCharacterSummary,
+  generateNpcDialogueWithAi,
+} from './gemmaDialogue';
 import { AREA_RESIDENCIAL_MAP } from './data/areaResidencialMap';
 import { FNAF_PIZZERIA_MAP } from './data/fnafPizzeriaMap';
 import { PIZZERIA_FOREST_MAP } from './data/pizzeriaForestMap';
@@ -95,6 +106,7 @@ import type {
   ActiveDialogueState,
   Direction,
   LiteraryCharacterSummary,
+  LiteraryResidentRecord,
   LocalPlayerPose,
   MapInteractable,
   MapLightObject,
@@ -102,6 +114,8 @@ import type {
   MapPortal,
   MapPropInstance,
   MinigameId,
+  MzCharacterRef,
+  MzFacesetRef,
   NpcEmoteKind,
   ObjectActionKind,
   PlayerAppearance,
@@ -195,7 +209,10 @@ export function QuimeModuleView({
   const [localEmoteTrigger, setLocalEmoteTrigger] = useState<{ kind: NpcEmoteKind; seq: number } | null>(null);
   const [adminPublishToast, setAdminPublishToast] = useState<string | null>(null);
   const [showDebugHitboxes, setShowDebugHitboxes] = useState(false);
-  const [gemmaEnabled, setGemmaEnabled] = useState(false);
+  const aiConfig = useAiConfig();
+  const [gemmaEnabled, setGemmaEnabled] = useState<boolean>(() => aiConfig.ready);
+  const [aiNoticeOpen, setAiNoticeOpen] = useState(false);
+  const [residentsOpen, setResidentsOpen] = useState(false);
   const [recenterSignal, setRecenterSignal] = useState(0);
   const [interactSignal, setInteractSignal] = useState(0);
   const [fading, setFading] = useState(false);
@@ -232,6 +249,35 @@ export function QuimeModuleView({
 
   const isAdmin = isQuimeAdminUser(authUser?.email);
   const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
+  const effectiveAiEnabled = aiConfig.ready && gemmaEnabled;
+  const prevAiReadyRef = useRef<boolean>(aiConfig.ready);
+
+  useEffect(() => {
+    if (aiConfig.ready) {
+      setAiNoticeOpen(false);
+      if (!prevAiReadyRef.current) {
+        setGemmaEnabled(true);
+      }
+    }
+    prevAiReadyRef.current = aiConfig.ready;
+  }, [aiConfig.ready]);
+
+  const literaryCharacters = useMemo<LiteraryCharacterSummary[]>(
+    () => characterNotes.map(extractLiteraryCharacterSummary),
+    [characterNotes]
+  );
+
+  const literaryCharactersById = useMemo(
+    () => new Map(literaryCharacters.map((c) => [c.id, c])),
+    [literaryCharacters]
+  );
+
+  const literaryResidents = save.literaryResidents ?? [];
+
+  const activeLiteraryResidentsInCurrentMap = useMemo(
+    () => literaryResidents.filter((r) => r.mapId === activeMapId).length,
+    [literaryResidents, activeMapId]
+  );
 
   const broadcastSpeechBubble = useCallback((text: string) => {
     const clean = text.trim().slice(0, 120);
@@ -297,8 +343,110 @@ export function QuimeModuleView({
       const localHouse = house.ownerUid === authUser?.uid ? save.maps[hMapId] : undefined;
       merged[hMapId] = dirtyMapIds[hMapId] && localHouse ? localHouse : localHouse ?? house.map;
     }
+
+    // Injeta moradores das fichas do Literário em seus respectivos mapas (caminhando com Y-sorting e colisão)
+    if (literaryResidents.length > 0) {
+      const byMap = new Map<string, LiteraryResidentRecord[]>();
+      for (const rec of literaryResidents) {
+        if (!literaryCharactersById.has(rec.characterId)) continue;
+        const list = byMap.get(rec.mapId) ?? [];
+        list.push(rec);
+        byMap.set(rec.mapId, list);
+      }
+
+      for (const [mapId, recs] of byMap.entries()) {
+        const baseMap = merged[mapId];
+        if (!baseMap) continue;
+        const existingIds = new Set(baseMap.npcs.map((n) => n.id));
+        const extraNpcs: MapNpcSpawn[] = [];
+        const t = baseMap.tileSize;
+
+        recs.forEach((rec, idx) => {
+          if (existingIds.has(rec.id)) return;
+          const char = literaryCharactersById.get(rec.characterId);
+          if (!char) return;
+
+          const offsetX = ((idx % 3) - 1) * 2;
+          const offsetY = Math.floor(idx / 3) * 2 + 1;
+          const rawTx = rec.spawnTx ?? baseMap.playerSpawn.tx + offsetX;
+          const rawTy = rec.spawnTy ?? baseMap.playerSpawn.ty + offsetY;
+          const clampedTx = Math.max(2, Math.min(baseMap.width - 3, Math.round(rawTx)));
+          const clampedTy = Math.max(2, Math.min(baseMap.height - 3, Math.round(rawTy)));
+
+          const minX = Math.max(2, clampedTx - 5);
+          const maxX = Math.min(baseMap.width - 3, clampedTx + 5);
+          const minY = Math.max(2, clampedTy - 4);
+          const maxY = Math.min(baseMap.height - 3, clampedTy + 4);
+
+          const greeting = char.roleplayGreeting?.trim();
+          const summaryFallback = char.summary?.trim();
+
+          extraNpcs.push({
+            id: rec.id,
+            name: char.name,
+            character: rec.character,
+            face: rec.face,
+            x: (clampedTx + 0.5) * t,
+            y: (clampedTy + 0.85) * t,
+            direction: 'down',
+            defaultEmote: 'dots',
+            personality: char.personality || char.summary || 'morador da vila',
+            wanderBounds: {
+              minX,
+              maxX: Math.max(minX + 1, maxX),
+              minY,
+              maxY: Math.max(minY + 1, maxY),
+            },
+            dialogueByTime: {
+              manha: [
+                {
+                  text:
+                    greeting ||
+                    summaryFallback ||
+                    `Bom dia! Eu sou ${char.name}. Que manhã tranquila por aqui.`,
+                  emote: 'music',
+                  mood: 'happy',
+                },
+              ],
+              tarde: [
+                {
+                  text:
+                    greeting ||
+                    summaryFallback ||
+                    `Boa tarde! Caminhar por ${baseMap.name} a esta hora faz bem.`,
+                },
+              ],
+              noite: [
+                {
+                  text:
+                    greeting ||
+                    summaryFallback ||
+                    `Boa noite! A vila fica tão serena sob as estrelas.`,
+                },
+              ],
+            },
+          });
+        });
+
+        if (extraNpcs.length > 0) {
+          merged[mapId] = {
+            ...baseMap,
+            npcs: [...baseMap.npcs, ...extraNpcs],
+          };
+        }
+      }
+    }
+
     return merged;
-  }, [save.maps, cloudPublicMaps, cloudHouses, dirtyMapIds, authUser?.uid]);
+  }, [
+    save.maps,
+    cloudPublicMaps,
+    cloudHouses,
+    dirtyMapIds,
+    authUser?.uid,
+    literaryResidents,
+    literaryCharactersById,
+  ]);
 
   const currentMap = allRuntimeMaps[activeMapId] ?? allRuntimeMaps[VILA_QUIME_MAP.id] ?? VILA_QUIME_MAP;
   const canEditCurrentMap = canUserEditQuimeMap(currentMap, authUser);
@@ -429,25 +577,199 @@ export function QuimeModuleView({
     saveQuimeProject(storageKey, { ...save, maps: filteredMaps });
   }, [storageKey, save, authUser?.uid]);
 
-  const literaryCharacters = useMemo<LiteraryCharacterSummary[]>(
-    () =>
-      characterNotes.map((note) => ({
-        id: note.id,
-        name: note.title || 'Sem nome',
-        summary: note.summary || '',
-        avatarUrl: note.coverImage,
-      })),
-    [characterNotes]
-  );
-
   const characterLinks = useMemo<Record<string, LiteraryCharacterSummary | undefined>>(() => {
-    const byId = new Map(literaryCharacters.map((c) => [c.id, c]));
     const mapped: Record<string, LiteraryCharacterSummary | undefined> = {};
     for (const [npcId, charId] of Object.entries(save.npcAssignments)) {
-      if (charId) mapped[npcId] = byId.get(charId);
+      if (charId) mapped[npcId] = literaryCharactersById.get(charId);
+    }
+    for (const rec of literaryResidents) {
+      const char = literaryCharactersById.get(rec.characterId);
+      if (char) mapped[rec.id] = char;
     }
     return mapped;
-  }, [literaryCharacters, save.npcAssignments]);
+  }, [literaryCharactersById, literaryResidents, save.npcAssignments]);
+
+  const mapNamesById = useMemo<Record<string, string>>(() => {
+    const names: Record<string, string> = {};
+    for (const [id, m] of Object.entries(allRuntimeMaps)) {
+      names[id] = m.name;
+    }
+    return names;
+  }, [allRuntimeMaps]);
+
+  const handleToggleResidentInCurrentMap = useCallback(
+    (character: LiteraryCharacterSummary) => {
+      const spawnTx = Math.max(
+        2,
+        Math.min(currentMap.width - 3, hud.playerTileX + 1)
+      );
+      const spawnTy = Math.max(
+        2,
+        Math.min(currentMap.height - 3, hud.playerTileY)
+      );
+
+      setSave((prev) => {
+        const currentList = prev.literaryResidents ?? [];
+        const existing = currentList.find((r) => r.characterId === character.id);
+        if (existing && existing.mapId === currentMap.id) {
+          playPixelSfx('click');
+          return {
+            ...prev,
+            literaryResidents: currentList.filter((r) => r.characterId !== character.id),
+          };
+        }
+        playPixelSfx('pickup');
+        if (existing) {
+          return {
+            ...prev,
+            literaryResidents: currentList.map((r) =>
+              r.characterId === character.id
+                ? { ...r, mapId: currentMap.id, spawnTx, spawnTy }
+                : r
+            ),
+          };
+        }
+        const defaults = buildDefaultResidentAppearance(character.id);
+        const nextRecord: LiteraryResidentRecord = {
+          id: `lit-${character.id}`,
+          characterId: character.id,
+          mapId: currentMap.id,
+          character: defaults.character,
+          face: defaults.face,
+          spawnTx,
+          spawnTy,
+        };
+        return {
+          ...prev,
+          literaryResidents: [...currentList, nextRecord],
+        };
+      });
+    },
+    [currentMap.height, currentMap.id, currentMap.width, hud.playerTileX, hud.playerTileY]
+  );
+
+  const handleUpdateResidentAppearance = useCallback(
+    (
+      characterId: string,
+      appearance: { character: MzCharacterRef; face?: MzFacesetRef }
+    ) => {
+      setSave((prev) => {
+        const currentList = prev.literaryResidents ?? [];
+        const exists = currentList.some((r) => r.characterId === characterId);
+        if (exists) {
+          return {
+            ...prev,
+            literaryResidents: currentList.map((r) =>
+              r.characterId === characterId
+                ? { ...r, character: appearance.character, face: appearance.face }
+                : r
+            ),
+          };
+        }
+        const spawnTx = Math.max(
+          2,
+          Math.min(currentMap.width - 3, hud.playerTileX + 1)
+        );
+        const spawnTy = Math.max(
+          2,
+          Math.min(currentMap.height - 3, hud.playerTileY)
+        );
+        const created: LiteraryResidentRecord = {
+          id: `lit-${characterId}`,
+          characterId,
+          mapId: currentMap.id,
+          character: appearance.character,
+          face: appearance.face,
+          spawnTx,
+          spawnTy,
+        };
+        return {
+          ...prev,
+          literaryResidents: [...currentList, created],
+        };
+      });
+    },
+    [currentMap.height, currentMap.id, currentMap.width, hud.playerTileX, hud.playerTileY]
+  );
+
+  const handleReplyDialogue = useCallback(
+    async (userMessage: string) => {
+      if (!dialogue || !effectiveAiEnabled) return;
+      const targetNpcId = dialogue.npcId;
+      const prevHistory = dialogue.history ?? [];
+      const linked = targetNpcId ? characterLinks[targetNpcId] : undefined;
+      const npcSpawn = targetNpcId
+        ? currentMap.npcs.find((n) => n.id === targetNpcId)
+        : undefined;
+
+      setDialogue((prev) => {
+        if (!prev || prev.npcId !== targetNpcId) return prev;
+        return { ...prev, isLoadingAi: true };
+      });
+
+      const reply = await generateNpcDialogueWithAi({
+        name: linked?.name || dialogue.speaker,
+        personality: linked?.personality || npcSpawn?.personality || 'calmo e acolhedor',
+        appearance: linked?.appearance,
+        voiceTone: linked?.voiceTone,
+        archetype: linked?.archetype,
+        occupation: linked?.occupation,
+        origin: linked?.origin,
+        summary: linked?.summary,
+        loreExcerpt: linked?.loreExcerpt,
+        roleplayTone: linked?.roleplayTone,
+        relations: linked?.relations,
+        timeOfDay,
+        weather,
+        mapName: currentMap.name,
+        playerName: save.player.name,
+        history: prevHistory,
+        playerMessage: userMessage,
+      });
+
+      setDialogue((prev) => {
+        if (!prev || prev.npcId !== targetNpcId) return prev;
+        if (!reply) {
+          return { ...prev, isLoadingAi: false };
+        }
+        const nextHistory = [
+          ...prevHistory,
+          { role: 'user' as const, content: userMessage },
+          { role: 'assistant' as const, content: reply },
+        ].slice(-8);
+        return {
+          ...prev,
+          lines: [{ text: reply, emote: npcSpawn?.defaultEmote }],
+          index: 0,
+          sourceBadge: 'ia',
+          isLoadingAi: false,
+          canReply: true,
+          history: nextHistory,
+        };
+      });
+    },
+    [
+      characterLinks,
+      currentMap.name,
+      currentMap.npcs,
+      dialogue,
+      effectiveAiEnabled,
+      save.player.name,
+      timeOfDay,
+      weather,
+    ]
+  );
+
+  const handleToggleAiDialogue = useCallback(() => {
+    if (!aiConfig.ready) {
+      setAiNoticeOpen((v) => !v);
+      playPixelSfx('click');
+      return;
+    }
+    setAiNoticeOpen(false);
+    setGemmaEnabled((v) => !v);
+    playPixelSfx('click');
+  }, [aiConfig.ready]);
 
   const mutateCurrentMap = useCallback(
     (updater: (prev: QuimeMapData) => QuimeMapData, pushUndo = true) => {
@@ -1446,7 +1768,20 @@ export function QuimeModuleView({
       }
 
       if (!dialogue) {
-        if (!editor.active && !activeMinigame && !wardrobeOpen && !chatOpen && e.code === 'Enter') {
+        if (e.code === 'Escape' && (residentsOpen || aiNoticeOpen)) {
+          e.preventDefault();
+          setResidentsOpen(false);
+          setAiNoticeOpen(false);
+          return;
+        }
+        if (
+          !editor.active &&
+          !activeMinigame &&
+          !wardrobeOpen &&
+          !residentsOpen &&
+          !chatOpen &&
+          e.code === 'Enter'
+        ) {
           e.preventDefault();
           setChatOpen(true);
         }
@@ -1463,7 +1798,17 @@ export function QuimeModuleView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeMinigame, chatOpen, dialogue, editor.active, handleAdvanceDialogue, handleUndo, wardrobeOpen]);
+  }, [
+    activeMinigame,
+    aiNoticeOpen,
+    chatOpen,
+    dialogue,
+    editor.active,
+    handleAdvanceDialogue,
+    handleUndo,
+    residentsOpen,
+    wardrobeOpen,
+  ]);
 
   const padBtnCls =
     'w-9 h-9 inline-flex items-center justify-center quime-pixel-btn text-amber-50 touch-none';
@@ -1489,13 +1834,14 @@ export function QuimeModuleView({
             dialogue ||
               activeMinigame ||
               wardrobeOpen ||
+              residentsOpen ||
               chatOpen ||
               lotPickerOpen ||
               fnaf.punchClockOpen ||
               fnaf.upgradesModalOpen ||
               fnaf.gear.terminalOpen
           )}
-          gemmaEnabled={gemmaEnabled}
+          gemmaEnabled={effectiveAiEnabled}
           characterLinks={characterLinks}
           editor={editor}
           emoteTrigger={emoteTrigger}
@@ -1707,9 +2053,36 @@ export function QuimeModuleView({
           </PixelIconButton>
 
           <PixelIconButton
-            label={gemmaEnabled ? 'Gemma local ativo' : 'Falas via Gemma local'}
-            active={gemmaEnabled}
-            onClick={() => setGemmaEnabled((v) => !v)}
+            label={
+              activeLiteraryResidentsInCurrentMap > 0
+                ? `Moradores das Fichas Literárias (${activeLiteraryResidentsInCurrentMap} nesta vila)`
+                : 'Moradores das Fichas Literárias'
+            }
+            active={residentsOpen || activeLiteraryResidentsInCurrentMap > 0}
+            onClick={() => {
+              setDialogue(null);
+              setActiveMinigame(null);
+              setWardrobeOpen(false);
+              setChatOpen(false);
+              setResidentsOpen((v) => !v);
+              playPixelSfx('click');
+            }}
+            data-testid="quime-residents-toggle"
+          >
+            <BookUser className="w-[14px] h-[14px]" strokeWidth={2} />
+          </PixelIconButton>
+
+          <PixelIconButton
+            label={
+              effectiveAiEnabled
+                ? 'Diálogos com IA ativos'
+                : aiConfig.ready
+                  ? 'Ativar diálogos com IA'
+                  : 'Diálogos com IA (configurar em Configurações → IA)'
+            }
+            active={effectiveAiEnabled}
+            amber={!aiConfig.ready && aiNoticeOpen}
+            onClick={handleToggleAiDialogue}
             data-testid="quime-gemma-toggle"
           >
             <Sparkles className="w-[14px] h-[14px]" strokeWidth={2} />
@@ -1816,12 +2189,52 @@ export function QuimeModuleView({
           />
         )}
 
+        {aiNoticeOpen && !aiConfig.ready && (
+          <div
+            className="absolute top-14 right-3 z-30 w-[min(360px,calc(100%-24px))] quime-pixel-panel p-1.5 flex items-center gap-1.5"
+            role="status"
+            data-testid="quime-ai-notice"
+          >
+            <div className="flex-1 min-w-0">
+              <AiOptionalBanner
+                compact
+                message="IA desligada ou sem provedor. Ative para diálogos vivos:"
+              />
+            </div>
+            <PixelIconButton
+              label="Fechar aviso de IA"
+              size="sm"
+              tooltipSide="left"
+              onClick={() => setAiNoticeOpen(false)}
+            >
+              <X className="w-[13px] h-[13px]" strokeWidth={2} />
+            </PixelIconButton>
+          </div>
+        )}
+
         {/* Active Pixel/Arcade Dialogue Box */}
         {!editor.active && !activeMinigame && dialogue && (
           <DialogueBox
             ref={dialogueBoxRef}
             dialogue={dialogue}
             onAdvance={handleAdvanceDialogue}
+            onReply={effectiveAiEnabled ? (msg) => void handleReplyDialogue(msg) : undefined}
+          />
+        )}
+
+        {/* Literary Character Sheets Residents Modal */}
+        {!editor.active && residentsOpen && (
+          <ResidentsModal
+            currentMapId={currentMap.id}
+            currentMapName={currentMap.name}
+            mapNamesById={mapNamesById}
+            literaryCharacters={literaryCharacters}
+            residents={literaryResidents}
+            aiReady={aiConfig.ready}
+            aiDialogueEnabled={effectiveAiEnabled}
+            onToggleResidentInCurrentMap={handleToggleResidentInCurrentMap}
+            onUpdateResidentAppearance={handleUpdateResidentAppearance}
+            onClose={() => setResidentsOpen(false)}
           />
         )}
 

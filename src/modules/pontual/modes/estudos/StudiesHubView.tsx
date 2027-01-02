@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
+  Check,
   CheckCircle2,
+  FileText,
   Layers,
   Lightbulb,
+  Loader2,
+  Pencil,
+  Plus,
   RotateCcw,
   RotateCw,
   Shuffle,
+  Sparkles,
   Trash2,
+  Type,
+  X,
 } from 'lucide-react';
 import type {
   CalendarWorkspaceData,
@@ -22,6 +31,13 @@ import { ProfessorsView } from './tabs/ProfessorsView';
 import { StudyGalleryView } from './tabs/StudyGalleryView';
 import { BlackboardGalleryView } from './tabs/BlackboardGalleryView';
 import { AccessibleTooltip } from '../../../../shared/ui';
+import { useAiConfig } from '../../../../core/hooks/useAiConfig';
+import { AiOptionalBanner } from '../../../../shared/components/AiOptionalBanner';
+import {
+  generateFlashcardsWithAi,
+  type AiFlashcardDraft,
+  type AiFlashcardSourceType,
+} from './studyAiHelpers';
 
 interface StudiesHubViewProps {
   data: CalendarWorkspaceData;
@@ -177,6 +193,7 @@ export function StudiesHubView({
   externalCreateTrigger,
   onNotify,
 }: StudiesHubViewProps) {
+  const { ready: aiReady } = useAiConfig();
   const [flashcardsMode, setFlashcardsMode] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [onlyReviewMode, setOnlyReviewMode] = useState(false);
@@ -184,6 +201,47 @@ export function StudiesHubView({
   const [cardIndex, setCardIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
+
+  // AI Flashcard Generator state
+  const [aiGenOpen, setAiGenOpen] = useState(false);
+  const [showAiOfflineBanner, setShowAiOfflineBanner] = useState(false);
+  const [aiSourceType, setAiSourceType] = useState<AiFlashcardSourceType>('doc');
+  const [selectedDocId, setSelectedDocId] = useState<string>('');
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string>('');
+  const [topicInput, setTopicInput] = useState('');
+  const [topicSubject, setTopicSubject] = useState('');
+  const [aiCardCount, setAiCardCount] = useState(6);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiGenError, setAiGenError] = useState<{ message: string; hint?: string } | null>(null);
+  const [aiDrafts, setAiDrafts] = useState<AiFlashcardDraft[]>([]);
+
+  // Inline edit state for saved AI flashcards
+  const [editingAiCardId, setEditingAiCardId] = useState<string | null>(null);
+  const [editFront, setEditFront] = useState('');
+  const [editBack, setEditBack] = useState('');
+  const [editHint, setEditHint] = useState('');
+  const [editSubject, setEditSubject] = useState('');
+
+  useEffect(() => {
+    if (aiReady) setShowAiOfflineBanner(false);
+  }, [aiReady]);
+
+  const blackboardPhotos = useMemo(
+    () => data.blackboardPhotos || [],
+    [data.blackboardPhotos]
+  );
+
+  useEffect(() => {
+    if (!selectedDocId && data.studyDocs.length > 0) {
+      setSelectedDocId(data.studyDocs[0].id);
+    }
+  }, [data.studyDocs, selectedDocId]);
+
+  useEffect(() => {
+    if (!selectedPhotoId && blackboardPhotos.length > 0) {
+      setSelectedPhotoId(blackboardPhotos[0].id);
+    }
+  }, [blackboardPhotos, selectedPhotoId]);
   const persistedReviews = useMemo(
     () => data.flashcardReviews || {},
     [data.flashcardReviews]
@@ -330,12 +388,148 @@ export function StudiesHubView({
     setCardIndex(0);
     setFlipped(false);
     setShowHint(false);
+    setEditingAiCardId(null);
     if (!reviewOnly) {
       onUpdateData((prev) => ({
         ...prev,
         flashcardReviews: {},
       }));
     }
+  };
+
+  const handleOpenAiGenerator = () => {
+    if (!aiReady) {
+      setShowAiOfflineBanner(true);
+      setAiGenOpen(false);
+      return;
+    }
+    setShowAiOfflineBanner(false);
+    setAiGenError(null);
+    if (!aiGenOpen) {
+      if (data.studyDocs.length > 0) setAiSourceType('doc');
+      else if (blackboardPhotos.length > 0) setAiSourceType('blackboard');
+      else setAiSourceType('topic');
+    }
+    setAiGenOpen((v) => !v);
+  };
+
+  const handleGenerateAiDrafts = async () => {
+    if (!aiReady) {
+      setShowAiOfflineBanner(true);
+      setAiGenOpen(false);
+      return;
+    }
+    setAiGenError(null);
+    setAiGenerating(true);
+    try {
+      const chosenDoc = data.studyDocs.find((d) => d.id === selectedDocId);
+      const chosenPhoto = blackboardPhotos.find((p) => p.id === selectedPhotoId);
+      const res = await generateFlashcardsWithAi({
+        sourceType: aiSourceType,
+        doc: aiSourceType === 'doc' ? chosenDoc : undefined,
+        photo: aiSourceType === 'blackboard' ? chosenPhoto : undefined,
+        topic: aiSourceType === 'topic' ? topicInput : undefined,
+        subject: aiSourceType === 'topic' ? topicSubject : undefined,
+        count: aiCardCount,
+      });
+      if (!res.ok || !res.cards) {
+        setAiGenError({
+          message: res.error || 'Não foi possível gerar flashcards com IA.',
+          hint: res.hint,
+        });
+        return;
+      }
+      setAiDrafts(res.cards);
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const updateAiDraft = (id: string, patch: Partial<AiFlashcardDraft>) => {
+    setAiDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  };
+
+  const removeAiDraft = (id: string) => {
+    setAiDrafts((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const confirmAiDrafts = () => {
+    const valid = aiDrafts
+      .map((d) => ({
+        ...d,
+        front: d.front.trim(),
+        back: d.back.trim(),
+        hint: d.hint?.trim() || undefined,
+        subject: d.subject.trim() || 'Estudos',
+      }))
+      .filter((d) => d.front && d.back);
+    if (valid.length === 0) return;
+
+    setAiCards((prev) => [
+      ...valid.map((d) => ({
+        id: d.id,
+        subject: d.subject,
+        sourceTitle: d.sourceTitle,
+        front: d.front,
+        back: d.back,
+        hint: d.hint,
+        isAi: true,
+      })),
+      ...prev,
+    ]);
+    setAiDrafts([]);
+    setAiGenOpen(false);
+    setSubjectFilter('all');
+    setOnlyReviewMode(false);
+    setCardIndex(0);
+    setFlipped(false);
+    setShowHint(false);
+    onNotify?.(
+      valid.length === 1
+        ? '1 flashcard de IA adicionado ao baralho!'
+        : `${valid.length} flashcards de IA adicionados ao baralho!`
+    );
+  };
+
+  const startEditingAiCard = (card: GeneratedFlashcard) => {
+    setEditingAiCardId(card.id);
+    setEditSubject(card.subject);
+    setEditFront(card.front);
+    setEditBack(card.back);
+    setEditHint(card.hint || '');
+  };
+
+  const saveEditingAiCard = () => {
+    if (!editingAiCardId) return;
+    const front = editFront.trim();
+    const back = editBack.trim();
+    if (!front || !back) return;
+    const subject = editSubject.trim() || 'Estudos';
+    const hint = editHint.trim() || undefined;
+    setAiCards((prev) =>
+      prev.map((c) =>
+        c.id === editingAiCardId ? { ...c, subject, front, back, hint } : c
+      )
+    );
+    setEditingAiCardId(null);
+    onNotify?.('Flashcard atualizado!');
+  };
+
+  const deleteSingleAiCard = (cardId: string) => {
+    onUpdateData((prev) => {
+      const nextReviews = { ...(prev.flashcardReviews || {}) };
+      delete nextReviews[cardId];
+      return {
+        ...prev,
+        aiFlashcards: (prev.aiFlashcards || []).filter((c) => c.id !== cardId),
+        flashcardReviews: nextReviews,
+      };
+    });
+    if (editingAiCardId === cardId) setEditingAiCardId(null);
+    setFlipped(false);
+    setShowHint(false);
+    setCardIndex((prev) => Math.max(0, Math.min(prev, Math.max(0, deck.length - 2))));
+    onNotify?.('Flashcard de IA excluído.');
   };
 
   const markCardRef = useRef(markCard);
@@ -462,6 +656,21 @@ export function StudiesHubView({
                   </h2>
                 </AccessibleTooltip>
                 <div className="flex flex-wrap items-center gap-2">
+                  <AccessibleTooltip content="Gerar flashcards com IA a partir de materiais, lousas ou tópico" side="top">
+                    <button
+                      type="button"
+                      onClick={handleOpenAiGenerator}
+                      aria-label="Gerar flashcards com IA"
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        aiGenOpen
+                          ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/55 text-[var(--cg-accent-text)]'
+                          : 'bg-[var(--cg-surface)] border-[var(--cg-border)] text-[var(--cg-accent-text)] hover:border-[var(--cg-accent)]/50'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gerar com IA</span>
+                    </button>
+                  </AccessibleTooltip>
                   <select
                     value={subjectFilter}
                     onChange={(e) => {
@@ -543,6 +752,291 @@ export function StudiesHubView({
                 </div>
               </div>
 
+              {/* Optional AI Offline Banner */}
+              {showAiOfflineBanner && !aiReady && (
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <AiOptionalBanner
+                      compact
+                      message="IA opcional desligada. O gerador local de flashcards continua funcionando normalmente."
+                    />
+                  </div>
+                  <AccessibleTooltip content="Fechar aviso" side="left">
+                    <button
+                      type="button"
+                      onClick={() => setShowAiOfflineBanner(false)}
+                      aria-label="Fechar aviso de IA desligada"
+                      className="p-1.5 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/5 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              )}
+
+              {/* AI Flashcards Generator Panel */}
+              {aiGenOpen && aiReady && (
+                <div className="p-4 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-accent)]/35 space-y-3.5 shadow-lg">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[var(--cg-accent-text)]" />
+                      <h3 className="text-xs font-semibold text-[var(--cg-ink)]">
+                        Gerador de Flashcards com IA
+                      </h3>
+                    </div>
+                    <AccessibleTooltip content="Fechar gerador de IA" side="left">
+                      <button
+                        type="button"
+                        onClick={() => setAiGenOpen(false)}
+                        aria-label="Fechar gerador de flashcards com IA"
+                        className="p-1 rounded-lg text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/5 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </AccessibleTooltip>
+                  </div>
+
+                  {/* Source Tabs */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'doc', label: 'Material de estudo', icon: FileText },
+                        { id: 'blackboard', label: 'Lousa', icon: Camera },
+                        { id: 'topic', label: 'Tópico livre', icon: Type },
+                      ] as const
+                    ).map(({ id, label, icon: SourceIcon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setAiSourceType(id);
+                          setAiGenError(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                          aiSourceType === id
+                            ? 'bg-[var(--cg-accent-soft)] border-[var(--cg-accent)]/50 text-[var(--cg-accent-text)]'
+                            : 'bg-[var(--cg-bg)] border-[var(--cg-border)] text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)]'
+                        }`}
+                      >
+                        <SourceIcon className="w-3.5 h-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Source Inputs */}
+                  {aiSourceType === 'doc' && (
+                    <div className="space-y-1.5">
+                      {data.studyDocs.length === 0 ? (
+                        <p className="text-xs text-[var(--cg-ink-muted)]">
+                          Nenhum material de estudo cadastrado ainda. Use “Tópico livre” ou crie um material na aba Materiais.
+                        </p>
+                      ) : (
+                        <select
+                          value={selectedDocId}
+                          onChange={(e) => setSelectedDocId(e.target.value)}
+                          aria-label="Selecionar material de estudo"
+                          className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                        >
+                          {data.studyDocs.map((doc) => (
+                            <option key={doc.id} value={doc.id}>
+                              {doc.title || 'Sem título'}
+                              {doc.subject ? ` · ${doc.subject}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  {aiSourceType === 'blackboard' && (
+                    <div className="space-y-1.5">
+                      {blackboardPhotos.length === 0 ? (
+                        <p className="text-xs text-[var(--cg-ink-muted)]">
+                          Nenhuma foto de lousa cadastrada ainda. Envie fotos na aba Lousa ou use “Tópico livre”.
+                        </p>
+                      ) : (
+                        <select
+                          value={selectedPhotoId}
+                          onChange={(e) => setSelectedPhotoId(e.target.value)}
+                          aria-label="Selecionar foto de lousa"
+                          className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                        >
+                          {blackboardPhotos.map((photo) => (
+                            <option key={photo.id} value={photo.id}>
+                              {photo.subject || 'Geral'} · {photo.date}
+                              {photo.caption ? ` · ${photo.caption}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+
+                  {aiSourceType === 'topic' && (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        value={topicSubject}
+                        onChange={(e) => setTopicSubject(e.target.value)}
+                        placeholder="Matéria (opcional, ex.: Biologia)"
+                        aria-label="Matéria do tópico livre"
+                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      />
+                      <textarea
+                        rows={3}
+                        value={topicInput}
+                        onChange={(e) => setTopicInput(e.target.value)}
+                        placeholder="Digite um tópico, conceito ou cole um trecho de estudo (ex.: Mitose e meiose, Leis de Newton, Revolução Industrial...)"
+                        aria-label="Tópico livre para gerar flashcards"
+                        className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)] resize-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Count & Generate action */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-[var(--cg-ink-muted)]">
+                      <span>Quantidade:</span>
+                      <select
+                        value={aiCardCount}
+                        onChange={(e) => setAiCardCount(Number(e.target.value))}
+                        aria-label="Quantidade de flashcards para gerar"
+                        className="px-2 py-1 text-xs rounded-md bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)]"
+                      >
+                        {[4, 6, 8, 10].map((n) => (
+                          <option key={n} value={n}>
+                            {n} cards
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        aiGenerating ||
+                        (aiSourceType === 'doc' && data.studyDocs.length === 0) ||
+                        (aiSourceType === 'blackboard' && blackboardPhotos.length === 0) ||
+                        (aiSourceType === 'topic' && !topicInput.trim())
+                      }
+                      onClick={() => void handleGenerateAiDrafts()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                    >
+                      {aiGenerating ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {aiGenerating
+                          ? 'Gerando prévia...'
+                          : aiDrafts.length > 0
+                            ? 'Regerar prévia'
+                            : 'Gerar prévia'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {aiGenError && (
+                    <div className="px-3 py-2 rounded-lg border border-rose-500/25 bg-rose-500/10 text-xs text-rose-200">
+                      <span>{aiGenError.message}</span>
+                      {aiGenError.hint && (
+                        <span className="text-rose-200/75 ml-1.5">({aiGenError.hint})</span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Editable Drafts Preview */}
+                  {aiDrafts.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-[var(--cg-border)]">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[var(--cg-ink)]">
+                          Prévia editável ({aiDrafts.length}{' '}
+                          {aiDrafts.length === 1 ? 'card' : 'cards'})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAiDrafts([])}
+                          className="text-[11px] text-[var(--cg-ink-muted)] hover:text-rose-300 cursor-pointer"
+                        >
+                          Descartar tudo
+                        </button>
+                      </div>
+
+                      <div className="max-h-72 overflow-y-auto space-y-2 pr-1 odira-scroll">
+                        {aiDrafts.map((draft, idx) => (
+                          <div
+                            key={draft.id}
+                            className="p-2.5 rounded-xl bg-[var(--cg-bg)] border border-[var(--cg-border)] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--cg-ink-muted)]">
+                                Card #{idx + 1} · {draft.subject}
+                              </span>
+                              <AccessibleTooltip content="Descartar este card" side="left">
+                                <button
+                                  type="button"
+                                  onClick={() => removeAiDraft(draft.id)}
+                                  aria-label={`Descartar card ${idx + 1}`}
+                                  className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </AccessibleTooltip>
+                            </div>
+                            <input
+                              type="text"
+                              value={draft.front}
+                              onChange={(e) => updateAiDraft(draft.id, { front: e.target.value })}
+                              placeholder="Frente (Pergunta)"
+                              aria-label={`Frente do card ${idx + 1}`}
+                              className="w-full px-2.5 py-1.5 text-xs font-medium rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                            />
+                            <textarea
+                              rows={2}
+                              value={draft.back}
+                              onChange={(e) => updateAiDraft(draft.id, { back: e.target.value })}
+                              placeholder="Verso (Resposta)"
+                              aria-label={`Verso do card ${idx + 1}`}
+                              className="w-full px-2.5 py-1.5 text-xs rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)] resize-none"
+                            />
+                            <input
+                              type="text"
+                              value={draft.hint || ''}
+                              onChange={(e) => updateAiDraft(draft.id, { hint: e.target.value })}
+                              placeholder="Dica opcional..."
+                              aria-label={`Dica do card ${idx + 1}`}
+                              className="w-full px-2.5 py-1 text-[11px] rounded-md bg-[var(--cg-surface)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none focus:border-[var(--cg-accent)]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setAiDrafts([])}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={confirmAiDrafts}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>
+                            Adicionar {aiDrafts.length}{' '}
+                            {aiDrafts.length === 1 ? 'card' : 'cards'} ao baralho
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Session Progress & Counters */}
               <div className="p-3 rounded-xl bg-[var(--cg-surface)] border border-[var(--cg-border)] space-y-2">
                 <div className="flex items-center justify-between text-xs font-mono tabular-nums">
@@ -597,6 +1091,14 @@ export function StudiesHubView({
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     <button
                       type="button"
+                      onClick={handleOpenAiGenerator}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--cg-accent)] text-white text-xs font-medium hover:opacity-90 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gerar flashcards com IA</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setFlashcardsMode(false);
                         onSelectSubTab('materiais');
@@ -641,7 +1143,77 @@ export function StudiesHubView({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {/* Flip Card */}
+                  {/* Inline AI Card Editor */}
+                  {activeCard.isAi && editingAiCardId === activeCard.id ? (
+                    <div className="p-5 rounded-2xl bg-[var(--cg-surface)] border border-[var(--cg-accent)]/50 space-y-3 shadow-xl">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[var(--cg-ink)]">
+                          Editar flashcard de IA
+                        </span>
+                        <AccessibleTooltip content="Cancelar edição" side="left">
+                          <button
+                            type="button"
+                            onClick={() => setEditingAiCardId(null)}
+                            aria-label="Cancelar edição do flashcard"
+                            className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </AccessibleTooltip>
+                      </div>
+                      <input
+                        type="text"
+                        value={editSubject}
+                        onChange={(e) => setEditSubject(e.target.value)}
+                        placeholder="Matéria"
+                        aria-label="Matéria do flashcard"
+                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      />
+                      <input
+                        type="text"
+                        value={editFront}
+                        onChange={(e) => setEditFront(e.target.value)}
+                        placeholder="Frente (Pergunta)"
+                        aria-label="Frente do flashcard"
+                        className="w-full px-3 py-2 text-xs font-medium rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      />
+                      <textarea
+                        rows={3}
+                        value={editBack}
+                        onChange={(e) => setEditBack(e.target.value)}
+                        placeholder="Verso (Resposta)"
+                        aria-label="Verso do flashcard"
+                        className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink)] focus:outline-none focus:border-[var(--cg-accent)] resize-none"
+                      />
+                      <input
+                        type="text"
+                        value={editHint}
+                        onChange={(e) => setEditHint(e.target.value)}
+                        placeholder="Dica (opcional)"
+                        aria-label="Dica do flashcard"
+                        className="w-full px-3 py-1.5 text-xs rounded-lg bg-[var(--cg-bg)] border border-[var(--cg-border)] text-[var(--cg-ink-muted)] focus:outline-none focus:border-[var(--cg-accent)]"
+                      />
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingAiCardId(null)}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--cg-surface-soft)] border border-[var(--cg-border)] text-xs text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!editFront.trim() || !editBack.trim()}
+                          onClick={saveEditingAiCard}
+                          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-[var(--cg-accent)] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Salvar</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                  /* Flip Card */
                   <div
                     role="button"
                     tabIndex={0}
@@ -674,9 +1246,41 @@ export function StudiesHubView({
                           </span>
                         )}
                       </div>
-                      <span className="font-mono uppercase tracking-wider text-[10px] text-[var(--cg-ink-muted)]">
-                        {flipped ? 'Verso · Resposta' : 'Frente · Pergunta'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {activeCard.isAi && (
+                          <>
+                            <AccessibleTooltip content="Editar flashcard de IA" side="top">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startEditingAiCard(activeCard);
+                                }}
+                                aria-label="Editar flashcard de IA"
+                                className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/10 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            </AccessibleTooltip>
+                            <AccessibleTooltip content="Excluir flashcard de IA" side="top">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteSingleAiCard(activeCard.id);
+                                }}
+                                aria-label="Excluir flashcard de IA"
+                                className="p-1 rounded text-[var(--cg-ink-muted)] hover:text-rose-400 hover:bg-white/10 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </AccessibleTooltip>
+                          </>
+                        )}
+                        <span className="font-mono uppercase tracking-wider text-[10px] text-[var(--cg-ink-muted)]">
+                          {flipped ? 'Verso · Resposta' : 'Frente · Pergunta'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="my-5 text-center px-2 space-y-3">
@@ -722,6 +1326,7 @@ export function StudiesHubView({
                       </span>
                     </div>
                   </div>
+                  )}
 
                   {/* Action Controls */}
                   <div className="grid grid-cols-2 gap-3">

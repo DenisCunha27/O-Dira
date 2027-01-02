@@ -1,8 +1,9 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
+import { ChevronRight, Loader2, SendHorizontal, Sparkles } from 'lucide-react';
 import { composeCharacterFaceCanvas } from '../characterComposer';
 import { getFacesetRect, MZ_FACE_SIZE } from '../mzAssets';
 import type { ActiveDialogueState, MzFacesetRef, PortraitMood } from '../types';
+import { PixelIconButton } from './PixelUi';
 import '../quime.css';
 
 export interface DialogueBoxHandle {
@@ -110,12 +111,13 @@ function FacePortrait({
 export interface DialogueBoxProps {
   dialogue: ActiveDialogueState;
   onAdvance: () => void;
+  onReply?: (message: string) => void;
   ref?: Ref<DialogueBoxHandle>;
 }
 
 const CHAR_DELAY_MS = 20;
 
-export function DialogueBox({ dialogue, onAdvance, ref }: DialogueBoxProps) {
+export function DialogueBox({ dialogue, onAdvance, onReply, ref }: DialogueBoxProps) {
   const currentLine = dialogue.lines[dialogue.index];
   const fullText = currentLine?.text ?? '';
   const isLast = dialogue.index >= dialogue.lines.length - 1;
@@ -127,6 +129,7 @@ export function DialogueBox({ dialogue, onAdvance, ref }: DialogueBoxProps) {
       : dialogue.face;
 
   const [visibleChars, setVisibleChars] = useState(0);
+  const [replyDraft, setReplyDraft] = useState('');
 
   useEffect(() => {
     const prefersReduced =
@@ -177,6 +180,22 @@ export function DialogueBox({ dialogue, onAdvance, ref }: DialogueBoxProps) {
     onAdvance();
   };
 
+  const handleReplySubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const clean = replyDraft.trim();
+    if (!clean || !onReply || dialogue.isLoadingAi) return;
+    setReplyDraft('');
+    onReply(clean);
+  };
+
+  const showReplyBar = Boolean(dialogue.canReply && onReply && isLast);
+  const badgeText =
+    dialogue.sourceBadge === 'ia' || dialogue.sourceBadge === 'gemma'
+      ? 'IA'
+      : dialogue.sourceBadge === 'ficha'
+        ? 'FICHA'
+        : null;
+
   return (
     <div
       className="quime-pixel-root absolute inset-x-3 bottom-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(640px,calc(100%-24px))] z-30"
@@ -184,54 +203,96 @@ export function DialogueBox({ dialogue, onAdvance, ref }: DialogueBoxProps) {
       aria-label={`Diálogo com ${dialogue.speaker}`}
       data-testid="quime-dialogue-box"
     >
-      <button
-        type="button"
-        onClick={handleClick}
-        className="w-full text-left flex items-center gap-3.5 p-3 sm:p-3.5 quime-pixel-panel text-amber-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
-      >
-        {(activeFace || dialogue.fallbackAvatarUrl) && (
-          <FacePortrait
-            face={activeFace}
-            fallbackAvatarUrl={dialogue.fallbackAvatarUrl}
-            altName={dialogue.speaker}
-            mood={mood}
-            moodKey={dialogue.index}
-          />
-        )}
+      <div className="quime-pixel-panel text-amber-50 overflow-hidden">
+        <button
+          type="button"
+          onClick={handleClick}
+          className="w-full text-left flex items-center gap-3.5 p-3 sm:p-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          {(activeFace || dialogue.fallbackAvatarUrl) && (
+            <FacePortrait
+              face={activeFace}
+              fallbackAvatarUrl={dialogue.fallbackAvatarUrl}
+              altName={dialogue.speaker}
+              mood={mood}
+              moodKey={dialogue.index}
+            />
+          )}
 
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            {dialogue.speaker && (
-              <span className="inline-flex items-center px-2 py-0.5 quime-pixel-slot-active text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                {dialogue.speaker}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              {dialogue.speaker && (
+                <span className="inline-flex items-center px-2 py-0.5 quime-pixel-slot-active text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  {dialogue.speaker}
+                </span>
+              )}
+              {badgeText && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-px quime-pixel-slot text-[9px] font-bold uppercase text-amber-200">
+                  {badgeText === 'IA' && <Sparkles className="w-2.5 h-2.5 text-emerald-300" strokeWidth={2} />}
+                  {badgeText}
+                </span>
+              )}
+              {dialogue.isLoadingAi && (
+                <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-emerald-300/90">
+                  <Loader2 className="w-3 h-3 animate-spin" strokeWidth={2} />
+                  <span>pensando...</span>
+                </span>
+              )}
+            </div>
+            <p className="quime-pixel-text text-[19px] sm:text-[21px] leading-snug text-amber-50 min-h-[1.5em]">
+              {fullText.slice(0, visibleChars)}
+            </p>
+          </div>
+
+          <div className="shrink-0 self-end flex items-center gap-1 text-[10px] font-bold text-amber-200">
+            {dialogue.lines.length > 1 && (
+              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {dialogue.index + 1}/{dialogue.lines.length}
               </span>
             )}
-            {dialogue.sourceBadge && (
-              <span className="px-1.5 py-px quime-pixel-slot text-[9px] font-bold uppercase text-amber-200">
-                {dialogue.sourceBadge === 'gemma' ? 'GEMMA' : 'FICHA'}
-              </span>
+            {isTyping ? (
+              <span className="w-2 h-3.5 bg-amber-300 animate-pulse" aria-hidden="true" />
+            ) : isLast ? (
+              <span className="w-2.5 h-2.5 bg-emerald-400" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="w-[15px] h-[15px] animate-pulse" strokeWidth={2} />
             )}
           </div>
-          <p className="quime-pixel-text text-[19px] sm:text-[21px] leading-snug text-amber-50 min-h-[1.5em]">
-            {fullText.slice(0, visibleChars)}
-          </p>
-        </div>
+        </button>
 
-        <div className="shrink-0 self-end flex items-center gap-1 text-[10px] font-bold text-amber-200">
-          {dialogue.lines.length > 1 && (
-            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {dialogue.index + 1}/{dialogue.lines.length}
-            </span>
-          )}
-          {isTyping ? (
-            <span className="w-2 h-3.5 bg-amber-300 animate-pulse" aria-hidden="true" />
-          ) : isLast ? (
-            <span className="w-2.5 h-2.5 bg-emerald-400" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="w-[15px] h-[15px] animate-pulse" strokeWidth={2} />
-          )}
-        </div>
-      </button>
+        {showReplyBar && (
+          <form
+            onSubmit={handleReplySubmit}
+            className="px-3 pb-2.5 pt-1.5 border-t-2 border-[#3c2d21] bg-[#140f0b] flex items-center gap-1.5"
+          >
+            <input
+              type="text"
+              maxLength={140}
+              value={replyDraft}
+              onChange={(e) => setReplyDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.code === 'Escape') return;
+                e.stopPropagation();
+              }}
+              disabled={Boolean(dialogue.isLoadingAi)}
+              placeholder={`Responder para ${dialogue.speaker}...`}
+              aria-label={`Responder para ${dialogue.speaker}`}
+              data-testid="quime-dialogue-reply-input"
+              className="flex-1 min-w-0 h-7 px-2 quime-pixel-input disabled:opacity-50"
+            />
+            <PixelIconButton
+              type="submit"
+              label="Enviar resposta"
+              size="sm"
+              active
+              disabled={Boolean(dialogue.isLoadingAi) || !replyDraft.trim()}
+              data-testid="quime-dialogue-reply-send"
+            >
+              <SendHorizontal className="w-[13px] h-[13px]" strokeWidth={2} />
+            </PixelIconButton>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

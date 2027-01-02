@@ -145,7 +145,14 @@ export interface QuimeEngineOptions {
   onClaimLot?: (lotIndex: number) => void;
   onFnafInteract?: (targetId: string) => void;
   onPortalEnter?: (portal: MapPortal) => void;
-  onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
+  shouldRequestAiDialogue?: () => boolean;
+  onRequestGemmaLine?: (
+    npc: MapNpcSpawn,
+    linked: LiteraryCharacterSummary | undefined,
+    mapName: string,
+    timeOfDay: TimeOfDay,
+    weather: WeatherKind
+  ) => Promise<string | null>;
   onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => void;
   onEditorSelect?: (sel: { propId: string | null; lightId: string | null }) => void;
   onEditorDrag?: (drag: EditorDragUpdate) => void;
@@ -189,6 +196,7 @@ export class QuimeEngine {
   private readonly onClaimLot?: (lotIndex: number) => void;
   private readonly onFnafInteract?: (targetId: string) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
+  private readonly shouldRequestAiDialogue?: () => boolean;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
   private readonly onEditorSelect?: QuimeEngineOptions['onEditorSelect'];
@@ -299,6 +307,7 @@ export class QuimeEngine {
     this.onClaimLot = options.onClaimLot;
     this.onFnafInteract = options.onFnafInteract;
     this.onPortalEnter = options.onPortalEnter;
+    this.shouldRequestAiDialogue = options.shouldRequestAiDialogue;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
     this.onEditorSelect = options.onEditorSelect;
@@ -1398,6 +1407,10 @@ export class QuimeEngine {
     const rot = this.npcTalkRotation.get(npc.spawn.id) ?? 0;
     this.npcTalkRotation.set(npc.spawn.id, rot + 1);
 
+    const aiWillRun = Boolean(
+      this.onRequestGemmaLine && (this.shouldRequestAiDialogue?.() ?? false)
+    );
+
     const baseState: ActiveDialogueState = {
       npcId: npc.spawn.id,
       speaker,
@@ -1406,19 +1419,40 @@ export class QuimeEngine {
       lines: finalLines,
       index: 0,
       sourceBadge: linked ? 'ficha' : undefined,
+      isLoadingAi: aiWillRun,
+      canReply: aiWillRun,
+      history: finalLines[0]?.text
+        ? [{ role: 'assistant', content: finalLines[0].text }]
+        : [],
     };
 
     this.onOpenDialogue(baseState);
 
-    // Gancho opcional do Gemma local (assíncrono; não bloqueia se offline)
-    if (this.onRequestGemmaLine) {
-      void this.onRequestGemmaLine(npc.spawn, linked, this.map.name, this.timeOfDay).then((line) => {
-        if (!line || this.disposed || this.activeDialogueNpcId !== npc.spawn.id) return;
+    // Gancho opcional de IA unificada (assíncrono; cai suavemente nas falas estáticas se offline)
+    if (aiWillRun && this.onRequestGemmaLine) {
+      void this.onRequestGemmaLine(
+        npc.spawn,
+        linked,
+        this.map.name,
+        this.timeOfDay,
+        this.weatherSystem.getWeather()
+      ).then((line) => {
+        if (this.disposed || this.activeDialogueNpcId !== npc.spawn.id) return;
+        if (!line) {
+          this.onOpenDialogue?.({
+            ...baseState,
+            isLoadingAi: false,
+          });
+          return;
+        }
         this.onOpenDialogue?.({
           ...baseState,
           lines: [{ text: line, emote: npc.spawn.defaultEmote }],
           index: 0,
-          sourceBadge: 'gemma',
+          sourceBadge: 'ia',
+          isLoadingAi: false,
+          canReply: true,
+          history: [{ role: 'assistant', content: line }],
         });
       });
     }

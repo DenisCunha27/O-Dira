@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   List,
   ListOrdered,
+  Loader2,
   Minus,
   Palette,
   Pin,
@@ -46,6 +47,10 @@ import { triggerFileDownload } from '../../../../../core/store/vaultDb';
 import { generateId } from '../../../../../shared/utils/vaultLogic';
 import { useContextMenu } from '../../../../../shared/ui/ContextMenu';
 import { WordCraftEditor } from '../../../../literario/modes/documentos/wordcraft/WordCraftEditor';
+import { useAiConfig } from '../../../../../core/hooks/useAiConfig';
+import { AiOptionalBanner } from '../../../../../shared/components/AiOptionalBanner';
+import { AccessibleTooltip } from '../../../../../shared/ui';
+import { summarizeStudyDocumentWithAi } from '../studyAiHelpers';
 
 interface StudyGalleryViewProps {
   data: CalendarWorkspaceData;
@@ -78,6 +83,7 @@ export function StudyGalleryView({
   externalCreateTrigger,
 }: StudyGalleryViewProps) {
   const { openMenu } = useContextMenu();
+  const { ready: aiReady } = useAiConfig();
   const [layout, setLayout] = useState<'gallery' | 'list'>('gallery');
   const [query, setQuery] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('');
@@ -86,7 +92,50 @@ export function StudyGalleryView({
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [wordCraftMode, setWordCraftMode] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
+  const [aiSummarizing, setAiSummarizing] = useState(false);
+  const [aiSummaryError, setAiSummaryError] = useState<{ message: string; hint?: string } | null>(null);
+  const [showAiBanner, setShowAiBanner] = useState(false);
   const coverFileRef = useRef<HTMLInputElement>(null);
+  const activeDocIdRef = useRef<string | null>(null);
+  activeDocIdRef.current = activeDocId;
+
+  useEffect(() => {
+    setAiSummaryError(null);
+    setShowAiBanner(false);
+    setAiSummarizing(false);
+  }, [activeDocId]);
+
+  useEffect(() => {
+    if (aiReady) setShowAiBanner(false);
+  }, [aiReady]);
+
+  const handleSummarizeStudyDoc = async (doc: StudyDocument) => {
+    if (!aiReady) {
+      setShowAiBanner(true);
+      setAiSummaryError(null);
+      return;
+    }
+    setShowAiBanner(false);
+    setAiSummaryError(null);
+    setAiSummarizing(true);
+    const targetId = doc.id;
+    try {
+      const res = await summarizeStudyDocumentWithAi(doc);
+      if (activeDocIdRef.current !== targetId) return;
+      if (!res.ok || !res.summary) {
+        setAiSummaryError({
+          message: res.error || 'Não foi possível gerar o resumo do material.',
+          hint: res.hint,
+        });
+        return;
+      }
+      updateDoc(targetId, { summary: res.summary });
+    } finally {
+      if (activeDocIdRef.current === targetId) {
+        setAiSummarizing(false);
+      }
+    }
+  };
 
   const profMap = useMemo(
     () => new Map(data.professors.map((p) => [p.id, p])),
@@ -314,20 +363,43 @@ export function StudyGalleryView({
           </div>
 
           <div className="flex items-center gap-1 relative">
-            <button
-              type="button"
-              onClick={() => setWordCraftMode((v) => !v)}
-              title={wordCraftMode ? 'Voltar ao modo blocos' : 'Modo Editor de Página (página + .docx)'}
-              aria-label="Modo Editor de Página"
-              aria-pressed={wordCraftMode}
-              className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors ${
-                wordCraftMode
-                  ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
-                  : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]'
-              }`}
+            <AccessibleTooltip content="Gerar resumo estruturado deste material com IA" side="bottom">
+              <button
+                type="button"
+                disabled={aiSummarizing}
+                onClick={() => void handleSummarizeStudyDoc(activeDoc)}
+                aria-label="Gerar resumo com IA"
+                className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[var(--cg-accent-soft)] border border-[var(--cg-accent)]/35 text-[var(--cg-accent-text)] text-xs font-medium hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+              >
+                {aiSummarizing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {aiSummarizing ? 'Resumindo...' : 'Resumir com IA'}
+                </span>
+              </button>
+            </AccessibleTooltip>
+
+            <AccessibleTooltip
+              content={wordCraftMode ? 'Voltar ao modo blocos' : 'Modo Editor de Página (página + .docx)'}
+              side="bottom"
             >
-              <FileText className="w-4 h-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setWordCraftMode((v) => !v)}
+                aria-label="Modo Editor de Página"
+                aria-pressed={wordCraftMode}
+                className={`w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                  wordCraftMode
+                    ? 'bg-[var(--cg-accent-soft)] text-[var(--cg-accent-text)]'
+                    : 'text-[var(--cg-ink-muted)] hover:text-[var(--cg-ink)] hover:bg-white/[0.05]'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+              </button>
+            </AccessibleTooltip>
 
             <button
               type="button"
@@ -488,14 +560,63 @@ export function StudyGalleryView({
                 aria-label="Título do documento"
                 className="w-full font-editorial text-3xl sm:text-4xl font-semibold bg-transparent text-[var(--cg-ink)] focus:outline-none tracking-tight"
               />
-              <input
-                type="text"
-                value={activeDoc.summary}
-                onChange={(e) => updateDoc(activeDoc.id, { summary: e.target.value })}
-                placeholder="Resumo"
-                aria-label="Resumo"
-                className="w-full bg-transparent text-sm text-[var(--cg-ink-muted)] placeholder:text-[var(--cg-ink-muted)]/45 focus:outline-none"
-              />
+              <div className="flex items-start gap-2">
+                <textarea
+                  rows={
+                    activeDoc.summary.includes('\n')
+                      ? Math.min(8, activeDoc.summary.split('\n').length + 1)
+                      : activeDoc.summary.length > 100
+                        ? 3
+                        : 1
+                  }
+                  value={activeDoc.summary}
+                  onChange={(e) => updateDoc(activeDoc.id, { summary: e.target.value })}
+                  placeholder="Resumo (digite ou gere com IA)"
+                  aria-label="Resumo do material de estudo"
+                  className="flex-1 bg-transparent text-sm text-[var(--cg-ink-muted)] placeholder:text-[var(--cg-ink-muted)]/45 focus:outline-none resize-none leading-relaxed"
+                />
+                <AccessibleTooltip content="Gerar ou atualizar resumo com IA" side="left">
+                  <button
+                    type="button"
+                    disabled={aiSummarizing}
+                    onClick={() => void handleSummarizeStudyDoc(activeDoc)}
+                    aria-label="Gerar ou atualizar resumo com IA"
+                    className="mt-0.5 w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--cg-accent-text)] hover:bg-[var(--cg-accent-soft)] disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+                  >
+                    {aiSummarizing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </AccessibleTooltip>
+              </div>
+              {showAiBanner && !aiReady && (
+                <AiOptionalBanner
+                  compact
+                  message="Ative a IA opcional para resumir automaticamente os blocos deste material."
+                />
+              )}
+              {aiSummaryError && (
+                <div className="px-3 py-2 rounded-lg border border-rose-500/25 bg-rose-500/10 text-xs text-rose-200 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span>{aiSummaryError.message}</span>
+                    {aiSummaryError.hint && (
+                      <span className="text-rose-200/75 ml-1.5">({aiSummaryError.hint})</span>
+                    )}
+                  </div>
+                  <AccessibleTooltip content="Fechar aviso" side="left">
+                    <button
+                      type="button"
+                      onClick={() => setAiSummaryError(null)}
+                      aria-label="Fechar aviso de erro"
+                      className="p-0.5 rounded hover:bg-white/10 shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </AccessibleTooltip>
+                </div>
+              )}
             </div>
 
             {/* Clean inline metadata strip */}

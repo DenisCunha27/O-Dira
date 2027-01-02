@@ -82,6 +82,7 @@ import { AudioModeView } from './modes/audio/AudioModeView';
 import { ModuleShell } from '../../shared/ui/ModuleShell';
 import { MusicAudioHub } from './engine/audioHub';
 import { AudioVisualizerStrip } from './components/AudioVisualizerStrip';
+import { AiSfxGeneratorPanel } from './components/AiSfxGeneratorPanel';
 
 interface MusicModuleViewProps {
   data: MusicWorkspaceData;
@@ -1373,6 +1374,12 @@ export function MusicModuleView({
       {/* ==================== TAB 4: BANCO & PASTAS DE SFX (UNIFICADO) ==================== */}
       {effectiveTool === 'banco_sfx' && (
         <div className="odira-tab-enter flex flex-col gap-4">
+          {/* AI & Manual Procedural SFX Synthesizer */}
+          <AiSfxGeneratorPanel
+            onSaveSfx={handleSaveSfxToLibrary}
+            onNotify={onNotify}
+          />
+
           {/* Tasteful, Prominent Sound-Bank Portal Strip */}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {SFX_DATABASE_PORTALS.map((portal) => (
