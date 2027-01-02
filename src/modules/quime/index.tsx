@@ -40,8 +40,12 @@ import { CharacterAppearanceStudio } from './components/MzPickers';
 import { PixelIconButton } from './components/PixelUi';
 import { ProximityChatBar } from './components/ProximityChatBar';
 import { AREA_RESIDENCIAL_MAP } from './data/areaResidencialMap';
-import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
+import { FNAF_PIZZERIA_MAP } from './data/fnafPizzeriaMap';
+import { PIZZERIA_FOREST_MAP } from './data/pizzeriaForestMap';
+import { ensureVilaWestPizzeriaPortal, VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import type { EditorDragUpdate } from './engine';
+import { FnafShiftHud } from './fnaf/FnafShiftHud';
+import { useFnafShiftController } from './fnaf/useFnafShiftController';
 import {
   ACTION_DEFAULT_LABELS,
   inferDefaultPropCollision,
@@ -218,21 +222,62 @@ export function QuimeModuleView({
   const speechSeqRef = useRef(0);
   const lastStrokeCellRef = useRef<string>('');
   const presencePublisherRef = useRef<QuimePresencePublisher | null>(null);
+  const lastLocalPoseRef = useRef<LocalPlayerPose | null>(null);
+  const presenceChannelRef = useRef<string>(activeMapId);
   const houseSaveTimerRef = useRef<number | null>(null);
 
   const isAdmin = isQuimeAdminUser(authUser?.email);
   const isOnlineHubActive = Boolean(authUser && authUser.emailVerified);
 
+  const broadcastSpeechBubble = useCallback((text: string) => {
+    const clean = text.trim().slice(0, 120);
+    if (!clean) return;
+    speechSeqRef.current += 1;
+    setLocalSpeechTrigger({ text: clean, seq: speechSeqRef.current });
+    playPixelSfx('click');
+    const publisher = presencePublisherRef.current;
+    if (publisher) {
+      const bid = publisher.sendSpeechBubble(clean);
+      window.setTimeout(() => publisher.clearExpiredVisuals(bid), 5300);
+    }
+  }, []);
+
+  const fnaf = useFnafShiftController({
+    storageKey,
+    activeMapId,
+    authUser,
+    playerDisplayName: resolveDisplayName(
+      save.player.name,
+      authUser?.displayName,
+      authUser?.email
+    ),
+    onOpenDialogue: setDialogue,
+    onBroadcastSpeechBubble: broadcastSpeechBubble,
+  });
+
+  presenceChannelRef.current = fnaf.presenceChannelMapId;
+
   // Merge local official maps + Admin-published cloud maps + dynamic Residential Neighborhood + per-user Houses
   // IMPORTANT: Local edits marked dirty (e.g. while Admin edits before clicking CloudUpload) take precedence over cloud snapshots!
   const allRuntimeMaps = useMemo<Record<string, QuimeMapData>>(() => {
     const merged: Record<string, QuimeMapData> = {
+      [PIZZERIA_FOREST_MAP.id]: PIZZERIA_FOREST_MAP,
+      [FNAF_PIZZERIA_MAP.id]: FNAF_PIZZERIA_MAP,
       ...save.maps,
     };
     for (const [id, pubMap] of Object.entries(cloudPublicMaps)) {
+      if (
+        id === FNAF_PIZZERIA_MAP.id &&
+        !(pubMap.tilesets ?? []).some((ts) => ts.id === 'Fazbear_B')
+      ) {
+        continue;
+      }
       if (!dirtyMapIds[id]) {
         merged[id] = pubMap;
       }
+    }
+    if (merged[VILA_QUIME_MAP.id]) {
+      merged[VILA_QUIME_MAP.id] = ensureVilaWestPizzeriaPortal(merged[VILA_QUIME_MAP.id]);
     }
     const baseResidential =
       dirtyMapIds[AREA_RESIDENCIAL_MAP.id]
@@ -331,14 +376,26 @@ export function QuimeModuleView({
     }
   }, [isOnlineHubActive, authUser, lotPickerPromptedUid]);
 
-  // Map-scoped multiplayer presence listener
+  // Map-scoped multiplayer presence listener (supports isolated `fnaf_shift:<shiftId>` Co-op rooms & Solo shift isolation!)
   useEffect(() => {
-    if (!isOnlineHubActive || !authUser) {
+    if (!isOnlineHubActive || !authUser || fnaf.isSoloIsolated) {
       setRemotePlayers([]);
       return;
     }
-    return subscribeMapPresence(currentMap.id, authUser.uid, setRemotePlayers);
-  }, [isOnlineHubActive, authUser, currentMap.id]);
+    return subscribeMapPresence(fnaf.presenceChannelMapId, authUser.uid, (players) => {
+      setRemotePlayers(players.map((p) => ({ ...p, mapId: currentMap.id })));
+    });
+  }, [isOnlineHubActive, authUser, currentMap.id, fnaf.isSoloIsolated, fnaf.presenceChannelMapId]);
+
+  useEffect(() => {
+    const pose = lastLocalPoseRef.current;
+    if (pose && pose.mapId === currentMap.id) {
+      presencePublisherRef.current?.updatePose({
+        ...pose,
+        mapId: fnaf.presenceChannelMapId,
+      });
+    }
+  }, [currentMap.id, fnaf.presenceChannelMapId]);
 
   const [hud, setHud] = useState<QuimeHudState>({
     mapId: currentMap.id,
@@ -996,21 +1053,14 @@ export function QuimeModuleView({
   }, [authUser, currentMap, isAdmin, timeOfDay, weather]);
 
   const handleLocalPoseChange = useCallback((pose: LocalPlayerPose) => {
-    presencePublisherRef.current?.updatePose(pose);
+    lastLocalPoseRef.current = pose;
+    presencePublisherRef.current?.updatePose({
+      ...pose,
+      mapId: presenceChannelRef.current || pose.mapId,
+    });
   }, []);
 
-  const handleSendProximityChat = useCallback((text: string) => {
-    const clean = text.trim().slice(0, 120);
-    if (!clean) return;
-    speechSeqRef.current += 1;
-    setLocalSpeechTrigger({ text: clean, seq: speechSeqRef.current });
-    playPixelSfx('click');
-    const publisher = presencePublisherRef.current;
-    if (publisher) {
-      const bid = publisher.sendSpeechBubble(clean);
-      window.setTimeout(() => publisher.clearExpiredVisuals(bid), 5300);
-    }
-  }, []);
+  const handleSendProximityChat = broadcastSpeechBubble;
 
   const handleSendQuickEmote = useCallback((kind: NpcEmoteKind) => {
     speechSeqRef.current += 1;
@@ -1344,6 +1394,17 @@ export function QuimeModuleView({
   );
 
   const handleResetDefaults = useCallback(() => {
+    if (currentMap.id === FNAF_PIZZERIA_MAP.id || currentMap.id === PIZZERIA_FOREST_MAP.id) {
+      const freshOfficial = createDefaultSave().maps[currentMap.id];
+      if (freshOfficial) {
+        setSave((prev) => ({
+          ...prev,
+          maps: { ...prev.maps, [currentMap.id]: freshOfficial },
+        }));
+        setUndoStack([]);
+      }
+      return;
+    }
     const houseOwner = getHouseOwnerUidFromMap(currentMap);
     if (!isAdmin) {
       if (!authUser || !houseOwner || houseOwner !== authUser.uid) return;
@@ -1405,6 +1466,7 @@ export function QuimeModuleView({
 
   return (
     <section
+      onContextMenu={(e) => e.preventDefault()}
       className="quime-pixel-root relative w-full h-full overflow-hidden flex bg-[#182419]"
       aria-label="Módulo Quimê"
       data-testid="quime-module"
@@ -1419,7 +1481,16 @@ export function QuimeModuleView({
           timeOfDay={timeOfDay}
           weather={weather}
           showDebugHitboxes={showDebugHitboxes}
-          dialogueOpen={Boolean(dialogue || activeMinigame || wardrobeOpen || chatOpen || lotPickerOpen)}
+          dialogueOpen={Boolean(
+            dialogue ||
+              activeMinigame ||
+              wardrobeOpen ||
+              chatOpen ||
+              lotPickerOpen ||
+              fnaf.punchClockOpen ||
+              fnaf.upgradesModalOpen ||
+              fnaf.gear.terminalOpen
+          )}
           gemmaEnabled={gemmaEnabled}
           characterLinks={characterLinks}
           editor={editor}
@@ -1429,6 +1500,7 @@ export function QuimeModuleView({
           recenterSignal={recenterSignal}
           interactSignal={interactSignal}
           virtualDir={virtualDir}
+          fnafBridge={fnaf.engineBridge}
           onHudUpdate={setHud}
           onLocalPoseChange={handleLocalPoseChange}
           onOpenDialogue={setDialogue}
@@ -1448,6 +1520,7 @@ export function QuimeModuleView({
           onRestBed={handleRestBed}
           onToggleJukebox={handleToggleJukebox}
           onClaimLot={(lotIdx) => void handleSelectHouseLot(lotIdx)}
+          onFnafInteract={fnaf.handleFnafMapInteract}
           onPortalTransition={handlePortalTransition}
           onEditorCellAction={handleEditorCellAction}
           onEditorSelect={({ propId, lightId }) =>
@@ -1522,17 +1595,26 @@ export function QuimeModuleView({
                   ? 'Modo Jogar'
                   : currentMap.id.startsWith(HOUSE_MAP_PREFIX)
                     ? 'Decorar Sua Casa'
-                    : 'Modo Editar (Admin)'
+                    : currentMap.id === FNAF_PIZZERIA_MAP.id
+                      ? 'Editar Pizzaria (Tileset Fazbear)'
+                      : 'Modo Editar'
               }
               active={editor.active}
               onClick={() => {
                 if (!canEditCurrentMap) return;
+                if (fnaf.activeShift) {
+                  fnaf.abortOrFinishShift();
+                }
                 setDialogue(null);
                 setActiveMinigame(null);
                 setChatOpen(false);
                 setEditor((prev) => ({
                   ...prev,
                   active: !prev.active,
+                  selection:
+                    !prev.active && currentMap.id === FNAF_PIZZERIA_MAP.id
+                      ? { sheet: 'Fazbear_B', tx: 6, ty: 2, tw: 2, th: 2 }
+                      : prev.selection,
                   placingNpcId: null,
                   selectedPropId: null,
                   selectedLightId: null,
@@ -1646,20 +1728,32 @@ export function QuimeModuleView({
         </div>
 
         {/* Pixel/Arcade Context Interaction Prompt */}
-        {!editor.active && !dialogue && !activeMinigame && !chatOpen && hud.prompt && (
-          <button
-            type="button"
-            onClick={() => setInteractSignal((n) => n + 1)}
-            aria-label={hud.prompt.label}
-            data-testid="quime-interact-btn"
-            className="absolute bottom-14 md:bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 h-8 quime-pixel-btn quime-pixel-btn-active text-[11px] font-bold uppercase cursor-pointer"
-          >
-            <span className="px-1.5 py-0.5 bg-emerald-400 text-[#090705] text-[9px] font-bold">
-              E
-            </span>
-            <span>{hud.prompt.label}</span>
-          </button>
-        )}
+        {!editor.active &&
+          !dialogue &&
+          !activeMinigame &&
+          !chatOpen &&
+          !fnaf.gear.cctvOpen &&
+          !fnaf.gear.terminalOpen &&
+          !fnaf.punchClockOpen &&
+          !fnaf.upgradesModalOpen &&
+          hud.prompt && (
+            <button
+              type="button"
+              onClick={() => setInteractSignal((n) => n + 1)}
+              aria-label={hud.prompt.label}
+              data-testid="quime-interact-btn"
+              className={`absolute ${
+                fnaf.activeShift && fnaf.activeShift.status === 'running'
+                  ? 'bottom-16'
+                  : 'bottom-14 md:bottom-4'
+              } left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3 h-8 quime-pixel-btn quime-pixel-btn-active text-[11px] font-bold uppercase cursor-pointer`}
+            >
+              <span className="px-1.5 py-0.5 bg-emerald-400 text-[#090705] text-[9px] font-bold">
+                E
+              </span>
+              <span>{hud.prompt.label}</span>
+            </button>
+          )}
 
         {/* Proximity Speech-Bubble Chat Prompt (Enter / Esc + Quick Emotes) */}
         {!editor.active && !dialogue && !activeMinigame && !wardrobeOpen && (
@@ -1669,6 +1763,48 @@ export function QuimeModuleView({
             onClose={() => setChatOpen(false)}
             onSendMessage={handleSendProximityChat}
             onSendEmote={handleSendQuickEmote}
+          />
+        )}
+
+        {/* FNaF Night Shift Simulator HUD, Live CCTV Controls, Upgrades & Co-op Lobby */}
+        {!editor.active && (
+          <FnafShiftHud
+            isOnForestMap={fnaf.isOnForestMap}
+            isOnPizzeriaMap={fnaf.isOnPizzeriaMap}
+            isOnlineReady={isOnlineHubActive}
+            currentUid={authUser?.uid ?? null}
+            progress={fnaf.progress}
+            shift={fnaf.activeShift}
+            gear={fnaf.gear}
+            punchClockOpen={fnaf.punchClockOpen}
+            upgradesModalOpen={fnaf.upgradesModalOpen}
+            punchTab={fnaf.punchTab}
+            selectedNight={fnaf.selectedNight}
+            customAiLevels={fnaf.customAiLevels}
+            openLobbies={fnaf.openLobbies}
+            activeLobby={fnaf.activeLobby}
+            lastVictoryTokens={fnaf.lastVictoryTokens}
+            onChangePunchTab={fnaf.setPunchTab}
+            onSelectNight={fnaf.setSelectedNight}
+            onChangeCustomAi={fnaf.setCustomAiLevel}
+            onApplyPreset={fnaf.applyPreset}
+            onClosePunchClock={fnaf.closePunchClock}
+            onCloseUpgradesModal={fnaf.closeUpgradesModal}
+            onBuyUpgrade={fnaf.buyUpgrade}
+            onToggleMute={fnaf.toggleMute}
+            onToggleGentleMode={fnaf.toggleGentleMode}
+            onStartSoloShift={fnaf.startSoloShift}
+            onCreateCoopLobby={fnaf.createCoopLobby}
+            onJoinCoopLobby={fnaf.joinCoopLobby}
+            onLeaveCoopLobby={fnaf.leaveCoopLobby}
+            onHostLaunchCoopShift={fnaf.hostLaunchCoopShift}
+            onAbortOrFinishShift={fnaf.abortOrFinishShift}
+            onReplayShift={fnaf.replayShift}
+            onShiftAction={fnaf.shiftAction}
+            onToggleLocalCctv={fnaf.toggleLocalCctv}
+            onToggleLocalTerminal={fnaf.toggleLocalTerminal}
+            onToggleLocalMask={fnaf.toggleLocalMask}
+            onSelectLocalCamera={fnaf.selectLocalCamera}
           />
         )}
 
@@ -1990,7 +2126,7 @@ export function QuimeModuleView({
         >
           {editor.active
             ? 'ARRASTAR: GRID · SHIFT: PIXEL LIVRE · R: GIRAR · CTRL+Z'
-            : `WASD · E: AÇÃO · ENTER: FALAR · ${zoom}X · ${hud.fps} FPS`}
+            : `WASD / CLIQUE: ANDAR · E: AÇÃO · ENTER: FALAR · ${zoom}X · ${hud.fps} FPS`}
         </div>
       </div>
 

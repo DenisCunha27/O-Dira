@@ -51,6 +51,16 @@ export function inferDefaultPropCollision(
     return undefined;
   }
 
+  if (sheet === 'Fazbear_B') {
+    // Pôsteres de parede, painéis planos, fios de teto e batentes abertos das portas de aço são atravessáveis
+    if (ty === 1 && (tx <= 5 || tx === 10 || tx === 12 || tx === 13)) {
+      return undefined;
+    }
+    if (ty === 4 && (tx === 3 || tx === 4)) {
+      return undefined;
+    }
+  }
+
   if (sheet === 'Outside_B' && tx === 8 && ty === 6 && tw === 2 && th === 2) {
     return { ox: 22, oy: 58, w: 52, h: 28 };
   }

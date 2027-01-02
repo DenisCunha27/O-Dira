@@ -76,6 +76,11 @@ export function canUserEditQuimeMap(
   map: QuimeMapData,
   user: { uid?: string | null; email?: string | null } | null
 ): boolean {
+  // Pizzaria FNaF (e Floresta da Pizzaria) liberadas para edição e customização local;
+  // publicação global na nuvem continua restrita ao Admin em publishGlobalMapAsAdmin.
+  if (map.id === 'fnaf_pizzeria' || map.id === 'pizzeria_forest') {
+    return true;
+  }
   if (!user) return false;
   if (isQuimeAdminUser(user.email)) return true;
   const houseOwner = getHouseOwnerUidFromMap(map);

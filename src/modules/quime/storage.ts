@@ -2,7 +2,9 @@ import { AREA_RESIDENCIAL_MAP } from './data/areaResidencialMap';
 import { CABANA_INTERIOR_MAP } from './data/cabanaInteriorMap';
 import { CASA_PADRAO_INTERIOR_MAP } from './data/casaPadraoInteriorMap';
 import { CASA_PERSONAGEM_MAP } from './data/casaPersonagemMap';
-import { VILA_QUIME_MAP } from './data/vilaQuimeMap';
+import { FNAF_PIZZERIA_MAP } from './data/fnafPizzeriaMap';
+import { PIZZERIA_FOREST_MAP } from './data/pizzeriaForestMap';
+import { ensureVilaWestPizzeriaPortal, VILA_QUIME_MAP } from './data/vilaQuimeMap';
 import {
   normalizeMapLights,
   removeOrphanedPortals,
@@ -31,6 +33,7 @@ export const AVAILABLE_TILESETS: ReadonlyArray<MzGridTilesetSpec> = [
   { id: 'Outside_C', kind: 'C', path: '/assets/quime/tilesets/Outside_C.png', cols: 16, rows: 16, tileSize: 48 },
   { id: 'Inside_A5', kind: 'A5', path: '/assets/quime/tilesets/Inside_A5.png', cols: 8, rows: 16, tileSize: 48 },
   { id: 'Inside_B', kind: 'B', path: '/assets/quime/tilesets/Inside_B.png', cols: 16, rows: 16, tileSize: 48 },
+  { id: 'Fazbear_B', kind: 'B', path: 'procedural:Fazbear_B', cols: 16, rows: 16, tileSize: 48 },
 ];
 
 export const AVAILABLE_CHARACTER_SHEETS: ReadonlyArray<{ label: string; path: string }> = [
@@ -56,6 +59,8 @@ export function createOfficialMapsRecord(): Record<string, QuimeMapData> {
     [CABANA_INTERIOR_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(CABANA_INTERIOR_MAP))),
     [AREA_RESIDENCIAL_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(AREA_RESIDENCIAL_MAP))),
     [CASA_PADRAO_INTERIOR_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(CASA_PADRAO_INTERIOR_MAP))),
+    [PIZZERIA_FOREST_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(PIZZERIA_FOREST_MAP))),
+    [FNAF_PIZZERIA_MAP.id]: normalizeMapLights(sanitizeMapInteractables(cloneData(FNAF_PIZZERIA_MAP))),
   };
 }
 
@@ -83,7 +88,18 @@ export function loadQuimeSave(workspaceKey: string): QuimeProjectSave {
         const official = createOfficialMapsRecord();
         const cleanedMaps: Record<string, QuimeMapData> = { ...official };
         for (const [id, m] of Object.entries(parsed.maps)) {
-          cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(m));
+          // Migra automaticamente saves locais antigos de fnaf_pizzeria para o novo layout oficial editável
+          if (id === FNAF_PIZZERIA_MAP.id) {
+            const hasFazbear = (m.tilesets ?? []).some((ts) => ts.id === 'Fazbear_B');
+            const deskProp = (m.propsYSort ?? []).find((p) => p.id === 'fnaf-office-desk');
+            const isPreUserLayout = !hasFazbear || (deskProp && deskProp.y < 22.0);
+            if (isPreUserLayout) {
+              cleanedMaps[id] = official[FNAF_PIZZERIA_MAP.id];
+              continue;
+            }
+          }
+          const withWest = id === VILA_QUIME_MAP.id ? ensureVilaWestPizzeriaPortal(m) : m;
+          cleanedMaps[id] = normalizeMapLights(sanitizeMapInteractables(withWest));
         }
         const player = parsed.player ?? cloneData(DEFAULT_PLAYER_APPEARANCE);
         return {

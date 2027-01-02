@@ -20,6 +20,13 @@ rules_version = '2';
 //       x (-100..10000), y (-100..10000), direction, isMoving, isSitting, characterPath (<=200),
 //       characterIndex (0..15), characterHue (0..359), avatarRecipeJson (<=4000),
 //       emote (<=24), bubbleText (<=160), bubbleId (<=64), updatedAt (owner write/delete, signed-in read)
+// - /fnafShifts/{shiftId}: hubId ('global'), shiftId, roomCode (4..12), hostUid, hostName (1..80),
+//       status ('lobby'|'running'|'blackout'|'jumpscare'|'victory'|'closed'), nightNumber (1..7),
+//       isCustomNight (bool), memberUids (list 1..4 unique UIDs), membersJson (<=4000),
+//       stateJson (<=35000), createdAt, updatedAt (host create/manage/delete, verified player join/leave, signed-in read)
+//   - /inputs/{userId}: uid, actorName (1..80), maskOn (bool), lookingCam (<=32),
+//       actionSeq (0..1000000000), actionKind (<=40), actionTarget (<=40), updatedAt
+//       (owner write, owner or shift host delete, signed-in read)
 // ===============================================================
 
 service cloud.firestore {
@@ -204,6 +211,85 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFnafMemberUids(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 4
+        && isValidId(items[0])
+        && (items.size() < 2 || (isValidId(items[1]) && items[1] != items[0]))
+        && (items.size() < 3 || (isValidId(items[2]) && items[2] != items[0] && items[2] != items[1]))
+        && (items.size() < 4 || (isValidId(items[3]) && items[3] != items[0] && items[3] != items[1] && items[3] != items[2]));
+    }
+
+    function isValidFnafShiftDoc(data, docId) {
+      return data.keys().hasAll([
+          'hubId', 'shiftId', 'roomCode', 'hostUid', 'hostName', 'status',
+          'nightNumber', 'isCustomNight', 'memberUids', 'membersJson', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hubId', 'shiftId', 'roomCode', 'hostUid', 'hostName', 'status',
+          'nightNumber', 'isCustomNight', 'memberUids', 'membersJson', 'stateJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.hubId is string && data.hubId == 'global'
+        && data.shiftId is string && data.shiftId == docId && isValidId(data.shiftId)
+        && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12
+        && data.hostUid is string && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+        && data.status is string && (data.status in ['lobby', 'running', 'blackout', 'jumpscare', 'victory', 'closed'])
+        && data.nightNumber is int && data.nightNumber >= 1 && data.nightNumber <= 7
+        && data.isCustomNight is bool
+        && isValidFnafMemberUids(data.memberUids)
+        && data.membersJson is string && data.membersJson.size() <= 4000
+        && data.stateJson is string && data.stateJson.size() <= 35000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFnafMemberRosterUpdate() {
+      return (existing().status == 'lobby' || (request.auth.uid in existing().memberUids))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'membersJson', 'updatedAt'])
+        && (
+          (
+            existing().status == 'lobby'
+            && !(request.auth.uid in existing().memberUids)
+            && (request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+          )
+          || (
+            (request.auth.uid in existing().memberUids)
+            && (request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size()
+          )
+          || (
+            (request.auth.uid in existing().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+            && existing().memberUids.hasAll(incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+          )
+        );
+    }
+
+    function isValidFnafShiftInputDoc(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'actorName', 'maskOn', 'lookingCam', 'actionSeq', 'actionKind', 'actionTarget', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'actorName', 'maskOn', 'lookingCam', 'actionSeq', 'actionKind', 'actionTarget', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.maskOn is bool
+        && data.lookingCam is string && data.lookingCam.size() <= 32
+        && data.actionSeq is int && data.actionSeq >= 0 && data.actionSeq <= 1000000000
+        && data.actionKind is string && data.actionKind.size() <= 40
+        && data.actionTarget is string && data.actionTarget.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if isSignedIn() && existing().uid == request.auth.uid;
@@ -385,6 +471,72 @@ service cloud.firestore {
       allow delete: if isValidId(userId)
         && isVerifiedUser()
         && isOwner(userId);
+    }
+
+    match /fnafShifts/{shiftId} {
+      allow get: if isValidId(shiftId) && isSignedIn();
+      allow list: if isSignedIn() && existing().hubId == 'global';
+      allow create: if isValidId(shiftId)
+        && isVerifiedUser()
+        && incoming().hostUid == request.auth.uid
+        && (request.auth.uid in incoming().memberUids)
+        && isValidFnafShiftDoc(incoming(), shiftId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shiftId)
+        && isVerifiedUser()
+        && isValidFnafShiftDoc(incoming(), shiftId)
+        && incoming().hubId == existing().hubId
+        && incoming().shiftId == existing().shiftId
+        && incoming().roomCode == existing().roomCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostName', 'status', 'nightNumber', 'isCustomNight',
+              'memberUids', 'membersJson', 'stateJson', 'updatedAt'
+            ])
+          )
+          || isValidFnafMemberRosterUpdate()
+        );
+      allow delete: if isValidId(shiftId)
+        && isVerifiedUser()
+        && existing().hostUid == request.auth.uid;
+
+      match /inputs/{userId} {
+        allow get: if isValidId(shiftId) && isValidId(userId) && isSignedIn();
+        allow list: if isValidId(shiftId) && isSignedIn();
+        allow create: if isValidId(shiftId)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidFnafShiftInputDoc(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(shiftId)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && isOwner(userId)
+          && isValidFnafShiftInputDoc(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'actorName', 'maskOn', 'lookingCam', 'actionSeq',
+            'actionKind', 'actionTarget', 'updatedAt'
+          ]);
+        allow delete: if isValidId(shiftId)
+          && isValidId(userId)
+          && isVerifiedUser()
+          && (
+            isOwner(userId)
+            || (
+              exists(/databases/$(database)/documents/fnafShifts/$(shiftId))
+              && get(/databases/$(database)/documents/fnafShifts/$(shiftId)).data.hostUid == request.auth.uid
+            )
+          );
+      }
     }
   }
 }

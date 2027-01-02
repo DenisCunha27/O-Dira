@@ -2,12 +2,33 @@ import {
   composeCharacterWalkSheet,
   getCachedWalkSheet,
 } from './characterComposer';
+import { FNAF_PIZZERIA_CUSTOM_PROPS } from './data/fnafPizzeriaMap';
+import { PIZZERIA_FOREST_CUSTOM_PROPS } from './data/pizzeriaForestMap';
+import {
+  FNAF_ANIMATRONIC_ORDER,
+  FNAF_ANIMATRONICS,
+  FNAF_MAP_IDS,
+  FNAF_ROOMS,
+} from './fnaf/fnafData';
+import {
+  drawAnimatronicWorldSprite,
+  drawDoorwayThreatSilhouette,
+  drawFnafCustomProp,
+  renderAnimatronicJumpscare,
+  renderCctvPixelFilter,
+} from './fnaf/fnafSprites';
+import type {
+  FnafCustomPropKind,
+  FnafPlayerLocalGear,
+  FnafShiftState,
+} from './fnaf/fnafTypes';
 import { getRotatedTintedTileCanvas, getTintedAsset, normalizeHue, normalizeRotation } from './hueCache';
 import {
   buildStaticColliderRects,
   findNearestWalkableTile,
   hasGroundAtTile,
   isPortalTargetValid,
+  isTileWalkable,
   resolveArrivalTile,
 } from './mapIntegrity';
 import {
@@ -100,6 +121,13 @@ interface RuntimeRemotePlayer {
   emoteTimer: number;
 }
 
+export interface FnafEngineBridgeState {
+  shift: FnafShiftState | null;
+  gear: FnafPlayerLocalGear;
+  gentleMode: boolean;
+  maskedRemoteUids?: ReadonlyArray<string>;
+}
+
 export interface QuimeEngineOptions {
   canvas: HTMLCanvasElement;
   map: QuimeMapData;
@@ -115,6 +143,7 @@ export interface QuimeEngineOptions {
   onRestBed?: () => void;
   onToggleJukebox?: () => void;
   onClaimLot?: (lotIndex: number) => void;
+  onFnafInteract?: (targetId: string) => void;
   onPortalEnter?: (portal: MapPortal) => void;
   onRequestGemmaLine?: (npc: MapNpcSpawn, linked: LiteraryCharacterSummary | undefined, mapName: string, timeOfDay: TimeOfDay) => Promise<string | null>;
   onEditorCellAction?: (tx: number, ty: number, phase: 'down' | 'move', exactX: number, exactY: number) => void;
@@ -158,6 +187,7 @@ export class QuimeEngine {
   private readonly onRestBed?: () => void;
   private readonly onToggleJukebox?: () => void;
   private readonly onClaimLot?: (lotIndex: number) => void;
+  private readonly onFnafInteract?: (targetId: string) => void;
   private readonly onPortalEnter?: (portal: MapPortal) => void;
   private readonly onRequestGemmaLine?: QuimeEngineOptions['onRequestGemmaLine'];
   private readonly onEditorCellAction?: QuimeEngineOptions['onEditorCellAction'];
@@ -227,6 +257,26 @@ export class QuimeEngine {
 
   private readonly keys = new Set<string>();
   private currentPrompt: InteractionPrompt | null = null;
+  private autoWalkPath: Array<{ x: number; y: number }> = [];
+  private autoWalkStuckTimer = 0;
+  private clickMarker: { x: number; y: number; timer: number } | null = null;
+  private pendingClickTarget:
+    | { kind: 'npc'; id: string }
+    | { kind: 'interactable'; id: string }
+    | null = null;
+  private fnafBridge: FnafEngineBridgeState = {
+    shift: null,
+    gear: { cctvOpen: false, terminalOpen: false, maskOn: false, selectedCam: 'show_stage' },
+    gentleMode: false,
+    maskedRemoteUids: [],
+  };
+  private wasShiftActiveOnMap = false;
+  private mouseNormX = 0;
+  private mouseNormY = 0;
+  private lookPanX = 0;
+  private lookPanY = 0;
+  private doorShakeSec = 0;
+  private prevDoorSnapshot = '';
 
   constructor(options: QuimeEngineOptions) {
     this.canvas = options.canvas;
@@ -247,6 +297,7 @@ export class QuimeEngine {
     this.onRestBed = options.onRestBed;
     this.onToggleJukebox = options.onToggleJukebox;
     this.onClaimLot = options.onClaimLot;
+    this.onFnafInteract = options.onFnafInteract;
     this.onPortalEnter = options.onPortalEnter;
     this.onRequestGemmaLine = options.onRequestGemmaLine;
     this.onEditorCellAction = options.onEditorCellAction;
@@ -372,6 +423,9 @@ export class QuimeEngine {
   ): Promise<void> {
     this.ready = false;
     this.keys.clear();
+    this.autoWalkPath = [];
+    this.pendingClickTarget = null;
+    this.clickMarker = null;
     this.virtualX = 0;
     this.virtualY = 0;
     this.currentPrompt = null;
@@ -508,11 +562,149 @@ export class QuimeEngine {
     this.emitHud();
   }
 
+  private getOfficeBoundsTiles(): { x1: number; y1: number; x2: number; y2: number } {
+    const leftDoor = this.map.propsYSort.find((p) => p.id === 'fnaf-steel-door-left');
+    const rightDoor = this.map.propsYSort.find((p) => p.id === 'fnaf-steel-door-right');
+    const x1 = leftDoor ? Math.round(leftDoor.x) + 1 : 14;
+    const x2 = rightDoor ? Math.round(rightDoor.x) : 22;
+    return {
+      x1: Math.min(x1, x2 - 4),
+      y1: 20,
+      x2: Math.max(x2, x1 + 4),
+      y2: 26,
+    };
+  }
+
+  private getEffectiveZoom(): number {
+    if (this.editorState?.active) {
+      return this.zoom;
+    }
+    const t = this.map.tileSize;
+    if (this.isFnafCctvActive()) {
+      // Câmera CCTV bem próxima: enquadra no máx ~4.3 x 3.1 tiles (não pega nem a sala inteira!)
+      const maxCamW = 4.35 * t;
+      const maxCamH = 3.15 * t;
+      return Math.max(3.0, this.viewW / maxCamW, this.viewH / maxCamH);
+    }
+    if (this.isFnafShiftActiveOnCurrentMap()) {
+      // Câmera claustrofóbica FNaF dentro do Escritório: enquadra ~4.65 x 3.35 tiles (o escritório tem 8x6!)
+      const maxOfficeW = 4.65 * t;
+      const maxOfficeH = 3.35 * t;
+      return Math.max(2.8, this.viewW / maxOfficeW, this.viewH / maxOfficeH);
+    }
+    return this.zoom;
+  }
+
+  private computeTurretPanOffsetPx(spanTiles: number): number {
+    if (spanTiles <= 0) return 0;
+    // Movimento mecânico lento de torre de câmera FNaF com pausa nas duas extremidades
+    const cycleSec = 11.0;
+    const phase = ((performance.now() / 1000) % cycleSec) / cycleSec; // 0..1
+    let wave = 0;
+    if (phase < 0.38) {
+      wave = -1 + (phase / 0.38) * 2;
+    } else if (phase < 0.5) {
+      wave = 1;
+    } else if (phase < 0.88) {
+      wave = 1 - ((phase - 0.5) / 0.38) * 2;
+    } else {
+      wave = -1;
+    }
+    return wave * spanTiles * this.map.tileSize * 0.5;
+  }
+
+  handlePlayPointerMove(clientX: number, clientY: number): void {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+    this.mouseNormX = Math.max(-1, Math.min(1, nx));
+    this.mouseNormY = Math.max(-1, Math.min(1, ny));
+  }
+
+  private isFnafShiftActiveOnCurrentMap(): boolean {
+    const sh = this.fnafBridge.shift;
+    return Boolean(
+      !this.editorState?.active &&
+        this.map.id === FNAF_MAP_IDS.pizzeria &&
+        sh &&
+        (sh.status === 'running' || sh.status === 'blackout' || sh.status === 'jumpscare')
+    );
+  }
+
+  private isFnafCctvActive(): boolean {
+    const sh = this.fnafBridge.shift;
+    return Boolean(
+      !this.editorState?.active &&
+        this.map.id === FNAF_MAP_IDS.pizzeria &&
+        sh &&
+        sh.status === 'running' &&
+        this.fnafBridge.gear.cctvOpen
+    );
+  }
+
+  setFnafBridgeState(next: FnafEngineBridgeState): void {
+    const prevWasCctv = this.isFnafCctvActive();
+    this.fnafBridge = next;
+    const activeNow = this.isFnafShiftActiveOnCurrentMap();
+
+    // Vibração mecânica curta ao bater portas de aço, selar duto ou impacto do Foxy
+    if (next.shift) {
+      const snap = `${next.shift.leftDoorClosed ? 1 : 0}|${next.shift.rightDoorClosed ? 1 : 0}|${next.shift.ventSealed ? 1 : 0}`;
+      if (this.prevDoorSnapshot && snap !== this.prevDoorSnapshot && activeNow) {
+        this.doorShakeSec = 0.16;
+      }
+      this.prevDoorSnapshot = snap;
+    } else {
+      this.prevDoorSnapshot = '';
+    }
+
+    // Ao iniciar o Turno Noturno, garante que o guarda esteja fisicamente dentro do Escritório de Segurança
+    if (activeNow && !this.wasShiftActiveOnMap) {
+      const t = this.map.tileSize;
+      const ob = this.getOfficeBoundsTiles();
+      const inOfficeNow =
+        this.playerX >= (ob.x1 + 0.2) * t &&
+        this.playerX <= (ob.x2 - 0.2) * t &&
+        this.playerY >= (ob.y1 + 0.3) * t &&
+        this.playerY <= (ob.y2 - 0.3) * t;
+      if (!inOfficeNow) {
+        this.playerX = ((ob.x1 + ob.x2) * 0.5) * t;
+        this.playerY = (ob.y2 - 2.4) * t;
+        this.playerDir = 'up';
+      }
+      this.lookPanX = 0;
+      this.lookPanY = 0;
+      this.autoWalkPath = [];
+      this.pendingClickTarget = null;
+      this.isSeated = false;
+      this.centerCameraInstant();
+      this.emitLocalPose();
+    }
+    this.wasShiftActiveOnMap = activeNow;
+
+    if (prevWasCctv !== this.isFnafCctvActive()) {
+      this.centerCameraInstant();
+    }
+  }
+
+  teleportPlayerToTile(tx: number, ty: number, dir: Direction = 'up'): void {
+    const safe = findNearestWalkableTile(this.map, tx, ty);
+    this.playerX = (safe.tx + 0.5) * this.map.tileSize;
+    this.playerY = (safe.ty + 0.5) * this.map.tileSize;
+    this.playerDir = dir;
+    this.autoWalkPath = [];
+    this.pendingClickTarget = null;
+    this.centerCameraInstant();
+    this.emitLocalPose();
+  }
+
   screenToWorld(clientX: number, clientY: number): { wx: number; wy: number } {
     const rect = this.canvas.getBoundingClientRect();
+    const z = this.getEffectiveZoom();
     return {
-      wx: (clientX - rect.left) / this.zoom + Math.round(this.camX),
-      wy: (clientY - rect.top) / this.zoom + Math.round(this.camY),
+      wx: (clientX - rect.left) / z + Math.round(this.camX),
+      wy: (clientY - rect.top) / z + Math.round(this.camY),
     };
   }
 
@@ -877,18 +1069,247 @@ export class QuimeEngine {
     this.keys.delete(code);
   }
 
+  private triggerInteractableObject(
+    obj: NonNullable<QuimeMapData['interactables']>[number]
+  ): boolean {
+    if (obj.id.startsWith('fnaf-') && !obj.minigameId && obj.objectAction !== 'sign') {
+      this.onFnafInteract?.(obj.id);
+      return true;
+    }
+    if (obj.id.startsWith('for-sale-lot-') && this.onClaimLot) {
+      const lotIdx = Number.parseInt(obj.id.replace('for-sale-lot-', ''), 10);
+      if (Number.isFinite(lotIdx) && lotIdx >= 0) {
+        this.onClaimLot(lotIdx);
+        return true;
+      }
+    }
+    if (obj.objectAction === 'wardrobe') {
+      this.onOpenWardrobe?.();
+      return true;
+    }
+    if (obj.objectAction === 'bed') {
+      this.onRestBed?.();
+      return true;
+    }
+    if (obj.objectAction === 'jukebox') {
+      this.onToggleJukebox?.();
+      this.emitHud();
+      return true;
+    }
+    if (obj.objectAction === 'seat') {
+      this.isSeated = !this.isSeated;
+      this.emitLocalPose();
+      this.emitHud();
+      return true;
+    }
+    if (obj.minigameId && this.onOpenMinigame) {
+      this.onOpenMinigame(obj.minigameId, obj.label);
+      return true;
+    }
+    if (obj.lines.length > 0 && this.onOpenDialogue) {
+      this.onOpenDialogue({
+        speaker: obj.speaker ?? obj.label,
+        lines: normalizeLines(obj.lines),
+        index: 0,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private isTileAllowedForWalk(tx: number, ty: number): boolean {
+    if (!isTileWalkable(this.map, tx, ty, this.staticColliders)) return false;
+    if (this.isFnafShiftActiveOnCurrentMap()) {
+      const ob = this.getOfficeBoundsTiles();
+      if (tx < ob.x1 || tx >= ob.x2 || ty < ob.y1 || ty >= ob.y2) return false;
+    }
+    return true;
+  }
+
+  private computeWalkPathToWorld(targetWx: number, targetWy: number): Array<{ x: number; y: number }> {
+    const t = this.map.tileSize;
+    const startTx = Math.max(0, Math.min(this.map.width - 1, Math.floor(this.playerX / t)));
+    const startTy = Math.max(0, Math.min(this.map.height - 1, Math.floor(this.playerY / t)));
+
+    let goalTx = Math.max(0, Math.min(this.map.width - 1, Math.floor(targetWx / t)));
+    let goalTy = Math.max(0, Math.min(this.map.height - 1, Math.floor(targetWy / t)));
+
+    if (!this.isTileAllowedForWalk(goalTx, goalTy)) {
+      const safe = findNearestWalkableTile(this.map, goalTx, goalTy);
+      if (!this.isTileAllowedForWalk(safe.tx, safe.ty)) return [];
+      goalTx = safe.tx;
+      goalTy = safe.ty;
+    }
+
+    if (startTx === goalTx && startTy === goalTy) {
+      const clampedX = Math.max(8, Math.min(this.map.width * t - 8, targetWx));
+      const clampedY = Math.max(12, Math.min(this.map.height * t - 6, targetWy));
+      if (!this.intersectsWorld(this.getFootRect(clampedX, clampedY))) {
+        return [{ x: clampedX, y: clampedY }];
+      }
+      return [{ x: (goalTx + 0.5) * t, y: (goalTy + 0.5) * t }];
+    }
+
+    const startKey = `${startTx}:${startTy}`;
+    const goalKey = `${goalTx}:${goalTy}`;
+    const parent = new Map<string, string | null>();
+    const coords = new Map<string, { tx: number; ty: number }>();
+    const queue: Array<{ tx: number; ty: number }> = [{ tx: startTx, ty: startTy }];
+    parent.set(startKey, null);
+    coords.set(startKey, { tx: startTx, ty: startTy });
+
+    const dirs: ReadonlyArray<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ];
+
+    let found = false;
+    let head = 0;
+    while (head < queue.length && head < 2400) {
+      const cur = queue[head++];
+      const curKey = `${cur.tx}:${cur.ty}`;
+      if (curKey === goalKey) {
+        found = true;
+        break;
+      }
+
+      for (const [dx, dy] of dirs) {
+        const nx = cur.tx + dx;
+        const ny = cur.ty + dy;
+        if (nx < 0 || ny < 0 || nx >= this.map.width || ny >= this.map.height) continue;
+        const nKey = `${nx}:${ny}`;
+        if (parent.has(nKey)) continue;
+        if (!this.isTileAllowedForWalk(nx, ny)) continue;
+        // Evita cortar quinas sólidas na diagonal
+        if (dx !== 0 && dy !== 0) {
+          if (
+            !this.isTileAllowedForWalk(cur.tx + dx, cur.ty) ||
+            !this.isTileAllowedForWalk(cur.tx, cur.ty + dy)
+          ) {
+            continue;
+          }
+        }
+        parent.set(nKey, curKey);
+        coords.set(nKey, { tx: nx, ty: ny });
+        queue.push({ tx: nx, ty: ny });
+      }
+    }
+
+    if (!found) return [];
+
+    const tileChain: Array<{ tx: number; ty: number }> = [];
+    let traceKey: string | null = goalKey;
+    while (traceKey && traceKey !== startKey) {
+      const c = coords.get(traceKey);
+      if (c) tileChain.push(c);
+      traceKey = parent.get(traceKey) ?? null;
+    }
+    tileChain.reverse();
+
+    const points = tileChain.map((c) => ({
+      x: (c.tx + 0.5) * t,
+      y: (c.ty + 0.5) * t,
+    }));
+
+    // Ajuste fino sub-tile no último ponto caso o clique exato seja livre de colisão
+    if (points.length > 0) {
+      const clampedX = Math.max(8, Math.min(this.map.width * t - 8, targetWx));
+      const clampedY = Math.max(12, Math.min(this.map.height * t - 6, targetWy));
+      if (
+        Math.floor(clampedX / t) === goalTx &&
+        Math.floor(clampedY / t) === goalTy &&
+        !this.intersectsWorld(this.getFootRect(clampedX, clampedY))
+      ) {
+        points[points.length - 1] = { x: clampedX, y: clampedY };
+      }
+    }
+
+    return points;
+  }
+
   handleCanvasClick(clientX: number, clientY: number): boolean {
-    if (this.paused || !this.ready) return false;
-    const rect = this.canvas.getBoundingClientRect();
-    const wx = (clientX - rect.left) / this.zoom + Math.round(this.camX);
-    const wy = (clientY - rect.top) / this.zoom + Math.round(this.camY);
+    if (this.paused || !this.ready || this.editorState?.active || this.isFnafCctvActive()) {
+      return false;
+    }
+    const { wx, wy } = this.screenToWorld(clientX, clientY);
+    const t = this.map.tileSize;
+
+    // Resposta instantânea estilo FNaF ao clicar nos botões físicos de parede/mesa durante o Turno Noturno!
+    if (this.isFnafShiftActiveOnCurrentMap()) {
+      for (const p of this.map.propsYSort) {
+        const px = p.x * t;
+        const py = p.y * t;
+        const pw = p.tw * t;
+        const ph = p.th * t;
+        if (wx < px - 6 || wx > px + pw + 6 || wy < py - 6 || wy > py + ph + 6) continue;
+
+        if (p.id === 'fnaf-door-panel-left') {
+          const isBottomLightBtn = wy >= py + ph * 0.5;
+          this.onFnafInteract?.(isBottomLightBtn ? 'fnaf-panel-left-light' : 'fnaf-panel-left');
+          return true;
+        }
+        if (p.id === 'fnaf-door-panel-right') {
+          const isBottomLightBtn = wy >= py + ph * 0.5;
+          this.onFnafInteract?.(isBottomLightBtn ? 'fnaf-panel-right-light' : 'fnaf-panel-right');
+          return true;
+        }
+        if (p.id === 'fnaf-steel-door-left') {
+          this.onFnafInteract?.('fnaf-panel-left');
+          return true;
+        }
+        if (p.id === 'fnaf-steel-door-right') {
+          this.onFnafInteract?.('fnaf-panel-right');
+          return true;
+        }
+        if (p.id === 'fnaf-office-desk') {
+          const clickedFanSide = wx >= px + pw * 0.62;
+          this.onFnafInteract?.(clickedFanSide ? 'fnaf-desk-fan' : 'fnaf-cctv-monitor');
+          return true;
+        }
+        if (p.id === 'fnaf-vent-hatch') {
+          this.onFnafInteract?.('fnaf-vent-hatch');
+          return true;
+        }
+        if (p.id === 'fnaf-mask-stand') {
+          this.onFnafInteract?.('fnaf-mask');
+          return true;
+        }
+        if (p.id === 'fnaf-service-terminal') {
+          this.onFnafInteract?.('fnaf-terminal');
+          return true;
+        }
+        if (p.id === 'fnaf-poster-celebrate') {
+          this.onFnafInteract?.('fnaf-poster-honk');
+          return true;
+        }
+      }
+    }
 
     for (const npc of this.runtimeNpcs) {
       const distClick = Math.hypot(wx - npc.x, wy - (npc.y - 24));
-      const distPlayer = Math.hypot(this.playerX - npc.x, this.playerY - npc.y);
-      if (distClick < 34 && distPlayer < 96) {
-        this.openNpcDialogue(npc);
-        return true;
+      if (distClick < 34) {
+        const distPlayer = Math.hypot(this.playerX - npc.x, this.playerY - npc.y);
+        if (distPlayer < 88) {
+          this.autoWalkPath = [];
+          this.pendingClickTarget = null;
+          this.openNpcDialogue(npc);
+          return true;
+        }
+        const path = this.computeWalkPathToWorld(npc.x, npc.y + 26);
+        if (path.length > 0) {
+          this.autoWalkPath = path;
+          this.autoWalkStuckTimer = 0;
+          this.pendingClickTarget = { kind: 'npc', id: npc.spawn.id };
+          const last = path[path.length - 1];
+          this.clickMarker = { x: last.x, y: last.y, timer: 0.75 };
+          return true;
+        }
       }
     }
 
@@ -897,27 +1318,45 @@ export class QuimeEngine {
       for (const obj of this.map.interactables) {
         const ox = obj.tx * t;
         const oy = obj.ty * t;
-        if (Math.hypot(wx - ox, wy - oy) < 40 && Math.hypot(this.playerX - ox, this.playerY - oy) < obj.radiusPx + 24) {
-          if (obj.minigameId && this.onOpenMinigame) {
-            this.onOpenMinigame(obj.minigameId, obj.label);
-            return true;
-          }
-          if (obj.lines.length > 0 && this.onOpenDialogue) {
-            this.onOpenDialogue({
-              speaker: obj.speaker ?? obj.label,
-              lines: normalizeLines(obj.lines),
-              index: 0,
-            });
-            return true;
+        if (Math.hypot(wx - ox, wy - oy) < 42) {
+          if (Math.hypot(this.playerX - ox, this.playerY - oy) < obj.radiusPx + 20) {
+            this.autoWalkPath = [];
+            this.pendingClickTarget = null;
+            if (this.triggerInteractableObject(obj)) return true;
+          } else {
+            const path = this.computeWalkPathToWorld(ox, oy);
+            if (path.length > 0) {
+              this.autoWalkPath = path;
+              this.autoWalkStuckTimer = 0;
+              this.pendingClickTarget = { kind: 'interactable', id: obj.id };
+              const last = path[path.length - 1];
+              this.clickMarker = { x: last.x, y: last.y, timer: 0.75 };
+              return true;
+            }
           }
         }
       }
     }
+
+    // Click-to-walk em qualquer ponto caminhável do mapa!
+    const path = this.computeWalkPathToWorld(wx, wy);
+    if (path.length > 0) {
+      this.autoWalkPath = path;
+      this.autoWalkStuckTimer = 0;
+      this.pendingClickTarget = null;
+      const dest = path[path.length - 1];
+      this.clickMarker = { x: dest.x, y: dest.y, timer: 0.75 };
+      return true;
+    }
+
     return false;
   }
 
   clearKeys(): void {
     this.keys.clear();
+    this.autoWalkPath = [];
+    this.pendingClickTarget = null;
+    this.clickMarker = null;
     this.virtualX = 0;
     this.virtualY = 0;
   }
@@ -1038,6 +1477,13 @@ export class QuimeEngine {
     }
 
     if (prompt.kind === 'object') {
+      if (prompt.targetId.startsWith('fnaf-')) {
+        const obj = this.map.interactables?.find((o) => o.id === prompt.targetId);
+        if (obj && !obj.minigameId && obj.objectAction !== 'sign') {
+          this.onFnafInteract?.(obj.id);
+          return true;
+        }
+      }
       if (prompt.targetId.startsWith('for-sale-lot-') && this.onClaimLot) {
         const lotIdx = Number.parseInt(prompt.targetId.replace('for-sale-lot-', ''), 10);
         if (Number.isFinite(lotIdx) && lotIdx >= 0) {
@@ -1060,10 +1506,73 @@ export class QuimeEngine {
   }
 
   private getTargetCamera(): { x: number; y: number } {
-    const worldW = this.map.width * this.map.tileSize;
-    const worldH = this.map.height * this.map.tileSize;
-    const visibleW = this.viewW / this.zoom;
-    const visibleH = this.viewH / this.zoom;
+    const t = this.map.tileSize;
+    const worldW = this.map.width * t;
+    const worldH = this.map.height * t;
+    const z = this.getEffectiveZoom();
+    const visibleW = this.viewW / z;
+    const visibleH = this.viewH / z;
+
+    // 1. CCTV Ao Vivo: lente bem próxima com pan mecânico FNaF e travada dentro dos limites da sala!
+    if (this.isFnafCctvActive()) {
+      const room = FNAF_ROOMS[this.fnafBridge.gear.selectedCam] ?? FNAF_ROOMS.show_stage;
+      const panPx = this.computeTurretPanOffsetPx(room.panSpanTiles ?? 1.2);
+      const focusX = room.camTileX * t + panPx;
+      const focusY = room.camTileY * t;
+
+      let tx = focusX - visibleW / 2;
+      let ty = focusY - visibleH / 2;
+
+      if (room.bounds) {
+        const bx1 = room.bounds.x1 * t;
+        const bx2 = room.bounds.x2 * t;
+        const by1 = room.bounds.y1 * t;
+        const by2 = room.bounds.y2 * t;
+        if (bx2 - bx1 <= visibleW) {
+          tx = (bx1 + bx2 - visibleW) / 2;
+        } else {
+          tx = Math.max(bx1, Math.min(bx2 - visibleW, tx));
+        }
+        if (by2 - by1 <= visibleH) {
+          ty = (by1 + by2 - visibleH) / 2;
+        } else {
+          ty = Math.max(by1, Math.min(by2 - visibleH, ty));
+        }
+      }
+      return { x: tx, y: ty };
+    }
+
+    // 2. Escritório de Segurança no Turno Noturno: câmera bem próxima + pan de olhar pelo mouse estilo FNaF!
+    if (this.isFnafShiftActiveOnCurrentMap()) {
+      const ob = this.getOfficeBoundsTiles();
+      const focusX = this.playerX + this.lookPanX;
+      const focusY = this.playerY - 20 + this.lookPanY;
+
+      let tx = focusX - visibleW / 2;
+      let ty = focusY - visibleH / 2;
+
+      const minWorldX = (ob.x1 - 1.45) * t;
+      const maxWorldX = (ob.x2 + 1.45) * t;
+      const minWorldY = (ob.y1 - 1.05) * t;
+      const maxWorldY = (ob.y2 + 0.15) * t;
+
+      if (maxWorldX - minWorldX <= visibleW) {
+        tx = (minWorldX + maxWorldX - visibleW) / 2;
+      } else {
+        tx = Math.max(minWorldX, Math.min(maxWorldX - visibleW, tx));
+      }
+      if (maxWorldY - minWorldY <= visibleH) {
+        ty = (minWorldY + maxWorldY - visibleH) / 2;
+      } else {
+        ty = Math.max(minWorldY, Math.min(maxWorldY - visibleH, ty));
+      }
+
+      if (this.doorShakeSec > 0 && !this.fnafBridge.gentleMode) {
+        tx += Math.sin(performance.now() * 0.09) * 3.5;
+        ty += Math.cos(performance.now() * 0.11) * 3.0;
+      }
+      return { x: tx, y: ty };
+    }
 
     let tx = this.playerX - visibleW / 2;
     let ty = this.playerY - 18 - visibleH / 2;
@@ -1131,6 +1640,19 @@ export class QuimeEngine {
     for (let i = 0; i < this.staticColliders.length; i++) {
       if (this.rectsOverlap(rect, this.staticColliders[i])) return true;
     }
+
+    // Durante o Turno Noturno ativo na pizzaria, mantém os guardas fisicamente dentro do Escritório de Segurança
+    if (this.isFnafShiftActiveOnCurrentMap()) {
+      const ob = this.getOfficeBoundsTiles();
+      const minX = ob.x1 * t + 3;
+      const maxX = ob.x2 * t - 3;
+      const minY = ob.y1 * t + 4;
+      const maxY = ob.y2 * t - 4;
+      if (rect.x < minX || rect.x + rect.w > maxX || rect.y < minY || rect.y + rect.h > maxY) {
+        return true;
+      }
+    }
+
     return false;
   }
 
@@ -1396,6 +1918,24 @@ export class QuimeEngine {
       return;
     }
 
+    if (this.clickMarker) {
+      this.clickMarker.timer = Math.max(0, this.clickMarker.timer - dt);
+      if (this.clickMarker.timer === 0) this.clickMarker = null;
+    }
+    if (this.doorShakeSec > 0) {
+      this.doorShakeSec = Math.max(0, this.doorShakeSec - dt);
+    }
+    if (this.isFnafShiftActiveOnCurrentMap() && !this.isFnafCctvActive()) {
+      const targetLookX = this.mouseNormX * 84;
+      const targetLookY = this.mouseNormY * 34;
+      const panLerp = Math.min(1, dt * 8.5);
+      this.lookPanX += (targetLookX - this.lookPanX) * panLerp;
+      this.lookPanY += (targetLookY - this.lookPanY) * panLerp;
+    } else {
+      this.lookPanX = 0;
+      this.lookPanY = 0;
+    }
+
     this.weatherSystem.update(dt, elapsedSec, Boolean(this.map.isIndoor));
     this.updateRemotePlayersAndBubbles(dt);
     this.updateNpcs(dt);
@@ -1410,6 +1950,9 @@ export class QuimeEngine {
       if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inputY += 1;
 
       if (inputX !== 0 || inputY !== 0) {
+        // Qualquer comando manual (WASD / Setas / D-Pad) cancela imediatamente o Click-to-Walk
+        this.autoWalkPath = [];
+        this.pendingClickTarget = null;
         if (this.isSeated) {
           this.isSeated = false;
           this.emitHud();
@@ -1424,6 +1967,61 @@ export class QuimeEngine {
         this.playerDir = directionFromDelta(inputX, inputY);
         this.emitLocalPose();
         this.checkAutoPortal();
+      } else if (this.autoWalkPath.length > 0 && !this.isFnafCctvActive()) {
+        if (this.isSeated) {
+          this.isSeated = false;
+          this.emitHud();
+        }
+        const wp = this.autoWalkPath[0];
+        const dx = wp.x - this.playerX;
+        const dy = wp.y - this.playerY;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist <= 6) {
+          this.autoWalkPath.shift();
+          if (this.autoWalkPath.length === 0 && this.pendingClickTarget) {
+            const pending = this.pendingClickTarget;
+            this.pendingClickTarget = null;
+            if (pending.kind === 'npc') {
+              const npc = this.runtimeNpcs.find((n) => n.spawn.id === pending.id);
+              if (npc && Math.hypot(this.playerX - npc.x, this.playerY - npc.y) < 104) {
+                this.openNpcDialogue(npc);
+              }
+            } else {
+              const obj = this.map.interactables?.find((o) => o.id === pending.id);
+              if (
+                obj &&
+                Math.hypot(
+                  this.playerX - obj.tx * this.map.tileSize,
+                  this.playerY - obj.ty * this.map.tileSize
+                ) <
+                  obj.radiusPx + 34
+              ) {
+                this.triggerInteractableObject(obj);
+              }
+            }
+          }
+        } else {
+          const prevX = this.playerX;
+          const prevY = this.playerY;
+          const stepDist = Math.min(dist, PLAYER_SPEED_PX_PER_SEC * dt);
+          this.movePlayerWithSlide((dx / dist) * stepDist, (dy / dist) * stepDist);
+          const moved = Math.hypot(this.playerX - prevX, this.playerY - prevY);
+          if (moved < 0.25) {
+            this.autoWalkStuckTimer += dt;
+            if (this.autoWalkStuckTimer > 0.26) {
+              this.autoWalkPath = [];
+              this.pendingClickTarget = null;
+            }
+          } else {
+            this.autoWalkStuckTimer = 0;
+          }
+          this.isMoving = true;
+          this.walkTimer += dt * 7.2;
+          this.playerDir = directionFromDelta(dx, dy);
+          this.emitLocalPose();
+          this.checkAutoPortal();
+        }
       } else {
         if (this.isMoving) {
           this.isMoving = false;
@@ -1618,12 +2216,24 @@ export class QuimeEngine {
     ctx.restore();
   }
 
-  private drawTileLayer(ctx: CanvasRenderingContext2D, layer: QuimeMapData['ground']): void {
+  private drawTileLayer(
+    ctx: CanvasRenderingContext2D,
+    layer: QuimeMapData['ground'],
+    clipBounds?: { minCol: number; maxCol: number; minRow: number; maxRow: number }
+  ): void {
     const t = this.map.tileSize;
-    const minCol = Math.max(0, Math.floor(this.camX / t) - 1);
-    const maxCol = Math.min(this.map.width - 1, Math.ceil((this.camX + this.viewW / this.zoom) / t) + 1);
-    const minRow = Math.max(0, Math.floor(this.camY / t) - 1);
-    const maxRow = Math.min(this.map.height - 1, Math.ceil((this.camY + this.viewH / this.zoom) / t) + 1);
+    const effZ = this.getEffectiveZoom();
+    let minCol = Math.max(0, Math.floor(this.camX / t) - 1);
+    let maxCol = Math.min(this.map.width - 1, Math.ceil((this.camX + this.viewW / effZ) / t) + 1);
+    let minRow = Math.max(0, Math.floor(this.camY / t) - 1);
+    let maxRow = Math.min(this.map.height - 1, Math.ceil((this.camY + this.viewH / effZ) / t) + 1);
+
+    if (clipBounds) {
+      minCol = Math.max(minCol, clipBounds.minCol);
+      maxCol = Math.min(maxCol, clipBounds.maxCol);
+      minRow = Math.max(minRow, clipBounds.minRow);
+      maxRow = Math.min(maxRow, clipBounds.maxRow);
+    }
 
     for (let row = minRow; row <= maxRow; row++) {
       const line = layer[row];
@@ -1849,10 +2459,128 @@ export class QuimeEngine {
     ctx.restore();
   }
 
+  private drawFreddyAvatarMask(ctx: CanvasRenderingContext2D, footX: number, footY: number): void {
+    const cx = Math.round(footX);
+    const hy = Math.round(footY - 38);
+    ctx.save();
+    // Orelhas + cartola + rosto oco do Freddy vestido pelo guarda
+    ctx.fillStyle = '#1D1310';
+    ctx.fillRect(cx - 11, hy - 2, 5, 5);
+    ctx.fillRect(cx + 6, hy - 2, 5, 5);
+    ctx.fillRect(cx - 4, hy - 7, 8, 5);
+    ctx.fillRect(cx - 6, hy - 3, 12, 2);
+    ctx.fillRect(cx - 9, hy - 1, 18, 14);
+    ctx.fillStyle = '#7A492C';
+    ctx.fillRect(cx - 8, hy, 16, 12);
+    ctx.fillStyle = '#BA855A';
+    ctx.fillRect(cx - 6, hy + 6, 12, 5);
+    ctx.fillStyle = '#090705';
+    ctx.fillRect(cx - 6, hy + 3, 4, 3);
+    ctx.fillRect(cx + 2, hy + 3, 4, 3);
+    ctx.fillRect(cx - 2, hy + 6, 4, 2);
+    ctx.restore();
+  }
+
   private drawLighting(ctx: CanvasRenderingContext2D, elapsedSec: number): void {
     const worldW = this.map.width * this.map.tileSize;
     const worldH = this.map.height * this.map.tileSize;
     const lights = this.resolveMapLights();
+
+    // Iluminação claustrofóbica real da Freddy Fazbear's Pizza durante o Turno Noturno
+    if (this.isFnafShiftActiveOnCurrentMap() && this.fnafBridge.shift) {
+      const sh = this.fnafBridge.shift;
+      const t = this.map.tileSize;
+      if (this.isFnafCctvActive()) {
+        const camRoom = FNAF_ROOMS[this.fnafBridge.gear.selectedCam] ?? FNAF_ROOMS.show_stage;
+        ctx.fillStyle = 'rgba(4, 10, 14, 0.54)';
+        ctx.fillRect(0, 0, worldW, worldH);
+        this.drawLightHalos(
+          ctx,
+          [
+            {
+              id: 'cctv-ir-beam',
+              x: camRoom.camTileX + this.computeTurretPanOffsetPx(camRoom.panSpanTiles ?? 1.2) / t,
+              y: camRoom.camTileY,
+              radius: 148,
+              hue: 155,
+              intensity: 0.48,
+            },
+          ],
+          elapsedSec
+        );
+        return;
+      }
+
+      if (sh.status === 'blackout') {
+        ctx.fillStyle = 'rgba(2, 2, 5, 0.95)';
+        ctx.fillRect(0, 0, worldW, worldH);
+        return;
+      }
+
+      const ob = this.getOfficeBoundsTiles();
+      const midX = (ob.x1 + ob.x2) * 0.5;
+      const midY = (ob.y1 + ob.y2) * 0.5 - 0.5;
+
+      // Penumbra densa dentro do escritório + lâmpada central quente de mesa
+      ctx.fillStyle = 'rgba(5, 5, 12, 0.66)';
+      ctx.fillRect(0, 0, worldW, worldH);
+
+      const lampFlicker = Math.sin(elapsedSec * 19) > -0.92 ? 0.52 : 0.34;
+      const shiftLights: MapLightObject[] = [
+        { id: 'shift-office-desk', x: midX, y: midY, radius: 138, hue: 14, intensity: lampFlicker },
+      ];
+      if (sh.leftLightOn) {
+        const fluo = Math.sin(elapsedSec * 37) > -0.76 ? 0.88 : 0.28;
+        shiftLights.push({
+          id: 'shift-hall-left',
+          x: ob.x1 - 0.65,
+          y: ob.y1 + 2.6,
+          radius: 112,
+          hue: 185,
+          intensity: fluo,
+        });
+      }
+      if (sh.rightLightOn) {
+        const fluo = Math.sin(elapsedSec * 41) > -0.76 ? 0.88 : 0.28;
+        shiftLights.push({
+          id: 'shift-hall-right',
+          x: ob.x2 + 0.65,
+          y: ob.y1 + 2.6,
+          radius: 112,
+          hue: 185,
+          intensity: fluo,
+        });
+      }
+      this.drawLightHalos(ctx, shiftLights, elapsedSec);
+
+      // Distorção térmica quando a temperatura passa de 94°F
+      if (sh.temperatureF > 94) {
+        const heatAlpha = Math.min(0.24, ((sh.temperatureF - 94) / 26) * 0.24);
+        ctx.fillStyle = `rgba(220, 38, 38, ${heatAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, worldW, worldH);
+      }
+
+      // Pulso de falta de ar quando a ventilação falha
+      if (sh.faults.ventilation) {
+        const pulse = (Math.sin(elapsedSec * 3.4) * 0.5 + 0.5) * 0.38;
+        ctx.fillStyle = `rgba(0, 0, 0, ${pulse.toFixed(3)})`;
+        ctx.fillRect(0, 0, worldW, worldH);
+      }
+      return;
+    }
+
+    // Ambiente sombrio extra na Floresta da Pizzaria mesmo de dia
+    if (this.map.id === FNAF_MAP_IDS.forest) {
+      ctx.fillStyle =
+        this.timeOfDay === 'noite'
+          ? 'rgba(8, 12, 32, 0.62)'
+          : this.timeOfDay === 'tarde'
+            ? 'rgba(28, 18, 38, 0.38)'
+            : 'rgba(14, 22, 34, 0.28)';
+      ctx.fillRect(0, 0, worldW, worldH);
+      this.drawLightHalos(ctx, lights, elapsedSec);
+      return;
+    }
 
     if (this.map.isIndoor) {
       ctx.fillStyle =
@@ -1902,123 +2630,449 @@ export class QuimeEngine {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    ctx.fillStyle = this.map.isIndoor
-      ? '#120e0b'
-      : this.timeOfDay === 'noite'
-        ? '#091024'
-        : this.timeOfDay === 'tarde'
-          ? '#2c1f1a'
-          : '#182419';
+    const fnafShift = this.fnafBridge.shift;
+    const shiftActive = this.isFnafShiftActiveOnCurrentMap();
+    const cctvActive = this.isFnafCctvActive();
+
+    ctx.fillStyle = shiftActive
+      ? '#020205'
+      : this.map.isIndoor
+        ? '#120e0b'
+        : this.timeOfDay === 'noite'
+          ? '#091024'
+          : this.timeOfDay === 'tarde'
+            ? '#2c1f1a'
+            : '#182419';
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     if (!this.ready) return;
 
+    // Quando o CCTV está em modo AUDIO ONLY (Cozinha) ou com falha de vídeo, não precisa desenhar o mapa por baixo!
+    const activeCamMeta = cctvActive
+      ? FNAF_ROOMS[this.fnafBridge.gear.selectedCam] ?? FNAF_ROOMS.show_stage
+      : null;
+    const skipWorldForCctvBlind = Boolean(
+      cctvActive && (activeCamMeta?.audioOnly || fnafShift?.faults.video)
+    );
+
     const camX = Math.round(this.camX);
     const camY = Math.round(this.camY);
-
-    ctx.save();
-    ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-camX, -camY);
-
-    this.drawTileLayer(ctx, this.map.ground);
-    this.drawTileLayer(ctx, this.map.groundDetails);
-
-    const drawables: DrawableItem[] = [];
+    const effZoom = this.getEffectiveZoom();
     const t = this.map.tileSize;
+    const officeBounds = shiftActive ? this.getOfficeBoundsTiles() : null;
 
-    for (const prop of this.map.propsYSort) {
-      const sortY = prop.y * t + (prop.sortYOffset ?? prop.th * t);
-      drawables.push({
-        sortY,
-        draw: (c) => this.drawProp(c, prop),
-      });
-    }
+    if (!skipWorldForCctvBlind) {
+      ctx.save();
+      ctx.scale(effZoom, effZoom);
+      ctx.translate(-camX, -camY);
 
-    for (const npc of this.runtimeNpcs) {
-      const step: 0 | 1 | 2 = npc.moving
-        ? WALK_CYCLE[Math.floor(npc.walkTimer) % WALK_CYCLE.length]
-        : 1;
-      drawables.push({
-        sortY: npc.y,
-        draw: (c) =>
-          this.drawCharacter(
-            c,
-            npc.spawn.character.path,
-            npc.spawn.character.index,
-            npc.spawn.character.isSingle,
-            npc.x,
-            npc.y,
-            npc.direction,
-            step,
-            npc.spawn.character.hue,
-            npc.spawn.character.saturation,
-            npc.spawn.character.recipe
-          ),
-      });
-    }
+      // Recorte estrito de mundo:
+      // - No Escritório durante o turno (!cctvActive): IMPOSSÍVEL ver qualquer corredor/sala fora do escritório!
+      // - No CCTV (cctvActive): recorta estritamente os limites da sala filmada!
+      let tileClip: { minCol: number; maxCol: number; minRow: number; maxRow: number } | undefined;
+      if (shiftActive && !cctvActive && officeBounds) {
+        const clipX1 = (officeBounds.x1 - 1) * t;
+        const clipY1 = (officeBounds.y1 - 1) * t;
+        const clipW = (officeBounds.x2 - officeBounds.x1 + 2) * t;
+        const clipH = (officeBounds.y2 - officeBounds.y1 + 2) * t;
+        ctx.beginPath();
+        ctx.rect(clipX1, clipY1, clipW, clipH);
+        ctx.clip();
+        tileClip = {
+          minCol: Math.max(0, officeBounds.x1 - 1),
+          maxCol: Math.min(this.map.width - 1, officeBounds.x2),
+          minRow: Math.max(0, officeBounds.y1 - 1),
+          maxRow: Math.min(this.map.height - 1, officeBounds.y2),
+        };
+      } else if (cctvActive && activeCamMeta?.bounds) {
+        const b = activeCamMeta.bounds;
+        ctx.beginPath();
+        ctx.rect(b.x1 * t, b.y1 * t, (b.x2 - b.x1) * t, (b.y2 - b.y1) * t);
+        ctx.clip();
+        tileClip = {
+          minCol: Math.max(0, Math.floor(b.x1)),
+          maxCol: Math.min(this.map.width - 1, Math.ceil(b.x2)),
+          minRow: Math.max(0, Math.floor(b.y1)),
+          maxRow: Math.min(this.map.height - 1, Math.ceil(b.y2)),
+        };
+      }
 
-    for (const rp of this.remotePlayers.values()) {
-      const movingNow = rp.isMoving || Math.hypot(rp.targetX - rp.renderX, rp.targetY - rp.renderY) > 1.5;
-      const rStep: 0 | 1 | 2 = movingNow
-        ? WALK_CYCLE[Math.floor(rp.walkTimer) % WALK_CYCLE.length]
-        : 1;
-      const drawFootY = rp.isSitting ? rp.renderY - 3 : rp.renderY;
-      drawables.push({
-        sortY: rp.renderY,
-        draw: (c) => {
-          this.drawCharacter(
-            c,
-            rp.character.path,
-            rp.character.index,
-            rp.character.isSingle,
-            rp.renderX,
-            drawFootY,
-            rp.direction,
-            rStep,
-            rp.character.hue,
-            rp.character.saturation,
-            rp.character.recipe
-          );
-          this.drawPlayerNameTag(c, rp.renderX, rp.renderY, rp.displayName);
-        },
-      });
-    }
+      this.drawTileLayer(ctx, this.map.ground, tileClip);
+      this.drawTileLayer(ctx, this.map.groundDetails, tileClip);
 
-    const animStep: 0 | 1 | 2 = this.isMoving
-      ? WALK_CYCLE[Math.floor(this.walkTimer) % WALK_CYCLE.length]
-      : 1;
-    const localDrawFootY = this.isSeated ? this.playerY - 3 : this.playerY;
+      // Marcador pixelado discreto do destino de Click-to-Walk
+      if (this.clickMarker && this.clickMarker.timer > 0 && !this.editorState?.active && !cctvActive) {
+        const mx = Math.round(this.clickMarker.x);
+        const my = Math.round(this.clickMarker.y);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, this.clickMarker.timer * 1.6);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(mx - 8, my - 5, 4, 2);
+        ctx.fillRect(mx + 4, my - 5, 4, 2);
+        ctx.fillRect(mx - 8, my + 3, 4, 2);
+        ctx.fillRect(mx + 4, my + 3, 4, 2);
+        ctx.fillRect(mx - 1, my - 1, 2, 2);
+        ctx.restore();
+      }
 
-    drawables.push({
-      sortY: this.playerY,
-      draw: (c) =>
-        this.drawCharacter(
-          c,
-          this.playerPath,
-          this.playerIndex,
-          undefined,
-          this.playerX,
-          localDrawFootY,
-          this.playerDir,
-          animStep,
-          this.playerHue,
-          this.playerSaturation,
-          this.playerRecipe
-        ),
-    });
+      const drawables: DrawableItem[] = [];
+      const dynState = {
+        leftDoorClosed: Boolean(shiftActive && fnafShift?.leftDoorClosed),
+        rightDoorClosed: Boolean(shiftActive && fnafShift?.rightDoorClosed),
+        leftLightOn: Boolean(shiftActive && fnafShift?.leftLightOn),
+        rightLightOn: Boolean(shiftActive && fnafShift?.rightLightOn),
+        ventSealed: Boolean(shiftActive && fnafShift?.ventSealed),
+        fanOn: shiftActive ? Boolean(fnafShift?.fanOn) : true,
+        foxyStage: shiftActive ? (fnafShift?.animatronics.foxy.stage ?? 0) : 0,
+        musicBoxCharge: shiftActive ? (fnafShift?.musicBoxCharge ?? 100) : 100,
+        shiftActive,
+        blackout: fnafShift?.status === 'blackout',
+      };
 
-    drawables.sort((a, b) => a.sortY - b.sortY);
-    for (let i = 0; i < drawables.length; i++) {
-      drawables[i].draw(ctx);
-    }
+      const dynamicPropKindById: Record<string, FnafCustomPropKind> = {
+        'fnaf-steel-door-left': 'steel_door_left',
+        'fnaf-steel-door-right': 'steel_door_right',
+        'fnaf-door-panel-left': 'door_panel_left',
+        'fnaf-door-panel-right': 'door_panel_right',
+        'fnaf-vent-hatch': 'vent_hatch',
+        'fnaf-office-desk': 'office_desk',
+        'fnaf-pirate-curtain': 'pirate_cove_curtain',
+        'fnaf-prize-box': 'prize_box',
+      };
 
-    for (const item of this.map.overhead) {
-      const asset = this.assets.getTileset(item.sheet);
-      if (!asset) continue;
-      const src = getTintedAsset(`ts:${item.sheet}`, asset.source, item.hue);
-      const r = getGridTileRect(item.tx, item.ty, item.tw, item.th, t);
-      ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
-    }
+      for (const prop of this.map.propsYSort) {
+        // Durante o turno ativo, esconde as estátuas estáticas de exploração dos animatrônicos (pois a IA viva assume!)
+        const isStaticAnimatronicProp =
+          prop.sheet === 'Fazbear_B' && prop.ty === 6 && prop.tx >= 0 && prop.tx <= 6;
+        if (shiftActive && isStaticAnimatronicProp) {
+          continue;
+        }
+
+        // Culling estrito fora do escritório quando as câmeras estão baixadas!
+        if (shiftActive && !cctvActive && officeBounds) {
+          const cx = prop.x + prop.tw * 0.5;
+          const cy = prop.y + prop.th * 0.5;
+          if (
+            cx < officeBounds.x1 - 1.1 ||
+            cx > officeBounds.x2 + 1.1 ||
+            cy < officeBounds.y1 - 1.1 ||
+            cy > officeBounds.y2 + 0.6
+          ) {
+            continue;
+          }
+        } else if (cctvActive && activeCamMeta?.bounds) {
+          const b = activeCamMeta.bounds;
+          if (
+            prop.x + prop.tw < b.x1 ||
+            prop.x > b.x2 ||
+            prop.y + prop.th < b.y1 ||
+            prop.y > b.y2
+          ) {
+            continue;
+          }
+        }
+
+        const sortY = prop.y * t + (prop.sortYOffset ?? prop.th * t);
+        const dynKind = shiftActive ? dynamicPropKindById[prop.id] : undefined;
+        if (dynKind) {
+          drawables.push({
+            sortY,
+            draw: (c) =>
+              drawFnafCustomProp(
+                c,
+                {
+                  id: prop.id,
+                  kind: dynKind,
+                  x: prop.x,
+                  y: prop.y,
+                  tw: prop.tw,
+                  th: prop.th,
+                  sortYOffset: prop.sortYOffset,
+                },
+                t,
+                elapsedSec,
+                dynState
+              ),
+          });
+        } else {
+          drawables.push({
+            sortY,
+            draw: (c) => this.drawProp(c, prop),
+          });
+        }
+      }
+
+      // Props customizados externos (ex.: letreiro neon piscando da fachada na Floresta da Pizzaria)
+      const customProps =
+        this.map.id === FNAF_MAP_IDS.forest
+          ? PIZZERIA_FOREST_CUSTOM_PROPS
+          : FNAF_PIZZERIA_CUSTOM_PROPS;
+
+      for (const cp of customProps) {
+        const sortY = cp.y * t + (cp.sortYOffset ?? cp.th * t);
+        drawables.push({
+          sortY,
+          draw: (c) => drawFnafCustomProp(c, cp, t, elapsedSec, dynState),
+        });
+      }
+
+      // --- Renderização dos 7 Animatrônicos Vivos durante o Turno Noturno ---
+      if (this.map.id === FNAF_MAP_IDS.pizzeria && shiftActive && fnafShift) {
+        if (cctvActive && activeCamMeta) {
+          // MODO CCTV: mostra APENAS os animatrônicos presentes na sala filmada agora, encarando a lente!
+          const watchedRoomId = activeCamMeta.id;
+          const roomSlotCursor = new Map<string, number>();
+
+          for (const id of FNAF_ANIMATRONIC_ORDER) {
+            const rt = fnafShift.animatronics[id];
+            if (id === 'golden_freddy') continue;
+
+            if (id === 'foxy' && rt.sprinting && watchedRoomId === 'west_hall') {
+              const startY = 14.4 * t;
+              const endY = 20.6 * t;
+              const fx = 11.4 * t;
+              const fy = startY + (endY - startY) * rt.sprintProgress;
+              drawables.push({
+                sortY: fy,
+                draw: (c) =>
+                  drawAnimatronicWorldSprite(c, 'foxy', fx, fy, {
+                    pose: 'sprint',
+                    step: Math.floor(elapsedSec * 15),
+                  }),
+              });
+              continue;
+            }
+
+            if (rt.room !== watchedRoomId) continue;
+            // Se Foxy já saiu correndo da Pirate Cove (estágio 3 + fora), a cortina fica escancarada e vazia!
+            const spots = activeCamMeta.spots;
+            if (!spots || spots.length === 0) continue;
+            const used = roomSlotCursor.get(rt.room) ?? 0;
+            roomSlotCursor.set(rt.room, used + 1);
+            const spot = spots[used % spots.length];
+            const fx = spot.tx * t;
+            const fy = spot.ty * t;
+
+            drawables.push({
+              sortY: fy,
+              draw: (c) =>
+                drawAnimatronicWorldSprite(c, id, fx, fy, {
+                  pose: 'cam_stare',
+                  step: Math.floor(elapsedSec * 2.5),
+                  stage: rt.stage,
+                }),
+            });
+          }
+        } else if (officeBounds) {
+          // MODO ESCRITÓRIO: escuridão total nos vãos das portas a menos que a Luz do Corredor revele a ameaça!
+          const leftDoorX = (officeBounds.x1 - 1) * t;
+          const rightDoorX = officeBounds.x2 * t;
+          const doorTopY = (officeBounds.y1 + 1.45) * t;
+          const doorH = 2.55 * t;
+
+          if (fnafShift.status === 'blackout') {
+            if (fnafShift.blackoutPhase === 'freddy_song') {
+              const fx = leftDoorX + t * 0.45;
+              const fy = doorTopY + doorH - 6;
+              drawables.push({
+                sortY: fy + 20,
+                draw: (c) =>
+                  drawAnimatronicWorldSprite(c, 'freddy', fx, fy, {
+                    pose: 'blackout_eyes',
+                    step: Math.floor(elapsedSec * 7),
+                  }),
+              });
+            }
+          } else {
+            // Golden Freddy sentado bem no meio do Escritório!
+            if (fnafShift.goldenFreddyActive) {
+              const gx = ((officeBounds.x1 + officeBounds.x2) * 0.5 - 0.8) * t;
+              const gy = (officeBounds.y2 - 1.55) * t;
+              drawables.push({
+                sortY: gy,
+                draw: (c) =>
+                  drawAnimatronicWorldSprite(c, 'golden_freddy', gx, gy, {
+                    pose: 'slumped',
+                    alpha: 0.96,
+                  }),
+              });
+            }
+
+            // Vão da Porta Esquerda: breu absoluto se Luz Esq. estiver apagada; silhueta aterrorizante se acesa!
+            if (!fnafShift.leftDoorClosed) {
+              const leftThreat =
+                fnafShift.animatronics.bonnie.room === 'west_door'
+                  ? 'bonnie'
+                  : fnafShift.animatronics.foxy.room === 'west_door' ||
+                      (fnafShift.animatronics.foxy.sprinting &&
+                        fnafShift.animatronics.foxy.sprintProgress > 0.72)
+                    ? 'foxy'
+                    : null;
+
+              drawables.push({
+                sortY: doorTopY + doorH - 4,
+                draw: (c) => {
+                  if (!fnafShift.leftLightOn) {
+                    c.fillStyle = '#020205';
+                    c.fillRect(leftDoorX + 2, doorTopY, t - 6, doorH);
+                  } else if (leftThreat) {
+                    drawDoorwayThreatSilhouette(
+                      c,
+                      leftThreat,
+                      leftDoorX,
+                      doorTopY,
+                      t,
+                      doorH,
+                      'left',
+                      elapsedSec
+                    );
+                  }
+                },
+              });
+            }
+
+            // Vão da Porta Direita: breu absoluto se Luz Dir. estiver apagada; silhueta aterrorizante se acesa!
+            if (!fnafShift.rightDoorClosed) {
+              const rightThreat =
+                fnafShift.animatronics.chica.room === 'east_door'
+                  ? 'chica'
+                  : fnafShift.animatronics.freddy.room === 'east_door'
+                    ? 'freddy'
+                    : null;
+
+              drawables.push({
+                sortY: doorTopY + doorH - 4,
+                draw: (c) => {
+                  if (!fnafShift.rightLightOn) {
+                    c.fillStyle = '#020205';
+                    c.fillRect(rightDoorX + 4, doorTopY, t - 6, doorH);
+                  } else if (rightThreat) {
+                    drawDoorwayThreatSilhouette(
+                      c,
+                      rightThreat,
+                      rightDoorX,
+                      doorTopY,
+                      t,
+                      doorH,
+                      'right',
+                      elapsedSec
+                    );
+                  }
+                },
+              });
+            }
+          }
+        }
+      }
+
+      // NPCs e Jogadores (ocultos quando estiver assistindo câmeras remotas no CCTV!)
+      if (!cctvActive) {
+        for (const npc of this.runtimeNpcs) {
+          const step: 0 | 1 | 2 = npc.moving
+            ? WALK_CYCLE[Math.floor(npc.walkTimer) % WALK_CYCLE.length]
+            : 1;
+          drawables.push({
+            sortY: npc.y,
+            draw: (c) =>
+              this.drawCharacter(
+                c,
+                npc.spawn.character.path,
+                npc.spawn.character.index,
+                npc.spawn.character.isSingle,
+                npc.x,
+                npc.y,
+                npc.direction,
+                step,
+                npc.spawn.character.hue,
+                npc.spawn.character.saturation,
+                npc.spawn.character.recipe
+              ),
+          });
+        }
+
+        for (const rp of this.remotePlayers.values()) {
+          if (shiftActive && officeBounds) {
+            if (
+              rp.renderX < (officeBounds.x1 - 0.5) * t ||
+              rp.renderX > (officeBounds.x2 + 0.5) * t ||
+              rp.renderY < (officeBounds.y1 - 0.5) * t ||
+              rp.renderY > (officeBounds.y2 + 0.5) * t
+            ) {
+              continue;
+            }
+          }
+          const movingNow =
+            rp.isMoving || Math.hypot(rp.targetX - rp.renderX, rp.targetY - rp.renderY) > 1.5;
+          const rStep: 0 | 1 | 2 = movingNow
+            ? WALK_CYCLE[Math.floor(rp.walkTimer) % WALK_CYCLE.length]
+            : 1;
+          const drawFootY = rp.isSitting ? rp.renderY - 3 : rp.renderY;
+          drawables.push({
+            sortY: rp.renderY,
+            draw: (c) => {
+              this.drawCharacter(
+                c,
+                rp.character.path,
+                rp.character.index,
+                rp.character.isSingle,
+                rp.renderX,
+                drawFootY,
+                rp.direction,
+                rStep,
+                rp.character.hue,
+                rp.character.saturation,
+                rp.character.recipe
+              );
+              if (this.fnafBridge.maskedRemoteUids?.includes(rp.uid)) {
+                this.drawFreddyAvatarMask(c, rp.renderX, drawFootY);
+              }
+              this.drawPlayerNameTag(c, rp.renderX, rp.renderY, rp.displayName);
+            },
+          });
+        }
+
+        const animStep: 0 | 1 | 2 = this.isMoving
+          ? WALK_CYCLE[Math.floor(this.walkTimer) % WALK_CYCLE.length]
+          : 1;
+        const localDrawFootY = this.isSeated ? this.playerY - 3 : this.playerY;
+
+        drawables.push({
+          sortY: this.playerY,
+          draw: (c) => {
+            this.drawCharacter(
+              c,
+              this.playerPath,
+              this.playerIndex,
+              undefined,
+              this.playerX,
+              localDrawFootY,
+              this.playerDir,
+              animStep,
+              this.playerHue,
+              this.playerSaturation,
+              this.playerRecipe
+            );
+            if (this.fnafBridge.gear.maskOn && this.map.id === FNAF_MAP_IDS.pizzeria) {
+              this.drawFreddyAvatarMask(c, this.playerX, localDrawFootY);
+            }
+          },
+        });
+      }
+
+      drawables.sort((a, b) => a.sortY - b.sortY);
+      for (let i = 0; i < drawables.length; i++) {
+        drawables[i].draw(ctx);
+      }
+
+      if (!shiftActive) {
+        for (const item of this.map.overhead) {
+          const asset = this.assets.getTileset(item.sheet);
+          if (!asset) continue;
+          const src = getTintedAsset(`ts:${item.sheet}`, asset.source, item.hue);
+          const r = getGridTileRect(item.tx, item.ty, item.tw, item.th, t);
+          ctx.drawImage(src, r.sx, r.sy, r.sw, r.sh, item.x * t, item.y * t, item.tw * t, item.th * t);
+        }
+      }
 
     const editing = Boolean(this.editorState?.active);
     if (this.showDebugHitboxes || editing) {
@@ -2216,28 +3270,120 @@ export class QuimeEngine {
       }
     }
 
-    // Proximity speech bubbles & quick emotes above remote and local players (after lighting for crisp readability)
-    for (const rp of this.remotePlayers.values()) {
-      if (rp.activeBubbleText && rp.bubbleTimer > 0) {
-        this.drawPixelSpeechTextBubble(ctx, rp.renderX, rp.renderY - 48, rp.activeBubbleText, rp.bubbleTimer);
-      } else if (rp.activeEmote && rp.emoteTimer > 0) {
-        this.drawPixelBubble(ctx, rp.renderX, rp.renderY - 48, rp.activeEmote, elapsedSec);
+      // Proximity speech bubbles & quick emotes above remote and local players (after lighting for crisp readability)
+      if (!cctvActive) {
+        for (const rp of this.remotePlayers.values()) {
+          if (rp.activeBubbleText && rp.bubbleTimer > 0) {
+            this.drawPixelSpeechTextBubble(
+              ctx,
+              rp.renderX,
+              rp.renderY - 48,
+              rp.activeBubbleText,
+              rp.bubbleTimer
+            );
+          } else if (rp.activeEmote && rp.emoteTimer > 0) {
+            this.drawPixelBubble(ctx, rp.renderX, rp.renderY - 48, rp.activeEmote, elapsedSec);
+          }
+        }
+
+        if (this.localBubbleText && this.localBubbleTimer > 0) {
+          this.drawPixelSpeechTextBubble(
+            ctx,
+            this.playerX,
+            this.playerY - 48,
+            this.localBubbleText,
+            this.localBubbleTimer
+          );
+        } else if (this.localEmote && this.localEmoteTimer > 0) {
+          this.drawPixelBubble(ctx, this.playerX, this.playerY - 48, this.localEmote, elapsedSec);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    // Vinheta claustrofóbica de FNaF nas bordas da tela durante o Turno Noturno no Escritório
+    if (shiftActive && !cctvActive && fnafShift && fnafShift.status === 'running') {
+      ctx.save();
+      const grad = ctx.createRadialGradient(
+        this.viewW * 0.5,
+        this.viewH * 0.52,
+        Math.min(this.viewW, this.viewH) * 0.25,
+        this.viewW * 0.5,
+        this.viewH * 0.52,
+        Math.max(this.viewW, this.viewH) * 0.72
+      );
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0.58)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
+      ctx.restore();
+    }
+
+    // --- Overlays Screen-Space do Turno Noturno FNaF (CCTV Real, Máscara, IT'S ME e Jumpscare) ---
+    if (this.map.id === FNAF_MAP_IDS.pizzeria && fnafShift) {
+      if (cctvActive) {
+        const camRoom = FNAF_ROOMS[this.fnafBridge.gear.selectedCam] ?? FNAF_ROOMS.show_stage;
+        const glitching = Boolean(
+          (fnafShift.cameraGlitchTimerSec ?? 0) > 0 &&
+            fnafShift.cameraGlitchRooms?.includes(camRoom.id)
+        );
+        renderCctvPixelFilter(ctx, this.viewW, this.viewH, elapsedSec, {
+          camCode: camRoom.camCode,
+          camName: camRoom.name,
+          audioOnly: Boolean(camRoom.audioOnly),
+          kitchenActive: fnafShift.kitchenAudioActive,
+          videoFault: fnafShift.faults.video,
+          gentleMode: this.fnafBridge.gentleMode,
+          movementGlitch: glitching,
+        });
+      } else if (this.fnafBridge.gear.maskOn && fnafShift.status === 'running') {
+        // Visor interno da Máscara do Freddy nas bordas da tela
+        ctx.save();
+        ctx.fillStyle = 'rgba(18, 10, 8, 0.42)';
+        ctx.fillRect(0, 0, this.viewW, 38);
+        ctx.fillRect(0, this.viewH - 42, this.viewW, 42);
+        ctx.fillRect(0, 38, 44, this.viewH - 80);
+        ctx.fillRect(this.viewW - 44, 38, 44, this.viewH - 80);
+        ctx.strokeStyle = '#522E1A';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(44, 38, Math.max(20, this.viewW - 88), Math.max(20, this.viewH - 80));
+        ctx.restore();
+      }
+
+      // Alucinação pixelada "IT'S ME" quando Golden Freddy surge no escritório
+      if (fnafShift.goldenFreddyActive && fnafShift.status === 'running') {
+        const showFlash = this.fnafBridge.gentleMode
+          ? true
+          : Math.floor(elapsedSec * 9) % 2 === 0;
+        if (showFlash) {
+          ctx.save();
+          ctx.fillStyle = this.fnafBridge.gentleMode
+            ? 'rgba(245, 158, 11, 0.12)'
+            : 'rgba(245, 158, 11, 0.2)';
+          ctx.fillRect(0, 0, this.viewW, this.viewH);
+          ctx.fillStyle = '#FDE68A';
+          ctx.font = 'bold 22px "Press Start 2P", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText("IT'S ME", this.viewW / 2, 56);
+          ctx.restore();
+        }
+      }
+
+      // Animação de Jumpscare Pixel-Art no próprio Canvas!
+      if (fnafShift.status === 'jumpscare' && fnafShift.jumpscareBy) {
+        const prog = Math.min(1, fnafShift.jumpscareTimerSec / 0.95);
+        renderAnimatronicJumpscare(
+          ctx,
+          this.viewW,
+          this.viewH,
+          fnafShift.jumpscareBy,
+          prog,
+          this.fnafBridge.gentleMode
+        );
       }
     }
-
-    if (this.localBubbleText && this.localBubbleTimer > 0) {
-      this.drawPixelSpeechTextBubble(
-        ctx,
-        this.playerX,
-        this.playerY - 48,
-        this.localBubbleText,
-        this.localBubbleTimer
-      );
-    } else if (this.localEmote && this.localEmoteTimer > 0) {
-      this.drawPixelBubble(ctx, this.playerX, this.playerY - 48, this.localEmote, elapsedSec);
-    }
-
-    ctx.restore();
   }
 
   private emitHud(): void {

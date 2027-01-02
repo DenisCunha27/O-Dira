@@ -1,3 +1,10 @@
+import {
+  FAZBEAR_TILESET_ID,
+  FAZBEAR_TILESET_PIXEL_SIZE,
+  FAZBEAR_TILESET_VIRTUAL_PATH,
+  getFazbearTilesetCanvas,
+  getFazbearTilesetDataUrl,
+} from './fnaf/fazbearTileset';
 import type {
   Direction,
   MzAutotileSpec,
@@ -5,6 +12,13 @@ import type {
   MzFacesetRef,
   MzGridTilesetSpec,
 } from './types';
+
+export function resolveTilesetPreviewUrl(spec: MzGridTilesetSpec): string {
+  if (spec.id === FAZBEAR_TILESET_ID || spec.path === FAZBEAR_TILESET_VIRTUAL_PATH) {
+    return getFazbearTilesetDataUrl();
+  }
+  return spec.path;
+}
 
 export const MZ_TILE_SIZE = 48;
 export const MZ_FACE_SIZE = 144;
@@ -167,6 +181,30 @@ export class MzAssetBank {
   async loadTileset(spec: MzGridTilesetSpec): Promise<LoadedImageAsset> {
     const cached = this.tilesets.get(spec.id);
     if (cached) return cached;
+
+    if (spec.id === FAZBEAR_TILESET_ID || spec.path === FAZBEAR_TILESET_VIRTUAL_PATH) {
+      const procedural = getFazbearTilesetCanvas();
+      const asset: LoadedImageAsset = procedural
+        ? {
+            source: procedural,
+            width: FAZBEAR_TILESET_PIXEL_SIZE,
+            height: FAZBEAR_TILESET_PIXEL_SIZE,
+            isFallback: false,
+          }
+        : {
+            source: createFallbackCanvas(
+              FAZBEAR_TILESET_PIXEL_SIZE,
+              FAZBEAR_TILESET_PIXEL_SIZE,
+              spec.id
+            ),
+            width: FAZBEAR_TILESET_PIXEL_SIZE,
+            height: FAZBEAR_TILESET_PIXEL_SIZE,
+            isFallback: true,
+          };
+      this.tilesets.set(spec.id, asset);
+      return asset;
+    }
+
     const key = `ts:${spec.id}`;
     let promise = this.pending.get(key);
     if (!promise) {

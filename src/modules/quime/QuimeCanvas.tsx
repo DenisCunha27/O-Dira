@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { QuimeEngine, type EditorDragUpdate } from './engine';
+import {
+  QuimeEngine,
+  type EditorDragUpdate,
+  type FnafEngineBridgeState,
+} from './engine';
 import { generateNpcLineWithGemma } from './gemmaDialogue';
 import type {
   ActiveDialogueState,
@@ -37,6 +41,7 @@ export interface QuimeCanvasProps {
   recenterSignal: number;
   interactSignal: number;
   virtualDir: { dx: number; dy: number };
+  fnafBridge?: FnafEngineBridgeState;
   onHudUpdate: (hud: QuimeHudState) => void;
   onLocalPoseChange: (pose: LocalPlayerPose) => void;
   onOpenDialogue: (dialogue: ActiveDialogueState) => void;
@@ -45,6 +50,7 @@ export interface QuimeCanvasProps {
   onRestBed: () => void;
   onToggleJukebox: () => void;
   onClaimLot: (lotIndex: number) => void;
+  onFnafInteract?: (targetId: string) => void;
   onPortalTransition: (portal: MapPortal, applySwap: () => Promise<void>) => void;
   onEditorCellAction: (
     tx: number,
@@ -77,6 +83,7 @@ export function QuimeCanvas({
   recenterSignal,
   interactSignal,
   virtualDir,
+  fnafBridge,
   onHudUpdate,
   onLocalPoseChange,
   onOpenDialogue,
@@ -85,6 +92,7 @@ export function QuimeCanvas({
   onRestBed,
   onToggleJukebox,
   onClaimLot,
+  onFnafInteract,
   onPortalTransition,
   onEditorCellAction,
   onEditorSelect,
@@ -106,6 +114,7 @@ export function QuimeCanvas({
   const onRestBedRef = useRef(onRestBed);
   const onToggleJukeboxRef = useRef(onToggleJukebox);
   const onClaimLotRef = useRef(onClaimLot);
+  const onFnafInteractRef = useRef(onFnafInteract);
   const onPortalTransitionRef = useRef(onPortalTransition);
   const onEditorCellActionRef = useRef(onEditorCellAction);
   const onEditorSelectRef = useRef(onEditorSelect);
@@ -121,6 +130,7 @@ export function QuimeCanvas({
   onRestBedRef.current = onRestBed;
   onToggleJukeboxRef.current = onToggleJukebox;
   onClaimLotRef.current = onClaimLot;
+  onFnafInteractRef.current = onFnafInteract;
   onPortalTransitionRef.current = onPortalTransition;
   onEditorCellActionRef.current = onEditorCellAction;
   onEditorSelectRef.current = onEditorSelect;
@@ -148,6 +158,7 @@ export function QuimeCanvas({
       onRestBed: () => onRestBedRef.current(),
       onToggleJukebox: () => onToggleJukeboxRef.current(),
       onClaimLot: (lotIndex) => onClaimLotRef.current(lotIndex),
+      onFnafInteract: (targetId) => onFnafInteractRef.current?.(targetId),
       onPortalEnter: (portal) => {
         const nextMap = allMapsRef.current[portal.targetMapId];
         if (!nextMap) return;
@@ -314,6 +325,12 @@ export function QuimeCanvas({
   }, [localEmoteTrigger]);
 
   useEffect(() => {
+    if (fnafBridge) {
+      engineRef.current?.setFnafBridgeState(fnafBridge);
+    }
+  }, [fnafBridge]);
+
+  useEffect(() => {
     if (recenterSignal > 0) engineRef.current?.recenter();
   }, [recenterSignal]);
 
@@ -324,13 +341,12 @@ export function QuimeCanvas({
   return (
     <div
       ref={containerRef}
+      onContextMenu={(e) => e.preventDefault()}
       className="relative w-full h-full overflow-hidden select-none bg-[#182419]"
     >
       <canvas
         ref={canvasRef}
-        onContextMenu={(e) => {
-          if (editor.active) e.preventDefault();
-        }}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           if (!editor.active) return;
           if (e.button === 1 || e.button === 2 || e.altKey) {
@@ -341,7 +357,10 @@ export function QuimeCanvas({
           engineRef.current?.handleEditorPointerDown(e.clientX, e.clientY, e.shiftKey);
         }}
         onPointerMove={(e) => {
-          if (!editor.active) return;
+          if (!editor.active) {
+            engineRef.current?.handlePlayPointerMove(e.clientX, e.clientY);
+            return;
+          }
           if (isPanningRef.current) {
             engineRef.current?.panByScreenDelta(
               e.clientX - isPanningRef.current.x,

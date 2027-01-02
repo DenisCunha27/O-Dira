@@ -29,6 +29,7 @@ import {
 import { normalizeHue, normalizeRotation } from '../hueCache';
 import { ACTION_DEFAULT_LABELS, isPortalTargetValid } from '../mapIntegrity';
 import { MINIGAME_REGISTRY } from '../minigames/MinigameHostModal';
+import { resolveTilesetPreviewUrl } from '../mzAssets';
 import { AVAILABLE_TILESETS } from '../storage';
 import type {
   Direction,
@@ -108,13 +109,14 @@ function PropSpriteThumb({ prop }: { prop: MapPropInstance }) {
   const spec = AVAILABLE_TILESETS.find((t) => t.id === prop.sheet);
   if (!spec) return null;
   const activeHue = normalizeHue(prop.hue);
+  const previewUrl = resolveTilesetPreviewUrl(spec);
   return (
     <div className="w-12 h-12 p-1 quime-pixel-slot flex items-center justify-center overflow-hidden shrink-0">
       <div
         style={{
           width: `${prop.tw * 48}px`,
           height: `${prop.th * 48}px`,
-          backgroundImage: `url(${spec.path})`,
+          backgroundImage: previewUrl ? `url(${previewUrl})` : undefined,
           backgroundPosition: `-${prop.tx * 48}px -${prop.ty * 48}px`,
           backgroundSize: `${spec.cols * 48}px ${spec.rows * 48}px`,
           imageRendering: 'pixelated',
@@ -163,15 +165,17 @@ function TilesetPalette({
 
   const isSelectedSheet = selection.sheet === spec.id;
   const activeHue = normalizeHue(selection.hue);
+  const previewUrl = resolveTilesetPreviewUrl(spec);
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-5 gap-1">
+      <div className="grid grid-cols-6 gap-1">
         {AVAILABLE_TILESETS.map((ts) => {
           const active = selection.sheet === ts.id;
           const shortCode = ts.id
             .replace('Outside_', 'E·')
-            .replace('Inside_', 'I·');
+            .replace('Inside_', 'I·')
+            .replace('Fazbear_', 'F·');
           return (
             <button
               key={ts.id}
@@ -205,7 +209,7 @@ function TilesetPalette({
           onPointerLeave={() => setDragStart(null)}
         >
           <img
-            src={spec.path}
+            src={previewUrl || spec.path}
             alt={spec.id}
             draggable={false}
             className="w-full h-full block pointer-events-none"

@@ -995,7 +995,7 @@ export function InteractiveMapCanvas({
               minScale={0.5}
               maxScale={6}
               initialScale={1}
-              wheel={{ step: 0.04, smoothStep: 0.0005 }}
+              wheel={{ step: 0.04 }}
               panning={{ disabled: activeTool === 'terrain' }}
             >
               {({ zoomIn, zoomOut, resetTransform }) => (
