@@ -586,8 +586,8 @@ export class QuimeEngine {
       const maxCamH = 3.15 * t;
       return Math.max(3.0, this.viewW / maxCamW, this.viewH / maxCamH);
     }
-    if (this.isFnafShiftActiveOnCurrentMap()) {
-      // Câmera claustrofóbica FNaF dentro do Escritório: enquadra ~4.65 x 3.35 tiles (o escritório tem 8x6!)
+    if (this.isFnafShiftActiveOnCurrentMap() || this.map.id === FNAF_MAP_IDS.pizzeria) {
+      // Câmera claustrofóbica FNaF dentro da Pizzaria (já aplicada ao entrar): enquadra ~4.65 x 3.35 tiles
       const maxOfficeW = 4.65 * t;
       const maxOfficeH = 3.35 * t;
       return Math.max(2.8, this.viewW / maxOfficeW, this.viewH / maxOfficeH);
